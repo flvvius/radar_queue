@@ -142,12 +142,10 @@ button.sa-toast-main {
 }
 
 .sa-status-badge--on {
-  background: var(--clear-bg);
   color: var(--clear);
 }
 
 .sa-status-badge--off {
-  background: var(--fill);
   color: var(--muted);
 }
 
@@ -247,7 +245,6 @@ button.sa-toast-main {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  background: var(--fill-2);
   color: var(--body);
 }
 

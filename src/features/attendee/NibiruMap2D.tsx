@@ -481,16 +481,18 @@ export function NibiruMap2D({
   const zoomLevel = kSite > 0 ? cam.k / kSite : 1;
   const pinPoints = useMemo(() => NIBIRU_VENUES.filter((v) => v.kind !== 'stage').map((v) => ({ x: v.svgX, y: v.svgY })), []);
 
-  // Put selected venue last so its marker sits on top cleanly
+  // Selected venue last so its marker sits on top; otherwise longer waits draw over shorter ones,
+  // so where pins overlap the worst queue is the one a fan can read.
   const orderedVenues = useMemo(() => {
+    const wait = (id: string) => live[id]?.effectiveWaitMin ?? 0;
     return [...NIBIRU_VENUES].sort((a, b) => {
       if (a.id === selectedVenueId) return 1;
       if (b.id === selectedVenueId) return -1;
       if (a.kind === 'stage' && b.kind !== 'stage') return -1;
       if (b.kind === 'stage' && a.kind !== 'stage') return 1;
-      return a.idx - b.idx;
+      return wait(a.id) - wait(b.id) || a.idx - b.idx;
     });
-  }, [selectedVenueId]);
+  }, [selectedVenueId, live]);
 
   // Markers keep a readable on-screen size: grow a little when zoomed in, never shrink below ~85 %.
   const invScale = pinScaleFor(cam.k);

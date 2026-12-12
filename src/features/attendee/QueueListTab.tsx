@@ -429,7 +429,7 @@ export function QueueListTab({
 
       {/* Board: every other open point, shortest first */}
       {rest.length > 0 && (
-        <Section title="Mai departe" trailing={<span className="num">{serviceVenues.length} puncte</span>}>
+        <Section title="Mai departe" trailing={<span className="num">{rest.length} {rest.length === 1 ? 'punct' : 'puncte'}</span>}>
           {rest.map(({ v, st, walkM, alloc }) => {
             // Trip tags only while the planner is open; the plain list stays name, distance, wait.
             const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id]) : null;

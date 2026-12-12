@@ -241,6 +241,8 @@ export function VoucherPassTab({
     return [...list].sort((a, b) => displayWait(live[a.venueId]) - displayWait(live[b.venueId]))[0] ?? null;
   }, [activeCampaign, live]);
   const bestDiscount = allocationDiscount(bestAlloc, activeCampaign);
+  // Don't tell the fan queues are small while a bar is jammed and simply no offer runs.
+  const anyJam = useMemo(() => Object.values(live).some((s) => s.severity === 'jam'), [live]);
 
   const bestName = bestAlloc ? (VENUE_BY_ID[bestAlloc.venueId]?.shortName ?? bestAlloc.venueName) : null;
   const bestWait = bestAlloc ? displayWait(live[bestAlloc.venueId]) : 0;
@@ -310,7 +312,7 @@ export function VoucherPassTab({
           >
             {bestAlloc
               ? 'Barurile mari sunt pline. Mergi la un bar liber din apropiere și primești reducere. Voucherul merge și fără semnal.'
-              : 'Voucherele apar doar când un bar se aglomerează: primești reducere ca să mergi la un bar liber din apropiere. Acum cozile sunt mici, deci nu e nevoie.'}
+              : 'Voucherele apar doar când un bar se aglomerează: primești reducere ca să mergi la un bar liber din apropiere. ' + (anyJam ? 'Acum nu rulează nicio ofertă.' : 'Acum cozile sunt mici, deci nu e nevoie.')}
           </p>
 
           <div

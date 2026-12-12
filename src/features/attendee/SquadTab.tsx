@@ -789,12 +789,9 @@ export function SquadTab({
               <span
                 aria-hidden="true"
                 style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: '50%',
+                  width: 20,
                   display: 'grid',
                   placeItems: 'center',
-                  background: 'color-mix(in srgb, var(--build) 22%, transparent)',
                   color: 'var(--build)',
                   flexShrink: 0,
                 }}
@@ -1077,11 +1074,11 @@ export function SquadTab({
                 onClick={() => void handleAddDemoFriends()}
                 disabled={addingFriends}
                 className="sa-unknown-row"
-                style={{ width: '100%', border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--accent)', font: 'inherit', textAlign: 'left' }}
+                style={{ width: '100%', border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--accent-text)', font: 'inherit', textAlign: 'left' }}
               >
                 <span
                   aria-hidden="true"
-                  style={{ width: 42, height: 42, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'color-mix(in srgb, var(--accent) 12%, transparent)', flexShrink: 0 }}
+                  style={{ width: 42, height: 42, display: 'grid', placeItems: 'center', flexShrink: 0 }}
                 >
                   <UserPlus size={18} />
                 </span>

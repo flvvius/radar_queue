@@ -47,6 +47,7 @@ const TONE_GLYPH: Record<CheckTone, string> = {
 export function formatDataAgeRo(ageSec: number | null): string {
   if (ageSec === null || !Number.isFinite(ageSec)) return 'fără sincronizare';
   const s = Math.max(0, Math.floor(ageSec));
+  if (s < 10) return 'chiar acum';
   if (s < 60) return `acum ${s} s`;
   const m = Math.floor(s / 60);
   if (m < 60) return `acum ${m} min`;
