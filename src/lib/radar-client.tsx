@@ -167,7 +167,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   const [activeToast, setActiveToast] = useState<RadarContextValue['activeToast']>(null);
   const [theme, setTheme] = useState<'night' | 'paper'>(() => {
     try {
-      return (localStorage.getItem('qr_theme') as 'night' | 'paper') || 'night';
+      return localStorage.getItem('qr_theme') === 'paper' ? 'paper' : 'night';
     } catch {
       return 'night';
     }
@@ -651,7 +651,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
 
   const leaveSquad = useCallback(
     async (squadId: string) => {
-      await postJson('/api/squads/leave', { deviceId, squadId });
+      const r = await postJson<{ ok?: boolean }>('/api/squads/leave', { deviceId, squadId });
+      if (r.ok === false) throw new Error('leave failed');
     },
     [deviceId, postJson],
   );
@@ -682,7 +683,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
 
   const pingSquadMember = useCallback(
     async (squadId: string, targetMemberId: string, fromName: string) => {
-      await postJson('/api/squads/ping', { squadId, targetMemberId, fromName });
+      const r = await postJson<{ ok?: boolean }>('/api/squads/ping', { squadId, targetMemberId, fromName });
+      if (r.ok === false) throw new Error('ping failed');
     },
     [postJson],
   );

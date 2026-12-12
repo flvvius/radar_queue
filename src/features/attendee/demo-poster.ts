@@ -17,10 +17,16 @@ export function demoPosterAvailable(): boolean {
 /** Returns a same-origin `/z/...` path, or null when the server offers no demo poster. */
 export async function fetchDemoPosterPath(zoneId: string): Promise<string | null> {
   if (unavailable) return null;
+  // Only a real "no such route" answer from the server hides the demo for good; a network error
+  // (offline, server restarting) must not, or the button never comes back once the fan reconnects.
+  let networkError = false;
   for (const url of CANDIDATES(zoneId)) {
     try {
       const res = await fetch(url);
-      if (!res.ok) continue;
+      if (!res.ok) {
+        if (res.status >= 500) networkError = true;
+        continue;
+      }
       const j = (await res.json()) as Record<string, unknown>;
       const raw = (j.path ?? j.url ?? j.href) as string | undefined;
       if (typeof raw === 'string' && raw.includes('/z/')) {
@@ -34,9 +40,9 @@ export async function fetchDemoPosterPath(zoneId: string): Promise<string | null
         return `/z/${encodeURIComponent(zid)}?p=${encodeURIComponent(posterId)}&s=${encodeURIComponent(sig)}`;
       }
     } catch {
-      // try next
+      networkError = true;
     }
   }
-  unavailable = true;
+  if (!networkError) unavailable = true;
   return null;
 }

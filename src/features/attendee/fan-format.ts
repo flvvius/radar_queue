@@ -119,3 +119,10 @@ export function voucherRedeemedVia(v: VoucherLike): 'online' | 'offline' | null 
   if (v.state === 'redeemed_online') return 'online';
   return null;
 }
+
+/** How old offline data is, short: "45 s", "12 min", "2 h". */
+export function formatAge(sec: number): string {
+  if (sec < 90) return `${sec} s`;
+  if (sec < 3600) return `${Math.round(sec / 60)} min`;
+  return `${Math.floor(sec / 3600)} h`;
+}

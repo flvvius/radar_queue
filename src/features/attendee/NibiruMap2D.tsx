@@ -527,7 +527,7 @@ export function NibiruMap2D({
         ref={svgRef}
         viewBox={viewBox}
         preserveAspectRatio="xMinYMin meet"
-        role="img"
+        role="group"
         aria-label="Harta live Nibiru Costinești"
         onClick={() => {
           // A tap on empty map closes the place card, like a maps app.
@@ -633,8 +633,16 @@ export function NibiruMap2D({
               opacity={tierOpacity}
               transform={`translate(${x} ${y}) scale(${invScale})`}
               style={{ cursor: onSquadZoneBadgeClick ? 'pointer' : 'default' }}
+              role={onSquadZoneBadgeClick ? 'button' : undefined}
+              tabIndex={onSquadZoneBadgeClick ? 0 : undefined}
+              aria-label={`Grup · ${badge.memberCount} în ${badge.zoneName}`}
               onClick={() => {
                 if (movedRef.current || !onSquadZoneBadgeClick) return;
+                onSquadZoneBadgeClick(badge.zoneId);
+              }}
+              onKeyDown={(e) => {
+                if (!onSquadZoneBadgeClick || (e.key !== 'Enter' && e.key !== ' ')) return;
+                e.preventDefault();
                 onSquadZoneBadgeClick(badge.zoneId);
               }}
             >

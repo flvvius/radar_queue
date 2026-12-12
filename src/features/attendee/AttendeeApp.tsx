@@ -19,7 +19,7 @@ import {
 import type { SquadGroup, VenueKind } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween } from '@/engine/nibiru-venues';
 import { fetchDemoPosterPath } from './demo-poster';
-import { displayWait, FAN_ZONES, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
+import { displayWait, FAN_ZONES, formatAge, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
 import { useRadar } from '@/lib/radar-client';
 import {
   detectHostContext,
@@ -43,6 +43,7 @@ import {
   isExplicitCheckinSource,
   isMemberLocationKnown,
 } from './SquadActivity';
+import { countRo } from '@/lib/ro-plural';
 
 type Tab = 'map' | 'queues' | 'vouchers' | 'squad';
 
@@ -107,12 +108,6 @@ function isIosSafariTab(): boolean {
   }
 }
 
-function formatAge(sec: number): string {
-  if (sec < 90) return `${sec} s`;
-  if (sec < 3600) return `${Math.round(sec / 60)} min`;
-  return `${Math.floor(sec / 3600)} h`;
-}
-
 function nearestWaterId(fromZoneId: string | null): string {
   const from = fromZoneId ?? 'bar-nord';
   return ['water-sud', 'water-center'].sort(
@@ -153,7 +148,7 @@ const LAYOUT_CSS = `
   padding-bottom: env(safe-area-inset-bottom); background: var(--bg); box-shadow: inset 0 1px 0 var(--rule); }
 .qa-tabs { height: 50px; display: grid; grid-template-columns: repeat(4, 1fr); }
 .qa-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  border: 0; background: transparent; color: var(--muted); font: 600 11px/1 var(--sans); letter-spacing: 0;
+  border: 0; background: transparent; color: var(--muted); font: 600 12px/1 var(--sans); letter-spacing: 0;
   cursor: pointer; transition: color 120ms ease; }
 .qa-tab::before { content: ""; position: absolute; top: 0; left: 50%; width: 28px; height: 2px; margin-left: -14px;
   border-radius: 0 0 2px 2px; background: transparent; transition: background-color 120ms ease; }
@@ -161,7 +156,7 @@ const LAYOUT_CSS = `
 .qa-tab[aria-selected="true"]::before { background: var(--ink); }
 .qa-tab:active { background: var(--fill-2); }
 .qa-tab-count { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px;
-  display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 700 11px/1 var(--sans);
+  display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 700 12px/1 var(--sans);
   font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg); }
 
 .qa-toast { position: absolute; top: calc(var(--head-h) + 8px); left: 8px; right: 8px; z-index: 20; display: flex; align-items: stretch;
@@ -242,6 +237,8 @@ export default function AttendeeApp() {
     return t === 'queues' || t === 'vouchers' || t === 'squad' ? t : 'map';
   });
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
+  /** Bumps on every venue tap, so tapping the already-selected pin reopens a collapsed sheet. */
+  const [selectNonce, setSelectNonce] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
   const [routeTargetVenueId, setRouteTargetVenueId] = useState<string | null>(null);
   const [rallyVenueId, setRallyVenueId] = useState<string | null>(null);
@@ -378,6 +375,7 @@ export default function AttendeeApp() {
       const v = VENUE_BY_ID[venueId];
       if (!v) return;
       setSelectedVenueId(venueId);
+      setSelectNonce((n) => n + 1);
       setTab('map');
       postToHost({
         type: 'selection',
@@ -650,6 +648,10 @@ export default function AttendeeApp() {
 
   // ---- Toasts: server voucher push wins over local notices ----
   const toast = activeToast ?? notice;
+  // A server push replaces any local notice; otherwise the old notice would come back once the push is dismissed.
+  useEffect(() => {
+    if (activeToast) setNotice(null);
+  }, [activeToast]);
   const closeToast = useCallback(() => {
     if (activeToast) dismissToast();
     else setNotice(null);
@@ -917,6 +919,7 @@ export default function AttendeeApp() {
                   />
                   <VenueBottomSheet
                     selectedVenueId={selectedVenueId}
+                    openRequest={selectNonce}
                     userZoneId={userZoneId}
                     live={live}
                     activeCampaign={activeCampaign}
@@ -1054,10 +1057,11 @@ export default function AttendeeApp() {
                     writeLs(SQUAD_KEY, sq.squadId);
                   }}
                   onLeaveSquad={async (squadId) => {
+                    // Server first: if it fails, the fan is still a member and the group must stay on screen.
+                    await radar.leaveSquad(squadId);
                     clearSquadLocalState(squadId);
                     setMySquadId(null);
                     writeLs(SQUAD_KEY, null);
-                    await radar.leaveSquad(squadId);
                   }}
                   onPingMember={(squadId, target, from) => radar.pingSquadMember(squadId, target, from)}
                   onClaimSquadRally={(squadId, venueId) => claimRally(squadId, venueId)}
@@ -1255,7 +1259,7 @@ export default function AttendeeApp() {
                   <Icon size={22} strokeWidth={on ? 2.25 : 1.75} aria-hidden="true" />
                   {label}
                   {id === 'vouchers' && activeVoucherCount > 0 && (
-                    <span className="qa-tab-count" aria-label={`${activeVoucherCount} active`}>
+                    <span className="qa-tab-count" aria-label={countRo(activeVoucherCount, 'voucher activ', 'vouchere active')}>
                       {activeVoucherCount}
                     </span>
                   )}

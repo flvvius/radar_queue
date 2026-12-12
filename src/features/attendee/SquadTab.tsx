@@ -221,6 +221,8 @@ export function SquadTab({
   const [stopNotice, setStopNotice] = useState<string | null>(null);
   const [addingFriends, setAddingFriends] = useState(false);
   const [friendsError, setFriendsError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
 
   const clockAnchorRef = useRef<{ serverMs: number; clientMs: number } | null>(null);
   if (typeof serverTimeMs === 'number' && serverTimeMs > 0) {
@@ -389,8 +391,13 @@ export function SquadTab({
   const handlePing = async (memberId: string) => {
     if (!activeSquad) return;
     const myName = me?.displayName ?? (displayName.trim() || 'Un prieten');
-    await onPingMember(activeSquad.squadId, memberId, myName);
-    setPingSentMap((prev) => ({ ...prev, [memberId]: Date.now() }));
+    setFriendsError(null);
+    try {
+      await onPingMember(activeSquad.squadId, memberId, myName);
+      setPingSentMap((prev) => ({ ...prev, [memberId]: Date.now() }));
+    } catch {
+      setFriendsError('Nu am putut trimite semnalul. Verifică conexiunea.');
+    }
   };
 
   const handleStopSharing = async () => {
@@ -461,9 +468,17 @@ export function SquadTab({
   };
 
   const handleLeave = async () => {
-    if (!activeSquad) return;
-    clearSquadLocalState(activeSquad.squadId);
-    await onLeaveSquad(activeSquad.squadId);
+    if (!activeSquad || leaving) return;
+    setLeaveError(null);
+    setLeaving(true);
+    try {
+      await onLeaveSquad(activeSquad.squadId);
+      clearSquadLocalState(activeSquad.squadId);
+    } catch {
+      setLeaveError('Nu am putut ieși din grup. Verifică conexiunea și încearcă din nou.');
+    } finally {
+      setLeaving(false);
+    }
   };
 
   const inviteUrl = activeSquad
@@ -1098,12 +1113,18 @@ export function SquadTab({
           <button
             type="button"
             onClick={() => void handleLeave()}
+            disabled={leaving}
             className="qr-btn qr-btn-quiet"
             style={{ ...SECONDARY_BTN, width: '100%', marginTop: 28, color: 'var(--jam)' }}
           >
             <LogOut size={16} />
-            Ieși din grup
+            {leaving ? 'Se iese…' : 'Ieși din grup'}
           </button>
+          {leaveError && (
+            <div role="alert" className="sa-feedback-err" style={{ marginTop: 8 }}>
+              {leaveError}
+            </div>
+          )}
         </div>
       )}
     </div>

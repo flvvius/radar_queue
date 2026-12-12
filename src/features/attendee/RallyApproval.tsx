@@ -43,7 +43,7 @@ const REASON_RO: Record<string, string> = {
   NO_ACTIVE_CAMPAIGN: 'Nicio campanie activă acum.',
   UNKNOWN_VENUE: 'Barul nu mai face parte din campanie.',
   SOLO: 'Ești singur în grup: folosește voucherul individual.',
-  ALREADY_CLAIMED: 'Grupul are deja pass-uri.',
+  ALREADY_CLAIMED: 'Grupul are deja vouchere.',
   NOT_A_MEMBER: 'Nu mai faci parte din grup.',
 };
 
@@ -55,7 +55,7 @@ export const CLAIM_REASON_RO: Record<string, string> = {
   NOT_ENOUGH_SEATS: 'Nu mai sunt destule locuri la barul ales pentru tot grupul.',
   BUDGET_EXHAUSTED: 'Bugetul campaniei s-a epuizat.',
   NO_ACTIVE_CAMPAIGN: 'Nicio campanie activă acum.',
-  OFFLINE: 'Fără conexiune. Conectează-te ca să emiți pass-urile.',
+  OFFLINE: 'Fără conexiune. Conectează-te ca să emiți voucherele.',
   SQUAD_NOT_READY: 'Nu au confirmat încă toți membrii grupului.',
   CONSENT_REQUIRED: 'Nu au confirmat încă toți membrii grupului.',
 };
@@ -166,7 +166,7 @@ export function RallyApproval({
       } catch (err) {
         claimedQuoteRef.current = null;
         const code = err instanceof Error ? err.message : '';
-        setNotice(CLAIM_REASON_RO[code] ?? 'Pass-urile nu s-au putut emite. Încearcă din nou.');
+        setNotice(CLAIM_REASON_RO[code] ?? 'Voucherele nu s-au putut emite. Încearcă din nou.');
       } finally {
         setIssuing(false);
       }
@@ -219,7 +219,7 @@ export function RallyApproval({
       <div className="ra-box" role="status">
         <div className="ra-row ra-ok">
           <Check size={18} aria-hidden="true" />
-          <span>Pass-uri emise pentru grup · {view?.venueName}. Le găsești în tab-ul Pass.</span>
+          <span>Vouchere emise pentru grup · {view?.venueName}. Le găsești în tab-ul Vouchere.</span>
         </div>
       </div>
     );
@@ -269,7 +269,7 @@ export function RallyApproval({
               onClick={() => view && void issue(view)}
             >
               <Users size={18} aria-hidden="true" />{' '}
-              {issuing ? 'Se emit pass-urile…' : 'Emite pass-urile grupului'}
+              {issuing ? 'Se emit voucherele…' : 'Emite voucherele grupului'}
             </button>
           ) : (
             <p className="ra-note">

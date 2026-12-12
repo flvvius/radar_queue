@@ -182,7 +182,17 @@ export function VoucherPassTab({
   onWalletOpen,
   top,
 }: VoucherPassTabProps) {
-  const [selectedIdx, setSelectedIdx] = useState(0);
+  // Keep the selection by id: a new pass (group voucher, server push) shifts positions, and the
+  // pass on screen at the till must not silently change to another one.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const foundIdx = selectedId ? vouchers.findIndex((v) => v.voucherId === selectedId) : -1;
+  const selectedIdx = foundIdx >= 0 ? foundIdx : 0;
+  const setSelectedIdx = (i: number) => setSelectedId(vouchers[i]?.voucherId ?? null);
+  const shownId = vouchers[selectedIdx]?.voucherId ?? null;
+  useEffect(() => {
+    // Pin whatever is on screen, so a pass that arrives later doesn't replace it.
+    if (shownId && shownId !== selectedId) setSelectedId(shownId);
+  }, [shownId, selectedId]);
   const [showRewards, setShowRewards] = useState(false);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [walletOpenedAt, setWalletOpenedAt] = useState<number | null>(null);
@@ -191,12 +201,6 @@ export function VoucherPassTab({
     const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
     return () => window.clearInterval(id);
   }, []);
-
-  useEffect(() => {
-    if (selectedIdx >= vouchers.length && vouchers.length > 0) {
-      setSelectedIdx(0);
-    }
-  }, [vouchers.length, selectedIdx]);
 
   const currentVoucher = vouchers[selectedIdx] ?? null;
 

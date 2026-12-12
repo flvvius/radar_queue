@@ -45,6 +45,7 @@ import {
 import { setOutboxHold } from '@/lib/scanner-sync';
 import { cachedSessionView } from '@/features/session/session-client';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
+import { countRo, nounRo } from '@/lib/ro-plural';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // StaffPad (/staff): bar staff redeem vouchers on a phone, one-handed, wet
@@ -1244,7 +1245,7 @@ export default function StaffPad() {
       cue = 'Nimeni pe drum acum. Ritm normal.';
       level = 'calm';
     }
-    if (squads > 0) cue += ` ${squads === 1 ? 'Un grup vine' : `${squads} grupuri vin`} împreună: comenzi mari.`;
+    if (squads > 0) cue += ` ${squads === 1 ? 'Un grup vine' : `${countRo(squads, 'grup', 'grupuri')} vin`} împreună: comenzi mari.`;
     return { total, soon, squads, cue, level };
   }, [state, bar, venue, now]);
 
@@ -1457,9 +1458,9 @@ export default function StaffPad() {
           </h2>
           <div className="card">
             <div className="sp-stats">
-              <Stat value={prewarm.total} label="fani pe drum" big />
+              <Stat value={prewarm.total} label={`${nounRo(prewarm.total, 'fan', 'fani')} pe drum`} big />
               <Stat value={prewarm.soon} label="sub 3 min" note="estimat" icon={<Timer size={14} aria-hidden />} />
-              <Stat value={prewarm.squads} label={prewarm.squads === 1 ? 'grup' : 'grupuri'} icon={<Users size={14} aria-hidden />} />
+              <Stat value={prewarm.squads} label={nounRo(prewarm.squads, 'grup', 'grupuri')} icon={<Users size={14} aria-hidden />} />
             </div>
             <p
               className="sp-cue"

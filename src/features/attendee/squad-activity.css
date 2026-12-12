@@ -18,11 +18,16 @@
   gap: 8px;
 }
 
+/* A voucher toast already sits at the top: stack friend check-ins under it instead of on top of it. */
+.qa-root:has(.qa-toast) .sa-toast-layer {
+  top: calc(var(--head-h, 76px) + 96px);
+}
+
 .sa-toast {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  border-radius: 26px;
+  border-radius: var(--r-md);
   min-height: 66px;
   overflow: hidden;
 }
@@ -83,7 +88,7 @@ button.sa-toast-main {
   border-radius: var(--r-pill);
   background: var(--fill);
   color: var(--body);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 

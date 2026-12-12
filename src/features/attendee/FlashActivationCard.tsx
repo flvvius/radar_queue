@@ -3,6 +3,7 @@ import type { IssuedVoucher } from '@/engine/types';
 import { FLASH_KINDS, type FlashKind } from '@/engine/flash-activations';
 import { QrSvg } from '@/components/QrSvg';
 import './flash-activation-card.css';
+import { countRo } from '@/lib/ro-plural';
 
 /*
  * Fan card for a live flash activation near the fan's zone: countdown, slots left, walk time and
@@ -138,7 +139,7 @@ export function FlashActivationCard({ userZoneId, isOnline }: { userZoneId: stri
               </div>
               <div className="fac-clock">
                 <div className="fac-figure num">{mmss(a.endsAtMs - serverNow)}</div>
-                <div className="fac-sub">{pass ? 'rămase' : `${a.slotsLeft} locuri`}</div>
+                <div className="fac-sub">{pass ? 'rămase' : countRo(a.slotsLeft, 'loc', 'locuri')}</div>
               </div>
             </div>
             {pass ? (

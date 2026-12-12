@@ -4,6 +4,7 @@ import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@
 import { WaitBadge } from '@/components/WaitBadge';
 import { useRadar } from '@/lib/radar-client';
 import { postToHost } from '@/lib/host-bridge';
+import { formatAge } from './fan-format';
 
 export interface CheckinLandingProps {
   zoneId: string;
@@ -213,7 +214,7 @@ export function CheckinLanding({
             <div>
               <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>Coada aici acum</div>
               <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                {isOnline ? 'Live' : `Fără semnal · date de acum ${offlineAgeSec} s`}
+                {isOnline ? 'Live' : `Fără semnal · date de acum ${formatAge(offlineAgeSec)}`}
               </div>
             </div>
             {here && venue.kind !== 'stage' ? (

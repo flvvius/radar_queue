@@ -22,6 +22,7 @@ import {
   waitTrend as trendLabel,
 } from '@/components/WaitBadge';
 import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
+import { countRo } from '@/lib/ro-plural';
 
 export interface VenueBottomSheetProps {
   selectedVenueId: string | null;
@@ -42,6 +43,8 @@ export interface VenueBottomSheetProps {
   onSelectVenue: (venueId: string) => void;
   /** Reports the sheet's visible height so the map can frame Venues above it. */
   onHeightChange?: (px: number) => void;
+  /** Changes on every venue tap; reopens the sheet even when the same venue is tapped again. */
+  openRequest?: number;
 }
 
 /** Tiles and buttons inside the sheet use the control radius. */
@@ -99,6 +102,7 @@ export function VenueBottomSheet({
   onRouteOnly,
   onSelectVenue,
   onHeightChange,
+  openRequest,
 }: VenueBottomSheetProps) {
   // Start at the peek so the whole map is visible; a tap on a Venue opens the sheet.
   const [collapsed, setCollapsed] = useState(true);
@@ -108,7 +112,7 @@ export function VenueBottomSheet({
 
   useEffect(() => {
     if (selectedVenueId) setCollapsed(false);
-  }, [selectedVenueId]);
+  }, [selectedVenueId, openRequest]);
 
   // Report height to the map (ResizeObserver catches content changes too).
   useLayoutEffect(() => {
@@ -473,7 +477,7 @@ export function VenueBottomSheet({
               </span>
               <span className="num" style={{ lineHeight: 1.35, minWidth: 0 }}>
                 plafonat la {discount.capRon} RON · {redirect.alloc?.sponsorName}
-                {slotsLeft !== null ? ` · ${slotsLeft} locuri` : ''}
+                {slotsLeft !== null ? ` · ${countRo(slotsLeft, 'loc', 'locuri')}` : ''}
               </span>
             </div>
           )}

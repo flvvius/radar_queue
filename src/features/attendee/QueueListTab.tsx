@@ -18,9 +18,10 @@ import {
 } from '@/engine/trip-planner';
 import { useRadar } from '@/lib/radar-client';
 import { severityColor, severityGlyph, waitTrend } from '@/components/WaitBadge';
-import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
+import { allocationDiscount, claimableAllocations, displayWait, formatAge } from './fan-format';
 import { TripPlanner } from './TripPlanner';
 import { resolveUserZoneId } from './user-location';
+import { countRo } from '@/lib/ro-plural';
 
 const TRIP_PREFS_KEY = 'qr_trip_planner_prefs_v1';
 
@@ -71,12 +72,6 @@ export interface QueueListTabProps {
   /** Absent when the server offers no signed demo poster. */
   onOpenDemoQrCheckin?: () => void;
   onFlushOutbox?: () => void;
-}
-
-function formatAge(sec: number): string {
-  if (sec < 90) return `${sec} s`;
-  if (sec < 3600) return `${Math.round(sec / 60)} min`;
-  return `${Math.floor(sec / 3600)} h`;
 }
 
 const CATEGORIES: Array<{ id: 'all' | VenueKind; label: string }> = [
@@ -351,7 +346,7 @@ export function QueueListTab({
                 {best.v.name}
               </div>
               <div className="num" style={{ marginTop: 4, fontSize: 15, color: 'var(--body)' }}>
-                {best.walkM} m · {Math.max(1, Math.round(best.walkM / 75))} min pe jos
+                {best.walkM > 0 ? `${best.walkM} m · ${Math.max(1, Math.round(best.walkM / 75))} min pe jos` : 'ești aici'}
               </div>
             </div>
             <BigWait st={best.st} />
@@ -429,7 +424,7 @@ export function QueueListTab({
 
       {/* Board: every other open point, shortest first */}
       {rest.length > 0 && (
-        <Section title="Mai departe" trailing={<span className="num">{rest.length} {rest.length === 1 ? 'punct' : 'puncte'}</span>}>
+        <Section title="Mai departe" trailing={<span className="num">{countRo(rest.length, 'punct', 'puncte')}</span>}>
           {rest.map(({ v, st, walkM, alloc }) => {
             // Trip tags only while the planner is open; the plain list stays name, distance, wait.
             const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id]) : null;
