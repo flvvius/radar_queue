@@ -11,7 +11,7 @@ import { CrowdLayer2D } from './CrowdLayer2D';
 import { MapQueuePicker } from './MapQueuePicker';
 import { useQueueVisibility } from './queue-visibility';
 import { ClusterCard, PlaceCard } from './PlaceCard';
-import type { MapPlace } from './place-queues';
+import { buildMapPlaces, type MapPlace } from './place-queues';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -165,6 +165,7 @@ export function NibiruMap2D({
   const [selectedCluster, setSelectedCluster] = useState<MapPlace[] | null>(null);
   const queueVis = useQueueVisibility();
   const site = useSiteModel();
+  const places = useMemo(() => (site ? buildMapPlaces(site, festival) : []), [site, festival]);
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -582,6 +583,8 @@ export function NibiruMap2D({
         {/* Every place, Google Maps style: landmarks far out, then stalls, then names and rough waits up close */}
         <MapPlaces2D
           site={site}
+          places={places}
+          isQueueShown={queueVis.isShown}
           festival={festival}
           live={live}
           k={cam.k}
@@ -966,7 +969,7 @@ export function NibiruMap2D({
       )}
 
       {/* Which queues show their wait on the map: the fan picks, the count is always visible */}
-      <MapQueuePicker visibility={queueVis} live={live} isOnline={isOnline} style={{ top: 'calc(var(--head-h) + 56px)' }} />
+      <MapQueuePicker visibility={queueVis} places={places} live={live} isOnline={isOnline} style={{ top: 'calc(var(--head-h) + 56px)' }} />
 
       {/* Crowd density toggle: simulated data, says so */}
       {crowd && (

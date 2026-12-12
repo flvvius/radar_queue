@@ -19,7 +19,7 @@ import {
 import type { VenueKind, VenueLiveState } from '@/engine/types';
 import { siteToSvg, type Flat, type SiteModel } from '@/lib/site-model';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
-import { buildMapPlaces, estimatePlaceWait, hasQueue, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
+import { estimatePlaceWait, hasQueue, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
 
 /**
  * Every place on the fan map, like a maps app: far out only landmarks, gates, WC and first aid;
@@ -143,6 +143,10 @@ const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y
 
 export interface MapPlaces2DProps {
   site: SiteModel | null;
+  /** Every place on the site (buildMapPlaces). */
+  places: MapPlace[];
+  /** False for a vendor the fan hid in the "Cozi" picker: it stays as a plain icon, without a wait. */
+  isQueueShown: (id: string) => boolean;
   festival: boolean;
   live: Record<string, VenueLiveState>;
   /** screen px per SVG unit */
@@ -204,6 +208,8 @@ const waitText = (e: PlaceEstimate | null | undefined) => (!e ? '–' : e.waitMi
 
 function MapPlaces2DImpl({
   site,
+  places,
+  isQueueShown,
   festival,
   live,
   k,
@@ -214,7 +220,6 @@ function MapPlaces2DImpl({
   onSelectPlace,
   onSelectCluster,
 }: MapPlaces2DProps) {
-  const places = useMemo(() => (site ? buildMapPlaces(site, festival) : []), [site, festival]);
   const areaNames = useMemo(() => buildAreaNames(site, festival), [site, festival]);
   const estimates = useMemo(() => {
     const m = new Map<string, PlaceEstimate | null>();
@@ -256,7 +261,8 @@ function MapPlaces2DImpl({
         pills.push(slot);
       });
     }
-    const queues = tier >= 1 ? visible.filter((p) => hasQueue(p.kind)).sort(selFirst) : [];
+    const pilled = (p: MapPlace) => tier >= 1 && hasQueue(p.kind) && isQueueShown(p.id);
+    const queues = visible.filter(pilled).sort(selFirst);
     for (const p of queues) {
       const slotAt = (x: number, y: number) => ({ x0: x - (SLOT_W / 2) * u, x1: x + (SLOT_W / 2) * u, y0: y - (SLOT_H / 2) * u, y1: y + (SLOT_H / 2) * u });
       // Right under a pin: join the pill hung below that pin.
@@ -292,7 +298,7 @@ function MapPlaces2DImpl({
     // 2. Plain icons: first aid, info, police always; gates and WC too when zoomed out.
     const icons: MapPlace[] = [];
     for (const p of [...visible].sort(selFirst)) {
-      if (tier >= 1 && hasQueue(p.kind)) continue;
+      if (pilled(p)) continue;
       if (p.tier > tier && p.id !== selectedPlaceId) continue;
       const half = (ICON_PX / 2) * u;
       const icon = { x0: p.svgX - half, x1: p.svgX + half, y0: p.svgY - half, y1: p.svgY + half };
@@ -325,7 +331,7 @@ function MapPlaces2DImpl({
       names.push(p);
     }
     return { pills: pills.filter((q) => q.members.length).map(({ box: _box, ...q }) => q), icons, names };
-  }, [places, areaNames, tier, kq, avoid, pinFilter, selectedPlaceId]);
+  }, [places, areaNames, tier, kq, avoid, pinFilter, selectedPlaceId, isQueueShown]);
 
   if (k <= 0) return null;
   const u = 1 / k;

@@ -118,3 +118,52 @@
   height: 40px;
   font-size: 14px;
 }
+.mqp-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 14px 0;
+  padding: 0 10px;
+  height: 40px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  color: var(--body);
+}
+.mqp-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 500 16px/1 var(--sans);
+  outline: none;
+}
+.mqp-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.mqp-count {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.mqp-head,
+.mqp-note,
+.mqp-foot {
+  flex: none;
+}
+.mqp-list {
+  flex: 1 1 auto;
+  min-height: 0;
+}

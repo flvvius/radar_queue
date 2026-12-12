@@ -3,7 +3,7 @@ import type { VenueKind } from '@/engine/types';
 import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
 
 /**
- * Which venues show their estimated wait on the fan map. The fan picks them one by one;
+ * Which venues and vendors show their wait on the fan map. The fan picks them one by one;
  * the choice stays on this phone only (localStorage), never goes to the server.
  * We store the hidden ids, so a venue added later shows by default.
  */
@@ -13,6 +13,9 @@ export const QUEUE_VISIBILITY_KEY = 'qr_map_hidden_queues_v1';
 /** Venues that have a queue (stages have none). */
 export const QUEUE_VENUES = NIBIRU_VENUES.filter((v) => v.kind !== 'stage');
 const QUEUE_IDS = new Set(QUEUE_VENUES.map((v) => v.id));
+/** Vendors on the site map (place-queues.ts): building ids and festival points. */
+const PLACE_ID = /^(nib-\d+|fest-[a-z]+-\d+)$/;
+const isKnown = (id: string) => QUEUE_IDS.has(id) || PLACE_ID.test(id);
 
 export const KIND_LABEL_RO: Record<Exclude<VenueKind, 'stage'>, string> = {
   bar: 'Baruri',
@@ -27,14 +30,14 @@ export function parseHiddenQueues(raw: string | null): Set<string> {
   try {
     const list = JSON.parse(raw);
     if (!Array.isArray(list)) return new Set();
-    return new Set(list.filter((id): id is string => typeof id === 'string' && QUEUE_IDS.has(id)));
+    return new Set(list.filter((id): id is string => typeof id === 'string' && isKnown(id)));
   } catch {
     return new Set();
   }
 }
 
 export function serializeHiddenQueues(hidden: Set<string>): string | null {
-  const ids = [...hidden].filter((id) => QUEUE_IDS.has(id)).sort();
+  const ids = [...hidden].filter(isKnown).sort();
   return ids.length ? JSON.stringify(ids) : null;
 }
 

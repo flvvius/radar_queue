@@ -13,5 +13,7 @@ describe('map queue visibility', () => {
     expect(parseHiddenQueues('not json').size).toBe(0);
     expect(parseHiddenQueues('{"a":1}').size).toBe(0);
     expect(serializeHiddenQueues(new Set())).toBeNull();
+    // Vendors on the site map can be hidden too.
+    expect([...parseHiddenQueues(serializeHiddenQueues(new Set(['nib-219', 'fest-bar-3'])))]).toEqual(['fest-bar-3', 'nib-219']);
   });
 });
