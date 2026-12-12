@@ -58,7 +58,7 @@ const CONDUCTOR: { key: string; label: string; action: ConductorAction; extra?: 
   { key: '1', label: 'Calm 22:45', action: 'reset_calm' },
   { key: '2', label: 'Val 23:00', action: 'trigger_surge' },
   { key: '3', label: 'Aprobă 220', action: 'approve_220' },
-  { key: '4', label: 'Simulează 40 Claim-uri', action: 'simulate_claims', extra: { count: 40 } },
+  { key: '4', label: 'Simulează 40 de revendicări', action: 'simulate_claims', extra: { count: 40 } },
   { key: '5', label: 'Caniculă 34°C', action: 'toggle_heatwave' },
   { key: '6', label: 'POS căzut la Ursus Remix', action: 'simulate_broken_sunset' },
   { key: '7', label: 'Squad rally', action: 'simulate_squad_rally' },

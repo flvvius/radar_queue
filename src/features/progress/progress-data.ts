@@ -573,21 +573,16 @@ export const FEATURES: Feature[] = [
     area: 'Trust',
     title: 'Demo controls look different',
     what: 'Operators and staff can tell at a glance which controls only drive the demo simulation or a debug tool.',
-    status: 'partial',
+    status: 'done',
     have: [
       'One yellow-and-black police-tape frame with a Demo/Debug label (src/components/DemoTape.tsx)',
       'Marked on /ops: scenario switch, Demo conductor (menu link and Shift+D panel), simulator pause/speed and skip-to-mark, camera demo clips; and the local demo login',
       'Live views (fan app, KPIs, alerts, plan approval) carry no tape',
+      'Fan Grup tab: the "Adaugă 3 prieteni demo" row is framed as Demo',
       'Marked on /staff: test-voucher buttons, the simulated Mod avion switch (header reads "Mod avion · demo") and the demo/test clip buttons of the camera counter; the real scanner, camera button and connection errors stay plain',
       'A "Voucher valid" test tap only uses a server staff-demo voucher, never a fan\'s live pass',
     ],
-    missing: ['Squad "add demo friends" row'],
-  },
-  {
-    date: '2026-12-13',
-      'Fan Grup tab: the "Adaugă 3 prieteni demo" row is framed as Demo',
-    ],
-    missing: ['Staff demo controls (#48)'],
+    missing: [],
     updated: '2026-12-13',
     where: ['src/components/DemoTape.tsx', 'src/components/demo-tape.css'],
   },
@@ -699,6 +694,22 @@ export const FEATURES: Feature[] = [
     missing: ['No real till sends customersServedTotal or completedOrdersTotal yet, so live bars show orders estimated from the rate or demo data'],
     updated: '2026-12-13',
     where: ['src/features/staff/StaffStatsPage.tsx', 'server/staff-stats.ts'],
+  },
+  {
+    id: 'staff-workspace',
+    area: 'Staff',
+    title: 'Staff pages by task and place',
+    what: 'Staff open a page for scanning, one for queue counts and service status, and one for venue activity, offered by what their place does: a bar or food stand starts on scanning, a water point or toilet on the queue.',
+    status: 'done',
+    have: [
+      'Direct links /staff/scanare, /staff/coada and /staff/activitate keep the place in the URL, so refresh and Back land on the same page',
+      'Places come from the session: single-place logins see no picker, multi-place logins pick from a list, a login with no place gets a clear message',
+      'Water points, toilets and the food court can log in and count queues; bar-only words replaced',
+      'Scans, the offline verifier and pending sync survive page changes; leaving a tool releases its camera and the scanner and counter never run together',
+    ],
+    missing: [],
+    updated: '2026-12-13',
+    where: ['src/features/staff/StaffPad.tsx', 'src/features/staff/StaffNav.tsx', 'src/features/staff/staff-tasks.ts'],
   },
 
   /* --------------------------------------------------------------- Sponsors */
@@ -834,11 +845,17 @@ export const LOG: LogEntry[] = [
   },
   {
     date: '2026-12-13',
+    features: ['staff-workspace'],
+    text: 'Staff get separate Scanare, Coadă and Activitate pages for their place, and water points, toilets and the food court can now use /staff to count queues and set their status.',
+  },
+  {
+    date: '2026-12-13',
     features: ['demo-markers'],
     text: 'On /staff the test-voucher buttons, the simulated Mod avion switch and the demo camera clips sit inside the Demo police tape, and a test scan can no longer spend a fan\'s live voucher.',
   },
   {
     date: '2026-12-13',
+    features: ['demo-markers'],
     text: 'In the fan Grup tab, the "Adaugă 3 prieteni demo" row now sits in the Demo police-tape frame, so it is not mistaken for a real invite.',
   },
   {

@@ -208,7 +208,7 @@ function SponsorTable({ p, ops }: { p: SponsorReportProjection; ops?: boolean })
             <th>Sponsor</th>
             <th className="num">Buget</th>
             <th className="num" title="Bani reali rezervați + decontați. Simularea nu cheltuie bugetul.">Angajat real</th>
-            <th className="num" style={{ whiteSpace: 'normal' }}>Claim-uri reale</th>
+            <th className="num" style={{ whiteSpace: 'normal' }}>Revendicări reale</th>
             <th className="num" style={{ whiteSpace: 'normal' }}>Scanări reale</th>
             <th className="num">Simulate</th>
           </tr>

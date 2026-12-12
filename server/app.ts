@@ -754,7 +754,8 @@ export async function buildApp(
     const b = body(req);
     const venueId = str(b.venueId);
     if (!g || (!isOps(g) && !canStaffVenue(g, venueId))) return deny(reply, g);
-    return withState(store.friction({ deviceId: g.fanId, venueId, code: str(b.code) as FrictionCode }), g);
+    const clientTsMs = typeof b.clientTsMs === 'number' && Number.isFinite(b.clientTsMs) ? b.clientTsMs : undefined;
+    return withState(store.friction({ deviceId: g.fanId, venueId, code: str(b.code) as FrictionCode, clientTsMs }), g);
   });
 
   // ---------------- staff ----------------
