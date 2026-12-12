@@ -17,6 +17,7 @@ import { RealtimeTickets } from './realtime-tickets.js';
 import { randomBytes } from 'node:crypto';
 import { getFanSession } from './sessions.js';
 import { registerSocialRoutes } from './social.js';
+import { registerFanChatRoutes } from './fan-chat.js';
 import { registerIncrementalityRoutes } from './incrementality.js';
 import {
   canStaffVenue,
@@ -666,6 +667,7 @@ export async function buildApp(
   // ---------------- feature modules ----------------
   // social: voluntary zone sharing + member inbox (no equivalent elsewhere); fan identity from the cookie
   registerSocialRoutes(app, { db: store.db.db, now: () => Date.now(), getSession: getFanSession });
+  registerFanChatRoutes(app, { snapshot: () => store.snapshot() });
   // incrementality: deterministic squad A/B split + independent arrivals + honest "insufficient evidence" guard
   registerIncrementalityRoutes(app, {
     db: store.db.db,

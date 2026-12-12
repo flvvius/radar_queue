@@ -126,6 +126,21 @@ export const FEATURES: Feature[] = [
     where: ['src/lib/outbox-db.ts', 'src/engine/offline-forecast.ts', 'src/components/OfflineReadinessBanner.tsx'],
   },
   {
+    id: 'fan-chat',
+    area: 'Fan app',
+    title: 'Ask for directions',
+    what: 'Fans ask in a chat where the shortest open line is or how to get somewhere, and tap the answer to see the route.',
+    status: 'partial',
+    have: [
+      'Chat button on the map answers from live waits, open/closed state and walking metres on the real paths',
+      'Answers name venues as buttons that open the walking route on the map',
+      'Claude Haiku words the answer; a rules answer from the same data covers no key or a slow gateway',
+    ],
+    missing: ['No chat button inside the festival partner app view', 'Romanian only', 'Needs a connection; no offline answer'],
+    updated: '2026-12-12',
+    where: ['src/features/attendee/FanChat.tsx', 'server/fan-chat.ts'],
+  },
+  {
     id: 'festival-app-bridge',
     area: 'Fan app',
     title: 'Runs inside the festival app',
@@ -461,6 +476,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['fan-chat'],
+    text: 'Fans can open a chat on the map, ask where the shortest open bar, food, water or toilet is or how to get somewhere, and tap the answer to see the route.',
+  },
   {
     date: '2026-12-12',
     features: ['live-waits'],
