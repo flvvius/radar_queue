@@ -19,6 +19,7 @@ import {
   addMinutesToClock,
   displayMinutes,
   minutesBetweenClocks,
+  planDirectToStage,
   type StageSetSlot,
   type TripPlannerPrefs,
   type VenueTripPlan,
@@ -33,6 +34,7 @@ import {
   writePersonalSchedule,
   type PersonalScheduleState,
 } from '@/engine/personal-schedule';
+import { buildTripVerdict } from './trip-verdict';
 import './trip.css';
 
 export interface TripPlannerProps {
@@ -44,7 +46,7 @@ export interface TripPlannerProps {
   simClockLabel: string | null;
   categoryPlans: VenueTripPlan[];
   bestFeasible: VenueTripPlan | null;
-  /** Fastest feasible venue across all categories when the active filter has none. */
+  /** Fastest feasible venue across all categories. Not offered as the action: another category does not meet the need. */
   fallbackAnyFeasible: VenueTripPlan | null;
   onSelectVenueOnMap: (venueId: string) => void;
   /** What the fan wants (same filter as the list). Without a handler the wizard skips that question. */
@@ -131,7 +133,6 @@ export function TripPlanner({
   simClockLabel,
   categoryPlans,
   bestFeasible,
-  fallbackAnyFeasible,
   onSelectVenueOnMap,
   category = 'all',
   onCategoryChange,
@@ -357,84 +358,33 @@ export function TripPlanner({
     setReminderEndMs(Date.now() + prefs.songDurationMin * 60_000);
   };
 
-  // Pick the most useful existing venue for the primary CTA.
-  const ctaTarget: VenueTripPlan | null = useMemo(() => {
-    if (!activePlan) return fallbackAnyFeasible;
-    if (activePlan.recommendation !== 'skip') return activePlan;
-    if (bestFeasible) return bestFeasible;
-    if (fallbackAnyFeasible) return fallbackAnyFeasible;
-    return activePlan;
-  }, [activePlan, bestFeasible, fallbackAnyFeasible]);
+  // Where the fan stands decides the wording: "Rămâi"/"înapoi" only at the stage itself.
+  const direct = useMemo(
+    () =>
+      planDirectToStage({
+        fromZoneId: resolvedFromZoneId,
+        nextStageId: prefs.nextStageId,
+        nextSetInMin,
+        safetyBufferMin: prefs.safetyBufferMin,
+      }),
+    [resolvedFromZoneId, prefs.nextStageId, nextSetInMin, prefs.safetyBufferMin],
+  );
 
-  const ctaLabel = useMemo(() => {
-    if (!ctaTarget) return null;
-    if (activePlan && ctaTarget.venue.id === activePlan.venue.id) {
-      if (activePlan.recommendation === 'leave_now') {
-        return `Mergi acum la ${activePlan.venue.shortName}`;
-      }
-      if (activePlan.recommendation === 'stay') {
-        return `Vezi ${activePlan.venue.shortName}`;
-      }
-      return `Deschide ${activePlan.venue.shortName}`;
-    }
-    return `Mai rapid: ${ctaTarget.venue.shortName} (${displayMinutes(ctaTarget.recommendedOption.backMin)} min)`;
-  }, [activePlan, ctaTarget]);
-
-  const verdictCopy = useMemo(() => {
-    if (!activePlan) {
-      return {
-        title: 'Niciun punct în categoria aleasă',
-        sub: 'Alege „Toate” pentru a verifica unde încapi înainte de set.',
-      };
-    }
-    const vName = activePlan.venue.shortName;
-    const stageName = nextStage?.shortName ?? 'scenă';
-
-    if (!activePlan.available) {
-      return {
-        title:
-          activePlan.unavailableReason === 'outage'
-            ? `${vName} · casa nu merge acum`
-            : `${vName} · Pauză temporară`,
-        sub: bestFeasible
-          ? `Încearcă ${bestFeasible.venue.shortName} — te întorci la ${stageName} în ${displayMinutes(bestFeasible.recommendedOption.backMin)} min.`
-          : 'Alege alt punct deschis din listă.',
-      };
-    }
-
-    if (activePlan.recommendation === 'stay') {
-      const saved = Math.max(1, Math.round(activePlan.queueSavedMin));
-      const backDisp = displayMinutes(activePlan.delayed.backMin);
-      const slackDisp = Math.max(0, Math.round(activePlan.delayed.slackMin));
-      return {
-        title: 'Poți sta încă o piesă',
-        sub: `Coada la ${vName} scade cu ~${saved} min. Revii la ${stageName} în ${backDisp} min (${slackDisp === 0 ? 'la limită' : `+${slackDisp} min rezervă`}).`,
-      };
-    }
-
-    if (activePlan.recommendation === 'leave_now') {
-      const backDisp = displayMinutes(activePlan.now.backMin);
-      const whyNotStay = !activePlan.delayed.feasible
-        ? `dacă mai stai ${prefs.songDurationMin} min, ratezi setul`
-        : activePlan.queueSavedMin < -0.25
-          ? `coada crește (+${Math.max(1, Math.round(-activePlan.queueSavedMin))} min după val)`
-          : 'coada nu scade dacă aștepți';
-      return {
-        title: `Pleacă acum spre ${vName}`,
-        sub: `Te întorci la ${stageName} în ${backDisp} min — ${whyNotStay}.`,
-      };
-    }
-
-    // skip
-    const needed = Math.ceil(activePlan.now.requiredMin);
-    const shortBy = Math.max(1, Math.ceil(-activePlan.now.slackMin));
-    return {
-      title: `Rămâi la ${stageName}`,
-      sub: bestFeasible
-        ? `La ${vName} lipsesc ${shortBy} min (necesar ${needed} min). Încapi în schimb la ${bestFeasible.venue.shortName}.`
-        : `La ${vName} ai nevoie de ${needed} min (cu marja de ${prefs.safetyBufferMin} min) — lipsesc ${shortBy} min.`,
-    };
-  }, [activePlan, bestFeasible, nextStage, prefs.safetyBufferMin, prefs.songDurationMin]);
+  const verdictCopy = useMemo(
+    () =>
+      buildTripVerdict({
+        activePlan,
+        bestFeasible,
+        direct,
+        stageId: nextStage?.id ?? prefs.nextStageId,
+        stageName: nextStage?.shortName ?? 'scenă',
+        safetyBufferMin: prefs.safetyBufferMin,
+        songDurationMin: prefs.songDurationMin,
+      }),
+    [activePlan, bestFeasible, direct, nextStage, prefs.nextStageId, prefs.safetyBufferMin, prefs.songDurationMin],
+  );
+  const cta = verdictCopy.cta;
+  const backWord = direct.atStage ? 'înapoi' : 'la scenă';
 
   const nowReturnClock = activePlan ? addMinutesToClock(simClockLabel, activePlan.now.backMin) : null;
   const delayedReturnClock = activePlan ? addMinutesToClock(simClockLabel, activePlan.delayed.backMin) : null;
@@ -718,27 +668,27 @@ export function TripPlanner({
                 <div data-on={activePlan.recommendation === 'leave_now' ? 'true' : 'false'}>
                   <dt>Pleci acum</dt>
                   <dd>
-                    {activePlan.now.feasible ? `înapoi ~${nowReturnClock ?? `${displayMinutes(activePlan.now.backMin)} min`}` : 'ratezi începutul'}
+                    {activePlan.now.feasible ? `${backWord} ~${nowReturnClock ?? `${displayMinutes(activePlan.now.backMin)} min`}` : 'ratezi începutul'}
                   </dd>
                 </div>
                 <div data-on={activePlan.recommendation === 'stay' ? 'true' : 'false'}>
                   <dt>După o piesă</dt>
                   <dd>
-                    {activePlan.delayed.feasible ? `înapoi ~${delayedReturnClock ?? `${displayMinutes(activePlan.delayed.backMin)} min`}` : 'ratezi începutul'}
+                    {activePlan.delayed.feasible ? `${backWord} ~${delayedReturnClock ?? `${displayMinutes(activePlan.delayed.backMin)} min`}` : 'ratezi începutul'}
                   </dd>
                 </div>
               </dl>
             )}
 
-            {ctaTarget && ctaLabel && (
+            {cta && (
               <div className="tp-actions">
                 <button
                   type="button"
-                  className={`qr-btn ${ctaTarget.recommendation === 'skip' ? 'qr-btn-quiet' : 'qr-btn-primary'} tp-cta`}
-                  onClick={() => onSelectVenueOnMap(ctaTarget.venue.id)}
+                  className={`qr-btn ${cta.primary ? 'qr-btn-primary' : 'qr-btn-quiet'} tp-cta`}
+                  onClick={() => onSelectVenueOnMap(cta.venueId)}
                 >
                   <Navigation size={15} strokeWidth={2.3} style={{ flexShrink: 0 }} />
-                  <span>{ctaLabel}</span>
+                  <span>{cta.label}</span>
                 </button>
                 {activePlan.recommendation === 'stay' && (
                   <button

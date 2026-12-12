@@ -110,11 +110,12 @@ export const FEATURES: Feature[] = [
     have: [
       'Return time and spare minutes before the next set, with a safety buffer',
       'Suggests a bar that still fits when the chosen one doesn’t',
+      'When nothing fits, says “Mergi direct la” the stage from wherever the fan is, warns if even that is late, and keeps “Rămâi” for fans already there',
       'Local reminder that re-checks live waits and holds no capacity',
     ],
     missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/TripPlanner.tsx'],
+    where: ['src/features/attendee/TripPlanner.tsx', 'src/features/attendee/trip-verdict.ts'],
   },
   {
     id: 'my-schedule',
@@ -599,6 +600,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['dont-miss-show'],
+    text: 'A fan away from the stage whose drink no longer fits is told to walk straight to the set (with a warning if even that is late) instead of being told to stay where they are not.',
+  },
   {
     date: '2026-12-12',
     features: ['walk-navigation'],

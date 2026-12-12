@@ -480,6 +480,43 @@ export function planVenueTrip({
   };
 }
 
+export interface DirectStagePlan {
+  /** True when the fan already stands at the stage of the next set. */
+  atStage: boolean;
+  /** Unrounded walk from the current zone straight to the stage (0 when already there). */
+  walkMin: number;
+  /** walkMin + safetyBufferMin. */
+  requiredMin: number;
+  /** nextSetInMin - requiredMin (unrounded). */
+  slackMin: number;
+  /** Direct walk plus safety buffer fits before the set. */
+  feasible: boolean;
+  /** Minutes after the set start the fan arrives even walking directly (0 when on time). */
+  lateByMin: number;
+}
+
+/** What happens if the fan skips the detour and walks straight to the next set's stage. */
+export function planDirectToStage(params: {
+  fromZoneId: string;
+  nextStageId: string;
+  nextSetInMin: number;
+  safetyBufferMin?: number;
+}): DirectStagePlan {
+  const atStage = params.fromZoneId === params.nextStageId;
+  const walkMin = atStage ? 0 : walkSecBetween(params.fromZoneId, params.nextStageId) / 60;
+  const buffer = Math.max(0, finiteOr(params.safetyBufferMin, DEFAULT_SAFETY_BUFFER_MIN));
+  const deadline = finiteOr(params.nextSetInMin, 0);
+  const requiredMin = walkMin + buffer;
+  return {
+    atStage,
+    walkMin,
+    requiredMin,
+    slackMin: deadline - requiredMin,
+    feasible: requiredMin <= deadline + EPS,
+    lateByMin: Math.max(0, walkMin - deadline),
+  };
+}
+
 export interface PlanVenuesResult {
   plans: VenueTripPlan[];
   byVenueId: Record<string, VenueTripPlan>;
