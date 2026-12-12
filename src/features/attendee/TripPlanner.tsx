@@ -563,7 +563,7 @@ export function TripPlanner({
           {step === 'set' && (
             <div className="tp-wz-list">
               {upcomingSlots.length === 0 && (
-                <p className="muted" style={{ margin: '0 0 4px', fontSize: 15, lineHeight: 1.4 }}>
+                <p style={{ margin: '0 0 4px', fontSize: 15, lineHeight: 1.4, color: 'var(--muted)' }}>
                   Niciun set din program nu începe în următoarele 90 de minute. Spune-ne tu cât mai e.
                 </p>
               )}
