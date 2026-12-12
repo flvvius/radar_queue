@@ -3,7 +3,6 @@ import { ArrowRight, BadgeEuro, Footprints, Settings2, Timer, TriangleAlert, typ
 import type { OperatingMode, RadarWorldState, VenueLiveState } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { longestQueue } from '@/engine/ops-kpis';
-import { QrSvg } from '@/components/QrSvg';
 import { useRadar, type RadarContextValue } from '@/lib/radar-client';
 import { NibiruCrowdTwin3D, severityGlyph, severityVar, type TwinFallbackReason, type TwinView } from './NibiruCrowdTwin3D';
 import { ForecastWhatIfPanel, type ForecastPreviewEvent } from './ForecastWhatIfPanel';
@@ -515,8 +514,6 @@ export default function OpsDashboard() {
   const headerRef = useRef<HTMLElement | null>(null);
   const kpiRef = useRef<HTMLElement | null>(null);
 
-  const qrUrl = typeof window !== 'undefined' ? `${window.location.origin}/` : '/';
-
   const fireConductor = useCallback(
     (key: string) => {
       const c = CONDUCTOR.find((x) => x.key === key);
@@ -774,15 +771,6 @@ export default function OpsDashboard() {
               )}
             </div>
           </div>
-
-          <a className="ops-qr surface-sheet" href={qrUrl} target="_blank" rel="noreferrer" aria-label="Aplicația pentru fani">
-            <QrSvg value={qrUrl} size={96} label="QR către aplicația pentru fani" />
-            <span>
-              <b>Scanează</b>
-              <br />
-              aplicația fanilor
-            </span>
-          </a>
         </header>
 
         {/* ------------------------------------------------------- KPI tiles */}
@@ -992,7 +980,7 @@ const OPS_CSS = `
   gap:var(--ops-gutter);padding:var(--ops-gutter)}
 .ops-chrome>*{pointer-events:auto}
 
-/* ---- header: title card, floating toolbar, QR */
+/* ---- header: title card, floating toolbar */
 .ops-header{grid-column:1/-1;display:flex;align-items:stretch;gap:var(--ops-gutter);min-width:0}
 .ops-title{flex:1;min-width:0;border-radius:var(--r-xl);padding:.8em 1.35em .9em;display:flex;flex-direction:column;justify-content:center;gap:.3em}
 .ops-kicker{display:flex;align-items:center;gap:.6em;min-width:0;font-size:.86em}
@@ -1022,10 +1010,6 @@ const OPS_CSS = `
   box-shadow:0 1px 3px rgba(0,0,0,.16),inset 0 0 0 .5px var(--rule)}
 .ops-root .seg>button:active:not(:disabled){transform:scale(.96)}
 .ops-root .seg>button:disabled{cursor:progress}
-.ops-qr{flex:none;display:flex;align-items:center;gap:.8em;padding:.55em 1.15em .55em .55em;border-radius:var(--r-xl);
-  color:var(--muted);text-decoration:none;font-size:.86em;line-height:1.25}
-.ops-qr b{color:var(--ink);font-weight:700}
-.ops-qr svg{width:clamp(52px,4.2vw,84px)!important;height:auto!important;border-radius:var(--r-sm)!important}
 
 /* ---- KPI tiles (Fitness-style summary) */
 .ops-analytics-link{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--body);text-decoration:none}
@@ -1228,7 +1212,6 @@ const OPS_CSS = `
   .ops-header{flex-wrap:wrap}
   .ops-title{flex-basis:100%}
   .ops-toolbar{flex-wrap:wrap;border-radius:var(--r-xl)}
-  .ops-qr{display:none}
   .ops-kpis{grid-column:1;grid-row:auto;grid-template-columns:repeat(2,minmax(0,1fr))}
   .ops-right{grid-column:1;grid-row:auto;height:min(78dvh,760px)}
   .ops-ribbon{grid-column:1;grid-row:auto;margin-bottom:0}

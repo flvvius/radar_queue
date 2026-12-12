@@ -292,6 +292,17 @@ export const FEATURES: Feature[] = [
     where: ['src/features/ops/NibiruCrowdTwin3D.tsx', 'src/features/ops/twin/site-pois.ts', 'src/features/ops/twin/walkers.ts'],
   },
   {
+    id: 'ops-compact-layout',
+    area: 'Ops',
+    title: 'Compact ops dashboard',
+    what: 'Operators see more of the map: a slim header, compact numbers and panels they can fold away.',
+    status: 'partial',
+    have: ['The /ops header no longer carries the fan-app QR card; title and controls use the freed width'],
+    missing: ['Smaller status area and KPI row (#33)', 'Collapse controls for the side panel, timeline and map menus (#34)'],
+    updated: '2026-12-13',
+    where: ['src/features/ops/OpsDashboard.tsx'],
+  },
+  {
     id: 'ops-crowd-heatmap',
     area: 'Ops',
     title: 'Crowd density heatmap',
@@ -712,6 +723,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['ops-compact-layout'],
+    text: 'The /ops header drops the fan-app QR card, so the title and controls get the space back.',
+  },
   {
     date: '2026-12-13',
     features: ['scheduled-offers'],
