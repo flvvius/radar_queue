@@ -48,6 +48,7 @@
 
   --accent: #00ff00;
   --accent-ink: #000000;
+  --accent-text: #00ff00;
 
   --clear: #00ff00;
   --clear-bg: rgba(0, 255, 0, 0.12);
@@ -93,6 +94,8 @@
 
   --accent: #00e600;
   --accent-ink: #000000;
+  /* Neon fails contrast as text on white: darker green for text and icons. */
+  --accent-text: #007a12;
 
   --clear: #007a12;
   --clear-bg: rgba(0, 200, 0, 0.14);
@@ -148,7 +151,7 @@
   font-family: var(--display);
   font-weight: 400;
   font-size: 40px;
-  line-height: 0.88;
+  line-height: 0.95;
   letter-spacing: 0;
   text-transform: uppercase;
   text-wrap: balance;
@@ -159,7 +162,15 @@
   font-family: var(--display);
   font-weight: 400;
   letter-spacing: 0;
-  line-height: 0.86;
+  line-height: 0.92;
+}
+
+/* Any heading set in the condensed face needs room for Romanian diacritics (Ă Ț Ș). */
+:root[data-brand="beach-please"] h1,
+:root[data-brand="beach-please"] h2,
+:root[data-brand="beach-please"] h3 {
+  line-height: 1;
+  text-wrap: balance;
 }
 
 :root[data-brand="beach-please"] .kicker {

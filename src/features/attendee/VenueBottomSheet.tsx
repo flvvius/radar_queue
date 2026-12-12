@@ -383,7 +383,7 @@ export function VenueBottomSheet({
                 style={{
                   fontWeight: 700,
                   fontSize: 13,
-                  color: 'var(--accent)',
+                  color: 'var(--accent-text)',
                   background: 'color-mix(in srgb, var(--accent) 15%, transparent)',
                   height: 24,
                   padding: '0 9px',

@@ -34,6 +34,8 @@
   --fill-2: rgba(120, 120, 128, 0.16);
   --accent: #0A84FF;
   --accent-ink: #FFFFFF;
+  /* Accent used as text/icon colour on surfaces (may be darker than the fill). */
+  --accent-text: #0A84FF;
 
   --clear: #30D158;
   --clear-bg: rgba(48, 209, 88, 0.16);
@@ -88,6 +90,7 @@
   --fill-2: rgba(120, 120, 128, 0.10);
   --accent: #007AFF;
   --accent-ink: #FFFFFF;
+  --accent-text: #007AFF;
 
   /* Darker system variants so text on white passes WCAG 4.5:1. */
   --clear: #1E7F37;

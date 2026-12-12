@@ -100,7 +100,7 @@ export function CheckinLanding({
   const statusLine = (() => {
     switch (rec) {
       case 'sending':
-        return { Icon: Loader2, spin: true, text: 'Se înregistrează…', color: 'var(--accent)', tint: 'var(--fill)' };
+        return { Icon: Loader2, spin: true, text: 'Se înregistrează…', color: 'var(--accent-text)', tint: 'var(--fill)' };
       case 'recorded':
         return { Icon: Check, spin: false, text: 'Check-in înregistrat', color: 'var(--clear)', tint: 'var(--clear-bg)' };
       case 'queued':
@@ -128,7 +128,7 @@ export function CheckinLanding({
           tint: 'var(--build-bg)',
         };
       default:
-        return { Icon: MapPin, spin: false, text: '', color: 'var(--accent)', tint: 'var(--fill)' };
+        return { Icon: MapPin, spin: false, text: '', color: 'var(--accent-text)', tint: 'var(--fill)' };
     }
   })();
   const HeroIcon = statusLine.Icon;
@@ -151,7 +151,7 @@ export function CheckinLanding({
           type="button"
           onClick={() => onBackToMap()}
           className="qr-btn qr-btn-quiet"
-          style={{ height: 36, padding: '0 14px 0 8px', fontSize: 15, color: 'var(--accent)' }}
+          style={{ height: 36, padding: '0 14px 0 8px', fontSize: 15, color: 'var(--accent-text)' }}
         >
           <ChevronLeft size={20} strokeWidth={2.4} />
           Hartă

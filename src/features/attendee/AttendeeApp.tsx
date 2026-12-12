@@ -102,7 +102,7 @@ const LAYOUT_CSS = `
 .qa-tab { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1 var(--sans); letter-spacing: 0;
   cursor: pointer; border-radius: 999px; transition: color 200ms ease; -webkit-tap-highlight-color: transparent; }
-.qa-tab[aria-selected="true"] { color: var(--accent); }
+.qa-tab[aria-selected="true"] { color: var(--accent-text); }
 .qa-tab-inner { display: flex; flex-direction: column; align-items: center; gap: 3px; transition: transform 220ms var(--ease-spring); }
 .qa-tab:active .qa-tab-inner { transform: scale(0.9); }
 .qa-tab-count { position: absolute; top: 5px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
@@ -718,7 +718,7 @@ export default function AttendeeApp() {
           {/* Heatwave: free water first */}
           {heatFirst && !zonePath && (
             <button type="button" onClick={() => selectVenue(waterId)} className="qr-btn qr-btn-glass qa-heat">
-              <Droplets size={17} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+              <Droplets size={17} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
               <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 Caniculă · apă gratuită la {water.shortName}{' '}
                 <span className="num" style={{ color: 'var(--muted)', fontWeight: 500 }}>

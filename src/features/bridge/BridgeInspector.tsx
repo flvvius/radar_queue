@@ -117,7 +117,7 @@ const PAGE_CSS = `
 
 .bi-stat + .bi-stat { box-shadow: inset 0.5px 0 0 var(--rule); }
 .bi-h1 { font-size: 34px; letter-spacing: -0.035em; }
-.bi-h1 em { font-style: normal; color: var(--accent); }
+.bi-h1 em { font-style: normal; color: var(--accent-text); }
 .bi-native-title { font-size: 20px; line-height: 1.1; letter-spacing: -0.025em; }
 .bi-app-icon { background: var(--accent); color: var(--accent-ink); }
 
@@ -130,7 +130,7 @@ const PAGE_CSS = `
 :root[data-brand="beach-please"] .bi-kicker-code { text-transform: none; letter-spacing: 0.01em; }
 :root[data-brand="beach-please"] .bi-native-tab { font-weight: 800; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; }
 :root[data-brand="beach-please"] .bi-native-tab[data-on="true"] { color: var(--ink); }
-:root[data-brand="beach-please"] .bi-native-tab[data-on="true"] svg { color: var(--accent);
+:root[data-brand="beach-please"] .bi-native-tab[data-on="true"] svg { color: var(--accent-text);
   filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 55%, transparent)); }
 :root[data-brand="beach-please"][data-theme="paper"] .bi-native-tab[data-on="true"] svg { color: var(--clear); filter: none; }
 
@@ -151,7 +151,7 @@ const PAGE_CSS = `
   border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer; font: 600 10px/1 var(--sans);
   transition: color 160ms ease, background-color 220ms var(--ease-out), transform 180ms var(--ease-spring); }
 .bi-native-tab:active { transform: scale(0.94); }
-.bi-native-tab[data-on="true"] { color: var(--accent); background: var(--fill-2); }
+.bi-native-tab[data-on="true"] { color: var(--accent-text); background: var(--fill-2); }
 
 /* Dark code surfaces (console + sample). Fixed dark in both themes, like Xcode's console. */
 .bi-code { --code-bg: #161618; --code-ink: #F2F2F7; --code-body: #C7C7CC; --code-muted: #8E8E93; --code-rule: rgba(255, 255, 255, 0.07);

@@ -303,7 +303,7 @@ export function VoucherPassTab({
               display: 'grid',
               placeItems: 'center',
               background: 'color-mix(in srgb, var(--accent) 16%, transparent)',
-              color: 'var(--accent)',
+              color: 'var(--accent-text)',
             }}
           >
             <Ticket size={34} strokeWidth={2} />

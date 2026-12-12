@@ -129,7 +129,7 @@ export function QueueListTab({
           type="button"
           onClick={onOpenDemoQrCheckin}
           className="qr-btn qr-btn-quiet"
-          style={{ height: 36, padding: '0 14px 0 12px', fontSize: 14, flexShrink: 0, color: 'var(--accent)' }}
+          style={{ height: 36, padding: '0 14px 0 12px', fontSize: 14, flexShrink: 0, color: 'var(--accent-text)' }}
         >
           <QrCode size={16} strokeWidth={2.2} />
           Scanează QR
@@ -231,7 +231,7 @@ export function QueueListTab({
                 <>
                   <span className="num">{walkM} m</span>
                   {alloc && (
-                    <span className="num" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                    <span className="num" style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
                       · −{alloc.discountPct}% activ ({alloc.sponsorName})
                     </span>
                   )}
