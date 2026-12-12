@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, CreditCard, Navigation, Ticket, Check } from 'lucide-react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { ChevronRight, CreditCard, Map as MapIcon, Navigation, Ticket, Check, Timer } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
@@ -18,6 +18,15 @@ export interface VoucherPassTabProps {
   onBackToMap: () => void;
 }
 
+/* Pass geometry. The notch (tokens.css --notch-y) sits on the tear line between stub and QR. */
+const BAND_H = 64;
+const NOTCH_Y = 300;
+/* How much of each stacked pass peeks out above the selected one (Wallet stack). */
+const PEEK_VISIBLE = 50;
+
+/* Text on the always-white pass: darken system colours so they stay legible in both themes. */
+const onPaper = (token: string) => `color-mix(in srgb, var(${token}) 72%, var(--paper-ink))`;
+
 function formatCountdown(remainingSec: number): string {
   const clamped = Math.max(0, Math.floor(remainingSec));
   const mins = Math.floor(clamped / 60);
@@ -25,20 +34,132 @@ function formatCountdown(remainingSec: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+type PassTone = 'active' | 'redeemed' | 'expired';
+
 function getStateMeta(
   voucher: IssuedVoucher,
   remainingSec: number,
-): { label: string; color: string; border: string } {
-  if (voucher.state === 'redeemed_online') {
-    return { label: 'VALIDAT POS', color: '#2B6D2E', border: '#2B6D2E' };
+): { label: string; tone: PassTone } {
+  if (voucher.state === 'redeemed_online') return { label: 'Validat POS', tone: 'redeemed' };
+  if (voucher.state === 'redeemed_offline') return { label: 'Validat offline', tone: 'redeemed' };
+  if (voucher.state === 'expired' || remainingSec <= 0) return { label: 'Expirat', tone: 'expired' };
+  return { label: 'Activ', tone: 'active' };
+}
+
+/* Header band per state: accent while live (accent-ink text), deep green once used, grey when expired. */
+function bandStyle(tone: PassTone): CSSProperties {
+  if (tone === 'redeemed') {
+    return {
+      background:
+        'linear-gradient(135deg, color-mix(in srgb, var(--clear) 58%, var(--paper-ink)), color-mix(in srgb, var(--clear) 70%, var(--paper-ink)))',
+      color: 'var(--paper)',
+    };
   }
-  if (voucher.state === 'redeemed_offline') {
-    return { label: 'VALIDAT OFFLINE', color: '#2B6D2E', border: '#2B6D2E' };
+  if (tone === 'expired') {
+    return {
+      background:
+        'linear-gradient(135deg, color-mix(in srgb, var(--paper-muted) 80%, var(--paper-ink)), var(--paper-muted))',
+      color: 'var(--paper)',
+    };
   }
-  if (voucher.state === 'expired' || remainingSec <= 0) {
-    return { label: 'EXPIRAT', color: '#C4321C', border: '#C4321C' };
-  }
-  return { label: 'ACTIV', color: '#1A1613', border: '#1A1613' };
+  return {
+    background:
+      'linear-gradient(120deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 80%, var(--paper-ink)) 100%)',
+    color: 'var(--accent-ink)',
+  };
+}
+
+/* Queue state: colour + glyph + minutes, never colour alone. */
+function queueMark(min: number): { glyph: string; color: string } {
+  if (min <= 5) return { glyph: '●', color: 'var(--clear)' };
+  if (min <= 14) return { glyph: '▲', color: 'var(--build)' };
+  return { glyph: '◆', color: 'var(--jam)' };
+}
+
+function PassBand({
+  voucher,
+  remainingSec,
+}: {
+  voucher: IssuedVoucher;
+  remainingSec: number;
+}) {
+  const meta = getStateMeta(voucher, remainingSec);
+  const venueName = VENUE_BY_ID[voucher.venueId]?.shortName ?? voucher.venueName;
+  return (
+    <div
+      style={{
+        height: BAND_H,
+        padding: '0 20px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        ...bandStyle(meta.tone),
+      }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div
+          style={{
+            fontSize: 17,
+            fontWeight: 700,
+            letterSpacing: '-0.02em',
+            lineHeight: 1.15,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {voucher.sponsorName}
+        </div>
+        <div style={{ fontSize: 13, fontWeight: 500, opacity: 0.85, marginTop: 1 }}>
+          Voucher · {venueName}
+        </div>
+      </div>
+      <span
+        className="num"
+        style={{
+          flexShrink: 0,
+          height: 26,
+          padding: '0 10px',
+          display: 'inline-flex',
+          alignItems: 'center',
+          borderRadius: 'var(--r-pill)',
+          background: 'color-mix(in srgb, currentColor 16%, transparent)',
+          boxShadow: 'inset 0 0 0 0.5px color-mix(in srgb, currentColor 35%, transparent)',
+          fontSize: 12,
+          fontWeight: 600,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {voucher.partySize > 1 ? `Grup ×${voucher.partySize} · ${meta.label}` : meta.label}
+      </span>
+    </div>
+  );
+}
+
+function PassField({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div className="kicker" style={{ fontSize: 12, color: 'var(--paper-muted)' }}>
+        {label}
+      </div>
+      <div
+        className="num"
+        style={{
+          fontSize: 20,
+          fontWeight: 700,
+          letterSpacing: '-0.02em',
+          color: 'var(--paper-ink)',
+          marginTop: 3,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}
+      >
+        {value}
+      </div>
+    </div>
+  );
 }
 
 export function VoucherPassTab({
@@ -104,169 +225,162 @@ export function VoucherPassTab({
     return alloc?.venueId ?? 'sunset-bar';
   }, [activeCampaign]);
 
+  const bestName = VENUE_BY_ID[bestTargetId]?.shortName ?? 'Sunset Bar';
+  const bestWait = Math.round(live[bestTargetId]?.effectiveWaitMin ?? 3);
+  const bestMark = queueMark(bestWait);
+
+  const passLive = currentVoucher !== null && currentVoucher.state === 'active' && remainingSec > 0;
+  const urgent = passLive && remainingSec < 120;
+  const venueWait = Math.round(venueInfo?.st?.effectiveWaitMin ?? 3);
+  const stackedOthers = vouchers
+    .map((v, idx) => ({ v, idx }))
+    .filter(({ idx }) => idx !== selectedIdx);
+
   return (
     <div
+      className="no-scrollbar"
       style={{
         position: 'absolute',
         inset: 0,
         display: 'flex',
         flexDirection: 'column',
-        backgroundColor: 'var(--bg)',
+        background: 'transparent',
         overflowY: 'auto',
         WebkitOverflowScrolling: 'touch',
-        padding: '14px 20px 20px',
+        padding: 'calc(var(--head-h) + 12px) 16px calc(var(--dock-h) + 16px)',
       }}
     >
-      {/* Top editorial nav row */}
+      {/* Large title row */}
       <div
         style={{
           display: 'flex',
-          alignItems: 'center',
+          alignItems: 'flex-end',
           justifyContent: 'space-between',
-          height: 44,
-          marginBottom: 4,
+          gap: 12,
+          padding: '4px 4px 0',
         }}
       >
+        <div style={{ minWidth: 0 }}>
+          <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
+            Vouchere
+          </h1>
+          <div className="num" style={{ fontSize: 15, color: 'var(--muted)', marginTop: 4 }}>
+            {vouchers.length > 0
+              ? `${selectedIdx + 1} din ${vouchers.length} · arată-l la casă`
+              : 'Niciun bilet activ'}
+          </div>
+        </div>
         <button
           type="button"
           onClick={onBackToMap}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            height: 44,
-            background: 'transparent',
-            border: 0,
-            padding: '0 8px 0 0',
-            color: 'var(--body)',
-            fontSize: 15,
-            fontWeight: 500,
-            cursor: 'pointer',
-          }}
+          className="qr-btn qr-btn-quiet"
+          style={{ height: 36, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
         >
-          <ChevronLeft size={18} />
-          Vouchere
+          <MapIcon size={15} />
+          Hartă
         </button>
-
-        {vouchers.length > 0 && (
-          <span className="kicker font-mono-tabular">
-            {selectedIdx + 1} din {vouchers.length}
-          </span>
-        )}
       </div>
 
-      {/* Quick switcher strip when multiple vouchers are active */}
-      {vouchers.length > 1 && (
-        <div
-          style={{
-            display: 'flex',
-            gap: 6,
-            marginBottom: 10,
-            overflowX: 'auto',
-            scrollbarWidth: 'none',
-          }}
-        >
-          {vouchers.map((v, idx) => {
-            const active = idx === selectedIdx;
-            return (
-              <button
-                key={v.voucherId}
-                type="button"
-                onClick={() => setSelectedIdx(idx)}
-                className="qr-btn font-mono-tabular"
-                style={{
-                  flex: 'none',
-                  height: 44,
-                  padding: '0 12px',
-                  borderRadius: 10,
-                  fontSize: 12,
-                  fontWeight: active ? 600 : 500,
-                  backgroundColor: active ? 'var(--ink)' : 'transparent',
-                  color: active ? 'var(--bg)' : 'var(--body)',
-                  boxShadow: active ? 'none' : 'inset 0 0 0 1px var(--rule-strong)',
-                }}
-              >
-                {VENUE_BY_ID[v.venueId]?.shortName ?? v.venueName} · {v.shortCode}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {!currentVoucher ? (
-        /* Empty editorial state */
+        /* Empty state: glyph, title, body, one clear primary action */
         <div
+          className="card animate-fade-up"
           style={{
-            flex: 1,
+            marginTop: 20,
+            padding: '28px 20px 20px',
             display: 'flex',
             flexDirection: 'column',
-            justifyContent: 'center',
-            padding: '24px 0',
+            alignItems: 'center',
+            textAlign: 'center',
           }}
         >
-          <div className="kicker">Niciun bilet activ</div>
-          <h1
-            className="font-serif-display"
+          <div
+            aria-hidden="true"
             style={{
-              margin: '8px 0 10px',
-              fontSize: 44,
-              color: 'var(--ink)',
+              width: 76,
+              height: 76,
+              borderRadius: '50%',
+              display: 'grid',
+              placeItems: 'center',
+              background: 'color-mix(in srgb, var(--accent) 16%, transparent)',
+              color: 'var(--accent)',
             }}
           >
+            <Ticket size={34} strokeWidth={2} />
+          </div>
+          <h2 className="text-title" style={{ margin: '18px 0 8px', color: 'var(--ink)' }}>
             Sari peste coadă, primești −15%.
-          </h1>
+          </h2>
           <p
             style={{
-              margin: '0 0 20px',
-              fontSize: 14.5,
-              lineHeight: 1.5,
+              margin: 0,
+              fontSize: 15,
+              lineHeight: 1.45,
               color: 'var(--body)',
+              maxWidth: 330,
             }}
           >
             Când un bar de lângă scenă se aglomerează, sponsorii finanțează vouchere cu fereastră de 15 minute la barurile libere din apropiere. Biletul funcționează și fără semnal.
           </p>
 
           <div
+            className="group"
             style={{
-              borderTop: '1px solid var(--rule)',
-              borderBottom: '1px solid var(--rule)',
-              padding: '12px 0',
-              marginBottom: 18,
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              fontSize: 13,
-              color: 'var(--muted)',
+              alignSelf: 'stretch',
+              marginTop: 20,
+              background: 'var(--fill-2)',
+              boxShadow: 'none',
             }}
           >
-            <span>Recomandat acum</span>
-            <span className="font-mono-tabular" style={{ color: 'var(--clear)', fontWeight: 600 }}>
-              {VENUE_BY_ID[bestTargetId]?.shortName ?? 'Sunset Bar'} ·{' '}
-              {Math.round(live[bestTargetId]?.effectiveWaitMin ?? 3)} min
-            </span>
+            <div
+              style={{
+                minHeight: 48,
+                padding: '0 16px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+                fontSize: 15,
+              }}
+            >
+              <span style={{ color: 'var(--body)' }}>Recomandat acum</span>
+              <span className="num" style={{ fontWeight: 600, color: 'var(--ink)' }}>
+                {bestName}{' '}
+                <span style={{ color: bestMark.color }}>
+                  {bestMark.glyph} {bestWait} min
+                </span>
+              </span>
+            </div>
           </div>
 
           {hostContext.ageBand === 'under16' ? (
-            <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+            <p
+              style={{
+                margin: '16px 0 0',
+                fontSize: 13,
+                color: 'var(--muted)',
+                lineHeight: 1.45,
+              }}
+            >
               Profil sub 16 ani: voucherele pentru baruri alcoolice sunt dezactivate. Consultă harta pentru punctele de Apă Gratuită.
-            </div>
+            </p>
           ) : (
-            <div style={{ display: 'grid', gap: 10 }}>
+            <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 16 }}>
               <button
                 type="button"
-                className="qr-btn qr-btn-primary"
+                className="qr-btn qr-btn-accent"
                 disabled={claiming}
                 onClick={() => onClaimQuickVoucher(bestTargetId)}
-                style={{ height: 48, fontSize: 15.5 }}
+                style={{ height: 52, fontSize: 17, padding: '0 20px' }}
               >
-                <Ticket size={17} />
-                {claiming ? 'Se generează biletul…' : `Revendică voucher · ${VENUE_BY_ID[bestTargetId]?.shortName ?? 'Sunset Bar'}`}
+                <Ticket size={18} />
+                {claiming ? 'Se generează biletul…' : `Revendică voucher · ${bestName}`}
               </button>
               <button
                 type="button"
                 className="qr-btn qr-btn-quiet"
                 onClick={onBackToMap}
-                style={{ height: 44, fontSize: 14.5, fontWeight: 500 }}
+                style={{ height: 48, fontSize: 15 }}
               >
                 Vezi harta live
               </button>
@@ -274,150 +388,136 @@ export function VoucherPassTab({
           )}
         </div>
       ) : (
-        /* Sole physical bone-paper ticket in the app */
         <>
-          <article
-            className="paper-ticket animate-sheet-in"
-            aria-label={`Voucher ${currentVoucher.shortCode}`}
-          >
-            {/* Top stub — strictly 238px matching --notch-y in tokens.css */}
-            <div
+          {/* Wallet stack: the other passes peek out above the selected one */}
+          <div style={{ marginTop: 20 }}>
+            {stackedOthers.map(({ v, idx }, i) => (
+              <button
+                key={v.voucherId}
+                type="button"
+                onClick={() => setSelectedIdx(idx)}
+                aria-label={`Arată voucherul ${v.shortCode} · ${VENUE_BY_ID[v.venueId]?.shortName ?? v.venueName}`}
+                style={{
+                  position: 'relative',
+                  zIndex: i,
+                  display: 'block',
+                  width: '100%',
+                  height: BAND_H,
+                  marginBottom: PEEK_VISIBLE - BAND_H,
+                  padding: 0,
+                  border: 0,
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  overflow: 'hidden',
+                  borderRadius: 'var(--r-xl) var(--r-xl) 0 0',
+                  boxShadow: '0 -6px 18px -10px rgba(0, 0, 0, 0.35)',
+                  transform: `scale(${1 - (stackedOthers.length - i) * 0.02})`,
+                  transformOrigin: 'bottom center',
+                  transition: 'transform 220ms var(--ease-spring)',
+                }}
+              >
+                <PassBand voucher={v} remainingSec={Math.max(0, v.expiresAtSec - nowSec)} />
+              </button>
+            ))}
+
+            <article
+              key={currentVoucher.voucherId}
+              className="paper-ticket animate-sheet-in"
+              aria-label={`Voucher ${currentVoucher.shortCode}`}
               style={{
-                padding: '16px 20px 0',
-                height: 238,
-                boxSizing: 'border-box',
-                display: 'flex',
-                flexDirection: 'column',
+                position: 'relative',
+                zIndex: stackedOthers.length + 1,
+                overflow: 'hidden',
+                ['--notch-y' as string]: `${NOTCH_Y}px`,
               }}
             >
+              <PassBand voucher={currentVoucher} remainingSec={remainingSec} />
+
+              {/* Front of the pass: offer + fields. Height ends exactly on the tear line. */}
               <div
                 style={{
+                  height: NOTCH_Y - BAND_H,
+                  padding: '18px 20px 22px',
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
+                  flexDirection: 'column',
                 }}
               >
-                <span
-                  className="kicker"
-                  style={{ color: 'var(--paper-muted)' }}
-                >
-                  Voucher · {VENUE_BY_ID[currentVoucher.venueId]?.shortName ?? currentVoucher.venueName}
-                </span>
-                {(() => {
-                  const stMeta = getStateMeta(currentVoucher, remainingSec);
-                  return (
-                    <span
-                      className="font-mono-tabular"
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 600,
-                        letterSpacing: '0.1em',
-                        padding: '2px 6px',
-                        borderRadius: 4,
-                        color: stMeta.color,
-                        border: `1px solid ${stMeta.border}`,
-                      }}
-                    >
-                      {currentVoucher.partySize > 1
-                        ? `GRUP ×${currentVoucher.partySize} · ${stMeta.label}`
-                        : stMeta.label}
-                    </span>
-                  );
-                })()}
-              </div>
-
-              <div
-                className="font-serif-display"
-                style={{
-                  fontSize: 72,
-                  lineHeight: 0.88,
-                  letterSpacing: '-0.025em',
-                  margin: '8px 0 6px',
-                  color: 'var(--paper-ink)',
-                }}
-              >
-                −{currentVoucher.discountPct}%
-              </div>
-
-              <div
-                style={{
-                  fontSize: 14,
-                  lineHeight: 1.4,
-                  color: 'var(--paper-body)',
-                }}
-              >
-                <strong style={{ color: 'var(--paper-ink)', fontWeight: 600 }}>
-                  La orice băutură
-                </strong>
-                , plafonat la {capRon} RON. Arată ecranul la casă sau spune codul.
-              </div>
-
-              <div
-                style={{
-                  marginTop: 'auto',
-                  paddingTop: 10,
-                  paddingBottom: 14,
-                  borderTop: '1px solid var(--paper-rule)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontSize: 12,
-                  color: 'var(--paper-body)',
-                }}
-              >
-                <span>Oferit de</span>
-                <span
+                <div
+                  className="text-display num"
                   style={{
-                    fontFamily: 'var(--serif)',
-                    fontStyle: 'italic',
-                    fontSize: 21,
-                    lineHeight: 1,
+                    fontSize: 76,
                     color: 'var(--paper-ink)',
                   }}
                 >
-                  {currentVoucher.sponsorName}
-                </span>
+                  −{currentVoucher.discountPct}%
+                </div>
+                <div
+                  style={{
+                    marginTop: 8,
+                    fontSize: 15,
+                    lineHeight: 1.35,
+                    color: 'var(--paper-body)',
+                  }}
+                >
+                  <strong style={{ color: 'var(--paper-ink)', fontWeight: 600 }}>
+                    La orice băutură
+                  </strong>
+                  . Arată ecranul la casă sau spune codul.
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 'auto',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  <PassField label="Plafon" value={`${capRon} RON`} />
+                  <PassField label="Coadă acum" value={`${venueWait} min`} />
+                  <PassField label="Pe jos" value={`${venueInfo?.walkMin ?? 1} min`} />
+                </div>
               </div>
-            </div>
 
-            {/* Perforated tear line */}
-            <div className="paper-ticket-perf" />
+              {/* Perforated tear line (notch cut by the mask in tokens.css) */}
+              <div className="paper-ticket-perf" />
 
-            {/* Bottom verification stub: real Q1: Ed25519 QR + Crockford Base32 code + live countdown */}
-            <div
-              style={{
-                padding: '18px 20px 18px',
-                display: 'grid',
-                gridTemplateColumns: '112px 1fr',
-                gap: 16,
-                alignItems: 'center',
-              }}
-            >
+              {/* Back of the pass: signed QR + Crockford code + live countdown */}
               <div
                 style={{
-                  width: 112,
-                  height: 112,
-                  opacity:
-                    currentVoucher.state !== 'active' || remainingSec <= 0 ? 0.35 : 1,
+                  padding: '26px 20px 20px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
                 }}
               >
-                <QrSvg
-                  value={currentVoucher.qrPayload}
-                  size={112}
-                  fg="#1A1613"
-                  bg="var(--paper)"
-                  label={`Cod QR voucher ${currentVoucher.shortCode}`}
-                />
-              </div>
-
-              <div style={{ minWidth: 0 }}>
                 <div
-                  className="font-mono-tabular"
                   style={{
-                    fontSize: 22,
+                    padding: 14,
+                    borderRadius: 'var(--r-lg)',
+                    background: 'var(--paper)',
+                    color: 'var(--paper-ink)',
+                    boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
+                    opacity: passLive ? 1 : 0.35,
+                    transition: 'opacity 300ms ease',
+                  }}
+                >
+                  <QrSvg
+                    value={currentVoucher.qrPayload}
+                    size={172}
+                    fg="currentColor"
+                    bg="transparent"
+                    label={`Cod QR voucher ${currentVoucher.shortCode}`}
+                  />
+                </div>
+
+                <div
+                  className="font-code"
+                  style={{
+                    marginTop: 14,
+                    fontSize: 24,
                     fontWeight: 600,
-                    letterSpacing: '0.06em',
+                    letterSpacing: '0.12em',
                     color: 'var(--paper-ink)',
                     lineHeight: 1.1,
                   }}
@@ -426,25 +526,66 @@ export function VoucherPassTab({
                 </div>
                 <div
                   style={{
-                    fontSize: 11.5,
-                    lineHeight: 1.38,
-                    color: 'var(--paper-body)',
-                    marginTop: 5,
+                    marginTop: 6,
+                    fontSize: 13,
+                    lineHeight: 1.4,
+                    color: 'var(--paper-muted)',
+                    textAlign: 'center',
+                    maxWidth: 280,
                   }}
                 >
                   Merge și fără internet. Casierul scanează QR-ul sau tastează codul în POS.
                 </div>
 
-                <div style={{ marginTop: 11 }}>
+                {/* Live-Activity style countdown: a capsule that drains as time runs out */}
+                <div
+                  role="timer"
+                  style={{
+                    position: 'relative',
+                    alignSelf: 'stretch',
+                    marginTop: 18,
+                    height: 52,
+                    borderRadius: 'var(--r-pill)',
+                    background: 'var(--paper-raised)',
+                    overflow: 'hidden',
+                    isolation: 'isolate',
+                  }}
+                >
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      zIndex: -1,
+                      transformOrigin: 'left center',
+                      transform: `scaleX(${(currentVoucher.state === 'active' ? progressPct : 0) / 100})`,
+                      background: urgent
+                        ? 'color-mix(in srgb, var(--jam) 22%, transparent)'
+                        : 'color-mix(in srgb, var(--accent) 16%, transparent)',
+                      transition: 'transform 1000ms linear, background-color 300ms ease',
+                    }}
+                  />
                   <div
                     style={{
+                      height: '100%',
+                      padding: '0 18px',
                       display: 'flex',
+                      alignItems: 'center',
                       justifyContent: 'space-between',
-                      fontSize: 11.5,
-                      color: 'var(--paper-body)',
+                      gap: 10,
                     }}
                   >
-                    <span>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: 15,
+                        fontWeight: 600,
+                        color: urgent ? onPaper('--jam') : 'var(--paper-body)',
+                      }}
+                    >
+                      <Timer size={17} />
                       {currentVoucher.state === 'active'
                         ? remainingSec > 0
                           ? 'Expiră în'
@@ -452,150 +593,161 @@ export function VoucherPassTab({
                         : 'Utilizat'}
                     </span>
                     <span
-                      className="font-mono-tabular"
-                      style={{ color: 'var(--paper-ink)', fontWeight: 600 }}
+                      className="num"
+                      style={{
+                        fontSize: 22,
+                        fontWeight: 700,
+                        letterSpacing: '-0.02em',
+                        color: urgent ? onPaper('--jam') : 'var(--paper-ink)',
+                      }}
                     >
                       {currentVoucher.state === 'active'
                         ? formatCountdown(remainingSec)
                         : '00:00'}
                     </span>
                   </div>
-                  <div
-                    style={{
-                      height: 3,
-                      backgroundColor: 'var(--paper-rule)',
-                      borderRadius: 2,
-                      marginTop: 5,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <div
-                      style={{
-                        height: '100%',
-                        width: '100%',
-                        transformOrigin: 'left center',
-                        transform: `scaleX(${(currentVoucher.state === 'active' ? progressPct : 0) / 100})`,
-                        backgroundColor: remainingSec < 120 ? 'var(--jam)' : 'var(--paper-ink)',
-                        transition: 'transform 1000ms linear',
-                      }}
-                    />
-                  </div>
                 </div>
               </div>
-            </div>
-            {(currentVoucher.state !== 'active' || remainingSec <= 0) && (
-              <div
-                aria-hidden="true"
-                style={{
-                  position: 'absolute',
-                  right: 18,
-                  top: 96,
-                  transform: 'rotate(-8deg)',
-                  padding: '4px 10px',
-                  border: `2px solid ${isExpired ? '#C4321C' : '#2B6D2E'}`,
-                  borderRadius: 6,
-                  color: isExpired ? '#C4321C' : '#2B6D2E',
-                  fontFamily: 'var(--serif)',
-                  fontSize: 26,
-                  lineHeight: 1,
-                  opacity: 0.85,
-                  pointerEvents: 'none',
-                }}
-              >
-                {isExpired ? 'Expirat' : 'Folosit'}
-              </div>
-            )}
-          </article>
 
-          {/* Venue walking info row */}
+              {!passLive && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    right: 20,
+                    top: BAND_H + 26,
+                    transform: 'rotate(-8deg)',
+                    padding: '6px 14px',
+                    borderRadius: 'var(--r-sm)',
+                    boxShadow: `inset 0 0 0 2.5px ${isExpired ? onPaper('--jam') : onPaper('--clear')}`,
+                    color: isExpired ? onPaper('--jam') : onPaper('--clear'),
+                    fontFamily: 'var(--display)',
+                    fontWeight: 800,
+                    fontSize: 24,
+                    letterSpacing: '-0.02em',
+                    lineHeight: 1,
+                    opacity: 0.9,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {isExpired ? 'Expirat' : 'Folosit'}
+                </div>
+              )}
+            </article>
+          </div>
+
+          {/* Primary action: walk there */}
           {venueInfo && (
             <button
               type="button"
               onClick={() => onOpenRouteOnMap(currentVoucher.venueId)}
-              style={{
-                marginTop: 16,
-                width: '100%',
-                textAlign: 'left',
-                background: 'transparent',
-                border: 0,
-                borderTop: '1px solid var(--rule)',
-                padding: '13px 0',
-                display: 'grid',
-                gridTemplateColumns: '1fr auto',
-                alignItems: 'center',
-                gap: 12,
-                cursor: 'pointer',
-                color: 'inherit',
-              }}
+              className="qr-btn qr-btn-accent num"
+              style={{ marginTop: 20, width: '100%', height: 52, fontSize: 17, padding: '0 20px' }}
             >
-              <div>
-                <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--ink)' }}>
-                  {venueInfo.node?.shortName ?? currentVoucher.venueName} · coadă{' '}
-                  {Math.round(venueInfo.st?.effectiveWaitMin ?? 3)} min
-                </div>
-                <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                  {venueInfo.walkM} m · {venueInfo.walkMin} min pe jos · deschide traseul pe hartă
-                </div>
-              </div>
-              <Navigation size={17} style={{ color: 'var(--muted)' }} />
+              <Navigation size={18} />
+              Traseu spre {venueInfo.node?.shortName ?? currentVoucher.venueName} · {venueInfo.walkM} m
             </button>
           )}
 
-          {/* BT Pay instant top-up strip (hairline editorial row, calls postToHost qr:wallet-open) */}
-          <div
-            style={{
-              borderTop: '1px solid var(--rule)',
-              borderBottom: '1px solid var(--rule)',
-              padding: '13px 0',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-            }}
-          >
-            <div style={{ minWidth: 0 }}>
-              <div
+          {/* Inset-grouped details */}
+          <div className="group" style={{ marginTop: 16 }}>
+            {venueInfo && (
+              <button
+                type="button"
+                onClick={() => onOpenRouteOnMap(currentVoucher.venueId)}
                 style={{
+                  width: '100%',
+                  minHeight: 60,
+                  padding: '10px 16px',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 6,
-                  fontSize: 14,
-                  fontWeight: 500,
-                  color: 'var(--ink)',
+                  gap: 12,
+                  background: 'transparent',
+                  border: 0,
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  color: 'inherit',
                 }}
               >
-                <CreditCard size={15} style={{ color: 'var(--build)', flexShrink: 0 }} />
-                <span>BT Pay · alimentează brățara</span>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                {hostContext.walletBalanceRon !== undefined
-                  ? `Sold brățară: ${hostContext.walletBalanceRon} RON · alimentare fără coadă`
-                  : 'Alimentează brățara înainte să ajungi la bar'}
-              </div>
-            </div>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 'var(--r-xs)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    background: 'var(--clear-bg)',
+                    color: queueMark(venueWait).color,
+                    flexShrink: 0,
+                    fontSize: 14,
+                  }}
+                >
+                  {queueMark(venueWait).glyph}
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span className="num" style={{ display: 'block', fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
+                    {venueInfo.node?.shortName ?? currentVoucher.venueName} · coadă {venueWait} min
+                  </span>
+                  <span className="num" style={{ display: 'block', fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+                    {venueInfo.walkM} m · {venueInfo.walkMin} min pe jos · deschide pe hartă
+                  </span>
+                </span>
+                <ChevronRight size={18} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={handleWalletTap}
-              className="qr-btn qr-btn-quiet"
+            {/* BT Pay instant top-up (calls postToHost qr:wallet-open) */}
+            <div
               style={{
-                height: 44,
-                padding: '0 14px',
-                borderRadius: 12,
-                fontSize: 12.5,
-                fontWeight: 600,
-                flexShrink: 0,
+                minHeight: 60,
+                padding: '10px 12px 10px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
               }}
             >
-              {walletOpenedAt && Date.now() - walletOpenedAt < 4000 ? (
-                <>
-                  <Check size={13} />
-                  Deschis
-                </>
-              ) : (
-                'Top-up'
-              )}
-            </button>
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 'var(--r-xs)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  background: 'var(--build-bg)',
+                  color: 'var(--build)',
+                  flexShrink: 0,
+                }}
+              >
+                <CreditCard size={17} />
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
+                  BT Pay · alimentează brățara
+                </div>
+                <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+                  {hostContext.walletBalanceRon !== undefined
+                    ? `Sold brățară: ${hostContext.walletBalanceRon} RON · fără coadă`
+                    : 'Alimentează brățara înainte să ajungi la bar'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleWalletTap}
+                className="qr-btn qr-btn-quiet"
+                style={{ height: 34, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
+              >
+                {walletOpenedAt && Date.now() - walletOpenedAt < 4000 ? (
+                  <>
+                    <Check size={14} />
+                    Deschis
+                  </>
+                ) : (
+                  'Top-up'
+                )}
+              </button>
+            </div>
           </div>
         </>
       )}
