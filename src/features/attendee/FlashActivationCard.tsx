@@ -6,6 +6,7 @@ import { allowanceCopyRo, redeemAllowance } from '@/engine/redemption-window';
 import { QrSvg } from '@/components/QrSvg';
 import './flash-activation-card.css';
 import { countRo } from '@/lib/ro-plural';
+import { timeoutSignal } from '@/lib/timeout-signal';
 
 /*
  * Fan card for a live flash activation near the fan's zone: countdown, slots left, walk time and
@@ -112,6 +113,7 @@ export function FlashActivationCard({
     try {
       const res = await fetch('/api/flash/claim', {
         method: 'POST',
+        signal: timeoutSignal(12_000),
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ activationId: id }),
       });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, RefreshCw, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { fmtInt } from './ops-format';
@@ -57,7 +57,9 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const loadSeq = useRef(0);
   const loadConflicts = useCallback(async () => {
+    const my = ++loadSeq.current; // an older load landing after a resolve must not bring the row back
     setLoading(true);
     try {
       const res = await fetch('/api/ops/scan-conflicts', {
@@ -79,14 +81,16 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
       if (!list) {
         throw new Error('Răspuns invalid pentru conflictele de scanare.');
       }
+      if (my !== loadSeq.current) return;
       setConflicts(list);
       setError(null);
     } catch (err) {
+      if (my !== loadSeq.current) return;
       setError(
         err instanceof Error ? err.message : 'Nu am putut încărca conflictele de scanare.',
       );
     } finally {
-      setLoading(false);
+      if (my === loadSeq.current) setLoading(false);
     }
   }, []);
 

@@ -6,6 +6,7 @@ import {
   removeOutboxAction,
   type OutboxAction,
 } from '@/lib/outbox-db';
+import { timeoutSignal } from './timeout-signal';
 
 // Outbox delivery for one item, classifying the server's answer. A staff redemption is
 // only "synced" when the server says ok; an HTTP 200 with ok:false is a business
@@ -40,6 +41,8 @@ export async function deliverOutboxItem(item: OutboxAction): Promise<DeliveryOut
     res = await fetch(endpointFor(item.kind), {
       method: 'POST',
       credentials: 'same-origin',
+      // a hung POST would hold the shared flush forever (staff sync stuck until reload)
+      signal: timeoutSignal(12_000),
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...item.payload, clientTsMs: item.clientTsMs }),
     });

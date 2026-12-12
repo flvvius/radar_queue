@@ -5,6 +5,7 @@ import { DEFAULT_FROM, rulesAnswer, venueTable, type ChatLocale } from '@/engine
 import type { VenueLiveState } from '@/engine/types';
 import { getFanPrefs, setFanLocale, useFanPrefs } from '@/lib/fan-prefs';
 import './fan-chat.css';
+import { timeoutSignal } from '@/lib/timeout-signal';
 
 interface Msg {
   role: 'user' | 'assistant';
@@ -142,6 +143,7 @@ export function FanChat({
     try {
       const res = await fetch('/api/fan/chat', {
         method: 'POST',
+        signal: timeoutSignal(12_000),
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           messages: next.filter((m) => !m.greeting).map(({ role, content }) => ({ role, content })),

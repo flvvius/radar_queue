@@ -11,6 +11,8 @@
  *
  * Rejects (and the caller falls back to SSE) when no ticket can be issued.
  */
+import { timeoutSignal } from './timeout-signal';
+
 export const RADAR_WS_PROTOCOL = 'radar.v1';
 export const RADAR_TICKET_PREFIX = 'radar.ticket.';
 const TICKET_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -29,6 +31,7 @@ export async function openRadarSocket(wsUrl: string): Promise<WebSocket> {
     cache: 'no-store',
     headers: { 'content-type': 'application/json' },
     body: '{}',
+    signal: timeoutSignal(5_000), // a hung ticket must fall back to SSE, not leave the app offline
   });
   const data = (r.ok ? await r.json().catch(() => null) : null) as { ok?: boolean; ticket?: unknown } | null;
   const ticket = data?.ok === true && typeof data.ticket === 'string' ? data.ticket : '';

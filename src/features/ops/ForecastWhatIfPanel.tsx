@@ -288,7 +288,14 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
     if (key === lastSent.current) return;
     // Still on live settings (only the live temperature moved): nothing to preview.
     if (!touched) {
+      // back on live settings: drop the old preview and any request still in flight
       lastSent.current = key;
+      seq.current++;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setPreview(null);
+      setErr(null);
+      setBusy(false);
       return;
     }
     const id = window.setTimeout(() => {
