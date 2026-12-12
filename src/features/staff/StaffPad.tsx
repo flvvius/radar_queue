@@ -46,6 +46,7 @@ import {
 import { setOutboxHold } from '@/lib/scanner-sync';
 import { cachedSessionView } from '@/features/session/session-client';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
+import { ArrivalsPanel } from './ArrivalsPanel';
 import { countRo, nounRo } from '@/lib/ro-plural';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1251,19 +1252,13 @@ export default function StaffPad() {
     if (pausedOk && bandOk) setOptimistic(null);
   }, [optimistic, bar, venue, serverPaused]);
 
-  // ── Pre-warm counter ──────────────────────────────────────────────────────
-  const prewarm = useMemo(() => {
-    const active = (state?.vouchers ?? []).filter(
-      (v) => v.venueId === bar && isClaimedLive(v, now),
-    );
-    const fansFromClaims = active.length;
-    const squadsFromClaims = new Set(active.filter((v) => v.squadId).map((v) => v.squadId)).size;
-    const rallies = Object.values(state?.squads ?? {}).filter((s) => s.activeRally?.targetVenueId === bar).length;
-    const total = Math.max(venue?.incomingPrewarmCount ?? 0, fansFromClaims);
-    const soon = Math.min(total, venue?.incomingPrewarmUnder3m ?? 0);
-    const squads = Math.max(venue?.incomingSquadsCount ?? 0, squadsFromClaims, rallies);
-    return { total, soon, squads, loaded: !!state };
-  }, [state, bar, venue, now]);
+  // ── Pre-warm counter (#43): server estimate only, so the totals match the list ──
+  const prewarm = useMemo(
+    () => (state && venue
+      ? { total: venue.incomingPrewarmCount ?? 0, soon: venue.incomingPrewarmUnder3m ?? 0, groups: venue.incomingSquadsCount ?? 0 }
+      : null),
+    [state, venue],
+  );
 
   // ── Sync ──────────────────────────────────────────────────────────────────
   const [syncing, setSyncing] = useState(false);
@@ -1523,19 +1518,12 @@ export default function StaffPad() {
             <span className="sp-h2-main">Vin spre tine</span>
             <span className="sp-h2-sub">Estimare, neconfirmată</span>
           </h2>
-          <div className="card">
-            {!prewarm.loaded ? (
-              <p className="sp-quiet">Încă nu am date de la server.</p>
-            ) : prewarm.total === 0 ? (
-              <p className="sp-quiet">Niciun voucher activ pentru acest bar.</p>
-            ) : (
-              <div className="sp-stats">
-                <Stat value={prewarm.total} label={nounRo(prewarm.total, 'sosire estimată', 'sosiri estimate')} big />
-                <Stat value={prewarm.soon} label="sub 3 min" note="estimat" icon={<Timer size={14} aria-hidden />} />
-                <Stat value={prewarm.squads} label={nounRo(prewarm.squads, 'grup', 'grupuri')} icon={<Users size={14} aria-hidden />} />
-              </div>
-            )}
-          </div>
+          <ArrivalsPanel
+            venueId={bar}
+            offline={offline}
+            aggregate={prewarm}
+            lastUpdatedMs={state ? Date.now() - radar.offlineAgeSec * 1000 : null}
+          />
         </section>
 
         {/* ── 3. Scanner ────────────────────────────────────────────────── */}

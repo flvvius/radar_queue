@@ -629,14 +629,17 @@ export const FEATURES: Feature[] = [
     area: 'Staff',
     title: 'Incoming fans for my bar',
     what: 'Staff see how many fans with an active pass may arrive, how many within 3 minutes and in how many groups, labelled as estimates.',
-    status: 'partial',
+    status: 'done',
     have: [
       'Show estimated arrivals, the under-3-minute share and group count as facts, without telling staff how to work',
       'Collapse to one quiet line when no data has loaded or no pass is active for the bar',
+      'Summary reads "sosiri estimate" with "Sosirile nu sunt confirmate"; overdue and unknown-time passes never count as "sub 3 min"',
+      'Online staff of that bar expand an anonymous list sorted by arrival: clock time or group window, minutes left, how old the voucher is, group label and a demo tag',
+      'Offline the list hides and the last total shows with its update time; other bars and fans get no list',
     ],
-    missing: ['Per-fan arrival list with times for connected bar staff'],
+    missing: [],
     updated: '2026-12-13',
-    where: ['src/features/staff/StaffPad.tsx'],
+    where: ['src/features/staff/ArrivalsPanel.tsx', 'src/engine/arrival-estimates.ts', 'server/session.ts', 'tests/arrival-estimates.test.ts'],
   },
   {
     id: 'staff-wait-report',
@@ -780,6 +783,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['staff-arrivals'],
+    text: 'Bar staff see "sosiri estimate" labelled as unconfirmed and, while online, can open an anonymous list of each expected fan with time, minutes left and overdue or unknown timing kept apart.',
+  },
   {
     date: '2026-12-13',
     features: ['dont-miss-show'],
