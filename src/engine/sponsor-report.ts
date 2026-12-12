@@ -208,7 +208,7 @@ export function sponsorReportCsv(p: SponsorReportProjection): string {
       [id, 'funder_kind', 'Tip finanțator', r.funderKind, 'text', ''],
       [id, r.headline.key, r.headline.label, r.headline.valueEur, 'eur', 'calculat din scanări'],
       [id, 'budget_eur', 'Buget', r.budgetEur, 'eur', 'registru server'],
-      [id, 'committed_eur_all_sources', 'Angajat (rezervat + decontat, toate sursele)', r.committedEurAllSources, 'eur', 'registru server'],
+      [id, 'committed_eur_all_sources', 'Angajat real (rezervat + decontat, doar fani reali; simularea nu cheltuie)', r.committedEurAllSources, 'eur', 'registru server'],
       [id, 'remaining_eur', 'Rămas', r.remainingEur, 'eur', 'registru server'],
       [id, 'claims_observed', 'Claim-uri reale (vouchere listate)', r.claimsObserved, 'count', 'observat'],
       [id, 'redemptions_observed', 'Răscumpărări reale (vouchere listate)', r.redeemedObserved, 'count', 'observat'],

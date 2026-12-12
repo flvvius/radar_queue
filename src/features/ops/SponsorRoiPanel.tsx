@@ -207,9 +207,9 @@ function SponsorTable({ p, ops }: { p: SponsorReportProjection; ops?: boolean })
           <tr>
             <th>Sponsor</th>
             <th className="num">Buget</th>
-            <th className="num">Angajat</th>
-            <th className="num">Claim-uri reale</th>
-            <th className="num">Scanări reale</th>
+            <th className="num" title="Bani reali rezervați + decontați. Simularea nu cheltuie bugetul.">Angajat real</th>
+            <th className="num" style={{ whiteSpace: 'normal' }}>Claim-uri reale</th>
+            <th className="num" style={{ whiteSpace: 'normal' }}>Scanări reale</th>
             <th className="num">Simulate</th>
           </tr>
         </thead>
@@ -224,9 +224,10 @@ function SponsorTable({ p, ops }: { p: SponsorReportProjection; ops?: boolean })
           {p.sponsors.map((r) => (
             <tr key={r.sponsorName}>
               <td>
-                <span style={{ fontWeight: 600 }}>{r.sponsorName}</span>
-                <span className={ops ? 'ops-subtle' : 'muted'}>
-                  {' '}· {r.funderKind === 'organizer' ? 'organizator' : r.funderKind === 'brand' ? 'brand' : r.category}
+                {/* Name on its own line, kind below: inline they wrapped into 3–4 ragged lines. */}
+                <span style={{ fontWeight: 600, display: 'block' }}>{r.sponsorName}</span>
+                <span className={ops ? 'ops-subtle' : 'muted'} style={{ display: 'block', fontSize: 12 }}>
+                  {r.funderKind === 'organizer' ? 'organizator' : r.funderKind === 'brand' ? 'brand' : r.category}
                   {r.headline.valueEur !== null ? ` · ${r.headline.label} ${fmtEur(r.headline.valueEur, 2)}` : ''}
                 </span>
                 {ops && (
