@@ -481,7 +481,7 @@ export function VoucherPassTab({
                   <strong style={{ color: 'var(--paper-ink)', fontWeight: 600 }}>
                     La orice băutură
                   </strong>
-                  . Arată ecranul la casă sau spune codul.
+                  {isLive ? '. Arată ecranul la casă sau spune codul.' : isExpired ? '. Voucherul a expirat.' : '. Voucherul a fost folosit.'}
                 </div>
 
                 <div
@@ -555,7 +555,9 @@ export function VoucherPassTab({
                     maxWidth: 280,
                   }}
                 >
-                  Merge și fără internet. Casierul scanează QR-ul sau tastează codul în POS.
+                  {isLive
+                    ? 'Merge și fără internet. Casierul scanează QR-ul sau tastează codul la casă.'
+                    : 'Nu mai poate fi folosit la casă.'}
                 </div>
 
                 {/* Live-Activity style countdown: a capsule that drains as time runs out */}
