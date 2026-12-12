@@ -8,7 +8,7 @@
  * - Positions stay on the phone. Nothing here is sent to the squad or the server.
  */
 import { NIBIRU_VENUES, VENUE_BY_ID, WALK_SPEED_M_PER_SEC, walkMetersBetween } from '@/engine/nibiru-venues';
-import { SITE_ORIGIN } from '@/engine/site-geo.generated';
+import { SITE_ORIGIN, SITE_VENUE_ACCESS, SITE_WALK_ENDS } from '@/engine/site-geo.generated';
 import { resolveUserZoneId } from './user-location';
 
 export interface Pt {
@@ -84,10 +84,25 @@ function polyLen(pts: Pt[]): number {
   return s;
 }
 
-/** Venue-to-venue route; scaled so its length equals the metres the route preview shows. */
+/** The approach a venue route ends at, the one its metres were measured to (#9); the label point if unknown. */
+function routeEndPt(fromId: string, toId: string): Pt {
+  const ends = SITE_WALK_ENDS[fromId < toId ? `${fromId}|${toId}` : `${toId}|${fromId}`];
+  const id = ends ? (fromId < toId ? ends[1] : ends[0]) : null;
+  const p = SITE_VENUE_ACCESS[toId]?.points.find((q) => q.id === id);
+  return p ? { x: p.x, z: p.z } : venuePt(toId)!;
+}
+
+/** At the destination: near any of its entrance approaches, or inside it at its label point. */
+export function atDestination(destId: string, p: Pt): boolean {
+  const label = venuePt(destId);
+  if (label && dist(p, label) <= ARRIVE_M) return true;
+  return (SITE_VENUE_ACCESS[destId]?.points ?? []).some((q) => dist(p, q) <= ARRIVE_M);
+}
+
+/** Venue-to-venue route, ending at the approach (never the footprint centre); scaled so its length equals the preview's metres. */
 function venueRoute(fromId: string, toId: string, pathFor: PathFor): { route: Pt[]; cumM: number[] } {
   const a = venuePt(fromId)!;
-  const b = venuePt(toId)!;
+  const b = fromId === toId ? a : routeEndPt(fromId, toId);
   const flat = fromId === toId ? null : pathFor(fromId, toId);
   const pts: Pt[] = [];
   if (flat && flat.length >= 4) for (let i = 0; i + 1 < flat.length; i += 2) pts.push({ x: flat[i], z: flat[i + 1] });
@@ -200,8 +215,7 @@ export function applyNavFix(nav: WalkNav, fix: NavFix, pathFor: PathFor): WalkNa
 
   if (!Number.isFinite(fix.lat) || !Number.isFinite(fix.lng) || !(fix.accuracyM <= MAX_ACCURACY_M)) return nav;
   const p = latLngToSite(fix.lat, fix.lng);
-  const dest = venuePt(nav.destId)!;
-  if (dist(p, dest) <= ARRIVE_M) return arrive(nav, p, fix);
+  if (atDestination(nav.destId, p)) return arrive(nav, p, fix);
 
   const base = { ...nav, pos: p, lastFixMs: fix.atMs, lastFixKind: 'gps' as const, originAssumed: false };
   const proj = projectOnRoute(nav.route, nav.cumM, p);
@@ -226,7 +240,7 @@ export function retargetNav(nav: WalkNav, destId: string, pathFor: PathFor, nowM
   if (!next) return nav;
   const carried: WalkNav = { ...next, pos: nav.pos, lastFixMs: nav.lastFixMs, lastFixKind: nav.lastFixKind };
   if (!nav.pos || nav.lastFixKind !== 'gps') return carried;
-  if (dist(nav.pos, venuePt(destId)!) <= ARRIVE_M) return { ...carried, remainingM: 0, status: 'arrived' };
+  if (atDestination(destId, nav.pos)) return { ...carried, remainingM: 0, status: 'arrived' };
   const { route, cumM } = rerouteFrom(carried, nav.pos, pathFor);
   return { ...carried, route, cumM, remainingM: totalM(cumM), originAssumed: false, status: 'walking' };
 }

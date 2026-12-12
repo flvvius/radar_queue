@@ -755,7 +755,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       // A 200 with ok:false (wrong venue, expired, bad signature...) is returned as-is.
       return postJson<{ ok: boolean; error?: string; voucher?: IssuedVoucher; duplicate?: boolean }>(
         '/api/staff/redeem',
-        payload,
+        { ...payload, sentAtMs: Date.now() }, // lets the server correct this till's clock
       );
     },
     [isOnline, postJson],

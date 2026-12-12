@@ -76,6 +76,25 @@ export const FEATURES: Feature[] = [
     where: ['src/features/attendee/map-route.ts', 'src/features/attendee/walk-nav.ts', 'src/features/attendee/use-walk-nav.ts', 'src/features/attendee/WalkNavCard.tsx', 'src/features/attendee/walk-nav.css', 'tests/map-route.test.ts', 'tests/walk-nav.test.ts'],
   },
   {
+    id: 'venue-entrances',
+    area: 'Fan app',
+    title: 'Routes end at a reachable entrance',
+    what: 'Map routes, distances and walking times end at a public entrance of the destination, reached from the fan\'s side, with unverified entrances clearly marked as estimates.',
+    status: 'partial',
+    have: [
+      'Entrance audit for all 10 queue venues in site-data/sources/entrances.json: official facing side for 5, estimated reachable sides for the rest, what to check on site for each',
+      'Venue-to-venue paths, metres and ETA run approach to approach, picking the cheapest side from the fan\'s side; label pins stay put',
+      'The map line stops at that approach, with no segment into the building; the end dot stays hollow while the entrance is unverified',
+      'Tapping any named stall, bar, WC or gate routes along the paths to its nearest reachable side (official front side when the map gives one), and the card, line and summary share one distance and time with a note on how sure the entrance is',
+    ],
+    missing: [
+      'No entrance is field-verified yet: every door is an official facing hint or an estimate (field checks listed in entrances.json)',
+      'The Start drum preview card shows the hollow end dot but not yet the written entrance note',
+    ],
+    updated: '2026-12-13',
+    where: ['site-data/sources/entrances.json', 'scripts/site-entrances.ts', 'src/features/attendee/entrance-route.ts', 'src/features/attendee/map-route.ts', 'tests/site-entrances.test.ts', 'tests/map-route.test.ts'],
+  },
+  {
     id: 'voucher-claims',
     area: 'Fan app',
     title: 'Voucher offers and passes',
@@ -850,6 +869,16 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['venue-entrances'],
+    text: 'Map routes to venues and to any named stall now follow the paths to a reachable side of the building and stop there, with one distance and time for line, card and summary, and estimated entrances marked as such.',
+  },
+  {
+    date: '2026-12-13',
+    features: ['venue-entrances'],
+    text: 'Walking distances between venues now end at a reachable side of each building (an official facing side where the map gives one, otherwise an estimate), not at its label.',
+  },
   {
     date: '2026-12-13',
     features: ['camera-counting'],

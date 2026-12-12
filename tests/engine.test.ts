@@ -11,7 +11,9 @@ import { runDigitalTwin } from '../src/engine/digital-twin';
 import { createEstimatorState, effectiveWait, stepEstimator } from '../src/engine/imm-ekf';
 import { parseIntent, runCopilotDeterministic, numbersAllowed } from '../src/engine/copilot-engine';
 import { RadarStore } from '../server/store';
+import { readFileSync } from 'node:fs';
 import { NIBIRU_VENUES, walkMetersBetween } from '../src/engine/nibiru-venues';
+import { SITE_VENUE_ACCESS, SITE_WALK_ENDS } from '../src/engine/site-geo.generated';
 
 const VENUE_KIND: Record<string, string> = Object.fromEntries(NIBIRU_VENUES.map((v) => [v.id, v.kind]));
 
@@ -543,13 +545,22 @@ describe('real site map', () => {
   });
 
   it('walks along real paths: symmetric and never shorter than a straight line', () => {
+    const site = JSON.parse(readFileSync('public/site/nibiru-site.json', 'utf8')) as { paths: Record<string, number[]> };
+    const end = (id: string) => SITE_VENUE_ACCESS[id.split(':')[0]].points.find((p) => p.id === id)!;
     for (const a of NIBIRU_VENUES) {
+      expect(walkMetersBetween(a.id, a.id)).toBe(0);
       for (const b of NIBIRU_VENUES) {
+        if (a.id === b.id) continue;
         const m = walkMetersBetween(a.id, b.id);
         expect(m).toBe(walkMetersBetween(b.id, a.id));
-        const straight = Math.hypot(a.x_m - b.x_m, a.z_m - b.z_m);
-        // access points snap to the nearest walkable cell, so allow a few metres
-        expect(m, `${a.id} -> ${b.id}`).toBeGreaterThanOrEqual(straight - 25);
+        // Routes run approach to approach (#9), not label to label: measure against the endpoints used.
+        const key = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+        const [p, q] = SITE_WALK_ENDS[key].map(end);
+        const line = site.paths[key];
+        expect(Math.hypot(line[0] - p.x, line[1] - p.z), key).toBeLessThan(0.2);
+        expect(Math.hypot(line[line.length - 2] - q.x, line[line.length - 1] - q.z), key).toBeLessThan(0.2);
+        const straight = Math.hypot(p.x - q.x, p.z - q.z);
+        expect(m, `${a.id} -> ${b.id}`).toBeGreaterThanOrEqual(straight - 1);
         expect(m, `${a.id} -> ${b.id}`).toBeLessThan(straight * 2.2 + 60);
       }
     }

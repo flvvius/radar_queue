@@ -12,7 +12,7 @@ import { MapQueuePicker } from './MapQueuePicker';
 import { useQueueVisibility } from './queue-visibility';
 import { ClusterCard, PlaceCard } from './PlaceCard';
 import { buildMapPlaces, type MapPlace } from './place-queues';
-import { placeRoute, routeDotMetrics, routeLabel, venueRoute } from './map-route';
+import { accessNote, placeRoute, routeDotMetrics, routeLabel, venueRoute } from './map-route';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './map-summary.css';
 
@@ -480,7 +480,7 @@ export function NibiruMap2D({
   // One path at a time: the place the fan routed to last, else the parent's venue route.
   const routeTarget = routeTargetVenueId ? VENUE_BY_ID[routeTargetVenueId] : null;
   const routeMeta = useMemo(() => {
-    if (routePlace) return placeRoute(routePlace, userLocation);
+    if (routePlace) return placeRoute(routePlace, userLocation, site);
     if (routeTarget) return venueRoute(site, routeTarget, userLocation);
     return null;
   }, [routePlace, routeTarget, userLocation, site]);
@@ -694,7 +694,7 @@ export function NibiruMap2D({
 
         {/* Walking route: scale-compensated dots with contrasting outline (#8) */}
         {routeMeta?.path && (
-          <g style={{ pointerEvents: 'none' }} data-route-status={routeMeta.status}>
+          <g style={{ pointerEvents: 'none' }} data-route-status={routeMeta.status} data-route-access={routeMeta.endBasis ?? undefined}>
             <path
               d={routeMeta.path}
               stroke="var(--bg)"
@@ -715,10 +715,13 @@ export function NibiruMap2D({
               cx={routeMeta.toX}
               cy={routeMeta.toY}
               r={routeDots.endRadius}
-              fill="var(--accent-text)"
-              stroke="var(--bg)"
-              strokeWidth={routeDots.endStrokeWidth}
-            />
+              // Solid only for an entrance checked on site; hollow while it is an estimate (#9).
+              fill={routeMeta.endBasis === 'verified' ? 'var(--accent-text)' : 'var(--bg)'}
+              stroke={routeMeta.endBasis === 'verified' ? 'var(--bg)' : 'var(--accent-text)'}
+              strokeWidth={routeMeta.endBasis === 'verified' ? routeDots.endStrokeWidth : routeDots.endStrokeWidth * 1.4}
+            >
+              <title>{accessNote(routeMeta, t) ?? t.L('Intrare', 'Entrance')}</title>
+            </circle>
           </g>
         )}
 
@@ -982,6 +985,7 @@ export function NibiruMap2D({
               {t.L('Spre', 'To')} {routePlace.name}
             </div>
             <div className="ms-summary-meta num">{routeLabel(routeMeta, t)}</div>
+            {accessNote(routeMeta, t) && <div className="ms-summary-note" style={{ fontSize: 12, lineHeight: 1.3, color: 'var(--body)' }}>{accessNote(routeMeta, t)}</div>}
           </div>
           <button
             type="button"

@@ -3,9 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { VENUE_BY_ID } from '../src/engine/nibiru-venues';
 import { fanText } from '../src/lib/fan-prefs';
 import type { SiteModel } from '../src/lib/site-model';
+import { SITE_VENUE_ACCESS, SITE_WALK_ENDS } from '../src/engine/site-geo.generated';
+import { walkMetersBetween } from '../src/engine/nibiru-venues';
+import { decodeWalkGrid, toCell } from '../src/features/attendee/entrance-route';
+import { buildMapPlaces } from '../src/features/attendee/place-queues';
 import {
+  accessNote,
   ALREADY_THERE_M,
   placeRoute,
+  svgToSite,
   ROUTE_DOT_PX,
   ROUTE_END_RADIUS_PX,
   ROUTE_END_STROKE_PX,
@@ -86,12 +92,72 @@ describe('map-route (#8)', () => {
       x: 0,
       z: 0,
     };
-    const straight = placeRoute(farPlace, fromBar13);
+    const straight = placeRoute(farPlace, fromBar13, null);
     expect(straight.status).toBe('straight');
     expect(straight.path).toBeTruthy();
     expect(routeLabel(straight, fanText({ locale: 'ro', units: 'metric' }))).toMatch(/^~\d+ m · \d+ min$/);
 
     const nearPlace: MapPlace = { ...farPlace, id: 'stall-near', svgX: fromBar13.svgX + 1, svgY: fromBar13.svgY + 1 };
-    expect(placeRoute(nearPlace, fromBar13).status).toBe('here');
+    expect(placeRoute(nearPlace, fromBar13, null).status).toBe('here');
+  });
+});
+
+/** Site-metre points of an SVG route path. */
+function sitePoints(d: string): [number, number][] {
+  const n = d.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+  const out: [number, number][] = [];
+  for (let i = 0; i < n.length; i += 2) out.push(svgToSite(n[i], n[i + 1]));
+  return out;
+}
+const lengthOf = (p: [number, number][]) => p.reduce((s, q, i) => (i ? s + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : s), 0);
+
+describe('map-route entrances (#9)', () => {
+  const grid = decodeWalkGrid(site.walkGrid!);
+  const fromBar13 = userLocationFor('bar-nord');
+
+  it('stops a venue route at the approach its metres were measured to, not at the label', () => {
+    for (const id of ['motans-bar', 'sunset-bar', 'food-court', 'nibiru-arena']) {
+      const v = VENUE_BY_ID[id];
+      const r = venueRoute(site, v, fromBar13);
+      const key = id < 'bar-nord' ? `${id}|bar-nord` : `bar-nord|${id}`;
+      const endId = id < 'bar-nord' ? SITE_WALK_ENDS[key][0] : SITE_WALK_ENDS[key][1];
+      const end = SITE_VENUE_ACCESS[id].points.find((p) => p.id === endId)!;
+      const pts = sitePoints(r.path!);
+      const last = pts[pts.length - 1];
+      expect(Math.hypot(last[0] - end.x, last[1] - end.z), id).toBeLessThan(0.3);
+      expect(Math.hypot(r.toX - v.svgX, r.toY - v.svgY), id).toBeGreaterThan(0.5);
+      expect(r.meters).toBe(walkMetersBetween('bar-nord', id));
+      expect(Math.abs(lengthOf(pts) - r.meters), id).toBeLessThan(1.5);
+      expect(r.endBasis).toBe(end.basis);
+    }
+    expect(venueRoute(site, VENUE_BY_ID['motans-bar'], fromBar13).endBasis).toBe('official-facing');
+  });
+
+  it('routes to a smaller named place along the paths to a reachable side, with matching numbers', () => {
+    const places = buildMapPlaces(site, false).filter((p) => p.kind === 'food' || p.kind === 'bar' || p.kind === 'wc');
+    let checked = 0;
+    for (const p of places.slice(0, 12)) {
+      const r = placeRoute(p, fromBar13, site);
+      if (r.status === 'here') continue;
+      expect(r.status, p.name).toBe('measured');
+      const pts = sitePoints(r.path!);
+      const last = pts[pts.length - 1];
+      expect(Number.isFinite(grid.cost[toCell(grid, last[0], last[1])]), p.name).toBe(true);
+      expect(Math.abs(lengthOf(pts) - r.meters), p.name).toBeLessThan(1.5);
+      expect(r.mins).toBe(Math.max(1, Math.round(r.meters / 1.25 / 60)));
+      expect(routeLabel(r, fanText({ locale: 'ro', units: 'metric' }))).not.toContain('~');
+      expect(accessNote(r, fanText({ locale: 'en', units: 'metric' }))).toMatch(/estimated|official map/i);
+      // The card reads the same result as the line.
+      expect(placeRoute(p, fromBar13, site)).toBe(r);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+
+  it('keeps the straight fallback marked as approximate when the site model is missing', () => {
+    const p = buildMapPlaces(site, false).find((q) => q.kind === 'food')!;
+    const r = placeRoute(p, { ...fromBar13, zoneId: 'water-center' }, null);
+    expect(['straight', 'here']).toContain(r.status);
+    if (r.status === 'straight') expect(accessNote(r)).toMatch(/linie dreaptă/);
   });
 });
