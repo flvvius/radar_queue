@@ -28,3 +28,24 @@
 - Prefer one existing focused test or a short direct check. Add a small regression only for a material new invariant or failure. Avoid duplicate tests, broad suites, repeated builds, coverage runs and long browser sessions. Preserve existing tests and report failures honestly.
 - For Node on Windows use `node --experimental-sqlite --no-warnings node_modules/vitest/vitest.mjs run <file> -t "<case>"` if the shell cannot parse POSIX scripts. The integrator runs one combined typecheck/build when shared interfaces change and a brief demo-path check where necessary.
 - Report changed files, integration points, commands and results, remaining risks and any requested follow-up. Release ownership explicitly. Leave committing, publishing and branch integration to the coordinator unless the task specifically delegates them. Never stage unassigned files.
+
+## Progress page
+
+`/progress` is an internal page that shows the team which features from `IMPLEMENTATION_PLAN.md` exist. Its data is `src/features/progress/progress-data.ts`. Keep it true. Any agent may edit that file; keep edits to the entries you touched.
+
+**When.** Update it in the same commit as any change that adds, finishes, partly builds, breaks or removes a user-facing feature. Pure refactors, tests and tooling don't need an entry.
+
+**How.**
+
+1. Find the feature by `id` in `FEATURES`. Update `status`, `have`, `missing` and set `updated` to today (`YYYY-MM-DD`). Add paths to `where` if useful.
+2. Add one line at the top of `LOG` (newest first): date, the feature ids, and one plain sentence about what a user can now do.
+3. New feature: add an entry. Never rename or delete an `id`. A dropped feature stays, with the reason in `missing`.
+4. Run `pnpm test tests/progress.test.ts`. It checks the file.
+
+| Status | Meaning |
+|---|---|
+| `done` | A user can do the whole `what` line today, shown by a test or the running app. `missing` is empty. |
+| `partial` | Something works (`have`) but the `what` line isn't fully true yet. |
+| `todo` | Nothing usable yet. |
+
+Write features, not implementation: what a fan, staff member, operator or sponsor can do, in short plain lines. A known bug that breaks the `what` line keeps the feature `partial`.

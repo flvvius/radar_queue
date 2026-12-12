@@ -71,6 +71,7 @@ vercel link && vercel deploy --prod
 | `/ops` | Organiser Ops | Surge view, Campaign approval, what-if, sponsor economics, demo conductor. |
 | `/staff` | Bar staff | Redeem vouchers by QR or short code, online or offline; pause the bar. |
 | `/bridge` | Festival app engineers | The real fan PWA inside a simulated native app, with a live two-way message log and the ~35-line `react-native-webview` wrapper. |
+| `/progress` | Our team (internal) | Which planned features are done, in progress or still to do. Agents keep it current (see `AGENTS.md`). |
 
 ## Demo hotkeys
 
