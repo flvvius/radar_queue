@@ -1,0 +1,460 @@
+/* Local styles for One More Song + Don't Miss the Show (TripPlanner).
+ * Uses only tokens from src/styles/tokens.css so it adapts to night/paper and Beach, Please! themes.
+ */
+
+.tp-card {
+  margin-top: 16px;
+  padding: 14px 16px 16px;
+  overflow: hidden;
+}
+
+.tp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tp-head-copy {
+  min-width: 0;
+}
+
+.tp-title {
+  margin: 2px 0 0;
+  font-family: var(--display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.tp-clock-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--fill-2);
+  color: var(--body);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp-controls {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tp-route-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tp-field-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tp-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tp-select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill-2);
+  color: var(--ink);
+  font: 600 13px/1 var(--sans);
+  box-shadow: inset 0 0 0 0.5px var(--rule);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 26px;
+  text-overflow: ellipsis;
+}
+
+.tp-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.tp-deadline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tp-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  background: var(--fill-2);
+  box-shadow: inset 0 0 0 0.5px var(--rule);
+}
+
+.tp-step-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--ink);
+  font: 700 15px/1 var(--sans);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  transition: transform 150ms var(--ease-spring), opacity 150ms ease;
+}
+
+.tp-step-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.tp-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.tp-step-val {
+  min-width: 56px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 0 4px;
+}
+
+.tp-chip-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 0 -16px;
+  padding: 0 16px;
+}
+
+.tp-chip-sm {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.tp-meta-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.tp-inline-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tp-buf-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--r-pill);
+  background: var(--fill-2);
+}
+
+.tp-buf-seg > button {
+  border: 0;
+  background: transparent;
+  color: var(--body);
+  font: 600 11.5px/1 var(--sans);
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: background-color 160ms var(--ease-out), color 160ms ease;
+}
+
+.tp-buf-seg > button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16), inset 0 0 0 0.5px var(--rule);
+}
+
+.tp-song-pill {
+  border: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--fill-2);
+  color: var(--muted);
+  font: 600 11.5px/1 var(--sans);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.tp-song-pill strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.tp-venue-strip {
+  margin-top: 12px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin-left: -16px;
+  margin-right: -16px;
+  padding: 0 16px;
+}
+
+.tp-venue-pill {
+  flex: none;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  gap: 5px;
+}
+
+.tp-verdict {
+  margin-top: 12px;
+  padding: 12px 13px;
+  border-radius: var(--r-md);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: inset 0 0 0 0.5px var(--rule);
+}
+
+.tp-verdict[data-rec="stay"] {
+  background: var(--clear-bg);
+}
+
+.tp-verdict[data-rec="leave_now"] {
+  background: var(--build-bg);
+}
+
+.tp-verdict[data-rec="skip"] {
+  background: var(--jam-bg);
+}
+
+.tp-verdict-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tp-verdict-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.tp-verdict[data-rec="stay"] .tp-verdict-glyph {
+  color: var(--clear);
+}
+
+.tp-verdict[data-rec="leave_now"] .tp-verdict-glyph {
+  color: var(--build);
+}
+
+.tp-verdict[data-rec="skip"] .tp-verdict-glyph {
+  color: var(--jam);
+}
+
+.tp-verdict-sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.38;
+  color: var(--body);
+}
+
+.tp-compare {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tp-opt {
+  padding: 10px 11px;
+  border-radius: var(--r-md);
+  background: var(--fill-2);
+  box-shadow: inset 0 0 0 0.5px var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tp-opt[data-recommended="true"] {
+  background: var(--raised-2);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.tp-opt-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.tp-opt-label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-opt-state {
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.tp-opt-state[data-ok="true"] {
+  color: var(--clear);
+}
+
+.tp-opt-state[data-ok="false"] {
+  color: var(--jam);
+}
+
+.tp-opt-main {
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+  color: var(--ink);
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.tp-opt-main small {
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tp-opt-parts {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.tp-opt-margin {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--body);
+}
+
+.tp-opt-margin[data-ok="false"] {
+  color: var(--jam);
+}
+
+.tp-fifo-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tp-actions {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.tp-cta {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  font-size: 13.5px;
+}
+
+.tp-cta span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-remind-btn {
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.tp-remind-banner {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: var(--r-sm);
+  background: var(--fill-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--body);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Inline trip verdict tag inside QueueListTab rows */
+.tp-row-tag {
+  font-weight: 600;
+}
+
+.tp-row-tag[data-rec="stay"] {
+  color: var(--clear);
+}
+
+.tp-row-tag[data-rec="leave_now"] {
+  color: var(--accent-text);
+}
+
+.tp-row-tag[data-rec="skip"] {
+  color: var(--jam);
+}
+
+@media (max-width: 360px) {
+  .tp-route-grid,
+  .tp-compare {
+    grid-template-columns: 1fr;
+  }
+}

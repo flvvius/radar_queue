@@ -1,13 +1,57 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { QrCode, WifiOff, RefreshCw } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import {
   NIBIRU_VENUES,
   STAGE_SCHEDULE,
+  VENUE_BY_ID,
   walkMetersBetween,
 } from '@/engine/nibiru-venues';
+import {
+  DEFAULT_TRIP_PREFS,
+  displayMinutes,
+  planVenuesForDeadline,
+  resolveDeadlineMinutes,
+  sanitizeTripPrefs,
+  type TripPlannerPrefs,
+  type VenueTripPlan,
+} from '@/engine/trip-planner';
+import { useRadar } from '@/lib/radar-client';
 import { severityColor, severityGlyph, waitTrend } from '@/components/WaitBadge';
 import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
+import { TripPlanner } from './TripPlanner';
+
+const TRIP_PREFS_KEY = 'qr_trip_planner_prefs_v1';
+
+function readTripPrefs(): TripPlannerPrefs {
+  try {
+    const raw = localStorage.getItem(TRIP_PREFS_KEY);
+    if (!raw) return { ...DEFAULT_TRIP_PREFS };
+    return sanitizeTripPrefs(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_TRIP_PREFS };
+  }
+}
+
+function writeTripPrefs(prefs: TripPlannerPrefs): void {
+  try {
+    localStorage.setItem(TRIP_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage failures (private mode / quota)
+  }
+}
+
+function tripRowBadge(plan: VenueTripPlan | undefined): { rec: VenueTripPlan['recommendation']; text: string } | null {
+  if (!plan || !plan.available) return null;
+  const back = displayMinutes(plan.recommendedOption.backMin);
+  if (plan.recommendation === 'stay') {
+    return { rec: 'stay', text: `● stai 1 piesă · ${back}m dus-întors` };
+  }
+  if (plan.recommendation === 'leave_now') {
+    return { rec: 'leave_now', text: `▲ pleacă acum · ${back}m dus-întors` };
+  }
+  return { rec: 'skip', text: '✕ nu încapi la set' };
+}
 
 export interface QueueListTabProps {
   live: Record<string, VenueLiveState>;
@@ -51,13 +95,73 @@ export function QueueListTab({
   onOpenDemoQrCheckin,
   onFlushOutbox,
 }: QueueListTabProps) {
-  const fromId = userZoneId ?? 'bar-nord';
+  const [tripPrefs, setTripPrefs] = useState<TripPlannerPrefs>(() => readTripPrefs());
+  const simClockLabel = useRadar().state?.simClockLabel ?? null;
+
+  const updateTripPrefs = useCallback((patch: Partial<TripPlannerPrefs>) => {
+    setTripPrefs((prev) => {
+      const next = sanitizeTripPrefs({ ...prev, ...patch });
+      writeTripPrefs(next);
+      return next;
+    });
+  }, []);
+
+  const resolvedFromZoneId =
+    tripPrefs.fromZoneId !== 'auto' && VENUE_BY_ID[tripPrefs.fromZoneId]
+      ? tripPrefs.fromZoneId
+      : userZoneId && VENUE_BY_ID[userZoneId]
+        ? userZoneId
+        : tripPrefs.nextStageId;
+
+  const fromId =
+    tripPrefs.fromZoneId !== 'auto' && VENUE_BY_ID[tripPrefs.fromZoneId]
+      ? tripPrefs.fromZoneId
+      : (userZoneId ?? 'bar-nord');
+
+  const nextSetInMin = useMemo(
+    () => resolveDeadlineMinutes(tripPrefs, simClockLabel),
+    [tripPrefs, simClockLabel],
+  );
 
   const serviceVenues = useMemo(() => {
     return NIBIRU_VENUES.filter((v) => v.kind !== 'stage').filter(
       (v) => category === 'all' || v.kind === category,
     );
   }, [category]);
+
+  const allVenueTrips = useMemo(
+    () =>
+      planVenuesForDeadline({
+        venues: NIBIRU_VENUES,
+        live,
+        fromZoneId: resolvedFromZoneId,
+        nextStageId: tripPrefs.nextStageId,
+        nextSetInMin,
+        safetyBufferMin: tripPrefs.safetyBufferMin,
+        songDurationMin: tripPrefs.songDurationMin,
+        songDurationAssumed: true,
+        activeCampaign,
+      }),
+    [
+      live,
+      resolvedFromZoneId,
+      tripPrefs.nextStageId,
+      nextSetInMin,
+      tripPrefs.safetyBufferMin,
+      tripPrefs.songDurationMin,
+      activeCampaign,
+    ],
+  );
+
+  const categoryTripPlans = useMemo(() => {
+    const allowedIds = new Set(serviceVenues.map((v) => v.id));
+    return allVenueTrips.plans.filter((p) => allowedIds.has(p.venue.id));
+  }, [allVenueTrips.plans, serviceVenues]);
+
+  const bestCategoryFeasible = useMemo(
+    () => categoryTripPlans.find((p) => p.recommendation !== 'skip') ?? null,
+    [categoryTripPlans],
+  );
 
   const { shortest, avoidNext15 } = useMemo(() => {
     const claimable = claimableAllocations(activeCampaign, live);
@@ -214,6 +318,20 @@ export function QueueListTab({
         })}
       </div>
 
+      {/* One More Song + Don't Miss the Show trip planner */}
+      <TripPlanner
+        prefs={tripPrefs}
+        onUpdatePrefs={updateTripPrefs}
+        userZoneId={userZoneId}
+        resolvedFromZoneId={resolvedFromZoneId}
+        nextSetInMin={nextSetInMin}
+        simClockLabel={simClockLabel}
+        categoryPlans={categoryTripPlans}
+        bestFeasible={bestCategoryFeasible}
+        fallbackAnyFeasible={allVenueTrips.bestFeasible}
+        onSelectVenueOnMap={onSelectVenueOnMap}
+      />
+
       {/* Section 1: shortest near you */}
       <Section
         title="Cele mai scurte lângă tine"
@@ -224,25 +342,33 @@ export function QueueListTab({
             Niciun punct liber în categoria selectată acum.
           </div>
         ) : (
-          shortest.map(({ v, st, walkM, alloc }) => (
-            <QueueRow
-              key={v.id}
-              name={v.name}
-              st={st}
-              onClick={() => onSelectVenueOnMap(v.id)}
-              meta={
-                <>
-                  <span className="num">{walkM} m</span>
-                  {alloc && (
-                    <span className="num" style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
-                      · −{allocationDiscount(alloc, activeCampaign)?.pct ?? alloc.discountPct}% cu voucher ({alloc.sponsorName})
-                    </span>
-                  )}
-                  {!alloc && v.kind === 'water' && <span>· gratuit Lidl CSR</span>}
-                </>
-              }
-            />
-          ))
+          shortest.map(({ v, st, walkM, alloc }) => {
+            const badge = tripRowBadge(allVenueTrips.byVenueId[v.id]);
+            return (
+              <QueueRow
+                key={v.id}
+                name={v.name}
+                st={st}
+                onClick={() => onSelectVenueOnMap(v.id)}
+                meta={
+                  <>
+                    <span className="num">{walkM} m</span>
+                    {badge && (
+                      <span className="tp-row-tag num" data-rec={badge.rec}>
+                        · {badge.text}
+                      </span>
+                    )}
+                    {alloc && (
+                      <span className="num" style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
+                        · −{allocationDiscount(alloc, activeCampaign)?.pct ?? alloc.discountPct}% cu voucher ({alloc.sponsorName})
+                      </span>
+                    )}
+                    {!alloc && v.kind === 'water' && <span>· gratuit Lidl CSR</span>}
+                  </>
+                }
+              />
+            );
+          })
         )}
       </Section>
 
@@ -252,25 +378,35 @@ export function QueueListTab({
           title="De evitat în următoarele 15 min"
           trailing={<span className="num">final set {nextStageEnd.endClock}</span>}
         >
-          {avoidNext15.map(({ v, st, walkM }) => (
-            <QueueRow
-              key={v.id}
-              name={v.name}
-              st={st}
-              onClick={() => onSelectVenueOnMap(v.id)}
-              meta={
-                <span className="num">
-                  {v.id === 'bar-nord'
-                    ? `Scena principală · ${walkM} m · val la ${nextStageEnd.endClock}`
-                    : st?.opStatus === 'paused_ice'
-                      ? `${walkM} m · pauză reîncărcare gheață`
-                      : st?.opStatus === 'paused_pos'
-                        ? `${walkM} m · POS în revenire`
-                        : `${walkM} m · în 15 min ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
-                </span>
-              }
-            />
-          ))}
+          {avoidNext15.map(({ v, st, walkM }) => {
+            const badge = tripRowBadge(allVenueTrips.byVenueId[v.id]);
+            return (
+              <QueueRow
+                key={v.id}
+                name={v.name}
+                st={st}
+                onClick={() => onSelectVenueOnMap(v.id)}
+                meta={
+                  <>
+                    <span className="num">
+                      {v.id === 'bar-nord'
+                        ? `Scena principală · ${walkM} m · val la ${nextStageEnd.endClock}`
+                        : st?.opStatus === 'paused_ice'
+                          ? `${walkM} m · pauză reîncărcare gheață`
+                          : st?.opStatus === 'paused_pos'
+                            ? `${walkM} m · POS în revenire`
+                            : `${walkM} m · în 15 min ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
+                    </span>
+                    {badge && (
+                      <span className="tp-row-tag num" data-rec={badge.rec}>
+                        · {badge.text}
+                      </span>
+                    )}
+                  </>
+                }
+              />
+            );
+          })}
         </Section>
       )}
     </div>
