@@ -29,6 +29,7 @@ import {
 } from '@/lib/host-bridge';
 import { NibiruMap2D, type SquadZoneBadge, type UserLocation } from './NibiruMap2D';
 import { userLocationFor } from './user-location';
+import { WalkNavCard } from './WalkNavCard';
 import { VenueBottomSheet } from './VenueBottomSheet';
 import { QueueListTab } from './QueueListTab';
 import { FanChat } from './FanChat';
@@ -955,6 +956,13 @@ export default function AttendeeApp() {
                     onRouteOnly={routeOnly}
                     onSelectVenue={selectVenue}
                   />
+                  <WalkNavCard
+                    routeTargetVenueId={routeTargetVenueId}
+                    userZoneId={userZoneId}
+                    isOnline={isOnline}
+                    bottomInsetPx={sheetPx}
+                    onSetZone={setZone}
+                  />
                 </>
               )}
               {tab === 'queues' && (
@@ -982,6 +990,7 @@ export default function AttendeeApp() {
                   offlineAgeSec={offlineAgeSec}
                   pendingOutboxCount={pendingOutboxCount}
                   onSelectVenueOnMap={selectVenue}
+                  onRouteOnMap={routeOnly}
                   onOpenDemoQrCheckin={demoPosterOk ? () => void openDemoPoster() : undefined}
                   onFlushOutbox={() => void radar.flushOutboxNow()}
                 />

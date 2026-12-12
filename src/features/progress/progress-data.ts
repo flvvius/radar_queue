@@ -58,6 +58,23 @@ export const FEATURES: Feature[] = [
     updated: '2026-12-12',
   },
   {
+    id: 'walk-navigation',
+    area: 'Fan app',
+    title: 'Start drum: live walking progress',
+    what: 'Fans start a walk from the route preview and see metres and minutes left update as they move, with reroute, honest no-signal estimates and arrival.',
+    status: 'done',
+    have: [
+      'Start drum on every route preview (map, chat and the planner\'s go button) opens a walk card with destination, metres left, ETA and Oprește',
+      'Progress follows GPS (asked only on Start drum, kept on the phone) and host or manual zone updates along the real walkable path; time alone never counts as movement',
+      'Reroutes after repeated off-route fixes; ignores vague fixes',
+      'Denied, lost or offline signal shows the last estimate and a "Sunt lângă" zone pick; the default BAR 13 dot never counts as a position or arrival',
+      'Ai ajuns stops tracking; picking another route mid-walk switches destination',
+    ],
+    missing: [],
+    updated: '2026-12-12',
+    where: ['src/features/attendee/walk-nav.ts', 'src/features/attendee/use-walk-nav.ts', 'src/features/attendee/WalkNavCard.tsx', 'tests/walk-nav.test.ts'],
+  },
+  {
     id: 'voucher-claims',
     area: 'Fan app',
     title: 'Voucher offers and passes',
@@ -582,6 +599,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['walk-navigation'],
+    text: 'Fans can tap Start drum on a route and watch the metres and minutes left drop as they walk, with reroutes, honest no-signal estimates and an arrival screen.',
+  },
   {
     date: '2026-12-12',
     features: ['live-waits'],

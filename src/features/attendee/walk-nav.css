@@ -1,0 +1,80 @@
+.wn-start {
+  position: absolute;
+  left: 12px;
+  z-index: 8;
+  height: 44px;
+  padding: 0 16px 0 14px;
+  font-size: 14px;
+  box-shadow: var(--lift);
+}
+.wn-card {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  z-index: 8;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 12px 12px 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--rule), var(--lift);
+  color: var(--ink);
+}
+.wn-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wn-main {
+  flex: 1;
+  min-width: 0;
+}
+.wn-dest {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wn-big {
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.wn-stop {
+  height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.wn-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--body);
+}
+.wn-note[data-tone='warn'] {
+  color: var(--build);
+}
+.wn-zone {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.wn-zone select {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}

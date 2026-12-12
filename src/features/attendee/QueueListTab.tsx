@@ -70,6 +70,8 @@ export interface QueueListTabProps {
   offlineAgeSec: number;
   pendingOutboxCount: number;
   onSelectVenueOnMap: (venueId: string) => void;
+  /** Planner CTA: open the walking route preview (with Start drum) instead of just the venue. */
+  onRouteOnMap?: (venueId: string) => void;
   /** Absent when the server offers no signed demo poster. */
   onOpenDemoQrCheckin?: () => void;
   onFlushOutbox?: () => void;
@@ -94,6 +96,7 @@ export function QueueListTab({
   offlineAgeSec,
   pendingOutboxCount,
   onSelectVenueOnMap,
+  onRouteOnMap,
   onOpenDemoQrCheckin,
   onFlushOutbox,
   top,
@@ -413,7 +416,7 @@ export function QueueListTab({
         categoryPlans={categoryTripPlans}
         bestFeasible={bestCategoryFeasible}
         fallbackAnyFeasible={allVenueTrips.bestFeasible}
-        onSelectVenueOnMap={onSelectVenueOnMap}
+        onSelectVenueOnMap={onRouteOnMap ?? onSelectVenueOnMap}
         category={category}
         onCategoryChange={onCategoryChange}
       />
