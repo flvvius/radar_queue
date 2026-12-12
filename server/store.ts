@@ -1739,6 +1739,17 @@ export class RadarStore {
     return this.claimAs(req, 'observed');
   }
 
+  /** Fan demo seed (server/fan-demo.ts): a simulated pass on the live Campaign, never counted as observed. */
+  claimDemoPass(deviceId: string, skipCampaignId?: string): { campaignId: string; result: ClaimResult } | null {
+    const c = this.activeCampaign;
+    if (!c || c.status !== 'active' || c.expiresAtMs <= this.now() || c.campaignId === skipCampaignId) return null;
+    return { campaignId: c.campaignId, result: this.claimAs({ deviceId }, 'simulation') };
+  }
+
+  squadOf(deviceId: string): SquadGroup | undefined {
+    return [...this.squads.values()].find((s) => s.members.some((m) => m.memberId === deviceId));
+  }
+
   private claimAs(req: ClaimRequest, source: EventSource): ClaimResult {
     const nowMs = this.now();
     // scoped by device so one client's key never replays another client's Voucher

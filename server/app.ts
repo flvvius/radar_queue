@@ -20,6 +20,7 @@ import { registerSocialRoutes } from './social.js';
 import { registerFanChatRoutes } from './fan-chat.js';
 import { registerIncrementalityRoutes } from './incrementality.js';
 import { FlashActivations, registerFlashRoutes } from './flash-activations.js';
+import { createFanDemoSeeder } from './fan-demo.js';
 import {
   canStaffVenue,
   createSessionManager,
@@ -79,8 +80,14 @@ export async function buildApp(
   const grantsOf = (req: FastifyRequest): Grants | null => sessions.read(req.headers);
   // feature modules read roles through server/sessions.ts getSession(req)
   app.decorate('radarReadGrants', (h: import('node:http').IncomingHttpHeaders) => sessions.read(h));
-  const viewFor = (g: Grants | null, state = store.snapshot()) =>
-    filterState(state, g, g ? store.vouchersForDevice(g.fanId) : [], sessions.peerId);
+  // Demo data for plain fans (squad, friends, a pass while a Campaign runs). RADAR_FAN_DEMO=off disables it; tests never get it.
+  const envFlags = opts.env ?? process.env;
+  const fanDemo = envFlags.RADAR_FAN_DEMO === 'on' || (envFlags.RADAR_FAN_DEMO !== 'off' && !process.env.VITEST);
+  const seedFan = fanDemo ? createFanDemoSeeder(store) : null;
+  const viewFor = (g: Grants | null, state?: ReturnType<typeof store.snapshot>) => {
+    if (seedFan && g && !g.ops && !g.demo && g.venues.length === 0) seedFan(g.fanId);
+    return filterState(state ?? store.snapshot(), g, g ? store.vouchersForDevice(g.fanId) : [], sessions.peerId);
+  };
   const knownDevice = (id: string) => store.hasDevice(id);
   const withState = <T extends object>(r: T, g: Grants | null) => ({ ...r, state: viewFor(g) });
   const deny = (reply: FastifyReply, g: Grants | null, error = 'FORBIDDEN') => {

@@ -397,7 +397,8 @@ export const FEATURES: Feature[] = [
     title: 'Demo conductor',
     what: 'One panel to stage the pitch: calm, surge, approve, claims, heatwave, broken POS, rally, offline.',
     status: 'done',
-    have: ['Shift+D on /ops'],
+    have: ['Shift+D on /ops', 'Every fan starts with demo data: a squad with Ana, Radu and Ioana checked in around the site, a ping, and one simulated pass whenever a campaign runs (RADAR_FAN_DEMO=off turns it off)'],
+    where: ['server/fan-demo.ts'],
     missing: [],
     updated: '2026-12-12',
   },
@@ -546,6 +547,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['demo-conductor', 'squad-rally'],
+    text: 'A fan opening the app for the first time already has a squad of three demo friends on the map, a ping, and a pass while a campaign runs.',
+  },
   {
     date: '2026-12-12',
     features: ['challenges'],
