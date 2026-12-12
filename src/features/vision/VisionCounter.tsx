@@ -12,7 +12,7 @@ import {
   type WeakReason,
 } from './count-core';
 import type { WorkerIn, WorkerOut } from './detector.worker';
-import { DEMO_CLIPS, DEMO_FOOTAGE_LABEL, demoClipActionLabel, demoClipUrl, type DemoClip } from './demo-clips';
+import { DEMO_FOOTAGE_LABEL, STAFF_DEMO_CLIPS, demoClipActionLabel, demoClipUrl, type DemoClip } from './demo-clips';
 import {
   VisionTelemetryIsolator,
   activeReferenceAt,
@@ -58,14 +58,14 @@ type Props = {
   venueId: string;
   sourceId: string;
   onObservation: (obs: QueueCountObservation) => void;
-  /** Optional override for bundled demo clips (defaults to DEMO_CLIPS). */
+  /** Optional override for bundled staff demo clips (defaults to STAFF_DEMO_CLIPS). */
   clips?: readonly DemoClip[];
 };
 
 type DetectorState = 'idle' | 'loading' | 'ready' | 'failed';
 type CaptureSource = 'none' | 'clip' | 'webcam';
 
-export function VisionCounter({ venueId, sourceId, onObservation, clips = DEMO_CLIPS }: Props) {
+export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_DEMO_CLIPS }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const clipInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -543,7 +543,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = DEMO_C
       if (!mountedRef.current || isolatorRef.current.sessionToken !== token) {
         if (objectUrlRef.current === url) objectUrlRef.current = null;
         revoke();
-        if (v.src === url) {
+        if (v.getAttribute('src') === url || v.src === url) {
           v.pause();
           v.removeAttribute('src');
           v.load();
@@ -594,8 +594,11 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = DEMO_C
       return;
     }
     if (v.paused) {
+      const token = isolatorRef.current.sessionToken;
       void v.play().catch(() => {
-        if (mountedRef.current) setNote('Nu s-a putut continua redarea clipului.');
+        if (mountedRef.current && isolatorRef.current.sessionToken === token) {
+          setNote('Nu s-a putut continua redarea clipului.');
+        }
       });
     } else {
       v.pause();
@@ -712,7 +715,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = DEMO_C
             if (Number.isFinite(v.duration) && v.duration > 0) setClipTimeSec(v.duration);
           }}
           onError={() => {
-            if (source === 'clip' || starting === 'clip') {
+            if (isolatorRef.current.mode !== 'none' && (source === 'clip' || starting === 'clip')) {
               stopSource();
               setNote('Nu s-a putut reda acest clip.');
             }

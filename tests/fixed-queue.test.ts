@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type Detection } from '../src/features/vision/count-core';
-import { DEMO_CLIPS, demoClipActionLabel } from '../src/features/vision/demo-clips';
+import { DEMO_CLIPS, STAFF_DEMO_CLIPS, demoClipActionLabel } from '../src/features/vision/demo-clips';
 import {
   FIXED_QUEUE_ACTION_LABEL,
   FIXED_QUEUE_CLIP,
@@ -32,7 +32,10 @@ describe('fixed-camera demo clip (#49)', () => {
     expect(existsSync(clipPath)).toBe(true);
     expect(statSync(clipPath).size).toBeGreaterThan(100_000);
 
-    expect(DEMO_CLIPS[0]).toBe(FIXED_QUEUE_CLIP);
+    expect(DEMO_CLIPS.map((c) => c.id)).toEqual(['campclar-queue', 'nawaka-food-line', 'portsmouth-queue']);
+    expect(DEMO_CLIPS.some((c) => c.id === FIXED_QUEUE_CLIP.id)).toBe(false);
+    expect(STAFF_DEMO_CLIPS[0]).toBe(FIXED_QUEUE_CLIP);
+    expect(STAFF_DEMO_CLIPS.slice(1)).toEqual(DEMO_CLIPS);
     expect(demoClipActionLabel(FIXED_QUEUE_CLIP)).toBe('Exemplu · cameră fixă');
     expect(FIXED_QUEUE_ACTION_LABEL).toBe('Exemplu · cameră fixă');
     expect(FIXED_QUEUE_CLIP.cameraMode).toBe('fixed');
@@ -172,6 +175,15 @@ describe('fixed-camera demo clip (#49)', () => {
     expect(lateAfterStop.ignored).toBe(true);
     expect(lateAfterStop.observation).toBeNull();
     expect(iso.liveCounter.currentMedian()).toBeNull();
+
+    // Canceled startup: a demo session stopped before completion rejects stale tickets
+    const startupToken = iso.beginSession('demo');
+    const canceledStartupTicket = iso.issueFrameTicket();
+    expect(iso.stopSession()).toBeGreaterThan(startupToken);
+    expect(iso.isTicketCurrent(canceledStartupTicket)).toBe(false);
+    const lateStartup = iso.recordDetection(canceledStartupTicket, [person(0.3, 0.86)], FIXED_QUEUE_ZONE, t0 + 20_000);
+    expect(lateStartup.ignored).toBe(true);
+    expect(lateStartup.observation).toBeNull();
   });
 
   it('tracks active timestamped reference points, time formatting and safe polygon cloning', () => {
