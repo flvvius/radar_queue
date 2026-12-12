@@ -6,10 +6,12 @@ import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
 import { SITE_SVG_TRANSFORM, siteToSvg, walkPath } from '@/lib/site-model';
 import { useSiteModel } from '@/lib/use-site-model';
 import { severityGlyph } from '@/components/WaitBadge';
-import { MapPlaces2D } from './MapPlaces2D';
+import { MapPlaces2D, pinScaleFor } from './MapPlaces2D';
 import { CrowdLayer2D } from './CrowdLayer2D';
 import { MapQueuePicker } from './MapQueuePicker';
 import { useQueueVisibility } from './queue-visibility';
+import { PlaceCard } from './PlaceCard';
+import type { MapPlace } from './place-queues';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -69,8 +71,6 @@ const FIT = (() => {
 /** Shoreline (the sea is east, on the right of the poster-turned map): shown with any spare width. */
 const SEA_X = FIT.x1 + 50;
 
-/** px per SVG unit the marker sizes were drawn for. */
-const K_REF = 1.35;
 const ZOOM_MAX = 6;
 
 interface CamState {
@@ -160,6 +160,7 @@ export function NibiruMap2D({
   crowd = null,
 }: NibiruMap2DProps) {
   const [showCrowd, setShowCrowd] = useState(false);
+  const [selectedPlace, setSelectedPlace] = useState<MapPlace | null>(null);
   const queueVis = useQueueVisibility();
   const site = useSiteModel();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -377,10 +378,25 @@ export function NibiruMap2D({
   const handleVenueTap = useCallback(
     (id: string) => {
       if (movedRef.current) return;
+      setSelectedPlace(null);
       onSelectVenue(id);
     },
     [onSelectVenue],
   );
+
+  const handlePlaceTap = useCallback((p: MapPlace) => {
+    if (movedRef.current) return;
+    setSelectedPlace(p);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedPlace) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedPlace(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedPlace]);
 
   const routeTarget = routeTargetVenueId ? VENUE_BY_ID[routeTargetVenueId] : null;
   const routeMeta = useMemo(() => {
@@ -427,8 +443,8 @@ export function NibiruMap2D({
     });
   }, [selectedVenueId]);
 
-  // Markers keep a readable on-screen size: grow slowly when zoomed in, never shrink below ~85 %.
-  const invScale = cam.k > 0 ? Math.max(0.85 * (K_REF / cam.k), 1 / Math.sqrt(cam.k / K_REF)) : 1;
+  // Markers keep a readable on-screen size: grow a little when zoomed in, never shrink below ~85 %.
+  const invScale = pinScaleFor(cam.k);
 
   return (
     <div
@@ -462,6 +478,10 @@ export function NibiruMap2D({
         preserveAspectRatio="xMinYMin meet"
         role="img"
         aria-label="Harta live Nibiru Costinești"
+        onClick={() => {
+          // A tap on empty map closes the place card, like a maps app.
+          if (!movedRef.current) setSelectedPlace(null);
+        }}
         style={{
           position: 'absolute',
           inset: 0,
@@ -509,8 +529,18 @@ export function NibiruMap2D({
           );
         })}
 
-        {/* Place names, gates, WC, first aid, info: more detail as the fan zooms in */}
-        <MapPlaces2D site={site} festival={festival} k={cam.k} level={zoomLevel} avoid={pinPoints} />
+        {/* Every place, Google Maps style: landmarks far out, then stalls, then names and rough waits up close */}
+        <MapPlaces2D
+          site={site}
+          festival={festival}
+          live={live}
+          k={cam.k}
+          level={zoomLevel}
+          avoid={pinPoints}
+          pinFilter={pinFilter}
+          selectedPlaceId={selectedPlace?.id ?? null}
+          onSelectPlace={handlePlaceTap}
+        />
 
         {/* Heatwave hydration highlight rings (>30C) */}
         {heatwaveActive &&
@@ -855,6 +885,20 @@ export function NibiruMap2D({
           Estimare din orar · acum{' '}
           {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
         </div>
+      )}
+
+      {selectedPlace && (
+        <PlaceCard
+          place={selectedPlace}
+          live={live}
+          from={userLocation}
+          onClose={() => setSelectedPlace(null)}
+          onOpenVenue={(id) => {
+            setSelectedPlace(null);
+            onSelectVenue(id);
+          }}
+          style={{ bottom: `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)` }}
+        />
       )}
 
       {/* Which queues show their wait on the map: the fan picks, the count is always visible */}

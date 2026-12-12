@@ -52,8 +52,8 @@ export const FEATURES: Feature[] = [
     title: 'Live queue map and waits',
     what: 'Fans see every bar on a map and list with its wait.',
     status: 'done',
-    have: ['2D map of the real site with wait pins, walk routes, gates, WC, first aid, info, top-up and place names that fill in as you zoom', 'Zoom and pan stay on the site', 'Optional simulated crowd-density overlay when the feed is live', 'Fans pick which venues show their wait on the map (Cozi N/8 button, per venue or per kind, hidden ones stay as grey dots, saved on the phone)', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
-    where: ['src/features/attendee/', 'src/features/attendee/MapPlaces2D.tsx', 'src/features/attendee/CrowdLayer2D.tsx', 'src/features/attendee/MapQueuePicker.tsx'],
+    have: ['2D map of the real site with wait pins, walk routes, gates, WC, first aid, info, top-up and place names that fill in as you zoom', 'Zoom in and every bar, stall, coffee, ride, shop and booth shows its icon, name and a rough wait (~N min, marked as an estimate from the nearest measured queues); tap one for distance, the estimate basis and the nearest measured venue', 'Zoom and pan stay on the site', 'Optional simulated crowd-density overlay when the feed is live', 'Fans pick which venues show their wait on the map (Cozi N/8 button, per venue or per kind, hidden ones stay as grey dots, saved on the phone)', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
+    where: ['src/features/attendee/', 'src/features/attendee/MapPlaces2D.tsx', 'src/features/attendee/place-queues.ts', 'src/features/attendee/PlaceCard.tsx', 'src/features/attendee/CrowdLayer2D.tsx', 'src/features/attendee/MapQueuePicker.tsx'],
     missing: [],
     updated: '2026-12-12',
   },
@@ -547,6 +547,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['live-waits'],
+    text: 'Zooming into the fan map now shows every bar, stall, ride and shop by name with a rough wait marked as an estimate; tapping one shows how far it is and the nearest measured queue.',
+  },
   {
     date: '2026-12-12',
     features: ['one-more-song', 'dont-miss-show', 'my-schedule'],

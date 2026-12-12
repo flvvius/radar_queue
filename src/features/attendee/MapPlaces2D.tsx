@@ -1,24 +1,31 @@
 import { memo, useMemo, type ComponentType } from 'react';
-import { CreditCard, DoorOpen, Info, Plus, Shield, Toilet, type LucideProps } from 'lucide-react';
+import {
+  Beer,
+  Coffee,
+  CreditCard,
+  DoorOpen,
+  FerrisWheel,
+  Gamepad2,
+  Info,
+  Plus,
+  Scissors,
+  Shield,
+  ShoppingBag,
+  Toilet,
+  Utensils,
+  type LucideProps,
+} from 'lucide-react';
+import type { VenueKind, VenueLiveState } from '@/engine/types';
 import { siteToSvg, type Flat, type SiteModel } from '@/lib/site-model';
-import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
+import { severityColor, severityGlyph } from '@/components/WaitBadge';
+import { buildMapPlaces, estimatePlaceWait, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
 
 /**
- * Place names and service points (gates, WC, first aid, info, top-up, police) for the fan map.
- * Drawn in attendee SVG units at a constant screen size; labels appear by zoom level and
- * never overlap each other or a venue pin.
+ * Every place on the fan map, like a maps app: far out only landmarks, gates, WC and first aid;
+ * closer in the big stalls; close up every bar, stall, ride and booth with its name and a rough
+ * wait ("~6 min", an estimate). Drawn at a constant screen size; nothing overlaps a venue pin or
+ * another label. Tapping a place selects it.
  */
-
-type PoiKind = 'gate' | 'wc' | 'medical' | 'info' | 'police' | 'topup';
-
-interface Poi {
-  kind: PoiKind;
-  x: number;
-  y: number;
-  label: string;
-  /** lowest zoom level that shows it: 0 always, 1 mid, 2 close */
-  tier: 0 | 1 | 2;
-}
 
 interface Place {
   text: string;
@@ -28,13 +35,20 @@ interface Place {
   tone?: 'sea' | 'strong';
 }
 
-const POI_ICON: Record<PoiKind, ComponentType<LucideProps>> = {
+export const PLACE_ICON: Record<PlaceKind, ComponentType<LucideProps>> = {
+  bar: Beer,
+  food: Utensils,
+  coffee: Coffee,
+  ride: FerrisWheel,
+  activity: Gamepad2,
+  shop: ShoppingBag,
+  beauty: Scissors,
+  topup: CreditCard,
   gate: DoorOpen,
   wc: Toilet,
   medical: Plus,
   info: Info,
   police: Shield,
-  topup: CreditCard,
 };
 
 /** Landmarks from the official map, in site metres (x east, z south). */
@@ -56,7 +70,15 @@ const PAD_NAME: Record<string, string> = {
   'Energy Games Roller Rink': 'Patinoar',
 };
 const SKIP_PADS = new Set(['Nibiru Arena', 'Beer Garden', 'Camping']);
-const NAMED_CATEGORIES = new Set(['food', 'nightlife', 'coffee', 'entertainment', 'activities', 'shopping']);
+
+/** Which places stay when the fan filters the pins by kind. Service points always stay. */
+const FILTER_KINDS: Partial<Record<VenueKind, ReadonlySet<PlaceKind>>> = {
+  bar: new Set(['bar']),
+  food: new Set(['food', 'coffee']),
+  water: new Set(),
+  toilet: new Set(['wc']),
+};
+const ALWAYS: ReadonlySet<PlaceKind> = new Set(['gate', 'wc', 'medical']);
 
 function centroid(r: Flat): [number, number] {
   let x = 0;
@@ -75,38 +97,7 @@ function area(r: Flat): number {
   return Math.abs(a / 2);
 }
 
-function buildPois(site: SiteModel, festival: boolean): Poi[] {
-  const raw: { kind: PoiKind; x: number; z: number; label: string; tier: 0 | 1 | 2 }[] = [];
-  for (const b of site.buildings) {
-    const [x, z] = centroid(b.r);
-    if (b.c === 'entries') raw.push({ kind: 'gate', x, z, label: b.n.replace(/^Poarta Acces\s*/i, 'Poarta '), tier: 0 });
-    else if (b.c === 'toilets') raw.push({ kind: 'wc', x, z, label: 'WC', tier: 0 });
-    else if (/medical/i.test(b.n)) raw.push({ kind: 'medical', x, z, label: 'Prim ajutor', tier: 0 });
-    else if (/help desk/i.test(b.n)) raw.push({ kind: 'info', x, z, label: 'Info', tier: 1 });
-    else if (b.n === 'MAI') raw.push({ kind: 'police', x, z, label: 'Poliție', tier: 1 });
-    else if (/^top-up/i.test(b.n)) raw.push({ kind: 'topup', x, z, label: 'Top-up', tier: 1 });
-  }
-  if (festival) {
-    for (const [x, z] of site.festival.entrances) raw.push({ kind: 'gate', x, z, label: 'Intrare', tier: 0 });
-    for (const [x, z] of site.festival.toilets) raw.push({ kind: 'wc', x, z, label: 'WC', tier: 0 });
-    for (const [x, z] of site.festival.topups) raw.push({ kind: 'topup', x, z, label: 'Top-up', tier: 1 });
-  }
-  // Toilets that already carry a live wait pin are not drawn twice.
-  const pinned = NIBIRU_VENUES.filter((v) => v.kind === 'toilet').map((v) => [v.x_m, v.z_m]);
-  const kept: typeof raw = [];
-  for (const p of raw) {
-    if (p.kind === 'wc' && pinned.some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 30)) continue;
-    // One symbol per cluster (the top-up booths sit in rows of four).
-    if (kept.some((q) => q.kind === p.kind && Math.hypot(p.x - q.x, p.z - q.z) < 30)) continue;
-    kept.push(p);
-  }
-  return kept.map((p) => {
-    const s = siteToSvg(p.x, p.z);
-    return { kind: p.kind, x: s.x, y: s.y, label: p.label, tier: p.tier };
-  });
-}
-
-function buildPlaces(site: SiteModel | null, festival: boolean): Place[] {
+function buildAreaNames(site: SiteModel | null, festival: boolean): Place[] {
   const out: Place[] = LANDMARKS.map((l) => ({ text: l.text, ...siteToSvg(l.x, l.z), tier: 0 as const, tone: l.tone }));
   if (!site) return out;
   if (festival) {
@@ -123,12 +114,19 @@ function buildPlaces(site: SiteModel | null, festival: boolean): Place[] {
     if (s.id === 'nib-350') continue; // Central Stage is a landmark already
     out.push({ text: s.name, ...siteToSvg(s.c[0], s.c[1]), tier: 1 });
   }
-  const named = site.buildings
-    .filter((b) => NAMED_CATEGORIES.has(b.c) && b.n && !/^BAR \d/i.test(b.n))
-    .map((b) => ({ b, a: area(b.r) }))
-    .sort((p, q) => q.a - p.a);
-  for (const { b } of named) out.push({ text: b.n, ...siteToSvg(...centroid(b.r)), tier: 2 });
   return out;
+}
+
+/** px per SVG unit the venue pins were drawn for. */
+export const PIN_K_REF = 1.35;
+
+/**
+ * SVG units per pin design unit at zoom k. Pins keep a readable size: never below ~85 % when
+ * zoomed out, and they grow only a little (at most 15 %) when zoomed in, so places fit around them.
+ */
+export function pinScaleFor(k: number): number {
+  if (k <= 0) return 1;
+  return Math.max(0.85 * (PIN_K_REF / k), Math.min(1 / Math.sqrt(k / PIN_K_REF), 1.15 * (PIN_K_REF / k)));
 }
 
 /** Rough text width in screen px for the system sans at this size. */
@@ -145,103 +143,183 @@ const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y
 export interface MapPlaces2DProps {
   site: SiteModel | null;
   festival: boolean;
+  live: Record<string, VenueLiveState>;
   /** screen px per SVG unit */
   k: number;
   /** k relative to the whole-site fit: 1 = fit, 2 = twice as close */
   level: number;
   /** Points (SVG units) with a venue pin on top; labels stay clear of them. */
   avoid: { x: number; y: number }[];
+  pinFilter: 'all' | VenueKind;
+  selectedPlaceId: string | null;
+  onSelectPlace: (place: MapPlace) => void;
 }
 
 const LABEL_PX = 12;
+const WAIT_PX = 11;
 const ICON_PX = 18;
+/** Zoom (relative to the whole-site fit) where each tier appears, and where waits appear. */
+const TIER1_AT = 1.45;
+const TIER2_AT = 2.4;
 
-function MapPlaces2DImpl({ site, festival, k, level, avoid }: MapPlaces2DProps) {
-  const pois = useMemo(() => (site ? buildPois(site, festival) : []), [site, festival]);
-  const places = useMemo(() => buildPlaces(site, festival), [site, festival]);
-  const tier = level >= 2.4 ? 2 : level >= 1.45 ? 1 : 0;
+interface Shown {
+  p: MapPlace;
+  label: 'none' | 'right' | 'left';
+  /** show the wait line under the name */
+  detail: boolean;
+}
+
+function MapPlaces2DImpl({ site, festival, live, k, level, avoid, pinFilter, selectedPlaceId, onSelectPlace }: MapPlaces2DProps) {
+  const places = useMemo(() => (site ? buildMapPlaces(site, festival) : []), [site, festival]);
+  const areaNames = useMemo(() => buildAreaNames(site, festival), [site, festival]);
+  const estimates = useMemo(() => {
+    const m = new Map<string, PlaceEstimate | null>();
+    for (const p of places) m.set(p.id, estimatePlaceWait(p, live));
+    return m;
+  }, [places, live]);
+  const tier = level >= TIER2_AT ? 2 : level >= TIER1_AT ? 1 : 0;
   // Re-run placement only when the zoom changes by a noticeable step.
   const kq = Math.round(Math.log2(Math.max(0.05, k)) * 6) / 6;
 
   const layout = useMemo(() => {
     const kk = Math.pow(2, kq);
     const u = 1 / kk; // SVG units per screen px
-    const taken: Box[] = avoid.map((p) => ({ x0: p.x - 34 * u, x1: p.x + 34 * u, y0: p.y - 36 * u, y1: p.y + 20 * u }));
-    const shownPois: (Poi & { showLabel: boolean })[] = [];
-    for (const p of pois) {
-      if (p.tier > tier) continue;
+    // Pin box in pin design units: the wait pill above, the venue name below.
+    const pu = pinScaleFor(kk);
+    const pinBoxes: Box[] = avoid.map((p) => ({ x0: p.x - 44 * pu, x1: p.x + 44 * pu, y0: p.y - 36 * pu, y1: p.y + 16 * pu }));
+    const taken: Box[] = [...pinBoxes];
+    const allowed = pinFilter === 'all' ? null : FILTER_KINDS[pinFilter];
+    const cands = places.filter((p) => (p.tier <= tier || p.id === selectedPlaceId) && (!allowed || allowed.has(p.kind) || ALWAYS.has(p.kind)));
+    // The selected place is placed first so it always shows with its label.
+    cands.sort((a, b) => Number(b.id === selectedPlaceId) - Number(a.id === selectedPlaceId));
+    const shown: Shown[] = [];
+    for (const p of cands) {
+      const sel = p.id === selectedPlaceId;
       const half = (ICON_PX / 2) * u;
-      const icon = { x0: p.x - half, x1: p.x + half, y0: p.y - half, y1: p.y + half };
+      const icon = { x0: p.svgX - half, x1: p.svgX + half, y0: p.svgY - half, y1: p.svgY + half };
       // Gates, WC and first aid always show (under the pins); the rest only in free space.
-      const blockers = p.tier === 0 ? taken.slice(avoid.length) : taken;
+      const blockers = sel ? [] : p.tier === 0 ? taken.slice(pinBoxes.length) : taken;
       if (blockers.some((b) => hit(b, icon))) continue;
       taken.push(icon);
-      const lw = textW(p.label, LABEL_PX - 1) * u;
-      const lab = { x0: icon.x1 + 2 * u, x1: icon.x1 + 3 * u + lw, y0: p.y - 7 * u, y1: p.y + 7 * u };
-      const showLabel = (p.kind === 'gate' || tier >= 1) && !taken.some((b) => hit(b, lab));
-      if (showLabel) taken.push(lab);
-      shownPois.push({ ...p, showLabel });
+      const detail = tier === 2 && estimates.get(p.id) != null;
+      const wantLabel = sel || p.kind === 'gate' || tier >= 1;
+      let label: Shown['label'] = 'none';
+      if (wantLabel) {
+        const lw = Math.max(textW(p.name, LABEL_PX), detail ? textW('◆ ~12 min', WAIT_PX) : 0) * u;
+        const y0 = p.svgY - (detail ? 13 : 7) * u;
+        const y1 = p.svgY + (detail ? 13 : 7) * u;
+        const right = { x0: icon.x1 + 2 * u, x1: icon.x1 + 4 * u + lw, y0, y1 };
+        const left = { x0: icon.x0 - 4 * u - lw, x1: icon.x0 - 2 * u, y0, y1 };
+        if (sel || !taken.some((b) => hit(b, right))) {
+          label = 'right';
+          taken.push(right);
+        } else if (!taken.some((b) => hit(b, left))) {
+          label = 'left';
+          taken.push(left);
+        }
+      }
+      shown.push({ p, label, detail: detail && label !== 'none' });
     }
-    const shownPlaces: Place[] = [];
-    for (const p of places) {
+    const names: Place[] = [];
+    for (const p of areaNames) {
       if (p.tier > tier) continue;
       const hw = (textW(p.text, LABEL_PX) / 2 + 3) * u;
       const box = { x0: p.x - hw, x1: p.x + hw, y0: p.y - 10 * u, y1: p.y + 5 * u };
       if (taken.some((b) => hit(b, box))) continue;
       taken.push(box);
-      shownPlaces.push(p);
+      names.push(p);
     }
-    return { pois: shownPois, places: shownPlaces };
-  }, [pois, places, tier, kq, avoid]);
+    return { shown, names };
+  }, [places, areaNames, estimates, tier, kq, avoid, pinFilter, selectedPlaceId]);
 
   if (k <= 0) return null;
   const u = 1 / k;
-  const fs = LABEL_PX * u;
+  const haloStyle = { paintOrder: 'stroke', stroke: 'var(--map-land)', strokeWidth: 3 * u, strokeLinejoin: 'round' } as const;
   return (
-    <g style={{ pointerEvents: 'none', fontFamily: 'var(--sans)' }} aria-hidden="true">
-      {layout.places.map((p) => (
+    <g style={{ pointerEvents: 'none', fontFamily: 'var(--sans)' }}>
+      {layout.names.map((p) => (
         <text
           key={`${p.text}${p.x.toFixed(0)}`}
           x={p.x}
           y={p.y}
           textAnchor="middle"
+          aria-hidden="true"
           fill={p.tone === 'sea' ? 'var(--sea-label)' : p.tone === 'strong' ? 'var(--ink)' : 'var(--body)'}
           style={{
-            fontSize: fs,
-            fontWeight: p.tone === 'strong' ? 700 : p.tier === 2 ? 500 : 600,
+            fontSize: LABEL_PX * u,
+            fontWeight: p.tone === 'strong' ? 700 : 600,
             fontStyle: p.tone === 'sea' ? 'italic' : undefined,
             letterSpacing: '-0.01em',
-            paintOrder: 'stroke',
+            ...haloStyle,
             stroke: p.tone === 'sea' ? 'none' : 'var(--map-land)',
-            strokeWidth: 3 * u,
-            strokeLinejoin: 'round',
           }}
         >
           {p.text}
         </text>
       ))}
-      {layout.pois.map((p) => {
-        const Icon = POI_ICON[p.kind];
+      {layout.shown.map(({ p, label, detail }) => {
+        const Icon = PLACE_ICON[p.kind];
         const s = ICON_PX * u;
+        const sel = p.id === selectedPlaceId;
+        const est = estimates.get(p.id) ?? null;
+        const anchor = label === 'left' ? 'end' : 'start';
+        const lx = label === 'left' ? p.svgX - s / 2 - 3 * u : p.svgX + s / 2 + 3 * u;
+        const lw = Math.max(textW(p.name, LABEL_PX), detail ? textW('◆ ~12 min', WAIT_PX) : 0) * u;
+        const hitX0 = label === 'left' ? lx - lw : p.svgX - s / 2;
+        const hitX1 = label === 'right' ? lx + lw : p.svgX + s / 2;
+        const hitH = Math.max(32 * u, (detail ? 30 : 18) * u);
+        const a11y = est ? `${p.name}, estimare ${est.waitMin === 0 ? 'fără coadă' : `${est.waitMin} minute`}` : p.name;
         return (
-          <g key={`${p.kind}${p.x.toFixed(0)}${p.y.toFixed(0)}`}>
-            <rect x={p.x - s / 2} y={p.y - s / 2} width={s} height={s} rx={4 * u} fill="var(--ink)" stroke="var(--bg)" strokeWidth={1.2 * u} />
-            <Icon x={p.x - s * 0.33} y={p.y - s * 0.33} width={s * 0.66} height={s * 0.66} color="var(--bg)" strokeWidth={2.6} />
-            {p.showLabel && (
+          <g
+            key={p.id}
+            role="button"
+            tabIndex={0}
+            aria-label={a11y}
+            style={{ cursor: 'pointer', outline: 'none' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectPlace(p);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onSelectPlace(p);
+              }
+            }}
+          >
+            <rect
+              x={Math.min(hitX0, p.svgX - 16 * u)}
+              y={p.svgY - hitH / 2}
+              width={Math.max(hitX1, p.svgX + 16 * u) - Math.min(hitX0, p.svgX - 16 * u)}
+              height={hitH}
+              fill="transparent"
+              style={{ pointerEvents: 'all' }}
+            />
+            {sel && <rect x={p.svgX - s / 2 - 3 * u} y={p.svgY - s / 2 - 3 * u} width={s + 6 * u} height={s + 6 * u} rx={6 * u} fill="none" stroke="var(--ink)" strokeWidth={2 * u} />}
+            <rect x={p.svgX - s / 2} y={p.svgY - s / 2} width={s} height={s} rx={4 * u} fill="var(--ink)" stroke="var(--bg)" strokeWidth={1.2 * u} />
+            <Icon x={p.svgX - s * 0.33} y={p.svgY - s * 0.33} width={s * 0.66} height={s * 0.66} color="var(--bg)" strokeWidth={2.6} aria-hidden="true" />
+            {label !== 'none' && (
               <text
-                x={p.x + s / 2 + 3 * u}
-                y={p.y + 4 * u}
+                x={lx}
+                y={p.svgY + (detail ? -1.5 : 4) * u}
+                textAnchor={anchor}
                 fill="var(--ink)"
-                style={{
-                  fontSize: (LABEL_PX - 1) * u,
-                  fontWeight: 600,
-                  paintOrder: 'stroke',
-                  stroke: 'var(--map-land)',
-                  strokeWidth: 3 * u,
-                  strokeLinejoin: 'round',
-                }}
+                aria-hidden="true"
+                style={{ fontSize: LABEL_PX * u, fontWeight: sel ? 700 : 600, letterSpacing: '-0.01em', ...haloStyle }}
               >
-                {p.label}
+                {p.name}
+              </text>
+            )}
+            {detail && est && (
+              <text
+                x={lx}
+                y={p.svgY + 11 * u}
+                textAnchor={anchor}
+                fill={severityColor(est.severity)}
+                aria-hidden="true"
+                style={{ fontSize: WAIT_PX * u, fontWeight: 700, fontVariantNumeric: 'tabular-nums', ...haloStyle }}
+              >
+                {est.waitMin === 0 ? '● fără coadă' : `${severityGlyph(est.severity)} ~${est.waitMin} min`}
               </text>
             )}
           </g>
