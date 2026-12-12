@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { BridgeWireEntry, HostBridgeOutbound, HostContext } from '@/lib/host-bridge';
 import { STAGE_SCHEDULE, VENUE_BY_ID } from '@/engine/nibiru-venues';
+import { useRadar } from '@/lib/radar-client';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // /bridge — Host App Bridge Inspector
@@ -270,8 +271,11 @@ export default function BridgeInspector() {
 
   const [ageBand, setAgeBand] = useState<AgeBand>('16+');
   const [balance, setBalance] = useState(145);
-  const ctxRef = useRef({ ageBand, balance });
-  ctxRef.current = { ageBand, balance };
+  // The simulated host app follows the visual direction: Beach, Please! brand ⇔ Beach, Please! host.
+  const { brand, setBrand } = useRadar();
+  const hostApp: HostContext['hostApp'] = brand === 'beach-please' ? 'beach-please' : 'nibiru';
+  const ctxRef = useRef({ ageBand, balance, hostApp });
+  ctxRef.current = { ageBand, balance, hostApp };
 
   const [log, setLog] = useState<BridgeWireEntry[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -375,7 +379,7 @@ export default function BridgeInspector() {
             win.ReactNativeWebView = { postMessage: (data: string) => outboundRef.current(data) };
           }
           win.__NIBIRU_HOST_CONTEXT__ = {
-            hostApp: 'nibiru',
+            hostApp: ctxRef.current.hostApp,
             ageBand: ctxRef.current.ageBand,
             walletBalanceRon: ctxRef.current.balance,
           };
@@ -480,6 +484,15 @@ export default function BridgeInspector() {
     setSelection(null);
     setFrameKey((k) => k + 1);
   };
+
+  // Host app is injected at WebView load (as in the real app), so switching reloads the WebView.
+  // Also follows Shift+B: the iframe reads the brand from localStorage on boot.
+  const prevHostRef = useRef(hostApp);
+  useEffect(() => {
+    if (prevHostRef.current === hostApp) return;
+    prevHostRef.current = hostApp;
+    reloadFrame();
+  }, [hostApp]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -668,7 +681,9 @@ export default function BridgeInspector() {
                 <div style={{ padding: '4px 16px 12px', boxShadow: 'inset 0 -0.5px 0 var(--rule)', flexShrink: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                     <div style={{ minWidth: 0 }}>
-                      <div className="text-title bi-native-title">Nibiru · Costinești</div>
+                      <div className="text-title bi-native-title">
+                        {hostApp === 'beach-please' ? 'Beach, Please!' : 'Nibiru · Costinești'}
+                      </div>
                       <div
                         style={{
                           font: '400 12.5px/1.3 var(--sans)',
@@ -1038,6 +1053,21 @@ export default function BridgeInspector() {
               <button type="button" className="bi-btn" onClick={reloadFrame} title="Reload the WebView">
                 <RotateCw size={13} /> Reload WebView
               </button>
+            </ControlGroup>
+            <ControlGroup kicker="Host app (injected at load)">
+              <div className="seg">
+                <button type="button" aria-pressed={hostApp === 'nibiru'} onClick={() => setBrand('glass')}>
+                  Nibiru
+                </button>
+                <button type="button" aria-pressed={hostApp === 'beach-please'} onClick={() => setBrand('beach-please')}>
+                  Beach, Please!
+                </button>
+              </div>
+              <span style={{ font: '400 12.5px/1.35 var(--sans)', color: 'var(--muted)' }}>
+                {hostApp === 'beach-please'
+                  ? 'Module wears the festival look (neon, condensed type).'
+                  : 'Module uses the default glass look.'}
+              </span>
             </ControlGroup>
             <ControlGroup kicker="setHostContext · age band (Law 190/2018, 16+)">
               <div className="seg">
