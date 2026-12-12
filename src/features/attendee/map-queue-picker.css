@@ -1,0 +1,120 @@
+.mqp {
+  position: absolute;
+  right: 12px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.mqp-trigger {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+}
+.mqp-panel {
+  margin-top: 8px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(60vh, 480px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--rule), var(--lift);
+  color: var(--ink);
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.mqp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 12px 4px 14px;
+}
+.mqp-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+.mqp-sub,
+.mqp-meta {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.mqp-close {
+  border: 0;
+  background: var(--fill);
+  color: var(--ink);
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.mqp-note {
+  margin: 4px 14px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--body);
+}
+.mqp-list {
+  overflow-y: auto;
+  padding: 0 14px;
+}
+.mqp-group + .mqp-group {
+  border-top: 1px solid var(--rule);
+}
+.mqp-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.mqp-link {
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  font: 600 12px/1 var(--sans);
+  color: var(--accent-text);
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.mqp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mqp-name {
+  min-width: 0;
+}
+.mqp-row input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.mqp-foot {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--rule);
+}
+.mqp-foot .qr-btn {
+  width: 100%;
+  height: 40px;
+  font-size: 14px;
+}

@@ -122,6 +122,7 @@ export class FlashActivations {
     store.db.db.exec(DDL);
     this.load();
     store.setSponsorHoldsElsewhere((name) => this.reservedCents(name));
+    store.setExternalShortCodeCheck((code) => this.byShortCode.has(code));
     this.unsubscribe = store.subscribe((msg) => {
       if (msg.type === 'SNAPSHOT') this.onSnapshot(msg.state);
     });
@@ -329,7 +330,7 @@ export class FlashActivations {
 
     const expiresAtSec = passExpiresAtSec(nowMs, a.endsAtMs);
     let signed = this.crypto.signVoucher({ venueId: a.spotVenueId, campNum: a.campNum, discountPct: 100, expiresAtSec, isSquadRally: false });
-    for (let i = 0; i < 4 && (this.passes.has(signed.voucherId) || this.byShortCode.has(signed.shortCode)); i++) {
+    for (let i = 0; i < 4 && (this.passes.has(signed.voucherId) || this.byShortCode.has(signed.shortCode) || this.store.isVoucherShortCodeTaken(signed.shortCode)); i++) {
       signed = this.crypto.signVoucher({ venueId: a.spotVenueId, campNum: a.campNum, discountPct: 100, expiresAtSec, isSquadRally: false });
     }
     const pass: FlashPass = {
