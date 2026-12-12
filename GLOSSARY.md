@@ -13,6 +13,10 @@ The jammed bar a Campaign draws fans away from.
 **Target bar**
 A quieter bar that takes a share of a Campaign's fans.
 
+**Zone**
+An area of the site that holds several Venues, such as Promenada Sud. Friends are shown by Zone, never by exact spot.
+_Avoid_: area, sector
+
 ## Running a Campaign
 
 **Surge**
@@ -21,6 +25,9 @@ The rush of fans to the bars after a set ends, which pushes waits up within minu
 **Campaign**
 One approved response to one Surge: an Origin bar, one Allocation per Target bar, a Sponsor and an expiry time. Ops approve it before it reaches fans.
 _Avoid_: wave, offer, promo
+
+**Surge mode / Promenade mode**
+Surge mode covers festival nights, when Campaigns break up jams. Promenade mode covers ordinary Nibiru weekdays, when Campaigns fill quiet Venues.
 
 **Allocation**
 One Target bar's share of a Campaign: its Cap and its discount.
@@ -45,6 +52,20 @@ Bar staff accepting a Voucher at the till. A Voucher counts as Redeemed whether 
 A Claimed Voucher that was not Redeemed within its 15 minutes. Its slot goes back to the Cap.
 
 Lifecycle: **Claimed → Redeemed** or **Claimed → Expired**.
+
+A Claim needs a connection, because the Cap is counted in one place. A Redeem works offline.
+
+## Groups
+
+**Squad**
+A group of up to 8 Fans, all 16 or older, who see each other's last Zone. It is deleted at 06:00.
+_Avoid_: friends list, party
+
+**Check-in**
+A Fan's Zone being recorded, either by scanning a Zone poster or as a side effect of Claiming or Redeeming. A Squad sees only the latest one, with its age.
+
+**Squad Rally**
+One tap that Claims one Voucher per Squad member at the same Target bar. Either every member gets one or nobody does.
 
 ## People
 
