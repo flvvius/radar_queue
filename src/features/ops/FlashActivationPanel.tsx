@@ -1,0 +1,310 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
+import {
+  FLASH_KINDS,
+  FLASH_KIND_IDS,
+  FLASH_MAX_DURATION_MIN,
+  FLASH_MAX_SLOTS,
+  FLASH_MIN_DURATION_MIN,
+  findJam,
+  suggestSpots,
+  type FlashActivation,
+  type FlashKind,
+  type FlashLedger,
+  type FlashSuggestion,
+} from '@/engine/flash-activations';
+import { useRadar } from '@/lib/radar-client';
+import { EstimatNote } from './ops-format';
+import './flash-activation.css';
+
+/*
+ * Ops: deploy a flash activation near a jam (or approve the copilot's proposal), watch it live,
+ * end it early. Live figures are counted Claims and Redemptions; the crowd moved is Modelled.
+ */
+
+type OpsActivation = FlashActivation & {
+  ledger: FlashLedger;
+  slotsLeft: number;
+  committed: number;
+  jamWaitNowMin: number | null;
+  spotWaitNowMin: number | null;
+  sponsorLeftEur: number;
+};
+
+interface OpsFlashReply {
+  ok: boolean;
+  serverTimeMs?: number;
+  activations?: OpsActivation[];
+  suggestion?: FlashSuggestion | null;
+  error?: string;
+  messageRo?: string;
+}
+
+const eur = (cents: number) => `€${(cents / 100).toFixed(2)}`;
+const name = (id: string) => VENUE_BY_ID[id]?.shortName ?? id;
+
+function left(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+async function post(url: string, body: unknown): Promise<OpsFlashReply> {
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const data = (await res.json().catch(() => null)) as OpsFlashReply | null;
+    return data ?? { ok: false, messageRo: `Eroare HTTP ${res.status}` };
+  } catch {
+    return { ok: false, messageRo: 'Serverul nu răspunde. Verifică conexiunea.' };
+  }
+}
+
+export function FlashActivationPanel() {
+  const { state, isOnline } = useRadar();
+  const [data, setData] = useState<OpsFlashReply | null>(null);
+  const [skew, setSkew] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const venues = state?.venues ?? {};
+  const autoJam = useMemo(() => findJam(venues), [venues]);
+  const [kind, setKind] = useState<FlashKind>('sampling');
+  const [jam, setJam] = useState<string>('bar-nord');
+  const [spot, setSpot] = useState<string>('');
+  const [duration, setDuration] = useState(15);
+  const [slots, setSlots] = useState(30);
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ops/flash');
+      const d = (await res.json()) as OpsFlashReply;
+      setData(d);
+      if (d.serverTimeMs) setSkew(d.serverTimeMs - Date.now());
+    } catch {
+      // keep the last view; the banner above shows offline
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(() => void refresh(), 3000);
+    const c = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      clearInterval(t);
+      clearInterval(c);
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (autoJam) setJam((j) => (venues[j]?.severity === 'jam' ? j : autoJam));
+  }, [autoJam]); // only when a new jam appears
+
+  const spots = useMemo(() => suggestSpots(venues, jam), [venues, jam]);
+  const spotId = spot && spots.some((s) => s.venueId === spot) ? spot : (spots[0]?.venueId ?? '');
+
+  const deploy = async (body: Record<string, unknown>) => {
+    setBusy(true);
+    setMsg(null);
+    const r = await post('/api/ops/flash/deploy', body);
+    setBusy(false);
+    setMsg(r.ok ? 'Activare lansată. Fanii din apropiere o văd acum.' : (r.messageRo ?? r.error ?? 'Nu s-a putut lansa.'));
+    void refresh();
+  };
+
+  const end = async (id: string) => {
+    setBusy(true);
+    const r = await post(`/api/ops/flash/${id}/end`, {});
+    setBusy(false);
+    setMsg(r.ok ? 'Activare oprită. Pasele deja luate rămân valabile până expiră.' : (r.messageRo ?? 'Nu s-a putut opri.'));
+    void refresh();
+  };
+
+  const s = data?.suggestion;
+  const list = data?.activations ?? [];
+  const serverNow = now + skew;
+  const live = list.filter((a) => a.status === 'live');
+  const past = list.filter((a) => a.status !== 'live').slice(0, 4);
+  const spec = FLASH_KINDS[kind];
+
+  return (
+    <div className="ops-panel-scroll fa">
+      <h2 className="ops-h2 text-display">Activări flash</h2>
+      <p className="ops-lede">O activare scurtă, plătită de sponsor, într-un loc liniștit lângă coadă. Fanii din apropiere iau un loc cu QR semnat.</p>
+
+      {data && !data.ok && <p className="ops-note" role="alert">Doar pentru ops.</p>}
+
+      {s && (
+        <section className="fa-card fa-suggest" aria-label="Propunere copilot">
+          <div className="kicker">Propunere copilot</div>
+          <div className="fa-title">
+            {FLASH_KINDS[s.kind].labelRo} la {name(s.spotVenueId)}
+          </div>
+          <p className="fa-meta">{s.reasonRo}</p>
+          <p className="fa-meta num">
+            {s.slots} locuri · {s.durationMin} min · {s.sponsorName} · max €{s.costEur.toFixed(2)}
+          </p>
+          <button
+            type="button"
+            className="qr-btn qr-btn-primary"
+            disabled={busy || !isOnline}
+            onClick={() =>
+              void deploy({
+                kind: s.kind,
+                jamVenueId: s.jamVenueId,
+                spotVenueId: s.spotVenueId,
+                durationMin: s.durationMin,
+                slots: s.slots,
+                sponsorName: s.sponsorName,
+                fromSuggestion: true,
+              })
+            }
+          >
+            Aprobă și lansează
+          </button>
+        </section>
+      )}
+
+      {live.length > 0 && <div className="kicker fa-head">Live</div>}
+      {live.map((a) => (
+        <ActivationRow key={a.id} a={a} serverNow={serverNow} onEnd={() => void end(a.id)} busy={busy || !isOnline} />
+      ))}
+
+      <div className="kicker fa-head">Lansează manual</div>
+      <section className="fa-card fa-form">
+        <label className="fa-field">
+          <span>Tip</span>
+          <select className="field" value={kind} onChange={(e) => setKind(e.target.value as FlashKind)}>
+            {FLASH_KIND_IDS.map((k) => (
+              <option key={k} value={k}>
+                {FLASH_KINDS[k].labelRo} · {FLASH_KINDS[k].sponsorName}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="fa-field">
+          <span>Coada blocată</span>
+          <select className="field" value={jam} onChange={(e) => setJam(e.target.value)}>
+            {NIBIRU_VENUES.filter((v) => v.kind === 'bar' || v.kind === 'food').map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.shortName} · {Math.round(venues[v.id]?.effectiveWaitMin ?? 0)} min
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="fa-field">
+          <span>Loc</span>
+          <select className="field" value={spotId} onChange={(e) => setSpot(e.target.value)} disabled={!spots.length}>
+            {spots.length === 0 && <option value="">Niciun loc liniștit la 4 min de mers</option>}
+            {spots.map((x) => (
+              <option key={x.venueId} value={x.venueId}>
+                {name(x.venueId)} · {x.walkMin} min de mers · {Math.round(x.waitMin)} min coadă
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="fa-row">
+          <label className="fa-field">
+            <span>Minute</span>
+            <input
+              className="field num"
+              type="number"
+              min={FLASH_MIN_DURATION_MIN}
+              max={FLASH_MAX_DURATION_MIN}
+              value={duration}
+              onChange={(e) => setDuration(Number(e.target.value))}
+            />
+          </label>
+          <label className="fa-field">
+            <span>Locuri</span>
+            <input className="field num" type="number" min={1} max={FLASH_MAX_SLOTS} value={slots} onChange={(e) => setSlots(Number(e.target.value))} />
+          </label>
+        </div>
+        <p className="fa-meta num">
+          {spec.perkRo} · {eur(spec.costPerSlotCents)} / loc · max {eur(spec.costPerSlotCents * (Number.isFinite(slots) ? slots : 0))}
+        </p>
+        <button
+          type="button"
+          className="qr-btn qr-btn-primary"
+          disabled={busy || !isOnline || !spotId}
+          onClick={() => void deploy({ kind, jamVenueId: jam, spotVenueId: spotId, durationMin: Math.round(duration), slots: Math.round(slots) })}
+        >
+          Lansează
+        </button>
+      </section>
+
+      {msg && (
+        <p className="ops-note" role="status">
+          {msg}
+        </p>
+      )}
+
+      {past.length > 0 && <div className="kicker fa-head">Încheiate</div>}
+      {past.map((a) => (
+        <ActivationRow key={a.id} a={a} serverNow={serverNow} />
+      ))}
+
+      <EstimatNote>„Oameni mutați” și locurile „simulat” vin din simulator. Costul simulat nu se facturează.</EstimatNote>
+    </div>
+  );
+}
+
+function ActivationRow({ a, serverNow, onEnd, busy }: { a: OpsActivation; serverNow: number; onEnd?: () => void; busy?: boolean }) {
+  const l = a.ledger;
+  const pct = Math.min(100, Math.round((a.committed / a.slots) * 100));
+  return (
+    <section className="fa-card" aria-label={a.titleRo}>
+      <div className="fa-top">
+        <div className="fa-title">{a.titleRo}</div>
+        <span className="fa-time num">{a.status === 'live' ? left(a.endsAtMs - serverNow) : a.endedEarly ? 'oprită' : 'încheiată'}</span>
+      </div>
+      <p className="fa-meta">
+        Trage din {name(a.jamVenueId)} · {a.walkMin} min de mers · {a.sponsorName}
+        {a.fromSuggestion ? ' · din propunerea copilot' : ''}
+      </p>
+      <div className="fa-meter" role="img" aria-label={`${a.committed} din ${a.slots} locuri folosite`}>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+      <dl className="fa-stats num">
+        <div>
+          <dt>Locuri</dt>
+          <dd>
+            {a.committed}/{a.slots}
+          </dd>
+        </div>
+        <div>
+          <dt>Folosite</dt>
+          <dd>
+            {l.observed.redeemed} <small>+{l.simulated.redeemed} simulat</small>
+          </dd>
+        </div>
+        <div>
+          <dt>Oameni mutați</dt>
+          <dd>{l.crowdMovedModelled}</dd>
+        </div>
+        <div>
+          <dt>Coadă</dt>
+          <dd>
+            {Math.round(a.jamWaitAtStartMin)} → {a.jamWaitNowMin === null ? '–' : Math.round(a.jamWaitNowMin)} min
+          </dd>
+        </div>
+        <div>
+          <dt>Cost</dt>
+          <dd>
+            {eur(l.spentCents)} <small>+{eur(l.heldCents)} rezervat</small>
+          </dd>
+        </div>
+        <div>
+          <dt>Buget</dt>
+          <dd>
+            {eur(a.budgetCapCents)} <small>sponsor: €{Math.round(a.sponsorLeftEur)}</small>
+          </dd>
+        </div>
+      </dl>
+      {onEnd && (
+        <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" disabled={busy} onClick={onEnd}>
+          Oprește acum
+        </button>
+      )}
+    </section>
+  );
+}

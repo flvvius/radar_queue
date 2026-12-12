@@ -375,10 +375,16 @@ export const FEATURES: Feature[] = [
     title: 'Flash activations near a jam',
     what: 'Ops deploy a short sponsor activation (sampling, DJ pop-up, merch, photo booth, water and shade) at a quiet spot near a jam; nearby fans claim a slot with a signed pass, staff redeem it, ops watch slots, crowd moved and cost.',
     status: 'partial',
-    have: ['Server: deploy, end early, claim with signed pass, staff redeem, slot and budget limits in SQL', 'Spot suggestion from live waits and walk time', 'Simulated crowd shifts toward a live activation (labelled)'],
-    missing: ['Ops panel and fan card'],
+    have: [
+      'Ops tab "Activări": copilot proposal (jam, quiet spot within 4 min, slots) to approve, manual deploy, live slots / redeemed / crowd moved / cost vs budget, end early',
+      'Fan card in Cozi and Vouchere for fans near the jam: countdown, slots left, walk time, claim a signed QR pass kept on the phone for offline use',
+      'Staff redeem the pass with the existing scanner, online or offline',
+      'Slots and budget never oversold (SQL limits); a live activation reserves its budget against the sponsor',
+      'Simulated crowd shifts toward a live activation, labelled as simulated',
+    ],
+    missing: ['Fan card and ops tab not yet checked in a phone browser', 'No push alert when an activation starts'],
     updated: '2026-12-12',
-    where: ['server/flash-activations.ts', 'src/engine/flash-activations.ts'],
+    where: ['server/flash-activations.ts', 'src/engine/flash-activations.ts', 'src/features/ops/FlashActivationPanel.tsx', 'src/features/attendee/FlashActivationCard.tsx'],
   },
   /* ------------------------------------------------------------------ Staff */
   {
@@ -507,6 +513,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['flash-activations'],
+    text: 'Ops can launch a flash activation near a jam from the new Activări tab, and nearby fans see a card to claim a free slot with a QR pass.',
+  },
   {
     date: '2026-12-12',
     features: ['ops-crowd-heatmap', 'twin-3d'],

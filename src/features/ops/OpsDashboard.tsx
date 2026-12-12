@@ -9,6 +9,7 @@ import { ForecastWhatIfPanel, type ForecastPreviewEvent } from './ForecastWhatIf
 import { CameraPanel } from '../vision/CameraPanel';
 import { derivePreviewState, PREVIEW_POLICY_LABEL, type ActivePreview } from './preview-view';
 import { SponsorRoiPanel } from './SponsorRoiPanel';
+import { FlashActivationPanel } from './FlashActivationPanel';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
@@ -18,11 +19,12 @@ import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
  * Keys: 1/2/3 camera · L night/daylight · Shift+G 3D/2D · Shift+D demo conductor.
  */
 
-type Tab = 'plan' | 'whatif' | 'roi' | 'copilot' | 'camera';
+type Tab = 'plan' | 'flash' | 'whatif' | 'roi' | 'copilot' | 'camera';
 type ConductorAction = Parameters<RadarContextValue['runConductor']>[0];
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Plan AI' },
+  { id: 'flash', label: 'Activări' },
   { id: 'whatif', label: 'What-if' },
   { id: 'roi', label: 'Sponsor ROI' },
   { id: 'copilot', label: 'Copilot' },
@@ -785,6 +787,7 @@ export default function OpsDashboard() {
           </nav>
           <div className="ops-tabpanel" role="tabpanel" id="ops-tabpanel" aria-labelledby={`ops-tab-${tab}`}>
             {tab === 'plan' && <PlanPanel />}
+            {tab === 'flash' && <FlashActivationPanel />}
             {tab === 'whatif' && <ForecastWhatIfPanel key={whatIfKey} onPreview={onPreview} />}
             {tab === 'roi' && <SponsorRoiPanel />}
             {tab === 'copilot' && <OpsCopilotDrawer />}
