@@ -34,7 +34,7 @@
   --rule-strong: #3A3A3E;
   --fill: #2A2A2D;
   --fill-2: #1E1E21;
-  --accent: #4C82FF;
+  --accent: #356AEB; /* white label 4.8:1 (AA); 4.1:1 against --bg for the dot and routes */
   --accent-ink: #FFFFFF;
   /* Accent used as text/icon colour on surfaces (may be darker than the fill). */
   --accent-text: #7FA6FF;
