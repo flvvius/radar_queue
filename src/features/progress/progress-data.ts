@@ -123,10 +123,10 @@ export const FEATURES: Feature[] = [
     title: 'Personal schedule',
     what: 'Fans pick the sets they want to see. Deadlines and offline forecasts use that schedule.',
     status: 'done',
-    have: ['Save several demo sets on this phone', 'Automatically use the next favourite as the trip deadline as the live or offline clock advances', 'Switch back to a manual deadline'],
+    have: ['Pick from six demo sets on Nibiru Arena and Central Stage (23:15 to 01:00) that come from the server database and are marked „program demo”', 'Sets stay on the phone for offline use; a bundled copy covers a first offline open or an empty server list', 'Save several sets on this phone', 'Automatically use the next favourite as the trip deadline as the live or offline clock advances, also past midnight', 'Switch back to a manual deadline'],
     missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/TripPlanner.tsx', 'src/engine/personal-schedule.ts'],
+    where: ['src/features/attendee/TripPlanner.tsx', 'src/engine/personal-schedule.ts', 'src/features/attendee/use-stage-sets.ts', 'server/stage-sets.ts'],
   },
   {
     id: 'fan-offline',
@@ -600,6 +600,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['my-schedule'],
+    text: 'On a fresh install the trip wizard lists six demo sets from the server, past midnight too, marked as demo and still there offline.',
+  },
   {
     date: '2026-12-12',
     features: ['dont-miss-show'],

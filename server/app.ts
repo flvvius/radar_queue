@@ -18,6 +18,7 @@ import { randomBytes } from 'node:crypto';
 import { getFanSession } from './sessions.js';
 import { registerSocialRoutes } from './social.js';
 import { registerFanChatRoutes } from './fan-chat.js';
+import { registerStageSetRoutes } from './stage-sets.js';
 import { registerIncrementalityRoutes } from './incrementality.js';
 import { FlashActivations, registerFlashRoutes } from './flash-activations.js';
 import { createFanDemoSeeder } from './fan-demo.js';
@@ -749,6 +750,7 @@ export async function buildApp(
   // social: voluntary zone sharing + member inbox (no equivalent elsewhere); fan identity from the cookie
   registerSocialRoutes(app, { db: store.db.db, now: () => Date.now(), getSession: getFanSession });
   registerFanChatRoutes(app, { snapshot: () => store.snapshot() });
+  registerStageSetRoutes(app, { db: store.db.db });
   // incrementality: deterministic squad A/B split + independent arrivals + honest "insufficient evidence" guard
   const incrementality = registerIncrementalityRoutes(app, {
     db: store.db.db,

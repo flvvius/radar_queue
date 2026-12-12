@@ -126,33 +126,24 @@ export interface StageSetSlot {
   stageName: string;
   label: string;
   clock: string;
+  /** True for the demo timetable; false/absent only for a lineup the organiser confirmed. */
+  demo?: boolean;
 }
 
+const stageShort = (id: string, fallback: string) => VENUE_BY_ID[id]?.shortName ?? fallback;
+
 /**
- * Curated upcoming stage set deadlines built from STAGE_SCHEDULE for quick fan selection.
+ * Bundled demo timetable (22:55 festival clock), the same rows the server seeds into
+ * `stage_sets`. Used offline, before the first fetch and when the server list is empty.
+ * IDs are stable: saved favourites ("Programul meu") refer to them.
  */
 export const STAGE_SET_SLOTS: StageSetSlot[] = [
-  {
-    id: 'arena-2315',
-    stageId: 'nibiru-arena',
-    stageName: VENUE_BY_ID['nibiru-arena']?.shortName ?? 'Nibiru Arena',
-    label: 'Set următor · Arena',
-    clock: '23:15',
-  },
-  {
-    id: 'arena-2320',
-    stageId: 'nibiru-arena',
-    stageName: VENUE_BY_ID['nibiru-arena']?.shortName ?? 'Nibiru Arena',
-    label: 'Bis / Headliner · Arena',
-    clock: '23:20',
-  },
-  {
-    id: 'center-2330',
-    stageId: 'center-stage',
-    stageName: VENUE_BY_ID['center-stage']?.shortName ?? 'Center Stage',
-    label: `${STAGE_SCHEDULE[1]?.artist ?? 'DJ Set · Center Stage'}`,
-    clock: STAGE_SCHEDULE[1]?.endClock ?? '23:30',
-  },
+  { id: 'arena-2315', stageId: 'nibiru-arena', stageName: stageShort('nibiru-arena', 'Nibiru Arena'), label: 'Set următor · Arena', clock: '23:15', demo: true },
+  { id: 'arena-2320', stageId: 'nibiru-arena', stageName: stageShort('nibiru-arena', 'Nibiru Arena'), label: 'Bis / Headliner · Arena', clock: '23:20', demo: true },
+  { id: 'center-2330', stageId: 'center-stage', stageName: stageShort('center-stage', 'Central Stage'), label: STAGE_SCHEDULE[1]?.artist ?? 'DJ Set · Central Stage', clock: STAGE_SCHEDULE[1]?.endClock ?? '23:30', demo: true },
+  { id: 'center-0005', stageId: 'center-stage', stageName: stageShort('center-stage', 'Central Stage'), label: 'Live · Central Stage', clock: '00:05', demo: true },
+  { id: 'arena-0030', stageId: 'nibiru-arena', stageName: stageShort('nibiru-arena', 'Nibiru Arena'), label: 'Closing set · Arena', clock: '00:30', demo: true },
+  { id: 'center-0100', stageId: 'center-stage', stageName: stageShort('center-stage', 'Central Stage'), label: 'Afterparty · Central Stage', clock: '01:00', demo: true },
 ];
 
 export type DeadlineMode = 'minutes' | 'clock';

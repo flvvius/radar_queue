@@ -15,7 +15,6 @@ import type { VenueKind } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import {
   DEFAULT_SONG_DURATION_MIN,
-  STAGE_SET_SLOTS,
   addMinutesToClock,
   displayMinutes,
   minutesBetweenClocks,
@@ -35,6 +34,7 @@ import {
   type PersonalScheduleState,
 } from '@/engine/personal-schedule';
 import { buildTripVerdict } from './trip-verdict';
+import { readCachedStageSets, useStageSets } from './use-stage-sets';
 import './trip.css';
 
 export interface TripPlannerProps {
@@ -152,7 +152,11 @@ export function TripPlanner({
   }, [reminderEndMs]);
 
   // Device-local personal timetable ("Programul meu"), persisted only on this phone.
-  const [schedule, setSchedule] = useState<PersonalScheduleState>(() => readPersonalSchedule());
+  // Stage sets from the server (cached on the phone; bundled demo list offline or when empty).
+  const stageSets = useStageSets();
+  const stageSetsRef = useRef(stageSets);
+  stageSetsRef.current = stageSets;
+  const [schedule, setSchedule] = useState<PersonalScheduleState>(() => readPersonalSchedule(readCachedStageSets()));
   const [step, setStep] = useState<WizardStep>(() =>
     readWizardDone() && nextSetInMin >= 5 ? 'result' : onCategoryChange ? 'need' : 'set',
   );
@@ -177,8 +181,8 @@ export function TripPlanner({
   const persistSchedule = useCallback(
     (updater: (prev: PersonalScheduleState) => PersonalScheduleState) => {
       setSchedule((prev) => {
-        const next = sanitizePersonalSchedule(updater(prev));
-        writePersonalSchedule(next);
+        const next = sanitizePersonalSchedule(updater(prev), stageSetsRef.current);
+        writePersonalSchedule(next, stageSetsRef.current);
         return next;
       });
     },
@@ -193,8 +197,8 @@ export function TripPlanner({
   const favoriteIdsKey = schedule.favoriteSlotIds.join(',');
 
   const nextFavorite = useMemo(
-    () => findNextFavoriteSlot(schedule.favoriteSlotIds, simClockLabel),
-    [schedule.favoriteSlotIds, simClockLabel],
+    () => findNextFavoriteSlot(schedule.favoriteSlotIds, simClockLabel, stageSets),
+    [schedule.favoriteSlotIds, simClockLabel, stageSets],
   );
 
   const nextFavId = nextFavorite?.slot.id ?? null;
@@ -218,7 +222,7 @@ export function TripPlanner({
       !hasSimClock &&
       prefs.deadlineMode === 'clock' &&
       prefs.deadlineClock &&
-      STAGE_SET_SLOTS.some(
+      stageSets.some(
         (s) =>
           favoriteSet.has(s.id) &&
           s.stageId === prefs.nextStageId &&
@@ -264,6 +268,7 @@ export function TripPlanner({
     hasSimClock,
     favoriteIdsKey,
     favoriteSet,
+    stageSets,
     prefs.nextStageId,
     prefs.deadlineMode,
     prefs.deadlineClock,
@@ -272,7 +277,7 @@ export function TripPlanner({
   const handleToggleSlot = useCallback(
     (slotId: string) => {
       const wasFollowing = schedule.followSchedule;
-      const next = toggleFavoriteSlot(schedule, slotId);
+      const next = toggleFavoriteSlot(schedule, slotId, stageSets);
       if (next.followSchedule) {
         syncGenRef.current += 1;
         lastSyncedKeyRef.current = null;
@@ -287,7 +292,7 @@ export function TripPlanner({
         });
       }
     },
-    [nextSetInMin, persistSchedule, prefs.deadlineMin, prefs.deadlineMode, schedule],
+    [nextSetInMin, persistSchedule, prefs.deadlineMin, prefs.deadlineMode, schedule, stageSets],
   );
 
   useEffect(() => {
@@ -326,12 +331,12 @@ export function TripPlanner({
 
   // Live schedule slots that are still in the future (or all slots when clock is unavailable).
   const upcomingSlots = useMemo(() => {
-    if (!simClockLabel) return STAGE_SET_SLOTS;
-    return STAGE_SET_SLOTS.filter((slot) => {
+    if (!simClockLabel) return stageSets;
+    return stageSets.filter((slot) => {
       const diff = minutesBetweenClocks(simClockLabel, slot.clock);
       return diff !== null && diff >= 5 && diff <= 90;
     });
-  }, [simClockLabel]);
+  }, [simClockLabel, stageSets]);
 
   const autoZoneLabel = userZoneId && VENUE_BY_ID[userZoneId]
     ? `Zona mea · ${VENUE_BY_ID[userZoneId].shortName}`
@@ -535,8 +540,15 @@ export function TripPlanner({
                       <span className="tp-wz-big figure">{slot.clock}</span>
                       <span className="tp-wz-label">
                         {slot.label}
-                        {st.minutesUntil !== null && st.minutesUntil > 0 && (
-                          <small className="num">în {st.minutesUntil} min</small>
+                        {(slot.demo !== false || (st.minutesUntil !== null && st.minutesUntil > 0)) && (
+                          <small className="num">
+                            {[
+                              st.minutesUntil !== null && st.minutesUntil > 0 ? `în ${st.minutesUntil} min` : null,
+                              slot.demo !== false ? 'program demo' : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </small>
                         )}
                       </span>
                       <ChevronRight size={16} strokeWidth={2.4} className="tp-wz-chev" aria-hidden="true" />
