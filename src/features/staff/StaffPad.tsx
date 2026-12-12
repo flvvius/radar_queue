@@ -311,8 +311,7 @@ const SCOPED_CSS = `
 
 /* Pre-warm card */
 .sp-stats { padding: 18px 18px 14px; display: grid; grid-template-columns: 1.3fr 1fr 1fr; align-items: end; gap: 8px; }
-.sp-cue { margin: 0 6px 6px; padding: 14px 16px; border-radius: var(--r-md); display: flex; gap: 10px; align-items: flex-start;
-  font-size: 16px; font-weight: 600; line-height: 1.35; }
+.sp-quiet { margin: 0; padding: 14px 18px; font-size: 15px; line-height: 1.4; color: var(--muted); }
 
 /* Viewfinder (iOS code scanner) */
 .sp-vf { position: relative; width: 100%; aspect-ratio: 4 / 5; max-height: 64vh; min-height: 340px; border-radius: var(--r-xl);
@@ -1241,26 +1240,7 @@ export default function StaffPad() {
     const total = Math.max(venue?.incomingPrewarmCount ?? 0, fansFromClaims);
     const soon = Math.min(total, venue?.incomingPrewarmUnder3m ?? 0);
     const squads = Math.max(venue?.incomingSquadsCount ?? 0, squadsFromClaims, rallies);
-    let cue: string;
-    let level: 'calm' | 'soon' | 'now';
-    if (!state) {
-      cue = 'Încă nu am date de la server. Lucrează normal.';
-      level = 'calm';
-    } else if (soon >= 6) {
-      cue = 'Acum: gheață și pahare pe tejghea, încă un om la casă.';
-      level = 'now';
-    } else if (soon >= 2 || total >= 8) {
-      cue = 'Pregătește gheață și pahare în următoarele 2 minute.';
-      level = 'soon';
-    } else if (total > 0) {
-      cue = 'Val mic pe drum. Ritm normal.';
-      level = 'calm';
-    } else {
-      cue = 'Nimeni pe drum acum. Ritm normal.';
-      level = 'calm';
-    }
-    if (squads > 0) cue += ` ${squads === 1 ? 'Un grup vine' : `${countRo(squads, 'grup', 'grupuri')} vin`} împreună: comenzi mari.`;
-    return { total, soon, squads, cue, level };
+    return { total, soon, squads, loaded: !!state };
   }, [state, bar, venue, now]);
 
   // ── Sync ──────────────────────────────────────────────────────────────────
@@ -1468,27 +1448,20 @@ export default function StaffPad() {
         <section className="sp-section" aria-labelledby="sp-prewarm">
           <h2 id="sp-prewarm" className="sp-h2">
             <span className="sp-h2-main">Vin spre tine</span>
-            <span className="sp-h2-sub">Vouchere luate, nefolosite</span>
+            <span className="sp-h2-sub">Estimare din vouchere active, neconfirmată</span>
           </h2>
           <div className="card">
-            <div className="sp-stats">
-              <Stat value={prewarm.total} label={`${nounRo(prewarm.total, 'fan', 'fani')} pe drum`} big />
-              <Stat value={prewarm.soon} label="sub 3 min" note="estimat" icon={<Timer size={14} aria-hidden />} />
-              <Stat value={prewarm.squads} label={nounRo(prewarm.squads, 'grup', 'grupuri')} icon={<Users size={14} aria-hidden />} />
-            </div>
-            <p
-              className="sp-cue"
-              style={
-                prewarm.level === 'now'
-                  ? { background: 'var(--jam-bg)', color: 'var(--jam)' }
-                  : prewarm.level === 'soon'
-                    ? { background: 'var(--build-bg)', color: 'var(--build)' }
-                    : { background: 'var(--fill-2)', color: 'var(--body)' }
-              }
-            >
-              {prewarm.level !== 'calm' && <TriangleAlert size={19} style={{ flex: 'none', marginTop: 1 }} aria-hidden />}
-              <span>{prewarm.cue}</span>
-            </p>
+            {!prewarm.loaded ? (
+              <p className="sp-quiet">Încă nu am date de la server.</p>
+            ) : prewarm.total === 0 ? (
+              <p className="sp-quiet">Niciun voucher activ pentru acest bar.</p>
+            ) : (
+              <div className="sp-stats">
+                <Stat value={prewarm.total} label={nounRo(prewarm.total, 'sosire estimată', 'sosiri estimate')} big />
+                <Stat value={prewarm.soon} label="sub 3 min" note="estimat" icon={<Timer size={14} aria-hidden />} />
+                <Stat value={prewarm.squads} label={nounRo(prewarm.squads, 'grup', 'grupuri')} icon={<Users size={14} aria-hidden />} />
+              </div>
+            )}
           </div>
         </section>
 

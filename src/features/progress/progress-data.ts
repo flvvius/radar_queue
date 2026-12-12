@@ -597,6 +597,20 @@ export const FEATURES: Feature[] = [
     missing: [],
     updated: '2026-12-12',
   },
+  {
+    id: 'staff-arrivals',
+    area: 'Staff',
+    title: 'Incoming fans for my bar',
+    what: 'Staff see how many fans with an active pass may arrive, how many within 3 minutes and in how many groups, labelled as estimates.',
+    status: 'partial',
+    have: [
+      'Show estimated arrivals, the under-3-minute share and group count as facts, without telling staff how to work',
+      'Collapse to one quiet line when no data has loaded or no pass is active for the bar',
+    ],
+    missing: ['Per-fan arrival list with times for connected bar staff'],
+    updated: '2026-12-13',
+    where: ['src/features/staff/StaffPad.tsx'],
+  },
 
   /* --------------------------------------------------------------- Sponsors */
   {
@@ -724,6 +738,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['staff-arrivals'],
+    text: 'Staff see incoming fans as estimated numbers only; the ice, glasses and work-pace advice is gone and an empty or missing forecast takes one line.',
+  },
   {
     date: '2026-12-13',
     features: ['flash-activations'],
