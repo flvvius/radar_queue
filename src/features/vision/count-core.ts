@@ -16,16 +16,18 @@ export type Detection = {
   height: number;
 };
 
-export type VisionQuality = 'ok' | 'weak';
+/** Matches server/observations.ts on main. */
+export type VisionQuality = 'good' | 'weak';
 
-/** Matches the observation contract in IMPLEMENTATION_PLAN.md. */
+/** Matches the Observation contract in src/engine/observations.ts on main. */
 export type QueueCountObservation = {
   sourceId: string;
   /** Idempotency key, stable across retries: `${sourceId}:${sampleMs}`. */
   eventId: string;
   venueId: string;
-  kind: 'queue_count';
-  observedAt: string;
+  kind: 'camera_count' | 'manual_count';
+  /** UTC ms of the sample the value describes. */
+  observedAt: number;
   /** Median queue occupancy (people standing in the zone). Never arrivals. */
   value: number;
   quality: VisionQuality;
@@ -139,7 +141,7 @@ export function assessQuality(input: {
   if (input.lastSampleAt === null) reasons.push('no_samples');
   else if (input.now - input.lastSampleAt > maxAge) reasons.push('stale');
   if (input.obstructed) reasons.push('obstructed');
-  return { quality: reasons.length ? 'weak' : 'ok', reasons };
+  return { quality: reasons.length ? 'weak' : 'good', reasons };
 }
 
 /**
@@ -203,8 +205,8 @@ export class QueueCounter {
     return {
       ...this.ids,
       eventId: `${this.ids.sourceId}:${last}`,
-      kind: 'queue_count',
-      observedAt: new Date(last).toISOString(),
+      kind: 'camera_count',
+      observedAt: last,
       value: Math.round(value),
       quality: this.quality(now).quality,
     };
@@ -220,10 +222,10 @@ export function manualObservation(
   return {
     ...ids,
     eventId: `${ids.sourceId}:manual:${now}`,
-    kind: 'queue_count',
-    observedAt: new Date(now).toISOString(),
+    kind: 'manual_count',
+    observedAt: now,
     value: Math.max(0, Math.round(count)),
-    quality: 'ok',
+    quality: 'good',
   };
 }
 

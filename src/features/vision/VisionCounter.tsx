@@ -326,8 +326,8 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
           <h3 className="vc-title">Queue camera</h3>
           <p className="vc-sub">On-device count. Frames and boxes stay on this device.</p>
         </div>
-        <span className={`vc-badge ${live ? (q.quality === 'ok' ? 'is-ok' : 'is-weak') : 'is-off'}`}>
-          {live ? (q.quality === 'ok' ? 'OK' : 'Weak') : detector === 'failed' ? 'Manual' : 'Off'}
+        <span className={`vc-badge ${live ? (q.quality === 'good' ? 'is-ok' : 'is-weak') : 'is-off'}`}>
+          {live ? (q.quality === 'good' ? 'OK' : 'Weak') : detector === 'failed' ? 'Manual' : 'Off'}
         </span>
       </header>
 

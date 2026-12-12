@@ -47,8 +47,9 @@ describe('vision count core', () => {
     const t0 = Date.UTC(2026, 6, 1, 18, 0, 0);
     [3, 50, 4, 5, 4].forEach((n, i) => c.addSample(n, t0 + i * 200));
     const first = c.maybeEmit(t0 + 1000);
-    expect(first).toMatchObject({ kind: 'queue_count', value: 4, venueId: 'v1', sourceId: 'cam-1', quality: 'weak' });
+    expect(first).toMatchObject({ kind: 'camera_count', value: 4, venueId: 'v1', sourceId: 'cam-1', quality: 'weak' });
     expect(first!.eventId).toBe(`cam-1:${t0 + 800}`);
+    expect(first!.observedAt).toBe(t0 + 800);
     c.addSample(6, t0 + 1200);
     expect(c.maybeEmit(t0 + 4000)).toBeNull();
     // window holds last 5 only: [50,4,5,4,6] → 5
@@ -69,7 +70,7 @@ describe('vision count core', () => {
   it('marks the source weak when uncalibrated, stale or above 25% error', () => {
     const now = 1_000_000;
     const good = addCalibration(emptyCalibration(), 9, 10);
-    expect(assessQuality({ stats: good, lastSampleAt: now - 1000, now }).quality).toBe('ok');
+    expect(assessQuality({ stats: good, lastSampleAt: now - 1000, now }).quality).toBe('good');
     expect(assessQuality({ stats: emptyCalibration(), lastSampleAt: now, now }).reasons).toContain('uncalibrated');
     expect(assessQuality({ stats: good, lastSampleAt: now - 121_000, now }).reasons).toContain('stale');
     const bad = addCalibration(emptyCalibration(), 13, 10);
