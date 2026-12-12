@@ -312,6 +312,8 @@ export class SocialService {
     // Oldest first so a batch of queued offline events settles on the newest one.
     const ordered = items.map((it, i) => ({ it, i })).sort((a, b) => a.it.observedAtMs - b.it.observedAtMs);
     const out: Array<{ eventId: string; status: CheckinStatus }> = new Array(items.length);
+    // friends get one toast per squad per batch (the newest place), not one per queued item
+    const newest = new Map<string, { m: MemberRow; zoneId: string; eventId: string; observedAtMs: number }>();
     this.tx(() => {
       const seen = this.db.prepare('SELECT 1 FROM social_checkins WHERE subject_id = ? AND event_id = ?');
       for (const { it, i } of ordered) {
@@ -345,15 +347,18 @@ export class SocialService {
           .prepare('UPDATE social_members SET zone_id = ?, observed_ms = ? WHERE squad_id = ? AND subject_id = ?')
           .run(it.zoneId, observedAtMs, m!.squad_id, subjectId);
         m!.observed_ms = observedAtMs;
+        newest.set(m!.squad_id, { m: m!, zoneId: String(it.zoneId), eventId, observedAtMs });
+      }
+      const ins = this.db.prepare(
+        `INSERT OR IGNORE INTO social_inbox (event_id, recipient, squad_id, kind, member_key, pseudonym, zone_id, observed_ms, toast, created_ms)
+         VALUES (?, ?, ?, 'checkin', ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const { m, zoneId, eventId, observedAtMs } of newest.values()) {
         const recipients = this.db
           .prepare('SELECT subject_id, muted FROM social_members WHERE squad_id = ? AND active = 1 AND subject_id != ?')
-          .all(m!.squad_id, subjectId) as Array<{ subject_id: string; muted: number }>;
-        const ins = this.db.prepare(
-          `INSERT OR IGNORE INTO social_inbox (event_id, recipient, squad_id, kind, member_key, pseudonym, zone_id, observed_ms, toast, created_ms)
-           VALUES (?, ?, ?, 'checkin', ?, ?, ?, ?, ?, ?)`,
-        );
+          .all(m.squad_id, subjectId) as Array<{ subject_id: string; muted: number }>;
         for (const r of recipients) {
-          ins.run(`ci:${m!.member_key}:${eventId}`, r.subject_id, m!.squad_id, m!.member_key, m!.pseudonym, it.zoneId, observedAtMs, r.muted ? 0 : 1, nowMs);
+          ins.run(`ci:${m.member_key}:${eventId}`, r.subject_id, m.squad_id, m.member_key, m.pseudonym, zoneId, observedAtMs, r.muted ? 0 : 1, nowMs);
         }
       }
     });
