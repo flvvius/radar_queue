@@ -109,14 +109,14 @@ export function CheckinLanding({
   const statusLine = (() => {
     switch (rec) {
       case 'sending':
-        return { Icon: Loader2, spin: true, text: 'Se înregistrează…', color: 'var(--accent-text)', tint: 'var(--fill)' };
+        return { Icon: Loader2, spin: true, text: t.L('Se înregistrează…', 'Checking in…'), color: 'var(--accent-text)', tint: 'var(--fill)' };
       case 'recorded':
-        return { Icon: Check, spin: false, text: 'Check-in înregistrat', color: 'var(--clear)', tint: 'var(--clear-bg)' };
+        return { Icon: Check, spin: false, text: t.L('Check-in înregistrat', 'Checked in'), color: 'var(--clear)', tint: 'var(--clear-bg)' };
       case 'queued':
         return {
           Icon: CloudOff,
           spin: false,
-          text: 'Fără conexiune · check-in salvat, se trimite când revine rețeaua',
+          text: t.L('Fără conexiune · check-in salvat, se trimite când revine rețeaua', 'No connection · check-in saved, it goes out when you are back online'),
           color: 'var(--build)',
           tint: 'var(--build-bg)',
         };
@@ -124,7 +124,7 @@ export function CheckinLanding({
         return {
           Icon: CloudOff,
           spin: false,
-          text: 'Nu am putut înregistra check-in-ul',
+          text: t.L('Nu am putut înregistra check-in-ul', 'We could not record the check-in'),
           color: 'var(--jam)',
           tint: 'var(--jam-bg)',
         };
@@ -132,7 +132,7 @@ export function CheckinLanding({
         return {
           Icon: ShieldAlert,
           spin: false,
-          text: 'Poster nerecunoscut · check-in-ul nu a fost înregistrat',
+          text: t.L('Poster nerecunoscut · check-in-ul nu a fost înregistrat', 'Unknown poster · no check-in recorded'),
           color: 'var(--build)',
           tint: 'var(--build-bg)',
         };
@@ -187,10 +187,10 @@ export function CheckinLanding({
           <HeroIcon size={26} strokeWidth={2.4} className={statusLine.spin ? 'animate-spin' : undefined} />
         </span>
         <div className="kicker" style={{ marginTop: 16 }}>
-          Check-in poster · {venue?.zoneLabel ?? zoneId}
+          {venue ? `${t.L('Check-in la poster', 'Poster check-in')} · ${venue.zoneLabel}` : t.L('Check-in la poster', 'Poster check-in')}
         </div>
         <h1 className="text-display" style={{ margin: '6px 0 0', fontSize: 40, color: 'var(--ink)', textWrap: 'balance' }}>
-          {venue ? venue.shortName : 'Zonă necunoscută'}
+          {venue ? venue.shortName : t.L('Zonă necunoscută', 'Unknown zone')}
         </h1>
         {statusLine.text && (
           <div
@@ -209,37 +209,39 @@ export function CheckinLanding({
         )}
       </div>
 
-      {venue && (
+      {venue && (venue.kind !== 'stage' || alternative) && (
         <div className="group" style={{ marginTop: 28, flexShrink: 0 }}>
-          {/* This zone's wait */}
-          <div
-            style={{
-              padding: '14px 16px',
-              display: 'grid',
-              gridTemplateColumns: '1fr auto',
-              alignItems: 'center',
-              gap: 12,
-            }}
-          >
-            <div>
-              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>Coada aici acum</div>
-              <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                {isOnline ? 'Live' : `Fără conexiune · date de acum ${formatAge(offlineAgeSec)}`}
+          {/* This zone's wait (a stage has no queue of its own) */}
+          {venue.kind !== 'stage' && (
+            <div
+              style={{
+                padding: '14px 16px',
+                display: 'grid',
+                gridTemplateColumns: '1fr auto',
+                alignItems: 'center',
+                gap: 12,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>{t.L('Coada aici acum', 'Queue here now')}</div>
+                <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+                  {isOnline ? 'Live' : t.L(`Fără conexiune · date de acum ${formatAge(offlineAgeSec)}`, `No connection · data from ${formatAge(offlineAgeSec)} ago`)}
+                </div>
               </div>
+              {here ? (
+                <WaitBadge
+                  waitMin={here.effectiveWaitMin}
+                  severity={here.severity}
+                  velocity={here.waitVelocityPerMin}
+                  isOfflineEstimate={here.isOfflineEstimate}
+                />
+              ) : (
+                <span style={{ fontSize: 14, color: 'var(--muted)' }}>
+                  {t.L('Fără date', 'No data')}
+                </span>
+              )}
             </div>
-            {here && venue.kind !== 'stage' ? (
-              <WaitBadge
-                waitMin={here.effectiveWaitMin}
-                severity={here.severity}
-                velocity={here.waitVelocityPerMin}
-                isOfflineEstimate={here.isOfflineEstimate}
-              />
-            ) : (
-              <span style={{ fontSize: 14, color: 'var(--muted)' }}>
-                {venue.kind === 'stage' ? 'Scenă' : 'Fără date'}
-              </span>
-            )}
-          </div>
+          )}
 
           {/* Quietest alternative */}
           {alternative ? (
@@ -263,7 +265,7 @@ export function CheckinLanding({
             >
               <div style={{ minWidth: 0 }}>
                 <div className="kicker" style={{ marginBottom: 3 }}>
-                  {t.L('Cea mai liberă alternativă', 'Least busy alternative')}
+                  {venue.kind === 'stage' ? t.L('Cel mai liber bar din apropiere', 'Least busy bar nearby') : t.L('Cea mai liberă alternativă', 'Least busy alternative')}
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>{alternative.venue.shortName}</div>
                 <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
@@ -282,7 +284,10 @@ export function CheckinLanding({
             here &&
             venue.kind !== 'stage' && (
               <p style={{ margin: 0, padding: '14px 16px', fontSize: 14, lineHeight: 1.45, color: 'var(--body)' }}>
-                Rămâi aici: nicio altă coadă din apropiere nu e mai rapidă, nici cu drumul pe jos.
+                {t.L(
+                  'Rămâi aici: nicio altă coadă din apropiere nu e mai rapidă, nici cu drumul pe jos.',
+                  'Stay here: no queue nearby is faster, even counting the walk.',
+                )}
               </p>
             )
           )}
