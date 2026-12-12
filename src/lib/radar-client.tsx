@@ -540,20 +540,33 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   }, [effectiveState, deviceId, cachedPasses]);
 
   type ServerReply = { ok?: boolean; reason?: string; error?: string; state?: RadarWorldState };
-  /** POST; throws only on network failure. Applies any returned view (as the identity that sent it). */
+  /**
+   * POST; throws only on network failure, including a stalled link (no answer in 12 s),
+   * so a hung request never leaves a button or the staff scanner busy for good.
+   * Applies any returned view (as the identity that sent it).
+   */
   const postRaw = useCallback(
     async <T,>(url: string, body: unknown): Promise<{ status: number; data: (T & ServerReply) | null }> => {
       const sentAs = ownerRef.current.ownerKey;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 12_000);
+      let res: Response;
       let data: (T & ServerReply) | null = null;
       try {
-        data = (await res.json()) as T & ServerReply;
-      } catch {
-        data = null;
+        res = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+        try {
+          data = (await res.json()) as T & ServerReply;
+        } catch (e) {
+          if (ctrl.signal.aborted) throw e;
+          data = null;
+        }
+      } finally {
+        window.clearTimeout(timer);
       }
       if (data && typeof data === 'object' && data.state) applyServerSnapshot(data.state, sentAs);
       return { status: res.status, data };
@@ -640,11 +653,13 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
 
   const joinSquad = useCallback(
     async (joinCode: string, displayName: string): Promise<SquadGroup | null> => {
-      const res = await postJson<{ ok: boolean; squad?: SquadGroup }>('/api/squads/join', {
+      const res = await postJson<{ ok: boolean; error?: string; squad?: SquadGroup }>('/api/squads/join', {
         deviceId,
         joinCode,
         displayName,
       });
+      // The server's reason (NOT_FOUND, SQUAD_FULL, RATE_LIMITED...) so the form can say what went wrong.
+      if (!res.ok) throw new Error(res.error || 'JOIN_FAILED');
       return res.squad ?? null;
     },
     [deviceId, postJson],
@@ -671,7 +686,10 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, queuedOffline: true };
       }
       try {
-        return await postJson<{ ok: boolean; error?: string }>('/api/checkins', payload);
+        const { status, data } = await postRaw<{ ok: boolean; error?: string }>('/api/checkins', payload);
+        // Busy or failing server: keep the check-in and retry later, like offline.
+        if (data && typeof data === 'object' && status !== 429 && status < 500) return data;
+        throw new Error(`HTTP ${status}`);
       } catch {
         await enqueueOutboxAction('checkin', payload);
         const rem = await listOutboxActions();
@@ -679,7 +697,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, queuedOffline: true };
       }
     },
-    [deviceId, isOnline, postJson],
+    [deviceId, isOnline, postRaw],
   );
 
   const pingSquadMember = useCallback(

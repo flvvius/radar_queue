@@ -86,16 +86,26 @@ export function RallyApproval({
   const claimedQuoteRef = useRef<string | null>(null);
 
   const accept = useCallback((v: RallyView | null) => {
-    if (!v || typeof v !== 'object' || !('state' in v)) return;
+    if (!v || typeof v !== 'object') return;
+    if (!('state' in v)) {
+      // e.g. session expired: no view to show, but the fan must know nothing was confirmed
+      const r = v as { ok?: boolean; reason?: string };
+      if (!r.ok) setNotice(REASON_RO[r.reason ?? ''] ?? 'Nu s-a putut confirma. Încearcă din nou.');
+      return;
+    }
     skewRef.current = v.serverNowMs - Date.now();
     setView(v);
     setNotice(v.ok ? null : (REASON_RO[v.reason ?? ''] ?? 'Nu s-a putut confirma.'));
   }, []);
 
+  const squadRef = useRef(squadId);
+  squadRef.current = squadId;
   const refresh = useCallback(async () => {
     try {
       const res = await fetch(`/api/squads/rally?squadId=${encodeURIComponent(squadId)}`);
       const data = (await res.json()) as RallyView;
+      // the fan switched squads while this was in flight: it belongs to the old one
+      if (squadRef.current !== squadId) return;
       if (data && data.state) {
         skewRef.current = data.serverNowMs - Date.now();
         setView(data);
@@ -152,7 +162,9 @@ export function RallyApproval({
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ squadId, ...body }),
       });
-      return (await res.json()) as RallyView;
+      const data = (await res.json().catch(() => null)) as RallyView | null;
+      if (!data) throw new Error('SERVER');
+      return data;
     },
     [squadId],
   );
@@ -189,8 +201,12 @@ export function RallyApproval({
       accept(v);
       // last one in issues for the whole group; nothing is reserved before this
       if (v?.ok && v.state === 'ready') await issue(v);
-    } catch {
-      setNotice('Fără conexiune. Confirmarea nu a fost trimisă.');
+    } catch (err) {
+      setNotice(
+        err instanceof Error && err.message === 'SERVER'
+          ? 'Serverul nu răspunde. Confirmarea nu a fost trimisă, încearcă din nou.'
+          : 'Fără conexiune. Confirmarea nu a fost trimisă.',
+      );
     } finally {
       setBusy(false);
     }

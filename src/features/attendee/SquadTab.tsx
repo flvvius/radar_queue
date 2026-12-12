@@ -381,8 +381,19 @@ export function SquadTab({
     setSubmitting(true);
     try {
       await onJoinSquad(cleanCode, cleanName.slice(0, 16));
-    } catch {
-      setFormError('Cod invalid sau grup deja complet (max 8).');
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      setFormError(
+        code === 'NOT_FOUND'
+          ? 'Nu există un grup cu acest cod. Verifică literele.'
+          : code === 'SQUAD_FULL'
+            ? 'Grupul e deja complet (max 8).'
+            : code === 'RATE_LIMITED'
+              ? 'Prea multe încercări. Așteaptă un minut.'
+              : /^[A-Z_]+$/.test(code)
+                ? 'Nu am putut intra în grup. Încearcă din nou.'
+                : 'Fără conexiune. Încearcă din nou când revine semnalul.',
+      );
     } finally {
       setSubmitting(false);
     }

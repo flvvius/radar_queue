@@ -78,6 +78,9 @@ export function FlashActivationPanel() {
     try {
       const res = await fetch('/api/ops/flash');
       const d = (await res.json()) as OpsFlashReply;
+      // A failing poll keeps the last good view (live activations and their stop buttons);
+      // only a real auth refusal replaces it.
+      if (!res.ok && res.status !== 401 && res.status !== 403) return;
       setData(d);
       if (d.serverTimeMs) setSkew(d.serverTimeMs - Date.now());
     } catch {

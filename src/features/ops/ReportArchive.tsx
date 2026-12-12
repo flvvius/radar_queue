@@ -209,8 +209,8 @@ export function ReportArchive() {
       const d = await getJson<{ reports: CampaignReportSummary[] }>('/api/ops/reports');
       setReports(d.reports);
       setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+    } catch {
+      setError('Arhiva nu s-a putut încărca. Reîncerc automat la 30 s.');
     }
   }, []);
 
@@ -261,7 +261,7 @@ export function ReportArchive() {
           {!reports ? (
             <tr>
               <td colSpan={7} className="ops-empty">
-                Se încarcă…
+                {error ? 'Nicio dată încă.' : 'Se încarcă…'}
               </td>
             </tr>
           ) : reports.length === 0 ? (

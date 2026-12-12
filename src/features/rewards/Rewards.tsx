@@ -760,7 +760,8 @@ export function StationRewards() {
       setVerdict({
         kind: 'error',
         code: 'NETWORK',
-        message: 'Nu s-a putut contacta serverul. Ștampila nu a fost înregistrată.',
+        // A timeout may land after the server saved it: say so, a retry is safe (repeats are no-ops).
+        message: 'Nu am primit răspuns de la server. Ștampila poate fi salvată sau nu: reîncearcă, dublura nu contează.',
       });
     } finally {
       submittingRef.current = false;
@@ -821,7 +822,7 @@ export function StationRewards() {
               setCode(normaliseChallengeCode(e.target.value));
               if (verdict) setVerdict(null);
             }}
-            placeholder="Cod fan (ex. CH-7K4M…)"
+            placeholder="CH-7K4M"
             aria-label={`Cod provocare pentru ${STATION_META[activeStation].label}`}
             autoCapitalize="characters"
             autoComplete="off"
@@ -1008,7 +1009,7 @@ export function RewardsSummary() {
           </div>
         </>
       ) : !error ? (
-        <p className="rw-foot">Se încarcă bugetul de recompense…</p>
+        <p className="rw-foot">{online ? 'Se încarcă bugetul de recompense…' : 'Fără semnal: bugetul apare când revine conexiunea.'}</p>
       ) : null}
 
       {error && (

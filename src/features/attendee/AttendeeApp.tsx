@@ -183,6 +183,11 @@ const LAYOUT_CSS = `
 `;
 
 /** Attendee PWA: map, queues, voucher pass, squad, plus /z/:zoneId poster check-ins. */
+/** postClaim throws `HTTP 429` / `HTTP 5xx` when the server answered but is busy or failing. */
+function serverBusy(err: unknown): boolean {
+  return err instanceof Error && /^HTTP (429|5\d\d)$/.test(err.message);
+}
+
 export default function AttendeeApp() {
   const radar = useRadar();
   const {
@@ -450,8 +455,9 @@ export default function AttendeeApp() {
         } else {
           showNotice('Nu am putut revendica voucherul', CLAIM_REASON_RO[res.reason ?? ''] ?? 'Încearcă din nou sau alege alt bar.');
         }
-      } catch {
-        showNotice('Fără semnal', 'Conectează-te ca să revendici. Încearcă din nou.');
+      } catch (err) {
+        if (serverBusy(err)) showNotice('Serverul e ocupat', 'Nu s-a revendicat nimic. Reîncearcă în câteva secunde.');
+        else showNotice('Fără semnal', 'Conectează-te ca să revendici. Încearcă din nou.');
       } finally {
         setClaiming(false);
       }
@@ -473,7 +479,8 @@ export default function AttendeeApp() {
       try {
         res = await radar.claimSquadRally(squadId, venueId, hostContext.ageBand);
       } catch (err) {
-        showNotice('Fără semnal', 'Conectează-te ca să revendici pentru Squad.');
+        if (serverBusy(err)) showNotice('Serverul e ocupat', 'Nu s-a revendicat nimic. Reîncearcă în câteva secunde.');
+        else showNotice('Fără semnal', 'Conectează-te ca să revendici pentru Squad.');
         throw err;
       } finally {
         setClaiming(false);

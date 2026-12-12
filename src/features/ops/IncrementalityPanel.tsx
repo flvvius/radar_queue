@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlaskConical, RefreshCw, TriangleAlert } from 'lucide-react';
 import { fmtEur, fmtInt } from './ops-format';
 import './incrementality.css';
@@ -71,7 +71,10 @@ export function IncrementalityPanel({
   const [seeding, setSeeding] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Only the newest request may write: a slow answer for the previous campaign is dropped.
+  const loadSeq = useRef(0);
   const loadReport = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const res = await fetch(
@@ -88,6 +91,7 @@ export function IncrementalityPanel({
             : `HTTP ${res.status}`,
         );
       }
+      if (seq !== loadSeq.current) return;
       const parsed = unwrapReport(data);
       if (!parsed) {
         throw new Error('Răspuns invalid pentru raportul de incrementalitate.');
@@ -95,9 +99,11 @@ export function IncrementalityPanel({
       setReport(parsed);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Nu am putut încărca raportul A/B.');
+      if (seq !== loadSeq.current) return;
+      const code = err instanceof Error && /^[A-Z_]+$|^HTTP \d+$/.test(err.message) ? ` (${err.message})` : '';
+      setError(`Nu am putut încărca raportul A/B${code}.`);
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [targetCampaign]);
 

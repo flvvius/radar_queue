@@ -168,7 +168,10 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
 
       {conflicts === null && loading ? (
         <div className="crv-empty-row">Se verifică conflictele de scanare…</div>
-      ) : !conflicts || conflicts.length === 0 ? (
+      ) : conflicts === null ? (
+        // Never loaded: don't claim "no conflicts" when we simply don't know.
+        <div className="crv-empty-row">Lista de conflicte nu s-a putut încărca încă.</div>
+      ) : conflicts.length === 0 ? (
         <div className="crv-empty-row" role="status">
           <ShieldCheck size={18} strokeWidth={2.2} className="crv-empty-icon" aria-hidden="true" />
           <span>

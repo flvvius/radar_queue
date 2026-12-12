@@ -79,12 +79,14 @@ export function OpsCopilotDrawer() {
       setBusy(true);
       setError(null);
       setActionState('idle');
-      reviewedProposal.current = proposalKey;
+      // The offer as it stood when asked; it counts as reviewed only once an answer shows.
+      const askedAbout = proposalKey;
       const t0 = performance.now();
       try {
         const res = await askCopilot(text, locale, 'fast');
         if (!res || typeof res.headline !== 'string') throw new Error('bad response');
         setAnswer({ ...res, latencyMs: res.latencyMs || Math.round(performance.now() - t0) });
+        reviewedProposal.current = askedAbout;
         // Haiku rewrite in the background; swap it in only if this question is still on screen.
         void askCopilot(text, locale, 'refine')
           .then((refined) => {
@@ -93,6 +95,8 @@ export function OpsCopilotDrawer() {
           })
           .catch(() => undefined);
       } catch {
+        // Don't leave an older answer (and its action button) under a question it didn't answer.
+        setAnswer(null);
         setError(locale === 'ro' ? 'Copilotul nu a răspuns. Încearcă din nou.' : 'The copilot did not answer. Try again.');
       } finally {
         setBusy(false);

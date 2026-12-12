@@ -793,7 +793,10 @@ export default function StaffPad() {
           showFlash({ ...base, kind: 'expired', word: 'Expirat', reason: 'Au trecut cele 15 minute. Nu aplica reducerea.' });
           return 'expired';
         }
-        return 'unknown';
+        // Only a code the server looked up and didn't find counts toward the lockout;
+        // anything else (a 500, an error we don't know) means nothing was decided.
+        if (r.error === 'NOT_FOUND' || r.error === 'MISSING_VOUCHER') return 'unknown';
+        return 'unavailable';
       } finally {
         verifyingRef.current = false;
       }
@@ -900,6 +903,7 @@ export default function StaffPad() {
   const [fails, setFails] = useState<number[]>([]);
   const [lockUntil, setLockUntil] = useState(0);
   const [codeMsg, setCodeMsg] = useState<string | null>(null);
+  const [codeBusy, setCodeBusy] = useState(false);
   const codeInputRef = useRef<HTMLInputElement | null>(null);
 
   const lockLeftMs = Math.max(0, lockUntil - now);
@@ -918,7 +922,7 @@ export default function StaffPad() {
   }, []);
 
   const submitCode = useCallback(async () => {
-    if (locked) return;
+    if (locked || codeBusy) return;
     const chars = normaliseShortCode(code);
     if (chars.length !== 4) {
       setCodeMsg('Codul are 4 caractere după NIB-.');
@@ -928,7 +932,8 @@ export default function StaffPad() {
     const token =
       state?.vouchers.find((v) => v.shortCode?.toUpperCase() === full)?.qrPayload ?? demoCodesRef.current.get(full) ?? null;
     if (!token) {
-      const out = await redeemShortCodeOnline(full);
+      setCodeBusy(true);
+      const out = await redeemShortCodeOnline(full).finally(() => setCodeBusy(false));
       if (out === 'busy') return;
       if (out === 'nosignal') setCodeMsg(`${full} nu e salvat pe telefon și nu e semnal. Scanează QR-ul clientului.`);
       else if (out === 'retry') setCodeMsg('Prea multe coduri într-un minut. Așteaptă puțin sau scanează QR-ul.');
@@ -943,7 +948,7 @@ export default function StaffPad() {
     const verdict = await redeemToken(token, 'cod', full);
     if (verdict === 'bad') registerFail(`${full} nu a trecut verificarea.`);
     if (verdict !== 'busy') setCode('');
-  }, [locked, code, state, registerFail, redeemToken, redeemShortCodeOnline]);
+  }, [locked, codeBusy, code, state, registerFail, redeemToken, redeemShortCodeOnline]);
 
   useEffect(() => {
     if (!locked && lockUntil > 0) {
@@ -1665,9 +1670,14 @@ export default function StaffPad() {
               )}
             </div>
 
-            <button type="submit" className="sp-btn qr-btn qr-btn-accent sp-submit" disabled={locked || code.length !== 4}>
+            <button
+              type="submit"
+              className="sp-btn qr-btn qr-btn-accent sp-submit"
+              disabled={locked || codeBusy || code.length !== 4}
+              aria-busy={codeBusy}
+            >
               <Keyboard size={20} aria-hidden />
-              Verifică
+              {codeBusy ? 'Se verifică…' : 'Verifică'}
             </button>
           </form>
           <div id="sp-code-msg" aria-live="polite" style={{ marginTop: 10, minHeight: 20 }}>

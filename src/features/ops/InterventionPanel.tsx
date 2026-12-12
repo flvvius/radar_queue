@@ -38,7 +38,7 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
   const [uplift, setUplift] = useState(D.responseUplift);
   const [target, setTarget] = useState(D.targetWaitMin);
   const [applying, setApplying] = useState(false);
-  const [applyMsg, setApplyMsg] = useState<string | null>(null);
+  const [applyMsg, setApplyMsg] = useState<{ text: string; failed: boolean } | null>(null);
   const a = useMemo(() => ({ responseUplift: uplift, targetWaitMin: target }), [uplift, target]);
   const ev = useMemo(() => evaluateInterventions(state, a), [state, a]);
   const sens = useMemo(() => interventionSensitivity(state, a), [state, a]);
@@ -60,13 +60,15 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
     setApplyMsg(null);
     try {
       await approveCampaign(recommendedTier);
-      setApplyMsg(
-        recommendedTier === 0
-          ? 'Campanie aprobată cu direcții gratuite (€0).'
-          : `Campanie aprobată cu prag fix -€${recommendedTier}.`,
-      );
+      setApplyMsg({
+        text:
+          recommendedTier === 0
+            ? 'Campanie aprobată cu direcții gratuite (€0).'
+            : `Campanie aprobată cu prag fix -€${recommendedTier}.`,
+        failed: false,
+      });
     } catch (err) {
-      setApplyMsg(err instanceof Error ? err.message : 'Aprobarea a eșuat.');
+      setApplyMsg({ text: err instanceof Error ? err.message : 'Aprobarea a eșuat.', failed: true });
     } finally {
       setApplying(false);
     }
@@ -80,7 +82,7 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
       </div>
       <p className="ops-note iv-lead">
         Folosește cozile și sosirile live de acum, nu cursoarele what-if de mai sus. Toate opțiunile pornesc din aceleași
-        cozi. Doar recomandare: nu modifică nicio campanie reală.
+        cozi. Nu se schimbă nimic până nu apeși „Aprobă”.
       </p>
 
       <div className={`iv-pick ${ev.goalMet ? '' : 'is-unmet'}`}>
@@ -107,7 +109,15 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
                   ? 'Aprobă direcții gratuite (€0)'
                   : `Aprobă prag recomandat (-€${recommendedTier})`}
             </button>
-            {applyMsg && <span className="iv-dim">{applyMsg}</span>}
+            {applyMsg && (
+              <span
+                className="iv-dim"
+                role={applyMsg.failed ? 'alert' : 'status'}
+                style={applyMsg.failed ? { color: 'var(--jam)', fontWeight: 600 } : undefined}
+              >
+                {applyMsg.text}
+              </span>
+            )}
           </div>
         )}
       </div>
