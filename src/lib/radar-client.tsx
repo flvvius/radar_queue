@@ -232,6 +232,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   // Load this identity's cached view + passes immediately for <300ms offline-first paint.
   // On an identity / grant change, drop the previous identity's private view first.
   const prevOwnerKeyRef = useRef<string | null>(null);
+  const liveViewRef = useRef(false); // a server view arrived for this identity
   useEffect(() => {
     let cancelled = false;
     if (prevOwnerKeyRef.current !== null && prevOwnerKeyRef.current !== owner.ownerKey) {
@@ -240,10 +241,12 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     }
     prevOwnerKeyRef.current = owner.ownerKey;
     passesAuthoritativeRef.current = false;
+    liveViewRef.current = false;
     loadScopedSnapshot(owner.ownerKey).then(({ state, savedAtMs }) => {
       if (cancelled || !state) return;
       setRawState((prev) => prev ?? state);
-      if (savedAtMs) setLastSyncMs(savedAtMs);
+      // A live view may have landed first: then its sync time stands, not the older cache's.
+      if (savedAtMs && !liveViewRef.current) setLastSyncMs(savedAtMs);
     });
     loadFanPasses(owner.fanId).then((passes) => {
       if (!cancelled && !passesAuthoritativeRef.current) setCachedPasses(passes);
@@ -285,6 +288,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     // the crowd grid only rides on some broadcasts: keep the last one until a fresh grid arrives
     setRawState((prev) => (next.crowd || !prev?.crowd ? next : { ...next, crowd: prev.crowd }));
     setLastSyncMs(Date.now());
+    liveViewRef.current = true;
     const { crowd: _crowd, ...persisted } = next;
     void saveScopedSnapshot(cur.ownerKey, persisted);
     if (cur.bound) {
