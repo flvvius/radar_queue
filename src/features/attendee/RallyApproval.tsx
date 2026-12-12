@@ -500,7 +500,7 @@ export function RallyApproval({
       {!open && (
         <label className="ra-toggle">
           <input type="checkbox" checked={withVote} onChange={(e) => setWithVote(e.target.checked)} disabled={busy} />
-          <span>{t.L('Vot pentru această invitație', 'Vote on this invite')}</span>
+          <span>{t.L('Lasă grupul să voteze barul', 'Let the squad vote on the bar')}</span>
         </label>
       )}
 
