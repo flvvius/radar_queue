@@ -1,0 +1,49 @@
+# fly.toml · Queue Radar Single-Machine EU (Frankfurt) Configuration
+# Persistent SQLite WAL on /app/data + single-origin Fastify 5 (WS + SSE + REST + Vite 6 PWA)
+
+app = "radar-queue-nibiru"
+primary_region = "fra"
+kill_signal = "SIGINT"
+kill_timeout = "10s"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  NODE_OPTIONS = "--experimental-sqlite --no-warnings"
+  PORT = "3001"
+  HOST = "0.0.0.0"
+  DATA_DIR = "/app/data"
+  DB_PATH = "/app/data/radar.sqlite"
+
+[mounts]
+  source = "radar_data"
+  destination = "/app/data"
+  initial_size = "3gb"
+
+[http_service]
+  internal_port = 3001
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "connections"
+    hard_limit = 500
+    soft_limit = 400
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/api/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

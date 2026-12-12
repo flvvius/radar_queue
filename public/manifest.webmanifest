@@ -1,0 +1,18 @@
+{
+  "name": "Queue Radar · Nibiru & Beach, Please!",
+  "short_name": "Queue Radar",
+  "description": "Harta live a cozilor și vouchere sponsorizate cu validare offline Ed25519.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#12100D",
+  "theme_color": "#12100D",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

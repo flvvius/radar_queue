@@ -1,0 +1,282 @@
+@import "tailwindcss";
+
+/*
+ * Queue Radar Design Tokens — Pricele Night / Paper Editorial Signature
+ * Authored for high legibility in dark outdoor festivals and bright stage projection.
+ * Deliberate queue temperature ramp is always paired with numeric minutes + shape glyphs.
+ */
+
+:root,
+:root[data-theme="night"] {
+  --bg: #12100D;
+  --raised: #1B1814;
+  --raised-2: #231F1A;
+  --ink: #F6F1E6;
+  --body: #D9D0BF;
+  --muted: #A1978A;
+  --rule: #2E2922;
+  --rule-strong: #403830;
+  --accent: #F2543A;
+
+  --clear: #93C48E;
+  --clear-bg: rgba(147, 196, 142, 0.14);
+  --build: #E9B44C;
+  --build-bg: rgba(233, 180, 76, 0.14);
+  --jam: #F2543A;
+  --jam-bg: rgba(242, 84, 58, 0.15);
+
+  --paper: #F2EDE1;
+  --paper-raised: #FAF7EF;
+  --paper-ink: #1A1613;
+  --paper-body: #3D352C;
+  --paper-muted: #6F6556;
+  --paper-rule: #D5CCB8;
+
+  --sea: #101B1D;
+  --sea-wave: #2B4346;
+  --sea-label: #5E7C7F;
+  --sand: #1A1712;
+
+  --glass-bg: rgba(27, 24, 20, 0.78);
+  --glass-border: rgba(246, 241, 230, 0.11);
+  --panel-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.72), 0 2px 8px -2px rgba(0, 0, 0, 0.45);
+  --grain-opacity: 0.045;
+}
+
+:root[data-theme="paper"] {
+  --bg: #F2EDE1;
+  --raised: #FAF7EF;
+  --raised-2: #E8E1D0;
+  --ink: #1A1613;
+  --body: #3D352C;
+  --muted: #6F6556;
+  --rule: #D5CCB8;
+  --rule-strong: #B8AE98;
+  --accent: #C4321C;
+
+  --clear: #2B6D2E;
+  --clear-bg: rgba(43, 109, 46, 0.12);
+  --build: #9B6400;
+  --build-bg: rgba(155, 100, 0, 0.12);
+  --jam: #C4321C;
+  --jam-bg: rgba(196, 50, 28, 0.12);
+
+  --paper: #FAF7EF;
+  --paper-raised: #FFFFFF;
+  --paper-ink: #1A1613;
+  --paper-body: #3D352C;
+  --paper-muted: #6F6556;
+  --paper-rule: #D5CCB8;
+
+  --sea: #D6E4E6;
+  --sea-wave: #99B5B9;
+  --sea-label: #4C6B70;
+  --sand: #EAE2CE;
+
+  --glass-bg: rgba(250, 247, 239, 0.86);
+  --glass-border: rgba(26, 22, 19, 0.12);
+  --panel-shadow: 0 24px 60px -24px rgba(26, 22, 19, 0.22), 0 2px 8px -2px rgba(26, 22, 19, 0.1);
+  --grain-opacity: 0.05;
+}
+
+:root {
+  --sans: "Inter", -apple-system, "SF Pro Text", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+
+  /* Emil Kowalski / Pricele custom motion curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-feature-settings: "cv08", "cv11";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Subtle static publication grain (Pricele signature) */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.font-serif-display {
+  font-family: var(--serif);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 0.94;
+}
+
+.font-mono-tabular {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.kicker {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Deliberate responsive press feedback (never transition: all) */
+.qr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  user-select: none;
+  border: 0;
+  transition: transform 140ms var(--ease-out), background-color 180ms ease, color 180ms ease, border-color 180ms ease, opacity 180ms ease;
+}
+
+.qr-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.qr-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.qr-btn-primary {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.qr-btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.qr-btn-accent {
+  background: var(--accent);
+  color: #FAF7EF;
+}
+
+.qr-btn-accent:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.qr-btn-quiet {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+}
+
+.qr-btn-quiet:hover:not(:disabled) {
+  background: var(--raised-2);
+}
+
+/* Glass floating map HUD (only on map canvas, never floating nav docks) */
+.map-glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: inset 0 0 0 1px var(--glass-border), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+}
+
+/* Physical bone-paper perforated voucher pass (the sole paper object in Night Edition) */
+.paper-ticket {
+  position: relative;
+  background: var(--paper);
+  color: var(--paper-ink);
+  border-radius: 18px;
+  --notch-y: 238px;
+  --notch:
+    radial-gradient(circle at 0 var(--notch-y), transparent 11px, #000 11.5px) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% var(--notch-y), transparent 11px, #000 11.5px) right / 51% 100% no-repeat;
+  -webkit-mask: var(--notch);
+  mask: var(--notch);
+  box-shadow: var(--panel-shadow);
+}
+
+.paper-ticket-perf {
+  position: absolute;
+  top: var(--notch-y);
+  left: 18px;
+  right: 18px;
+  border-top: 2px dashed var(--paper-rule);
+}
+
+/* Bottom sheet & toast animations */
+@keyframes sheetIn {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes toastIn {
+  from {
+    transform: translateY(-10px) scale(0.97);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-sheet-in {
+  animation: sheetIn 280ms var(--ease-drawer) both;
+}
+
+.animate-toast-in {
+  animation: toastIn 220ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Clean 1-page print layout for AI-Generated Sponsor ROI PDF */
+@media print {
+  body::after {
+    display: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-sheet {
+    display: block !important;
+    background: #F2EDE1 !important;
+    color: #1A1613 !important;
+    padding: 24px !important;
+  }
+}

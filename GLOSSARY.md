@@ -1,0 +1,69 @@
+# Glossary
+
+Queue Radar predicts bar queues at Nibiru / Beach, Please! and moves fans to quieter bars with sponsor-paid vouchers.
+
+## Places
+
+**Venue**
+A place on the festival site where fans queue or get served: a bar, food stand, water point, toilet or stage.
+
+**Origin bar**
+The jammed bar a Campaign draws fans away from.
+
+**Target bar**
+A quieter bar that takes a share of a Campaign's fans.
+
+## Running a Campaign
+
+**Surge**
+The rush of fans to the bars after a set ends, which pushes waits up within minutes.
+
+**Campaign**
+One approved response to one Surge: an Origin bar, one Allocation per Target bar, a Sponsor and an expiry time. Ops approve it before it reaches fans.
+_Avoid_: wave, offer, promo
+
+**Allocation**
+One Target bar's share of a Campaign: its Cap and its discount.
+
+**Cap**
+The most Vouchers one Target bar can have committed at once in a Campaign. It counts Claimed and Redeemed Vouchers. An Expired Voucher gives its slot back.
+_Avoid_: quota, limit
+
+## Vouchers
+
+**Voucher**
+A single-use discount for one fan at one Target bar, from one Campaign. It is valid for 15 minutes after it is Claimed.
+
+**Claim**
+A fan taking a Voucher. Each Claim uses one slot of the Target bar's Cap.
+_Avoid_: issue, grab
+
+**Redeem**
+Bar staff accepting a Voucher at the till. A Voucher counts as Redeemed whether the bar was online or offline at that moment.
+
+**Expired**
+A Claimed Voucher that was not Redeemed within its 15 minutes. Its slot goes back to the Cap.
+
+Lifecycle: **Claimed → Redeemed** or **Claimed → Expired**.
+
+## People
+
+**Fan**
+An attendee using Queue Radar on their phone. No account needed.
+
+**Ops**
+The organiser's staff who watch the site and approve Campaigns.
+
+**Staff**
+Bar workers who Redeem Vouchers and can pause their bar.
+
+**Sponsor**
+A brand that pays the discount plus a fee for each Redeemed Voucher. The bar still gets full price.
+
+## Numbers
+
+**Live figure**
+Counted from real events: Claims and Redemptions.
+
+**Modelled figure**
+Estimated by the simulator: waits, forecasts, revenue at risk, ROAS. Shown with a quiet "estimated" marker.
