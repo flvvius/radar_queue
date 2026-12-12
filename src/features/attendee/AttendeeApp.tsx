@@ -297,7 +297,8 @@ export default function AttendeeApp() {
   );
   const [selfDeclared16, setSelfDeclared16] = useState(() => {
     try {
-      return sessionStorage.getItem(AGE_KEY) === '16+';
+      // Kept across launches, like the squad itself: an installed PWA starts a new session each time.
+      return (localStorage.getItem(AGE_KEY) ?? sessionStorage.getItem(AGE_KEY)) === '16+';
     } catch {
       return false;
     }

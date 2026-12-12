@@ -207,7 +207,7 @@ export function SquadTab({
   const t = useFanPrefs();
   const [selfAgeChoice, setSelfAgeChoice] = useState<'unknown' | '16+' | 'under16'>(() => {
     try {
-      const saved = sessionStorage.getItem(AGE_ATTEST_KEY);
+      const saved = localStorage.getItem(AGE_ATTEST_KEY) ?? sessionStorage.getItem(AGE_ATTEST_KEY);
       if (saved === '16+' || saved === 'under16') return saved;
     } catch {
       // ignore
@@ -289,7 +289,7 @@ export function SquadTab({
     setSelfAgeChoice(band);
     onAgeAttest?.(band);
     try {
-      sessionStorage.setItem(AGE_ATTEST_KEY, band);
+      localStorage.setItem(AGE_ATTEST_KEY, band);
     } catch {
       // ignore
     }
@@ -596,6 +596,7 @@ export function SquadTab({
                 onClick={() => {
                   setSelfAgeChoice('unknown');
                   try {
+                    localStorage.removeItem(AGE_ATTEST_KEY);
                     sessionStorage.removeItem(AGE_ATTEST_KEY);
                   } catch {
                     // ignore
@@ -969,13 +970,15 @@ export function SquadTab({
           <div ref={rallySectionRef}>
             <SectionHeader title={t.L('Mergeți împreună', 'Go together')} detail={t.L('voucher pentru fiecare', 'a voucher each')} />
             <div className="card" style={{ padding: 16 }}>
-              <p style={{ ...FOOTNOTE, marginBottom: 10 }}>
-                {t.L(
-                  'Alege unde vreți să mergeți. Alegerea rămâne a ta până trimiți invitația.',
-                  'Pick where you want to go. Only you see your pick until you send the invite.',
-                )}
-              </p>
-              <div role="radiogroup" aria-label={t.L('Alege destinația', 'Pick a place')} style={{ display: 'grid', gap: 8 }}>
+              {destinations.length > 0 && (
+                <p style={{ ...FOOTNOTE, marginBottom: 10 }}>
+                  {t.L(
+                    'Alege unde vreți să mergeți. Alegerea rămâne a ta până trimiți invitația.',
+                    'Pick where you want to go. Only you see your pick until you send the invite.',
+                  )}
+                </p>
+              )}
+              <div role="radiogroup" aria-label={t.L('Alege destinația', 'Pick a place')} style={{ display: destinations.length ? 'grid' : 'none', gap: 8 }}>
                 {destinations.map((d) => {
                   const active = selectedRallyVenue === d.venueId;
                   const mark = d.waitMin != null ? queueMark(d.waitMin) : null;
@@ -1013,12 +1016,12 @@ export function SquadTab({
                         )}
                       </span>
                       <span className="num" style={{ fontSize: 13, color: 'var(--body)' }}>
-                        −{d.discountPct}% (max {d.discountCapRon} lei) · {d.sponsorName}
+                        −{d.discountPct}% (max {t.locale === 'en' ? d.discountCapRon : String(d.discountCapRon).replace('.', ',')} lei) · {d.sponsorName}
                       </span>
                       <span style={{ fontSize: 13, color: d.unavailable ? 'var(--jam)' : 'var(--muted)' }}>
                         {d.unavailable ??
                           [
-                            d.placesLeft != null ? t.L(`${d.placesLeft} locuri cu voucher`, `${d.placesLeft} voucher spots`) : null,
+                            d.placesLeft != null ? `${t.count(d.placesLeft, ['loc', 'locuri'], ['spot', 'spots'])} ${t.L('cu voucher', 'with a voucher')}` : null,
                             d.needs18 ? t.L('doar 18+', '18+ only') : t.L('fără limită de vârstă', 'all ages'),
                           ]
                             .filter(Boolean)
