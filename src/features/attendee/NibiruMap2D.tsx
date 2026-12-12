@@ -794,8 +794,10 @@ export function NibiruMap2D({
           const glyph = severityGlyph(sev);
           const isBarOrFood = v.kind === 'bar' || v.kind === 'food';
           const hasVoucher = activeVoucherVenueIds.includes(v.id);
-          const waitLabel =
-            sev === 'paused'
+          // no reading (old cache, new venue) is not a green "0 min"
+          const waitLabel = !st
+            ? '–'
+            : sev === 'paused'
               ? t.L('Pauză', 'Paused')
               : sev === 'outage'
                 ? 'POS'
@@ -803,7 +805,7 @@ export function NibiruMap2D({
 
           const pillW = Math.max(isBarOrFood ? 50 : 44, waitLabel.length * 6.4 + 22);
           const pillH = 22;
-          const off = sev === 'paused' || sev === 'outage';
+          const off = !st || sev === 'paused' || sev === 'outage';
           const pinFill = off
             ? 'var(--off-fill)'
             : sev === 'jam'

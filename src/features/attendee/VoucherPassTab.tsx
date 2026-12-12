@@ -19,6 +19,8 @@ import {
 } from './fan-format';
 
 export interface VoucherPassTabProps {
+  /** Server clock minus this phone's clock: the pass expires on the server's time, not the phone's. */
+  clockSkewMs?: number;
   /** Rendered first inside the scroll area (offline status, flash card, alerts) so it never sits under the tab. */
   top?: ReactNode;
   vouchers: IssuedVoucher[];
@@ -185,6 +187,7 @@ export function VoucherPassTab({
   onOpenRouteOnMap,
   onWalletOpen,
   top,
+  clockSkewMs = 0,
 }: VoucherPassTabProps) {
   const t = useFanPrefs();
   // Keep the selection by id: a new pass (group voucher, server push) shifts positions, and the
@@ -199,11 +202,13 @@ export function VoucherPassTab({
     if (shownId && shownId !== selectedId) setSelectedId(shownId);
   }, [shownId, selectedId]);
   const [showRewards, setShowRewards] = useState(false);
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const skewRef = useRef(clockSkewMs);
+  skewRef.current = clockSkewMs;
+  const [nowSec, setNowSec] = useState(() => Math.floor((Date.now() + clockSkewMs) / 1000));
   const [walletOpenedAt, setWalletOpenedAt] = useState<number | null>(null);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    const id = window.setInterval(() => setNowSec(Math.floor((Date.now() + skewRef.current) / 1000)), 1000);
     return () => window.clearInterval(id);
   }, []);
 

@@ -270,7 +270,10 @@ export function VenueBottomSheet({
     }
 
     // Calm: no jam, no Campaign. Shortest waits among the Venues closest to the fan.
-    const nearby = NIBIRU_VENUES.filter((v) => v.kind !== 'stage' && live[v.id]?.opStatus === 'open')
+    // a till that is down (outage) is not a short queue
+    const nearby = NIBIRU_VENUES.filter(
+      (v) => v.kind !== 'stage' && live[v.id]?.opStatus === 'open' && live[v.id]?.severity !== 'outage',
+    )
       .map((v) => ({
         venue: v,
         wait: displayWait(live[v.id]),
@@ -362,7 +365,12 @@ export function VenueBottomSheet({
           KIND_KICKER[single.venue.kind],
           // zoneLabel carries a distance from the stage; the fan's own walk is the one that counts.
           single.venue.zoneLabel.split(' · ')[0],
-          single.walkM > 0 ? t.L(`${single.walkMin} min pe jos`, `${single.walkMin} min walk`) : t.L('ești aici', 'you are here'),
+          // walkM 0 from the default spot only means we don't know where the fan is
+          single.walkM > 0
+            ? t.L(`${single.walkMin} min pe jos`, `${single.walkMin} min walk`)
+            : userZoneId
+              ? t.L('ești aici', 'you are here')
+              : null,
           single.venue.kind === 'stage'
             ? t.L(`${single.venue.capacityPersons.toLocaleString('ro-RO')} pers.`, `${single.venue.capacityPersons.toLocaleString('en-GB')} people`)
             : single.venue.kind === 'water'

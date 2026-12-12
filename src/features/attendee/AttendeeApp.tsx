@@ -15,7 +15,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import type { SquadGroup, VenueKind } from '@/engine/types';
+import type { SquadGroup, VenueKind, VenueLiveState } from '@/engine/types';
 import { VENUE_BY_ID, isMinorForAlcohol, servesAlcohol, walkMetersBetween } from '@/engine/nibiru-venues';
 import { fetchDemoPosterPath } from './demo-poster';
 import { displayWait, FAN_ZONES, formatAge, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
@@ -115,11 +115,14 @@ function isIosSafariTab(): boolean {
   }
 }
 
-function nearestWaterId(fromZoneId: string | null): string {
+/** Nearest water point that is open and has a reading; null when none can be advertised. */
+function nearestWaterId(fromZoneId: string | null, live: Record<string, VenueLiveState | undefined>): string | null {
   const from = fromZoneId ?? 'bar-nord';
-  return ['water-sud', 'water-center'].sort(
-    (a, b) => walkMetersBetween(from, a) - walkMetersBetween(from, b),
-  )[0];
+  const usable = ['water-sud', 'water-center'].filter((id) => {
+    const st = live[id];
+    return !!st && st.opStatus === 'open' && st.severity !== 'paused' && st.severity !== 'outage';
+  });
+  return usable.sort((a, b) => walkMetersBetween(from, a) - walkMetersBetween(from, b))[0] ?? null;
 }
 
 const LAYOUT_CSS = `
@@ -684,10 +687,10 @@ export default function AttendeeApp() {
   // Ask the host for a native reminder when a Voucher has under 2 minutes left
   const remindedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const nowSec = Date.now() / 1000;
+    const nowSec = effectiveNowMs / 1000; // server-anchored: the pass expires on the server's clock
     for (const v of myVouchers) {
       const left = v.expiresAtSec - nowSec;
-      if (voucherPhase(v) === 'claimed' && left > 0 && left < 120 && !remindedRef.current.has(v.voucherId)) {
+      if (voucherPhase(v, nowSec) === 'claimed' && left > 0 && left < 120 && !remindedRef.current.has(v.voucherId)) {
         remindedRef.current.add(v.voucherId);
         postToHost({
           type: 'qr:notify-request',
@@ -700,7 +703,7 @@ export default function AttendeeApp() {
         });
       }
     }
-  }, [myVouchers, offlineAgeSec]);
+  }, [myVouchers, offlineAgeSec, effectiveNowMs]);
 
   // Incoming squad pings for me
   const seenPingsRef = useRef<Set<string>>(new Set());
@@ -747,12 +750,12 @@ export default function AttendeeApp() {
 
   // ---- Render ----
   const activeVoucherCount = myVouchers.filter(
-    (v) => voucherPhase(v) === 'claimed',
+    (v) => voucherPhase(v, effectiveNowMs / 1000) === 'claimed',
   ).length;
-  const activeVoucherVenueIds = myVouchers.filter((v) => voucherPhase(v) === 'claimed').map((v) => v.venueId);
-  const waterId = nearestWaterId(userZoneId);
-  const water = VENUE_BY_ID[waterId];
-  const waterWait = displayWait(live[waterId]);
+  const activeVoucherVenueIds = myVouchers.filter((v) => voucherPhase(v, effectiveNowMs / 1000) === 'claimed').map((v) => v.venueId);
+  const waterId = nearestWaterId(userZoneId, live);
+  const water = waterId ? VENUE_BY_ID[waterId] : null;
+  const waterWait = waterId ? displayWait(live[waterId]) : 0;
 
   const liveLabel = !state
     ? t.L('Se conectează…', 'Connecting…')
@@ -1082,6 +1085,7 @@ export default function AttendeeApp() {
               {tab === 'vouchers' && (
                 <>
                   <VoucherPassTab
+                  clockSkewMs={adjustedServerTimeMs > 0 ? Math.round((effectiveNowMs - Date.now()) / 1000) * 1000 : 0}
                   top={<>
                     <OfflineReadinessBanner
                       surface="fan"
@@ -1266,7 +1270,9 @@ export default function AttendeeApp() {
               </div>
             ) : (
               tab === 'map' &&
-              heatFirst && (
+              heatFirst &&
+              water &&
+              waterId && (
                 <button
                   type="button"
                   onClick={() => selectVenue(waterId)}
