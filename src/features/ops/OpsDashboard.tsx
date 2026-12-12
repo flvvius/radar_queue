@@ -157,10 +157,10 @@ function PlanPanel() {
             <span className="ops-subtle"> origine</span>
           </span>
           <span className="num" style={{ color: severityVar(ovs?.severity) }}>
-            {severityGlyph(ovs?.severity)} {fmtMin(ovs?.waitForecastT15NoAction ?? ovs?.effectiveWaitMin)}
+            {severityGlyph(ovs?.severity)} {fmtMin(camp.originCurrentWaitMin ?? ovs?.effectiveWaitMin)}
           </span>
           <span className="ops-arrow">→</span>
-          <span className="num">{fmtMin(ovs?.waitForecastT15Capped)}</span>
+          <span className="num">{fmtMin(camp.originForecastCappedMin ?? ovs?.waitForecastT15Capped)}</span>
           <span className="num ops-subtle">–</span>
         </div>
         {camp.allocations.map((a) => {
@@ -171,10 +171,10 @@ function PlanPanel() {
             <div key={a.venueId} className={`ops-plan-row ${off ? 'is-off' : ''}`}>
               <span>
                 {VENUE_BY_ID[a.venueId]?.shortName ?? a.venueName}
-                <span className="ops-subtle"> · {a.tripWaitMin} min pe jos · {a.sponsorName}</span>
+                <span className="ops-subtle"> · {a.walkMin} min pe jos · {a.sponsorName}</span>
                 {off && <span className="ops-flag"> ✕ oprit</span>}
               </span>
-              <span className="num">{fmtMin(a.expectedWaitBeforeMin)}</span>
+              <span className="num">{fmtMin(a.currentWaitMin ?? a.expectedWaitBeforeMin)}</span>
               <span className="ops-arrow">→</span>
               <span className="num">{fmtMin(a.expectedWaitAfterMin)}</span>
               <span className="num">
