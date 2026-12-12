@@ -6,23 +6,15 @@
   --tape-k:#141414;
   position:relative;
   border:var(--tape-w) solid transparent;
-  padding:calc(.55em + 4px) .35em .35em;
+  padding:.35em;
 }
 /* the stripes: a ring the width of the border, cut out of a striped layer */
 .demo-tape::before{content:"";position:absolute;inset:calc(var(--tape-w) * -1);padding:var(--tape-w);border-radius:inherit;pointer-events:none;
   background:repeating-linear-gradient(135deg,var(--tape-y) 0 7px,var(--tape-k) 7px 14px);
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
   mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
-.demo-tape.is-inline{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.35em;padding:.35em .35em .35em}
-.demo-tape-label{
-  position:absolute;z-index:1;top:calc(var(--tape-w) * -1);left:.6em;transform:translateY(-55%);
-  display:inline-flex;align-items:center;height:max(16px,1.45em);padding:0 .5em;border-radius:3px;
-  background:var(--tape-y);color:var(--tape-k);box-shadow:0 0 0 1.5px var(--tape-k);
-  font:800 max(10px,.7em)/1 var(--sans,system-ui);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;
-  pointer-events:none;user-select:none}
-.demo-tape.is-inline>.demo-tape-label{left:.35em}
+.demo-tape.is-inline{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.35em;padding:.35em}
 @media (forced-colors:active){
   .demo-tape{border-style:dashed;border-color:CanvasText}
   .demo-tape::before{display:none}
-  .demo-tape-label{forced-color-adjust:none}
 }
