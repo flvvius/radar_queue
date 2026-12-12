@@ -73,6 +73,18 @@ describe('RallyConsent', () => {
     expect(rc.ready(sq, camp, 'beer-garden', T0 + 8)).toBe(true);
   });
 
+  it('vote winner: one member can neither swap the bar nor delete it', () => {
+    const rc = new RallyConsent();
+    const sq = squad('a', 'b');
+    const q = rc.confirm(sq, 'a', camp, { venueId: 'sunset-bar', vote: true }, T0).quoteId!;
+    rc.vote(sq, 'a', camp, { quoteId: q, venueId: 'beer-garden' }, T0 + 1);
+    const won = rc.vote(sq, 'b', camp, { quoteId: q, venueId: 'beer-garden' }, T0 + 2);
+    expect(won.vote).toMatchObject({ outcome: 'winner', winnerVenueId: 'beer-garden' });
+    expect(rc.confirm(sq, 'b', camp, { venueId: 'sunset-bar', quoteId: won.quoteId! }, T0 + 3).reason).toBe('VENUE_MISMATCH');
+    rc.withdraw(sq, 'b', camp, T0 + 4);
+    expect(rc.view(sq, 'a', camp, T0 + 5)).toMatchObject({ venueId: 'beer-garden', quoteId: won.quoteId });
+  });
+
   it('vote invite: tie, no votes and roster change never pick a bar', () => {
     const rc = new RallyConsent();
     const sq = squad('a', 'b');

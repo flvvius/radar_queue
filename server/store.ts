@@ -1375,7 +1375,19 @@ export class RadarStore {
         }
       }
     }
-    this.pings = this.pings.filter((p) => nowMs - p.sentAtMs < 10 * 60_000 && this.squads.has(p.squadId)).slice(-50);
+    // newest 3 per friend, not 50 for the whole server: one busy Squad must not push everyone else's pings out
+    const perTarget = new Map<string, number>();
+    this.pings = this.pings
+      .filter((p) => nowMs - p.sentAtMs < 10 * 60_000 && this.squads.has(p.squadId))
+      .reverse()
+      .filter((p) => {
+        const k = `${p.squadId}|${p.targetMemberId}`;
+        const n = (perTarget.get(k) ?? 0) + 1;
+        perTarget.set(k, n);
+        return n <= 3;
+      })
+      .slice(0, 2000)
+      .reverse();
   }
 
   /** Minutes from a claim's known start to its bar; null when the start is unknown (#43). */
@@ -3094,17 +3106,20 @@ export class RadarStore {
     return { ok: true };
   }
 
-  friction(body: { deviceId: string; venueId: string; code: FrictionCode }): { ok: boolean; error?: string } {
+  friction(body: { deviceId: string; venueId: string; code: FrictionCode; clientTsMs?: number }): { ok: boolean; error?: string } {
     const nowMs = this.now();
+    // a report queued offline counts from when the till saw the problem, never from when it synced
+    const atMs = Number.isFinite(body.clientTsMs) ? Math.min(nowMs, body.clientTsMs as number) : nowMs;
     const v = this.venues.get(body.venueId);
     if (!v) return { ok: false, error: 'UNKNOWN_VENUE' };
     const codes: FrictionCode[] = ['queue_surge', 'stock_out', 'heat_water', 'pos_offline'];
     if (!codes.includes(body.code)) return { ok: false, error: 'BAD_CODE' };
+    if (nowMs - atMs >= 15 * 60_000) return { ok: true }; // older than the alert window: accepted, not counted
     const key = `${body.deviceId}|${body.venueId}|${body.code}`;
     const last = this.frictionCooldown.get(key);
     if (last && nowMs - last < FRICTION_COOLDOWN_MS) return { ok: true };
     this.frictionCooldown.set(key, nowMs);
-    v.frictionEvents.push({ code: body.code, atMs: nowMs });
+    v.frictionEvents.push({ code: body.code, atMs });
     v.live.frictionCounts = { ...v.live.frictionCounts, [body.code]: v.live.frictionCounts[body.code] + 1 };
     return { ok: true };
   }

@@ -473,11 +473,24 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialDeps): So
     return { ok: true, ...r, squad: svc.view(me, r.squadId) };
   });
 
+  // wrong invite codes are capped like /api/squads/join: 10 a minute per fan, 600 for the server
+  const joinMisses = new Map<string, number[]>();
+  let joinMissesAll: number[] = [];
   app.post(`${P}/squads/join`, async (req, reply) => {
     const me = fan(req, reply);
     if (!me) return reply;
+    const t = Date.now();
+    const mine = (joinMisses.get(me) ?? []).filter((x) => t - x < 60_000);
+    joinMissesAll = joinMissesAll.filter((x) => t - x < 60_000);
+    if (mine.length >= 10 || joinMissesAll.length >= 600) return reply.code(429).send({ ok: false, error: 'RATE_LIMITED' });
     const b = body(req);
     const r = svc.join(me, String(b.inviteCode ?? ''), String(b.pseudonym ?? ''));
+    if (!r.ok && r.error !== 'SQUAD_FULL') {
+      mine.push(t);
+      joinMissesAll.push(t);
+      if (joinMisses.size > 5000) joinMisses.clear();
+      joinMisses.set(me, mine);
+    }
     if (!r.ok) return reply.code(r.error === 'SQUAD_FULL' ? 409 : 404).send(r);
     return { ok: true, squadId: r.squadId, squad: svc.view(me, r.squadId) };
   });

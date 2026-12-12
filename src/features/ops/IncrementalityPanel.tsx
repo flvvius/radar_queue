@@ -286,7 +286,7 @@ export function IncrementalityPanel({
 
           <div className="inc-summary">
             <div className="inc-kpi">
-              <div className="inc-kpi-label">Lift observat</div>
+              <div className="inc-kpi-label">Efect observat</div>
               <div
                 className={`inc-kpi-val ${
                   isInsufficient
