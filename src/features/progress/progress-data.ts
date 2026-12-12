@@ -306,10 +306,11 @@ export const FEATURES: Feature[] = [
       'Operators and bar staff submit fresh camera and manual counts to update waits',
       'Ingest terminal completed-order rates and POS health via POST /api/ops/terminal-feed',
       'Shift the live demand wave immediately when actual set end changes via POST /api/ops/set-end',
+      'In the demo, a simulated sensor fleet (POS terminals, queue cameras, gate, flow and door counters) reports with real-world noise, latency, dropouts and retries, so venue health and waits behave as they would on site',
     ],
     missing: [],
     updated: '2026-12-12',
-    where: ['server/app.ts', 'server/store.ts', 'server/queue-observations.ts'],
+    where: ['server/app.ts', 'server/store.ts', 'server/queue-observations.ts', 'src/engine/sensor-rig.ts'],
   },
   {
     id: 'copilot',
@@ -460,6 +461,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['live-feeds'],
+    text: 'Ops sees venues stay healthy in the demo: simulated POS, camera and counter sensors now report like real hardware, including the odd dropout.',
+  },
   {
     date: '2026-12-12',
     features: [

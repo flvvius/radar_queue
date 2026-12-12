@@ -89,7 +89,8 @@ export interface VenueLiveState {
   isOfflineEstimate?: boolean;
   lastObservation?: { source: 'manual' | 'camera'; observedAtMs: number; count: number };
   /** 5-state operational health: open | unknown | suspected_fault | paused | closed */
-  healthStatus?: VenueHealthStatus;
+  healthStatus?: VenueHealthStatus;  /** Sensor fleet as the server hears it; `simulated` marks the demo sensor rig */
+  telemetry?: { simulated: boolean; sensorsOnline: number; sensorsTotal: number; lastPacketAtMs: number | null };
 }
 
 export interface CampaignAllocation {

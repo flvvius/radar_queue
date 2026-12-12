@@ -49,6 +49,13 @@ import {
 import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher.js';
 import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-secrets.js';
 import { RallyConsent, type RallyView } from './rally-consent.js';
+import {
+  createSensorRig,
+  stepSensorRig,
+  summarizeSensorRig,
+  type SensorRigState,
+  type VenueTruth,
+} from '../src/engine/sensor-rig.js';
 import { ScanReceipts, type ScanConflictItem, type ScanConflictResolution, type ScanReceiptInput } from './scan-receipts.js';
 import {
   applySensorPacket,
@@ -77,7 +84,7 @@ import {
 } from '../src/engine/water-filling.js';
 import { mulberry32, runDigitalTwin, TWIN_POLICIES, type TwinParams, type TwinRunResult } from '../src/engine/digital-twin.js';
 import { buildPreview, PREVIEW_HORIZON_MIN, type PreviewResult } from '../src/engine/preview.js';
-import { ObservationTracker, parseQueueObservation } from './queue-observations.js';
+import { ObservationTracker, parseQueueObservation, type QueueObservation } from './queue-observations.js';
 import { Rewards } from './reward-fund.js';
 import { CampaignReports } from './campaign-reports.js';
 import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine.js';
@@ -191,6 +198,8 @@ export interface StoreOptions {
   crowdUptake?: boolean;
   seed?: number;
   now?: () => number;
+  /** Simulated sensor fleet (POS, queue cameras, counters) feeding telemetry (default on; SIM_SENSORS=0 turns it off) */
+  sensors?: boolean;
 }
 
 interface VenueSim {
@@ -378,6 +387,9 @@ export class RadarStore {
   private departures = new Map<string, number>();
   private uptakeCarry = 0;
   private readonly crowdUptake: boolean;
+  /** Simulated sensor fleet; own RNG so the crowd simulation's random stream is unchanged */
+  private sensorRig: SensorRigState | null = null;
+  private readonly sensorRand: () => number;
 
   // campaigns & vouchers
   private campNumSeq = 1;
@@ -430,6 +442,12 @@ export class RadarStore {
     this.reports = new CampaignReports(this.db);
     this.crypto = createVoucherCrypto(this.db);
     this.resetVenues();
+    this.sensorRand = mulberry32((opts.seed ?? 7) ^ 0x5e75);
+    if (opts.sensors ?? process.env.SIM_SENSORS !== '0') {
+      this.sensorRig = createSensorRig(NIBIRU_VENUES, this.now(), this.sensorRand, {
+        faults: process.env.SIM_SENSOR_FAULTS !== '0',
+      });
+    }
     this.whatIfSummary = this.emptyWhatIf();
     this.hydrate();
     this.runTwin();
@@ -730,8 +748,12 @@ export class RadarStore {
       return true;
     });
 
+    const truth = new Map<string, VenueTruth>();
     for (const v of this.venues.values()) {
-      if (v.node.kind === 'stage') continue;
+      if (v.node.kind === 'stage') {
+        truth.set(v.node.id, { queueLen: 0, servedSinceLastStep: 0, posOutage: false, open: v.opStatus === 'open' });
+        continue;
+      }
       const mu = v.node.serviceRatePerMin;
       const prior = this.baselineDemand(v) + this.stageDemand(v.node.id);
       const walkersHere = arrivingBy.get(v.node.id) ?? 0;
@@ -744,6 +766,7 @@ export class RadarStore {
       const muTrue = paused ? 0 : v.posOutage ? mu * 0.1 : mu;
       const served = Math.min(v.trueQueue + joins, muTrue * dtMin);
       v.trueQueue = Math.max(0, v.trueQueue + joins - served);
+      truth.set(v.node.id, { queueLen: v.trueQueue, servedSinceLastStep: served, posOutage: v.posOutage, open: !paused });
       const taps = v.posOutage ? normalCdfSample(this.rand, mu * 0.03 * dtMin) / dtMin : served / dtMin;
 
       // ---- estimator (sees taps, prior, FLIK, staff band) ----
@@ -792,6 +815,7 @@ export class RadarStore {
     }
 
     this.departures.clear();
+    this.stepSensors(truth, nowMs, realSec * 1000);
     this.expireVouchers(nowMs);
     this.expireSquads(nowMs);
     if (this.tick % 10 === 0) {
@@ -2363,7 +2387,21 @@ export class RadarStore {
     if (seen === 'duplicate') return { ok: true, duplicate: true };
     if (seen === 'out_of_order') return { ok: false, error: 'OUT_OF_ORDER' };
     this.observations.commit(obs, nowMs);
+    this.applyQueueCount(obs, nowMs, true);
+    this.planRevision++;
+    this.runTwin();
+    this.refreshCampaignLive(this.proposedCampaign);
+    this.refreshCampaignLive(this.activeCampaign);
+    this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
+    return { ok: true };
+  }
 
+  /**
+   * Apply one accepted queue count to the estimator and the live state. A real count also
+   * replaces the simulated truth; a simulated camera sample (`setsTruth` false) only informs
+   * the estimator, so sensor noise never leaks back into the world it measures.
+   */
+  private applyQueueCount(obs: QueueObservation, nowMs: number, setsTruth: boolean): void {
     const v = this.venues.get(obs.venueId)!;
     const prevPredictedWait = v.live.effectiveWaitMin;
     v.health = applySensorPacket(v.health, { observedAtMs: obs.observedAtMs, hasTelemetry: true }, nowMs);
@@ -2373,7 +2411,7 @@ export class RadarStore {
     const pO = st.outageProb;
     const effMu = Math.max(0.3, (1 - pO) * mu * Math.max(0.6, Math.min(1.25, st.eta)) + pO * Math.max(st.tapsEma ?? 0, mu * 0.06));
     const lineMin = Math.min(60, obs.value / effMu);
-    v.trueQueue = obs.value;
+    if (setsTruth) v.trueQueue = obs.value;
     st.queueLen = obs.value;
     st.W = lineMin;
     st.P = [0.25, 0, 0, st.P[3]]; // a direct count is a tight measurement of W
@@ -2400,12 +2438,40 @@ export class RadarStore {
     };
     const last = this.observedHistory[this.observedHistory.length - 1];
     if (last && last.simMin === Math.floor(this.simSec / 60)) last.originWait = this.venues.get(ORIGIN_ID)!.live.effectiveWaitMin;
-    this.planRevision++;
-    this.runTwin();
-    this.refreshCampaignLive(this.proposedCampaign);
-    this.refreshCampaignLive(this.activeCampaign);
-    this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
-    return { ok: true };
+  }
+
+  /**
+   * Run the simulated sensor fleet and feed its packets through the same rules as real
+   * hardware: heartbeats and POS status into venue health, camera counts through the
+   * dedupe / ordering / age checks into the estimator. Nothing here bumps the plan revision.
+   */
+  private stepSensors(truth: ReadonlyMap<string, VenueTruth>, nowMs: number, dtMs: number): void {
+    const rig = this.sensorRig;
+    if (!rig) return;
+    for (const p of stepSensorRig(rig, truth, nowMs, dtMs, this.sensorRand)) {
+      const v = this.venues.get(p.venueId);
+      if (!v) continue;
+      if (p.kind === 'pos') {
+        const fault = p.posStatus === 'fault';
+        v.health = applySensorPacket(v.health, { observedAtMs: p.observedAtMs, posOk: !fault, suspectedFault: fault }, nowMs);
+        continue;
+      }
+      v.health = applySensorPacket(v.health, { observedAtMs: p.observedAtMs, hasTelemetry: true }, nowMs);
+      if (p.kind !== 'queue_count') continue;
+      const parsed = parseQueueObservation(
+        { eventId: p.eventId, venueId: p.venueId, kind: 'queue_count', source: 'camera', value: p.value, observedAtMs: p.observedAtMs },
+        nowMs,
+        (id) => this.venues.get(id)?.node.kind === 'bar',
+      );
+      if (!parsed.ok) continue;
+      if (this.observations.check(parsed.obs) !== 'new') continue; // retry or late packet: dropped like a real one
+      this.observations.commit(parsed.obs, nowMs);
+      this.applyQueueCount(parsed.obs, nowMs, false);
+    }
+    for (const [id, sum] of summarizeSensorRig(rig, nowMs)) {
+      const v = this.venues.get(id);
+      if (v) v.live.telemetry = sum;
+    }
   }
 
   private rebuildForecast(): void {

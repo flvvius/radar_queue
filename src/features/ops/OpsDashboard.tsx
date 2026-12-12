@@ -81,7 +81,7 @@ function buildAlerts(state: RadarWorldState | null, isOnline: boolean): Alert[] 
         id: `unk-${v.id}`,
         glyph: '▲',
         tone: 'build',
-        text: `${v.shortName}: telemetrie necunoscută (>3 min fără date) · scos din rutele noi până la confirmare`,
+        text: `${v.shortName}: telemetrie necunoscută (>3 min fără date${vs.telemetry ? ` · ${vs.telemetry.sensorsOnline}/${vs.telemetry.sensorsTotal} senzori${vs.telemetry.simulated ? ' simulați' : ''}` : ''}) · scos din rutele noi până la confirmare`,
       });
       continue;
     }
