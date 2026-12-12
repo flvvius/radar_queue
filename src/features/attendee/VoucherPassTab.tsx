@@ -794,7 +794,7 @@ export function VoucherPassTab({
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
-                  {t.L('BT Pay · alimentează brățara', 'BT Pay · top up your wristband')}
+                  {t.L('Brățara BT Pay', 'BT Pay wristband')}
                 </div>
                 <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
                   {hostContext.walletBalanceRon !== undefined
@@ -817,7 +817,7 @@ export function VoucherPassTab({
                     {t.L('Deschis', 'Opened')}
                   </>
                 ) : (
-                  'Top-up'
+                  t.L('Alimentează', 'Top up')
                 )}
               </button>
             </div>

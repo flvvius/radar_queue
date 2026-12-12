@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { cachedSessionView, type SessionView } from '@/features/session/session-client';
 import { useRadar, type RadarContextValue } from '@/lib/radar-client';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { outboxHeld } from '@/lib/scanner-sync';
 import './rewards.css';
 
@@ -74,9 +75,10 @@ export const STATION_META: Record<StationId, { label: string; short: string }> =
   photo: { label: 'Cabină foto', short: 'Foto' },
 };
 
-export function formatEurCents(cents: number | null | undefined): string {
+export function formatEurCents(cents: number | null | undefined, locale: 'ro' | 'en' = 'ro'): string {
   if (typeof cents !== 'number' || !Number.isFinite(cents)) return '–';
-  return `€${eurFmt.format(cents / 100)}`;
+  const s = eurFmt.format(cents / 100);
+  return `€${locale === 'en' ? s.replace(',', '.') : s}`;
 }
 
 export function formatExpiryClock(expiresAtMs: number): string {
@@ -212,19 +214,21 @@ export function classifyStampResponse(
   };
 }
 
-function enrollErrorRo(status: number, code: string): string {
-  if (status === 401 || code === 'NO_SESSION') return 'Sesiunea nu este activă. Reîncarcă pagina.';
-  if (code === 'ALREADY_ENROLLED') return 'Ești deja înscris în provocarea activă.';
+function enrollError(status: number, code: string, t: FanText): string {
+  if (status === 401 || code === 'NO_SESSION') return t.L('Sesiunea nu este activă. Reîncarcă pagina.', 'Your session is not active. Reload the page.');
+  if (code === 'ALREADY_ENROLLED') return t.L('Ești deja înscris în provocarea activă.', 'You are already in the active challenge.');
   if (
     status === 409 ||
     /BUDGET|CAP|EXHAUSTED|DEPLETED|FUND|SOLD_OUT/.test(code)
   ) {
-    return 'Fondul de recompense este epuizat momentan.';
+    return t.L('Fondul de recompense este epuizat momentan.', 'The reward fund is used up for now.');
   }
-  if (status === 429 || code === 'RATE_LIMITED') return 'Prea multe încercări. Așteaptă câteva secunde.';
-  if (status === 503 || code === 'STORE_UNAVAILABLE') return 'Server temporar indisponibil. Încearcă din nou.';
-  if (status >= 500) return `Eroare de server (HTTP ${status}). Încearcă din nou.`;
-  return code ? `Nu s-a putut activa provocarea (${code}).` : 'Nu s-a putut activa provocarea.';
+  if (status === 429 || code === 'RATE_LIMITED') return t.L('Prea multe încercări. Așteaptă câteva secunde.', 'Too many tries. Wait a few seconds.');
+  if (status === 503 || code === 'STORE_UNAVAILABLE') return t.L('Server temporar indisponibil. Încearcă din nou.', 'Server briefly unavailable. Try again.');
+  if (status >= 500) return t.L(`Eroare de server (HTTP ${status}). Încearcă din nou.`, `Server error (HTTP ${status}). Try again.`);
+  return code
+    ? t.L(`Nu s-a putut activa provocarea (${code}).`, `Could not start the challenge (${code}).`)
+    : t.L('Nu s-a putut activa provocarea.', 'Could not start the challenge.');
 }
 
 function stampErrorRo(status: number, code: string): string {
@@ -361,6 +365,10 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
   const visible = usePageVisible();
   const online = browserOnline && (radar ? radar.isOnline : true) && (isOnlineProp ?? true);
   const connected = radar ? radar.connected : browserOnline;
+  const t = useFanPrefs();
+  // Callbacks read the language from a ref so switching it never restarts polling.
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const [data, setData] = useState<FanRewardsData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -383,7 +391,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
 
   const refresh = useCallback(async () => {
     if (!online) {
-      setFetchErr('Fără conexiune. Recompensele se actualizează când revine semnalul.');
+      setFetchErr(tRef.current.L('Fără conexiune. Recompensele se actualizează când revine semnalul.', 'No connection. Rewards update when the signal is back.'));
       return;
     }
     const seq = ++reqSeqRef.current;
@@ -399,13 +407,13 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         setData(parsed);
         setFetchErr(null);
       } else if (res.status === 401) {
-        setFetchErr('Sesiune lipsă sau expirată.');
+        setFetchErr(tRef.current.L('Sesiune lipsă sau expirată.', 'Session missing or expired.'));
       } else {
-        setFetchErr('Recompensele nu au putut fi încărcate acum.');
+        setFetchErr(tRef.current.L('Recompensele nu au putut fi încărcate acum.', 'Could not load rewards right now.'));
       }
     } catch {
       if (!mountedRef.current || seq !== reqSeqRef.current) return;
-      setFetchErr('Nu s-a putut contacta serverul pentru recompense.');
+      setFetchErr(tRef.current.L('Nu s-a putut contacta serverul pentru recompense.', 'Could not reach the server for rewards.'));
     } finally {
       if (mountedRef.current && seq === reqSeqRef.current) {
         setLoading(false);
@@ -444,7 +452,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
   const handleEnroll = async () => {
     if (enrolling) return;
     if (!online) {
-      setEnrollErr('Conectează-te la internet pentru a activa provocarea.');
+      setEnrollErr(t.L('Conectează-te la internet pentru a activa provocarea.', 'Go online to start the challenge.'));
       return;
     }
     setEnrolling(true);
@@ -461,14 +469,14 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         await refresh();
       } else {
         const errCode = typeof body?.error === 'string' ? body.error.toUpperCase() : '';
-        setEnrollErr(enrollErrorRo(res.status, errCode));
+        setEnrollErr(enrollError(res.status, errCode, tRef.current));
         if (errCode === 'ALREADY_ENROLLED') {
           await refresh();
         }
       }
     } catch {
       if (!mountedRef.current) return;
-      setEnrollErr('Fără conexiune la server. Încearcă din nou.');
+      setEnrollErr(tRef.current.L('Fără conexiune la server. Încearcă din nou.', 'No connection to the server. Try again.'));
     } finally {
       if (mountedRef.current) setEnrolling(false);
     }
@@ -482,20 +490,20 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
   const pendingBonusCents = data?.pendingBonusCents ?? 0;
 
   return (
-    <section className="card rw-card" aria-label="Recompense sponsor">
+    <section className="card rw-card" aria-label={t.L('Recompense sponsor', 'Sponsor rewards')}>
       <div className="rw-head">
         <div className="rw-head-main">
           <span className="rw-badge-icon" aria-hidden="true">
             <Gift size={18} />
           </span>
           <div className="rw-title-wrap">
-            <h2 className="rw-title">Strânge 2 ștampile</h2>
-            <div className="rw-sub">Opțional · credit de test, nu bani reali</div>
+            <h2 className="rw-title">{t.L('Strânge 2 ștampile', 'Collect 2 stamps')}</h2>
+            <div className="rw-sub">{t.L('Opțional · credit de test, nu bani reali', 'Optional · test credit, not real money')}</div>
           </div>
         </div>
         <div className="rw-head-actions">
           {!online && (
-            <span className="rw-pill rw-pill--build" title="Fără conexiune">
+            <span className="rw-pill rw-pill--build" title={t.L('Fără conexiune', 'No connection')}>
               <WifiOff size={12} aria-hidden="true" />
               Offline
             </span>
@@ -505,8 +513,8 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
             className="qr-btn qr-btn-quiet rw-icon-btn"
             onClick={() => void refresh()}
             disabled={loading || !online}
-            aria-label="Actualizează recompensele"
-            title="Actualizează"
+            aria-label={t.L('Actualizează recompensele', 'Refresh rewards')}
+            title={t.L('Actualizează', 'Refresh')}
           >
             <RefreshCw size={15} className={loading ? 'rw-spin' : undefined} aria-hidden="true" />
           </button>
@@ -518,8 +526,8 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         <>
           <div className="rw-code-box">
             <div style={{ minWidth: 0 }}>
-              <div className="rw-code-label">Codul tău · îl scanează personalul</div>
-              <div className="rw-code-value font-code" aria-label={`Cod provocare ${challenge.code}`}>
+              <div className="rw-code-label">{t.L('Codul tău · îl scanează personalul', 'Your code · staff scan it')}</div>
+              <div className="rw-code-value font-code" aria-label={`${t.L('Cod provocare', 'Challenge code')} ${challenge.code}`}>
                 {challenge.code}
               </div>
             </div>
@@ -527,27 +535,27 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
               {challenge.completed ? (
                 <span className="rw-pill rw-pill--clear">
                   <Check size={12} strokeWidth={3} aria-hidden="true" />
-                  +€1,00
+                  {t.L('+€1,00', '+€1.00')}
                 </span>
               ) : challengeExpired ? (
-                <span className="rw-pill rw-pill--jam">Expirat</span>
+                <span className="rw-pill rw-pill--jam">{t.L('Expirat', 'Expired')}</span>
               ) : (
                 <>
-                  <span className="rw-pill rw-pill--muted">Activ</span>
-                  <span>până la {formatExpiryClock(challenge.expiresAtMs)}</span>
+                  <span className="rw-pill rw-pill--muted">{t.L('Activ', 'Active')}</span>
+                  <span>{t.L('până la', 'until')} {formatExpiryClock(challenge.expiresAtMs)}</span>
                 </>
               )}
             </div>
           </div>
 
-          <div className="rw-stamps" role="list" aria-label="Ștampile provocare">
+          <div className="rw-stamps" role="list" aria-label={t.L('Ștampile provocare', 'Challenge stamps')}>
             <div className="rw-stamp" role="listitem" data-done={challenge.refill ? '1' : '0'}>
               <span className="rw-stamp-ico" aria-hidden="true">
                 {challenge.refill ? <Check size={15} strokeWidth={3} /> : <Droplets size={15} />}
               </span>
               <span className="rw-stamp-copy">
-                <span className="rw-stamp-name">Stație de apă</span>
-                <span className="rw-stamp-state">{challenge.refill ? 'Ștampilat' : 'În așteptare'}</span>
+                <span className="rw-stamp-name">{t.L('Stație de apă', 'Water station')}</span>
+                <span className="rw-stamp-state">{challenge.refill ? t.L('Ștampilat', 'Stamped') : t.L('În așteptare', 'Waiting')}</span>
               </span>
             </div>
             <div className="rw-stamp" role="listitem" data-done={challenge.photo ? '1' : '0'}>
@@ -555,8 +563,8 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
                 {challenge.photo ? <Check size={15} strokeWidth={3} /> : <Camera size={15} />}
               </span>
               <span className="rw-stamp-copy">
-                <span className="rw-stamp-name">Cabină foto</span>
-                <span className="rw-stamp-state">{challenge.photo ? 'Ștampilat' : 'În așteptare'}</span>
+                <span className="rw-stamp-name">{t.L('Cabină foto', 'Photo booth')}</span>
+                <span className="rw-stamp-state">{challenge.photo ? t.L('Ștampilat', 'Stamped') : t.L('În așteptare', 'Waiting')}</span>
               </span>
             </div>
           </div>
@@ -564,17 +572,23 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
           {challenge.completed ? (
             <p className="rw-notice rw-notice--ok" role="status">
               <CircleCheck size={16} aria-hidden="true" />
-              <span>Ambele ștampile sunt verificate · credit demonstrativ de €1,00 acordat.</span>
+              <span>{t.L('Ambele ștampile sunt verificate · credit demonstrativ de €1,00 acordat.', 'Both stamps checked · €1.00 demo credit added.')}</span>
             </p>
           ) : (
             <p className="rw-desc">
-              Mergi la stația de apă și la cabina foto. Arată codul, personalul îl scanează. Cu ambele ștampile primești €1,00.
+              {t.L(
+                'Mergi la stația de apă și la cabina foto. Arată codul, personalul îl scanează. Cu ambele ștampile primești €1,00.',
+                'Go to the water station and the photo booth. Show your code, staff scan it. Get both stamps for €1.00.',
+              )}
             </p>
           )}
         </>
       ) : (
         <p className="rw-desc">
-          Primești un cod. Îl arăți la stația de apă și la cabina foto, personalul îl scanează. Cu ambele ștampile primești €1,00.
+          {t.L(
+            'Primești un cod. Îl arăți la stația de apă și la cabina foto, personalul îl scanează. Cu ambele ștampile primești €1,00.',
+            'You get a code. Show it at the water station and the photo booth, staff scan it. Get both stamps for €1.00.',
+          )}
         </p>
       )}
 
@@ -587,12 +601,12 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         >
           <Gift size={16} aria-hidden="true" />
           {!online
-            ? 'Conectează-te ca să te înscrii'
+            ? t.L('Conectează-te ca să te înscrii', 'Go online to join')
             : enrolling
-              ? 'Se activează…'
+              ? t.L('Se activează…', 'Starting…')
               : challengeExpired
-                ? 'Activează din nou provocarea · €1,00'
-                : 'Înscrie-te în provocare · €1,00'}
+                ? t.L('Activează din nou provocarea · €1,00', 'Restart the challenge · €1.00')
+                : t.L('Înscrie-te în provocare · €1,00', 'Join the challenge · €1.00')}
         </button>
       )}
 
@@ -610,22 +624,26 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         <div className="rw-bonus-line">
           <Users size={15} className="rw-bonus-ico" aria-hidden="true" />
           <span>
-            <strong>Bonus grup:</strong> într-un grup de 3+ din tab-ul Grup, fiecare primește €0,50 când toți și-au folosit voucherul.
+            <strong>{t.L('Bonus grup:', 'Squad bonus:')}</strong>{' '}
+            {t.L(
+              'într-un grup de 3+ din tab-ul Grup, fiecare primește €0,50 când toți și-au folosit voucherul.',
+              'in a squad of 3+ from the Squad tab, everyone gets €0.50 once all have used their voucher.',
+            )}
           </span>
         </div>
 
-        <div className="rw-credits num" aria-label="Credite recompense">
+        <div className="rw-credits num" aria-label={t.L('Credite recompense', 'Reward credits')}>
           <div className="rw-credit-tile" data-tone={challengeCents > 0 ? 'clear' : undefined}>
-            <span className="rw-credit-label">Ștampile</span>
-            <span className="rw-credit-val">{data ? formatEurCents(challengeCents) : '–'}</span>
+            <span className="rw-credit-label">{t.L('Ștampile', 'Stamps')}</span>
+            <span className="rw-credit-val">{data ? formatEurCents(challengeCents, t.locale) : '–'}</span>
           </div>
           <div className="rw-credit-tile" data-tone={bonusCents > 0 ? 'clear' : undefined}>
-            <span className="rw-credit-label">Bonus grup</span>
-            <span className="rw-credit-val">{data ? formatEurCents(bonusCents) : '–'}</span>
+            <span className="rw-credit-label">{t.L('Bonus grup', 'Squad bonus')}</span>
+            <span className="rw-credit-val">{data ? formatEurCents(bonusCents, t.locale) : '–'}</span>
           </div>
           <div className="rw-credit-tile" data-tone={pendingBonusCents > 0 ? 'build' : undefined}>
-            <span className="rw-credit-label">Grup, în curs</span>
-            <span className="rw-credit-val">{data ? formatEurCents(pendingBonusCents) : '–'}</span>
+            <span className="rw-credit-label">{t.L('Grup, în curs', 'Pending')}</span>
+            <span className="rw-credit-val">{data ? formatEurCents(pendingBonusCents, t.locale) : '–'}</span>
           </div>
         </div>
       </div>
@@ -638,7 +656,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
       )}
 
       <p className="rw-foot">
-        Demo: creditele nu sunt bani reali.
+        {t.L('Demo: creditele nu sunt bani reali.', 'Demo: credits are not real money.')}
       </p>
     </section>
   );
