@@ -63,6 +63,8 @@ export interface TwinBranchResult {
   summary: WhatIfBranchSummary;
   /** Wait per bar per sim-minute (index = minute 0..horizon) */
   waitSeries: Record<string, number[]>;
+  /** Queue length (persons) per bar per sim-minute (index = minute 0..horizon) */
+  queueSeries: Record<string, number[]>;
   /** Max wait across all 4 bars per minute */
   worstSeries: number[];
 }
@@ -180,6 +182,7 @@ function runBranch(
   let served = 0;
   let balked = 0;
   const waitSeries: number[][] = TWIN_BAR_IDS.map(() => []);
+  const queueSeries: number[][] = TWIN_BAR_IDS.map(() => []);
   const worstSeries: number[] = [];
   let originPeak = 0;
   let targetMax = 0;
@@ -196,6 +199,7 @@ function runBranch(
     for (let j = 0; j < B; j++) {
       const w = round1(dispOf(j));
       waitSeries[j].push(w);
+      queueSeries[j].push(round1(q[j]));
       if (w > worst) worst = w;
     }
     worstSeries.push(worst);
@@ -370,6 +374,7 @@ function runBranch(
       waitsByVenue,
     },
     waitSeries: Object.fromEntries(TWIN_BAR_IDS.map((id, j) => [id, waitSeries[j]])),
+    queueSeries: Object.fromEntries(TWIN_BAR_IDS.map((id, j) => [id, queueSeries[j]])),
     worstSeries,
   };
 }

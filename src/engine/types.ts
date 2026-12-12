@@ -64,6 +64,7 @@ export interface VenueLiveState {
   incomingPrewarmUnder3m: number;
   incomingSquadsCount: number;
   isOfflineEstimate?: boolean;
+  lastObservation?: { source: 'manual' | 'camera'; observedAtMs: number; count: number };
 }
 
 export interface CampaignAllocation {
@@ -126,6 +127,7 @@ export type VoucherStatus = 'claimed' | 'redeemed' | 'expired';
 export type LegacyVoucherState = 'active' | 'redeemed_online' | 'redeemed_offline' | 'expired';
 
 export interface IssuedVoucher {
+  source?: 'observed' | 'simulation' | 'staff-demo';
   voucherId: string; // 12-char hex (6 bytes)
   campaignId: string;
   campNum: number;
@@ -296,6 +298,8 @@ export interface RadarWorldState {
     netRoasAllIn: number;
     allInCpaEur: number;
     verifiedRedemptions: number;
+    simulatedRedemptions?: number;
+    simulatedGmvEur?: number;
     offlineVerifiedRedemptions: number;
     fansShifted: number;
     modeled: true;
