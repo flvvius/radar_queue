@@ -334,12 +334,29 @@ export const FEATURES: Feature[] = [
       'Suggested flash activations open into the launch form with the changes listed, then launch the edited version',
     ],
     missing: [
-      'Scheduled (future) offers: depends on the manual campaign editor (#39), not on main yet',
+      'Scheduled (future) offers: the draft/schedule API (#39, tab "Oferte") is on main, this review does not use it yet',
       'Origin, eligibility and redemption window are shown as fixed policy, not editable',
       'Forecast surge suggestions (#40) start in the future, so their edit button waits for scheduling (#39)',
     ],
     updated: '2026-12-13',
     where: ['src/features/ops/OfferReviewEditor.tsx', 'src/engine/offer-review.ts', 'server/app.ts', 'server/store.ts'],
+  },
+  {
+    id: 'scheduled-offers',
+    area: 'Ops',
+    title: 'Manual and scheduled voucher offers',
+    what: 'Ops draft a voucher offer before a predicted rush without waiting for Plan AI, see its exact terms and maximum cost, then launch it now or at a set festival time (also after midnight).',
+    status: 'partial',
+    have: [
+      'Ops tab "Oferte": blank draft with origin bar, target bars and passes per bar, percent or fixed discount, cap, funder, budget, fan text, start time and duration',
+      'Live preview of the exact terms and the maximum cost, with every problem approval would hit',
+      'List of drafts, scheduled and live offers with edit, cancel and explicit approval; kept across restarts',
+      'Server checks open bars, eligible targets and funder, 18+ rule, overlap with a live campaign or another offer, bar capacity and sponsor budget when approving and again at start',
+      'A scheduled offer reserves its maximum cost; cancel or a failed start frees it; start is idempotent on retry and restart; no pass before start',
+    ],
+    missing: ['Ops tab not yet checked in a phone browser', 'No early stop for a live operator offer (it runs to its end time)'],
+    updated: '2026-12-13',
+    where: ['server/campaign-drafts.ts', 'src/engine/campaign-drafts.ts', 'src/features/ops/CampaignDraftsPanel.tsx', 'src/features/ops/CampaignDraftEditor.tsx', 'tests/campaign-drafts.test.ts'],
   },
   {
     id: 'best-action',
@@ -364,7 +381,7 @@ export const FEATURES: Feature[] = [
       'Inspect a suggestion and see it marked stale when demand, bar availability or budget changes; dismiss it; an unchanged idea is marked new only once',
       'Suggestions never issue vouchers, commit spend or change the live forecast',
     ],
-    missing: ['Edit and schedule a suggestion: waits for the campaign draft/schedule editor (#39)'],
+    missing: ['Edit and schedule a suggestion: the draft/schedule editor (#39, tab "Oferte") is on main, not yet wired to suggestions'],
     updated: '2026-12-12',
     where: ['src/engine/surge-suggestions.ts', 'src/features/ops/SurgeSuggestionsPanel.tsx', 'tests/surge-suggestions.test.ts'],
   },
@@ -677,6 +694,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['scheduled-offers'],
+    text: 'Ops can draft a voucher offer, see its terms and maximum cost, and launch it now or schedule it for a festival time; the server re-checks it at start.',
+  },
   {
     date: '2026-12-13',
     features: ['offer-review', 'campaign-approval'],

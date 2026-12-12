@@ -52,6 +52,8 @@ export interface DemoLifeDeps {
   store: RadarStore;
   flash: FlashActivations;
   incrementality?: IncrementalityService;
+  /** An operator offer is live or starts within `withinMs`: never approve a Plan AI campaign over it */
+  manualPlanned?: (withinMs: number) => boolean;
   now?: () => number;
   rand?: () => number;
 }
@@ -89,6 +91,8 @@ export function createDemoLife(deps: DemoLifeDeps) {
       return;
     }
     if (t < heldUntil) return;
+    // 25 min = a Plan AI campaign's 20 min + margin, so it ends before the operator's offer starts
+    if (deps.manualPlanned?.(25 * 60_000)) return;
     const p = s.proposedCampaign;
     if (p) {
       if (!proposalSeen || proposalSeen.id !== p.campaignId) proposalSeen = { id: p.campaignId, atMs: t };

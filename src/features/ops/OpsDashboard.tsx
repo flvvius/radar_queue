@@ -12,6 +12,7 @@ import { derivePreviewState, PREVIEW_POLICY_LABEL, type ActivePreview } from './
 import { SponsorRoiPanel } from './SponsorRoiPanel';
 import { FlashActivationPanel } from './FlashActivationPanel';
 import { SurgeSuggestionsPanel } from './SurgeSuggestionsPanel';
+import { CampaignDraftsPanel } from './CampaignDraftsPanel';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { TimelineBar } from './TimelineBar';
@@ -24,11 +25,12 @@ import { OfferReviewEditor } from './OfferReviewEditor';
  * Keys: 1/2/3 camera · L theme (in the settings menu) · Shift+G 3D/2D · Shift+D demo conductor.
  */
 
-type Tab = 'plan' | 'flash' | 'whatif' | 'roi' | 'copilot' | 'camera';
+type Tab = 'plan' | 'offers' | 'flash' | 'whatif' | 'roi' | 'copilot' | 'camera';
 type ConductorAction = Parameters<RadarContextValue['runConductor']>[0];
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Plan AI' },
+  { id: 'offers', label: 'Oferte' },
   { id: 'flash', label: 'Activări' },
   { id: 'whatif', label: 'What-if' },
   { id: 'roi', label: 'Sponsor ROI' },
@@ -886,6 +888,7 @@ export default function OpsDashboard() {
           </nav>
           <div className="ops-tabpanel" role="tabpanel" id="ops-tabpanel" aria-labelledby={`ops-tab-${tab}`}>
             {tab === 'plan' && <PlanPanel />}
+            {tab === 'offers' && <CampaignDraftsPanel />}
             {tab === 'flash' && <FlashActivationPanel />}
             {tab === 'whatif' && <ForecastWhatIfPanel key={whatIfKey} onPreview={onPreview} />}
             {tab === 'roi' && <SponsorRoiPanel />}

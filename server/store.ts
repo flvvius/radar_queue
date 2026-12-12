@@ -244,6 +244,20 @@ export interface RedeemResult {
   review?: RedeemReview;
 }
 
+/** An operator-approved campaign's frozen terms (server/campaign-drafts.ts) */
+export interface ManualCampaignSpec {
+  campaignId: string;
+  draftId: string;
+  originVenueId: string;
+  targets: Array<{ venueId: string; quantity: number }>;
+  discountPct: number;
+  discountCapEur: number;
+  sponsorName: string;
+  budgetCents: number;
+  fanCopyRo: string;
+  endsAtMs: number;
+}
+
 export interface StoreOptions {
   dbPath?: string;
   /** Sim seconds per real second (default env SIM_SPEED or 6) */
@@ -733,6 +747,8 @@ export class RadarStore {
   /** Observed Claims need sponsor headroom for every Voucher's maximum liability */
   private hasHeadroom(a: CampaignAllocation, count: number, source: EventSource): boolean {
     if (source !== 'observed') return true;
+    // a manual campaign reserved its whole max cost at approval; its budget row caps the spend
+    if (this.activeCampaign?.manualDraftId) return true;
     const fee = this.activeCampaign?.mediaFeePerRedeemEur ?? this.economicsParams().mediaFee;
     return this.sponsorAvailableCents(a.sponsorName) >= count * holdCents(a.discountCapEur, fee);
   }
@@ -773,7 +789,42 @@ export class RadarStore {
 
   /** Observed sponsor budget left after Voucher holds, settlements and other incentives' reservations */
   sponsorAvailableCents(sponsorName: string): number {
-    return this.ledger.availableCents(sponsorName) - this.sponsorHeldElsewhere(sponsorName);
+    let extra = 0;
+    for (const fn of this.extraSponsorHolds) extra += fn(sponsorName);
+    return this.ledger.availableCents(sponsorName) - this.sponsorHeldElsewhere(sponsorName) - extra;
+  }
+
+  /** More reservations against sponsors (manual campaign drafts); adds to setSponsorHoldsElsewhere */
+  private extraSponsorHolds: Array<(sponsorName: string) => number> = [];
+  addSponsorHolds(fn: (sponsorName: string) => number): void {
+    this.extraSponsorHolds.push(fn);
+  }
+
+  /** Observed money one campaign holds or spent (cents): manual drafts reserve only what is left of their max */
+  campaignObservedCents(campaignId: string): number {
+    let sum = 0;
+    for (const v of this.vouchers.values()) {
+      if (v.campaignId !== campaignId || sourceOfVoucher(v) !== 'observed') continue;
+      const e = this.ledger.get(v.voucherId);
+      if (e) sum += e.heldCents + e.settledCents;
+    }
+    return sum;
+  }
+
+  /** Economics a new campaign would be approved with now */
+  campaignEconomics(): { aovEur: number; mediaFeeEur: number } {
+    const e = this.economicsParams();
+    return { aovEur: e.aov, mediaFeeEur: e.mediaFee };
+  }
+
+  isTargetOpen(venueId: string): boolean {
+    return this.targetIsOpen(venueId);
+  }
+
+  /** The campaign that is live now (not expired), if any */
+  liveCampaign(): VoucherCampaign | null {
+    const c = this.activeCampaign;
+    return c && (c.status === 'active' || c.status === 'exhausted') && c.expiresAtMs > this.now() ? c : null;
   }
 
   /**
@@ -1684,6 +1735,101 @@ export class RadarStore {
   }
 
   /**
+   * Start an operator-drafted campaign with exactly the approved terms (server/campaign-drafts.ts).
+   * Idempotent per campaignId: a retry or a restart returns the live campaign. Never replaces
+   * another live campaign. `persist` runs inside the same SQLite transaction as the campaign row
+   * and its budget, so the draft's state and the campaign commit together.
+   */
+  activateManualCampaign(
+    spec: ManualCampaignSpec,
+    persist?: () => void,
+  ): { ok: boolean; reason?: 'ALREADY_ACTIVE' | 'ACTIVE_CAMPAIGN' | 'STORE_UNAVAILABLE'; campaign?: VoucherCampaign } {
+    const nowMs = this.now();
+    if (this.activeCampaign?.campaignId === spec.campaignId) {
+      try {
+        if (persist) this.db.transaction(persist);
+      } catch {
+        return { ok: false, reason: 'STORE_UNAVAILABLE' };
+      }
+      return { ok: true, reason: 'ALREADY_ACTIVE', campaign: this.activeCampaign };
+    }
+    if (this.liveCampaign()) return { ok: false, reason: 'ACTIVE_CAMPAIGN', campaign: this.activeCampaign! };
+    const econ = this.economicsParams();
+    const capRon = eurToRon(spec.discountCapEur);
+    const allocations: CampaignAllocation[] = spec.targets.map((t) => {
+      const wait = this.venues.get(t.venueId)?.live.effectiveWaitMin ?? 0;
+      return {
+        venueId: t.venueId,
+        venueName: VENUE_BY_ID[t.venueId]?.name ?? t.venueId,
+        sponsorName: spec.sponsorName,
+        cap: t.quantity,
+        claimed: 0,
+        redeemed: 0,
+        discountPct: spec.discountPct,
+        discountCapEur: spec.discountCapEur,
+        discountCapRon: capRon,
+        discountTier: this.stepper.tier,
+        expectedWaitBeforeMin: wait,
+        expectedWaitAfterMin: wait,
+        currentWaitMin: wait,
+        walkMin: walkMinBetween(spec.originVenueId, t.venueId),
+        walkMeters: walkMetersBetween(spec.originVenueId, t.venueId),
+        tripWaitMin: round1(walkMinBetween(spec.originVenueId, t.venueId) + wait),
+        status: 'active',
+      };
+    });
+    const origin = this.venues.get(spec.originVenueId);
+    const campNum = this.campNumSeq & 0xffff;
+    const c: VoucherCampaign = {
+      campaignId: spec.campaignId,
+      campNum,
+      originVenueId: spec.originVenueId,
+      mode: this.mode,
+      status: 'active',
+      createdAtMs: nowMs,
+      expiresAtMs: spec.endsAtMs,
+      totalCap: allocations.reduce((s, a) => s + a.cap, 0),
+      budgetCeilingEur: round2(spec.budgetCents / 100),
+      mediaFeePerRedeemEur: econ.mediaFee,
+      fanCopyRo: spec.fanCopyRo,
+      allocations,
+      originCurrentWaitMin: origin?.live.effectiveWaitMin ?? 0,
+      originForecastNoActionMin: origin?.live.waitForecastT15NoAction ?? 0,
+      originForecastCappedMin: origin?.live.waitForecastT15Capped ?? 0,
+      discountPct: spec.discountPct,
+      discountCapEur: spec.discountCapEur,
+      discountCapRon: capRon,
+      manualDraftId: spec.draftId,
+    };
+    try {
+      this.db.transaction(() => {
+        this.db.upsertCampaign(c);
+        this.plan.ensureBudget(c.campaignId, spec.budgetCents);
+        persist?.();
+      });
+    } catch {
+      return { ok: false, reason: 'STORE_UNAVAILABLE' };
+    }
+    this.campNumSeq++;
+    this.activeCampaign = c;
+    if (this.proposedCampaign) this.lastAlertRo = 'Propunerea Plan AI a fost retrasă: a pornit o ofertă programată de operator.';
+    this.proposedCampaign = null;
+    this.stepper = { ...this.stepper, lowTicks: 0, highTicks: 0 };
+    this.claimTimesMs = [];
+    this.syncSlots(c);
+    this.planRevision++;
+    const first = c.allocations[0];
+    this.lastAlertRo = `Ofertă operator pornită: ${c.allocations.map((a) => `${a.cap} ${VENUE_BY_ID[a.venueId]?.shortName}`).join(' / ')} = ${c.totalCap}`;
+    if (first) {
+      this.emit({
+        type: 'VOUCHER_PUSH',
+        toast: { title: `Coadă scurtă la ${VENUE_BY_ID[first.venueId]?.shortName ?? first.venueName}`, body: c.fanCopyRo, venueId: first.venueId },
+      });
+    }
+    return { ok: true, campaign: c };
+  }
+
+  /**
    * Re-run the allocator over the Campaign's remaining slots. Withdrawn /
    * paused Target bars keep only what is already Claimed; the rest is
    * water-filled over the open ones. Total never exceeds the approved Cap.
@@ -1691,6 +1837,13 @@ export class RadarStore {
   private rebalanceActiveCampaign(): void {
     const c = this.activeCampaign;
     if (!c || c.status !== 'active') return;
+    if (c.manualDraftId) {
+      // operator-set quantities: a paused bar just stops taking Claims, nothing moves to the others
+      for (const a of c.allocations) if (a.status !== 'withdrawn') a.status = committed(a) >= a.cap ? 'exhausted' : 'active';
+      this.db.upsertCampaign(c);
+      this.syncSlots(c);
+      return;
+    }
     const open = c.allocations.filter((a) => a.status !== 'withdrawn');
     for (const a of c.allocations) if (a.status === 'withdrawn') a.cap = committed(a);
     const frozen = c.allocations.filter((a) => a.status === 'withdrawn').reduce((s, a) => s + a.cap, 0);

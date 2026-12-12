@@ -150,6 +150,8 @@ export interface VoucherCampaign {
   discountCapRon: number;
   /** Set when Ops edited and approved a reviewed draft (src/engine/offer-review.ts) */
   review?: { baseCampaignId: string; revision: number; changed: string[]; approvedAtMs: number };
+  /** Set when an operator drafted it (server/campaign-drafts.ts): per-bar caps are kept as approved, never re-allocated */
+  manualDraftId?: string;
 }
 
 /** Voucher lifecycle (GLOSSARY): Claimed -> Redeemed | Expired */

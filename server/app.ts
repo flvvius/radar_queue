@@ -21,6 +21,7 @@ import { registerFanChatRoutes } from './fan-chat.js';
 import { registerStageSetRoutes } from './stage-sets.js';
 import { registerIncrementalityRoutes } from './incrementality.js';
 import { FlashActivations, registerFlashRoutes } from './flash-activations.js';
+import { CampaignDrafts, registerCampaignDraftRoutes } from './campaign-drafts.js';
 import { createFanDemoSeeder } from './fan-demo.js';
 import { createDemoLife } from './demo-life.js';
 import {
@@ -51,6 +52,7 @@ export async function buildApp(
 ): Promise<BuiltApp> {
   const store = new RadarStore(opts.storeOptions);
   const flash = new FlashActivations(store);
+  const campaignDrafts = new CampaignDrafts(store);
   const sessions = createSessionManager({ env: opts.env });
   const tickets = new RealtimeTickets();
   const allowedOrigins = new Set(((opts.env ?? process.env).RADAR_WEB_ORIGINS ?? 'https://queues.live')
@@ -813,10 +815,13 @@ export async function buildApp(
   // flash activations: short-lived sponsor activations near a jam (own module)
   registerFlashRoutes(app, { flash, store, grantsOf });
 
+  // manual voucher campaigns: drafts, approval, scheduled activation (own module)
+  registerCampaignDraftRoutes(app, { drafts: campaignDrafts, grantsOf });
+
   // demo autopilot: campaigns, claims, flash offers, A/B sample and moving demo friends. RADAR_DEMO_LIFE=off disables it.
   const demoLifeOn = envFlags.RADAR_DEMO_LIFE === 'on' || (envFlags.RADAR_DEMO_LIFE !== 'off' && !process.env.VITEST);
   if (demoLifeOn) {
-    demoLife = createDemoLife({ store, flash, incrementality });
+    demoLife = createDemoLife({ store, flash, incrementality, manualPlanned: (withinMs) => campaignDrafts.plannedSoon(withinMs) });
     demoLife.start();
     app.addHook('onClose', async () => demoLife?.stop());
   }

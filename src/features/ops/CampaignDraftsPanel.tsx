@@ -1,0 +1,213 @@
+import { useCallback, useEffect, useState } from 'react';
+import { blankDraftInput, fmtFestivalTime, type CampaignDraft, type CampaignDraftInput, type DraftIssue, type DraftTerms } from '@/engine/campaign-drafts';
+import { useRadar } from '@/lib/radar-client';
+import { CampaignDraftEditor, useDraftPreview, type DraftOptions } from './CampaignDraftEditor';
+import { fmtEur } from './ops-format';
+import './campaign-drafts.css';
+
+/*
+ * Ops: draft a voucher offer before a predicted rush, then launch it now or schedule it.
+ * Drafts issue nothing; the server re-checks everything when approving and again at start.
+ */
+
+type DraftView = CampaignDraft & { terms: DraftTerms; shapeIssues: DraftIssue[]; live?: { claimed: number; redeemed: number; cap: number } };
+
+interface Reply {
+  ok: boolean;
+  error?: string;
+  messageRo?: string;
+  draft?: DraftView;
+  issues?: DraftIssue[];
+  drafts?: DraftView[];
+  options?: DraftOptions;
+  serverTimeMs?: number;
+}
+
+const STATUS_RO: Record<CampaignDraft['status'], string> = {
+  draft: 'Ciornă',
+  scheduled: 'Programată',
+  active: 'Live',
+  ended: 'Încheiată',
+  cancelled: 'Anulată',
+  failed: 'Nu a pornit',
+};
+
+async function call(url: string, method: string, body?: unknown): Promise<Reply> {
+  try {
+    const res = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const d = (await res.json().catch(() => null)) as Reply | null;
+    return d ?? { ok: false, messageRo: `Eroare HTTP ${res.status}` };
+  } catch {
+    return { ok: false, messageRo: 'Serverul nu răspunde. Verifică conexiunea.' };
+  }
+}
+
+function inputOf(d: CampaignDraft): CampaignDraftInput {
+  const { originVenueId, targets, benefitType, benefitValue, discountCapEur, funder, budgetEur, fanCopyRo, startAtMs, durationMin } = d;
+  return { originVenueId, targets, benefitType, benefitValue, discountCapEur, funder, budgetEur, fanCopyRo, startAtMs, durationMin };
+}
+
+export function CampaignDraftsPanel() {
+  const { isOnline } = useRadar();
+  const [data, setData] = useState<Reply | null>(null);
+  const [skew, setSkew] = useState(0);
+  const [editing, setEditing] = useState<{ id?: string; revision?: number; value: CampaignDraftInput } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; issues?: DraftIssue[] } | null>(null);
+  const preview = useDraftPreview(editing?.value ?? blankDraftInput(), editing?.id);
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ops/campaign-drafts');
+      const d = (await res.json()) as Reply;
+      if (!res.ok && res.status !== 401 && res.status !== 403) return;
+      setData(d);
+      if (d.serverTimeMs) setSkew(d.serverTimeMs - Date.now());
+    } catch {
+      // keep the last view
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(() => void refresh(), 4000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  const serverNow = Date.now() + skew;
+  const options = data?.options;
+  const list = data?.drafts ?? [];
+  const open = list.filter((d) => d.status === 'draft' || d.status === 'scheduled' || d.status === 'active' || d.status === 'failed');
+  const past = list.filter((d) => d.status === 'ended' || d.status === 'cancelled').slice(0, 4);
+
+  const run = async (p: Promise<Reply>, okText: string) => {
+    setBusy(true);
+    setMsg(null);
+    const r = await p;
+    setBusy(false);
+    setMsg(r.ok ? { text: okText } : { text: r.messageRo ?? r.error ?? 'Nu s-a putut.', issues: r.issues });
+    void refresh();
+    return r;
+  };
+
+  const save = async () => {
+    if (!editing) return;
+    const r = editing.id
+      ? await run(call(`/api/ops/campaign-drafts/${editing.id}`, 'PUT', { ...editing.value, revision: editing.revision }), 'Ciornă salvată. Aprob-o ca să pornească.')
+      : await run(call('/api/ops/campaign-drafts', 'POST', editing.value), 'Ciornă salvată. Aprob-o ca să pornească.');
+    if (r.ok) setEditing(null);
+  };
+
+  const approve = (d: DraftView) =>
+    run(
+      call(`/api/ops/campaign-drafts/${d.id}/approve`, 'POST', { revision: d.revision }),
+      d.startAtMs && d.startAtMs > serverNow ? `Programată pentru ${fmtFestivalTime(d.startAtMs)}. Bugetul e rezervat.` : 'Oferta a pornit. Fanii o văd acum.',
+    );
+  const cancel = (d: DraftView) => run(call(`/api/ops/campaign-drafts/${d.id}/cancel`, 'POST', { revision: d.revision }), 'Oferta a fost anulată. Bugetul rezervat e eliberat.');
+
+  if (data && !data.ok) return <p className="ops-note" role="alert">Doar pentru ops.</p>;
+
+  return (
+    <div className="ops-panel-scroll cd">
+      <h2 className="ops-h2 text-display">Oferte programate</h2>
+      <p className="ops-lede">Pregătește o ofertă înainte de valul de după set. Lanseaz-o acum sau la o oră. Nu se emite niciun pas până pornește.</p>
+
+      {editing && options ? (
+        <section className="cd-card">
+          <div className="kicker">{editing.id ? 'Modifică oferta' : 'Ofertă nouă'}</div>
+          <CampaignDraftEditor value={editing.value} onChange={(value) => setEditing({ ...editing, value })} options={options} preview={preview} serverNowMs={serverNow} disabled={busy} />
+          <div className="cd-actions">
+            <button type="button" className="qr-btn qr-btn-primary" disabled={busy || !isOnline} onClick={() => void save()}>
+              Salvează ciorna
+            </button>
+            <button type="button" className="qr-btn" disabled={busy} onClick={() => setEditing(null)}>
+              Renunță
+            </button>
+          </div>
+        </section>
+      ) : (
+        <button type="button" className="qr-btn qr-btn-primary" disabled={!options || !isOnline} onClick={() => setEditing({ value: blankDraftInput() })}>
+          Ofertă nouă
+        </button>
+      )}
+
+      {msg && (
+        <div className="cd-msg" role="status">
+          <p>{msg.text}</p>
+          {msg.issues && (
+            <ul className="cd-issues">
+              {msg.issues.map((i) => (
+                <li key={i.code + i.messageRo}>{i.messageRo}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {open.length > 0 && <div className="kicker cd-head">Ciorne și programate</div>}
+      {open.map((d) => (
+        <DraftRow
+          key={d.id}
+          d={d}
+          busy={busy || !isOnline}
+          onEdit={() => setEditing({ id: d.id, revision: d.revision, value: inputOf(d) })}
+          onApprove={() => void approve(d)}
+          onCancel={() => void cancel(d)}
+        />
+      ))}
+      {past.length > 0 && <div className="kicker cd-head">Recente</div>}
+      {past.map((d) => (
+        <DraftRow key={d.id} d={d} busy />
+      ))}
+    </div>
+  );
+}
+
+function DraftRow(props: { d: DraftView; busy: boolean; onEdit?: () => void; onApprove?: () => void; onCancel?: () => void }) {
+  const { d, busy, onEdit, onApprove, onCancel } = props;
+  const editable = d.status === 'draft' || d.status === 'scheduled' || d.status === 'failed';
+  const when =
+    d.status === 'active'
+      ? `până la ${fmtFestivalTime(d.endsAtMs ?? 0)}`
+      : d.startAtMs
+        ? `${fmtFestivalTime(d.startAtMs)}–${fmtFestivalTime(d.startAtMs + d.durationMin * 60_000)}`
+        : `la aprobare · ${d.durationMin} min`;
+  return (
+    <section className={`cd-card cd-${d.status}`}>
+      <div className="cd-top">
+        <span className="cd-status">{STATUS_RO[d.status]}</span>
+        <span className="cd-when num">{when}</span>
+      </div>
+      <div className="cd-title">
+        {d.terms.targets.map((t) => `${t.quantity} ${t.venueName}`).join(' / ') || 'Fără baruri țintă'}
+      </div>
+      <p className="cd-sub num">
+        {d.terms.benefitRo} · {d.funder} · max {fmtEur(d.terms.maxCostEur, 2)} din {fmtEur(d.budgetEur, 2)}
+        {d.live && ` · ${d.live.claimed + d.live.redeemed}/${d.live.cap} luate, ${d.live.redeemed} folosite`}
+      </p>
+      {d.fanCopyRo && <blockquote className="ops-quote">„{d.fanCopyRo}”</blockquote>}
+      {(d.issues ?? (d.status === 'draft' ? d.shapeIssues : [])).length > 0 && (
+        <ul className="cd-issues">
+          {(d.issues ?? d.shapeIssues).map((i) => (
+            <li key={i.code + i.messageRo}>{i.messageRo}</li>
+          ))}
+        </ul>
+      )}
+      {editable && onEdit && (
+        <div className="cd-actions">
+          {d.status === 'draft' && (
+            <button type="button" className="qr-btn qr-btn-primary" disabled={busy} onClick={onApprove}>
+              {d.startAtMs ? 'Aprobă și programează' : 'Aprobă și lansează'}
+            </button>
+          )}
+          <button type="button" className="qr-btn" disabled={busy} onClick={onEdit}>
+            Modifică
+          </button>
+          <button type="button" className="qr-btn" disabled={busy} onClick={onCancel}>
+            Anulează
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

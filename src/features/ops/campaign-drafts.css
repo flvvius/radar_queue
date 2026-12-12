@@ -1,0 +1,35 @@
+/* Scoped to CampaignDraftsPanel / CampaignDraftEditor (.cd). Flat Board surfaces: solid steps and 1px rules. */
+.cd .cd-head { margin: 18px 2px 8px; }
+.cd .cd-card {
+  background: var(--raised); border: 1px solid var(--rule); border-radius: var(--r-md);
+  padding: 12px 14px; margin: 10px 0; display: grid; gap: 8px;
+}
+.cd .cd-active { border-color: var(--rule-strong); }
+.cd .cd-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.cd .cd-status { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.cd .cd-active .cd-status { color: var(--ink); }
+.cd .cd-failed .cd-status { color: var(--build); }
+.cd .cd-when { font-weight: 700; color: var(--ink); }
+.cd .cd-title { font-weight: 700; font-size: 15px; color: var(--ink); }
+.cd .cd-sub { margin: 0; font-size: 13px; color: var(--body); }
+.cd .cd-issues { margin: 0; padding-left: 18px; font-size: 13px; color: var(--build); display: grid; gap: 2px; }
+.cd .cd-issue { margin: 0; font-size: 13px; color: var(--build); grid-column: 1 / -1; }
+.cd .cd-msg { margin: 10px 0; font-size: 14px; color: var(--ink); }
+.cd .cd-msg p { margin: 0 0 4px; }
+.cd .cd-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cd .qr-btn { padding: 0 16px; }
+.cd .cd-form { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; min-width: 0; }
+.cd .cd-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.cd .cd-field { display: grid; gap: 4px; font-size: 13px; color: var(--body); font-weight: 600; }
+.cd .cd-field .field { width: 100%; min-height: 44px; font-size: 16px; }
+.cd .cd-copy { min-height: 64px; resize: vertical; }
+.cd .cd-link { justify-self: start; min-height: 32px; font-size: 13px; }
+.cd .cd-target { display: grid; grid-template-columns: 1fr 88px auto; align-items: center; gap: 4px 10px; padding: 4px 0; border-bottom: 1px solid var(--rule); }
+.cd .cd-check { display: flex; gap: 8px; align-items: center; min-height: 44px; color: var(--ink); font-weight: 600; }
+.cd .cd-check small { color: var(--body); font-weight: 500; }
+.cd .cd-qty { min-height: 40px !important; }
+.cd .cd-terms { border-top: 1px solid var(--rule); padding-top: 8px; display: grid; gap: 6px; }
+.cd .cd-table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--body); }
+.cd .cd-table td { padding: 4px 0; border-bottom: 1px solid var(--rule); }
+.cd .cd-table td:not(:first-child) { text-align: right; }
+.cd .cd-total td { font-weight: 700; color: var(--ink); border-bottom: 0; }
