@@ -289,6 +289,7 @@ export interface RadarWorldState {
   kpis: {
     worstWaitMin: number;
     atRiskGmvEurPerHr: number;
+    /** @deprecated basket assumption × observed redemptions; read estimatedGmvEur */
     directVerifiedGmvEur: number;
     netIncrementalGmvEur: number;
     sponsorDiscountSpendEur: number;
@@ -297,12 +298,19 @@ export interface RadarWorldState {
     directRoasAllIn: number;
     netRoasAllIn: number;
     allInCpaEur: number;
+    /** Observed redemptions only (real fans); simulation and staff tests are counted apart */
     verifiedRedemptions: number;
+    observedRedemptions?: number;
+    /** Estimated GMV = assumed basket × observed redemptions (Modelled, not till data) */
+    estimatedGmvEur?: number;
     simulatedRedemptions?: number;
     simulatedGmvEur?: number;
+    staffDemoRedemptions?: number;
     offlineVerifiedRedemptions: number;
     fansShifted: number;
     modeled: true;
   };
   lastAlertRo: string | null;
+  /** Input revision of the approvable plan; /api/ops/approve must send it with the candidate id */
+  planRevision?: number;
 }

@@ -12,9 +12,11 @@ import type {
 } from '@/engine/types';
 import { applyOfflineTimetableFallback } from '@/engine/offline-forecast';
 import {
+  classifyRedeemResponse,
   enqueueOutboxAction,
   listOutboxActions,
   loadCachedSnapshot,
+  markOutboxResult,
   removeOutboxAction,
   saveCachedSnapshot,
 } from '@/lib/outbox-db';
@@ -353,10 +355,13 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ ...item.payload, clientTsMs: item.clientTsMs }),
         });
-        if (res.ok) {
-          await removeOutboxAction(item.id);
-          flushed++;
-        }
+        // leave the queue only on a terminal verdict; rejected / conflict scans stay visible for review
+        const body = (await res.json().catch(() => null)) as { reason?: string; error?: string } | null;
+        const verdict = item.kind === 'staff_redeem' ? classifyRedeemResponse(res.status, body) : res.ok ? 'accepted' : 'retry';
+        if (verdict === 'retry') continue;
+        if (item.kind === 'staff_redeem') await markOutboxResult(item.id, verdict, body?.reason ?? body?.error);
+        else await removeOutboxAction(item.id);
+        flushed++;
       } catch {
         break;
       }
@@ -687,8 +692,15 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     [postJson],
   );
 
+  // approval names the candidate and input revision the operator is looking at (stale -> 409 stale_plan)
+  const stateRef = useRef<RadarWorldState | null>(null);
+  stateRef.current = rawState;
   const approveCampaign = useCallback(async () => {
-    await postJson('/api/ops/approve', {});
+    const s = stateRef.current;
+    await postJson('/api/ops/approve', {
+      candidateId: s?.proposedCampaign?.campaignId ?? s?.activeCampaign?.campaignId ?? '',
+      inputRevision: s?.planRevision ?? 0,
+    });
   }, [postJson]);
 
   const runConductor = useCallback(
@@ -710,9 +722,12 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     [postJson],
   );
 
+  // the scenario is private: shown on this screen only, the public forecast is untouched
+  const [scenario, setScenario] = useState<{ summary: RadarWorldState['whatIfSummary']; untilMs: number } | null>(null);
   const runWhatIf = useCallback(
     async (params: Omit<WhatIfParams, 'policy'>) => {
-      await postJson('/api/twin/what-if', params);
+      const r = await postJson<{ ok: boolean; summary?: RadarWorldState['whatIfSummary'] }>('/api/twin/what-if', params);
+      if (r.summary) setScenario({ summary: r.summary, untilMs: Date.now() + 30_000 });
     },
     [postJson],
   );
@@ -727,7 +742,10 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   const dismissToast = useCallback(() => setActiveToast(null), []);
 
   const value: RadarContextValue = {
-    state: effectiveState,
+    state:
+      effectiveState && scenario && nowMs < scenario.untilMs
+        ? { ...effectiveState, whatIfSummary: scenario.summary }
+        : effectiveState,
     connected,
     transport,
     isOnline,

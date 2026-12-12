@@ -26,7 +26,12 @@ import {
   viewFor,
   type Session,
   type SessionRole,
+  redactPass,
 } from './sessions.js';
+import { registerSocialRoutes } from './social.js';
+import { registerRewardsRoutes } from './rewards.js';
+import { registerReportRoutes } from './reports.js';
+import { registerObservationRoutes } from './observations.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.resolve(__dirname, '..', 'dist');
@@ -47,7 +52,17 @@ export interface RouteDeps {
 export type RouteModule = (app: FastifyInstance, deps: RouteDeps) => void | Promise<void>;
 
 /** Feature modules registered on every app. Owners append `registerXRoutes` here on merge. */
-const ROUTE_MODULES: RouteModule[] = [];
+const ROUTE_MODULES: RouteModule[] = [
+  (app, d) => void registerSocialRoutes(app, d),
+  (app, d) => registerRewardsRoutes(app, d),
+  (app, d) =>
+    registerReportRoutes(app, {
+      ...d,
+      // a sponsor session's subject is the sponsor name; it reads campaigns it funds
+      sponsorCanRead: (s, campaignId) => d.store.campaignSponsors(campaignId).includes(s.subjectId),
+    }),
+  (app, d) => void registerObservationRoutes(app, d),
+];
 
 export async function buildApp(
   opts: { serveStatic?: boolean; store?: StoreOptions; routes?: RouteModule[] } = {},
@@ -169,12 +184,18 @@ export async function buildApp(
 
   // ---------------- ops (operator session) ----------------
 
+  /** Body { candidateId, inputRevision, replayId? }: approves exactly the reviewed candidate, else 409 stale_plan */
   app.post('/api/ops/approve', async (req, reply) => {
     if (!requireRole(req, reply, OPS)) return reply;
     const b = body(req);
-    const cap = typeof b.cap === 'number' ? b.cap : undefined;
-    const r = store.approveCampaign(cap);
-    return withState(req, { ok: r.ok, reason: r.reason });
+    const candidateId = str(b.candidateId);
+    const inputRevision = typeof b.inputRevision === 'number' ? b.inputRevision : NaN;
+    if (!candidateId || !Number.isFinite(inputRevision)) {
+      return reply.code(422).send({ ok: false, reason: 'missing_candidate' });
+    }
+    const r = store.approveCampaign(undefined, { candidateId, inputRevision });
+    if (!r.ok && r.reason === 'stale_plan') reply.code(409);
+    return withState(req, { ok: r.ok, reason: r.reason, planRevision: r.planRevision, replayId: str(b.replayId) || undefined });
   });
 
   app.post('/api/conductor', async (req, reply) => {
@@ -221,11 +242,22 @@ export async function buildApp(
       venueId: str(b.venueId) || undefined,
       partySize: typeof b.partySize === 'number' ? b.partySize : undefined,
       squadId: str(b.squadId) || undefined,
+      rosterHash: str(b.rosterHash) || undefined,
       idempotencyKey: str(req.headers['idempotency-key']) || str(b.idempotencyKey) || undefined,
     });
+    // 201 after commit; 409 with a machine reason (capacity, budget, paused, roster_changed); 422 key reuse
+    if (r.code === 'idempotency_mismatch') reply.code(422);
+    else if (r.code) reply.code(409);
+    else if (r.ok) reply.code(201);
     // a rally returns only the caller's own pass
     const mine = r.vouchers?.filter((v) => v.claimedByDeviceId === s.subjectId);
-    const out = { ...r, vouchers: mine, voucher: r.voucher && r.voucher.claimedByDeviceId === s.subjectId ? r.voucher : mine?.[0] };
+    const out = {
+      ...r,
+      reason: r.code ?? r.reason,
+      detail: r.code ? r.reason : undefined,
+      vouchers: mine,
+      voucher: r.voucher && r.voucher.claimedByDeviceId === s.subjectId ? r.voucher : mine?.[0],
+    };
     return withState(req, out);
   });
 
@@ -317,8 +349,20 @@ export async function buildApp(
       redeemedAtMs: typeof b.redeemedAtMs === 'number' ? b.redeemedAtMs : undefined,
       offline: b.offline === true,
       clientTsMs: typeof b.clientTsMs === 'number' ? b.clientTsMs : undefined,
+      eventId: str(b.eventId) || undefined,
     };
   }
+
+  /** Contract: `{status, reason?, eventId}`; HTTP 200 for every terminal outcome, 429/503 only for retryable ones */
+  const redeemBody = (r: ReturnType<RadarStore['redeem']>) => ({
+    status: r.status,
+    reason: r.reason,
+    eventId: r.eventId,
+    ok: r.ok,
+    duplicate: r.duplicate,
+    error: r.error,
+    voucher: r.voucher ? redactPass(r.voucher) : undefined,
+  });
 
   /** Scanner scope: the body venue must be the scanner's own (operator may name any) */
   const staffScope = (req: FastifyRequest, reply: import('fastify').FastifyReply, venueId: string) => {
@@ -339,11 +383,30 @@ export async function buildApp(
     if (s.role === 'scanner' && items.some((i) => i.venueId && i.venueId !== s.venueId)) {
       return reply.code(403).send({ ok: false, error: 'forbidden' });
     }
-    for (const i of items) if (s.role === 'scanner') i.venueId = s.venueId!;
-    if (Array.isArray(b.batch)) return withState(req, store.redeemBatch(items));
-    const r = store.redeem(items[0]);
-    if (r.error === 'RATE_LIMITED') reply.code(429);
-    return withState(req, r);
+    // dedupe scope: the venue-bound session plus the device's own scanner id
+    const scannerId = `${s.venueId ?? 'ops'}:${str(b.scannerId) || s.subjectId}`;
+    for (const i of items) {
+      if (s.role === 'scanner') i.venueId = s.venueId!;
+      i.scannerId = scannerId;
+    }
+    if (Array.isArray(b.batch)) {
+      const results = items.map((i) => {
+        try {
+          return redeemBody(store.redeem(i));
+        } catch {
+          return { status: 'rejected' as const, reason: 'server_error', eventId: i.eventId ?? '', ok: false, retryable: true };
+        }
+      });
+      return withState(req, { ok: true, results });
+    }
+    let r: ReturnType<RadarStore['redeem']>;
+    try {
+      r = store.redeem(items[0]);
+    } catch {
+      return reply.code(503).send({ status: 'rejected', reason: 'server_error', eventId: items[0].eventId ?? '', ok: false });
+    }
+    if (r.retryable) reply.code(r.reason === 'rate_limited' ? 429 : 503);
+    return withState(req, redeemBody(r));
   });
 
   /** /staff demo panel tokens for one bar: ?venueId=sunset-bar -> { valid, tampered, wrongBar } */

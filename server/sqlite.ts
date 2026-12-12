@@ -24,6 +24,9 @@ export interface RedemptionRow {
   offline: boolean;
   redeemedAtMs: number;
   syncedAtMs: number;
+  /** simulation | staff-demo | observed (rows written before the tag read as observed) */
+  source?: string;
+  scannerId?: string;
 }
 
 export interface HydratedData {
@@ -49,6 +52,8 @@ export class RadarDb {
     this.db.exec(`
       PRAGMA journal_mode=WAL;
       PRAGMA synchronous=NORMAL;
+      PRAGMA foreign_keys=ON;
+      PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS snapshots (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         at_ms INTEGER NOT NULL,
@@ -97,6 +102,14 @@ export class RadarDb {
         synced_at_ms INTEGER NOT NULL
       );
     `);
+    // columns added after the first release
+    for (const col of ["source TEXT NOT NULL DEFAULT 'observed'", 'scanner_id TEXT']) {
+      try {
+        this.db.exec(`ALTER TABLE redemptions ADD COLUMN ${col}`);
+      } catch {
+        // already there
+      }
+    }
   }
 
   hydrate(nowMs = Date.now()): HydratedData {
@@ -123,7 +136,7 @@ export class RadarDb {
     }));
     const redemptions = (
       this.db
-        .prepare('SELECT voucher_id, venue_id, method, offline, redeemed_at_ms, synced_at_ms FROM redemptions')
+        .prepare('SELECT voucher_id, venue_id, method, offline, redeemed_at_ms, synced_at_ms, source, scanner_id FROM redemptions')
         .all() as Array<Record<string, unknown>>
     ).map((r) => ({
       voucherId: String(r.voucher_id),
@@ -132,6 +145,8 @@ export class RadarDb {
       offline: Number(r.offline) === 1,
       redeemedAtMs: Number(r.redeemed_at_ms),
       syncedAtMs: Number(r.synced_at_ms),
+      source: r.source == null ? 'observed' : String(r.source),
+      scannerId: r.scanner_id == null ? undefined : String(r.scanner_id),
     }));
     // drop expired squads on disk too
     this.db.prepare('DELETE FROM squads WHERE expires_at_ms <= ?').run(nowMs);
@@ -189,9 +204,9 @@ export class RadarDb {
   insertRedemption(r: RedemptionRow): void {
     this.db
       .prepare(
-        'INSERT OR IGNORE INTO redemptions (voucher_id, venue_id, method, offline, redeemed_at_ms, synced_at_ms) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT OR IGNORE INTO redemptions (voucher_id, venue_id, method, offline, redeemed_at_ms, synced_at_ms, source, scanner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(r.voucherId, r.venueId, r.method, r.offline ? 1 : 0, r.redeemedAtMs, r.syncedAtMs);
+      .run(r.voucherId, r.venueId, r.method, r.offline ? 1 : 0, r.redeemedAtMs, r.syncedAtMs, r.source ?? 'observed', r.scannerId ?? null);
   }
 
   saveSnapshot(tick: number, json: string, nowMs = Date.now()): void {

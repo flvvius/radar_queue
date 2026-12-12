@@ -65,6 +65,9 @@ import {
 import { mulberry32, runDigitalTwin, TWIN_POLICIES, type TwinRunResult } from '../src/engine/digital-twin.js';
 import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine.js';
 import { RadarDb, type CheckinRow } from './sqlite.js';
+import { createHash, randomBytes } from 'node:crypto';
+import { buildPreview } from '../src/engine/preview.js';
+import { Ledger, LedgerConflict, effectPrefix, type ClaimConflict, type PassSource } from './ledger.js';
 
 // ------------------------------------------------------------------
 // Constants
@@ -83,6 +86,20 @@ const CHECKIN_RATE_PER_MIN = 6;
 const SHORTCODE_LOOKUPS_PER_MIN = 12;
 const FRICTION_COOLDOWN_MS = 60_000;
 const SURGE_DEMO_CAP = 220;
+/** Offline scans may sync this long after a pass expires before its hold is released */
+export const RECONCILE_GRACE_MS = 10 * 60_000;
+/** Group bonus per member when every member of a party of >= 3 redeems */
+export const GROUP_BONUS_CENTS = 50;
+const SCAN_SKEW_MS = 60_000;
+
+export type RedeemStatus = 'accepted' | 'duplicate' | 'conflict' | 'rejected';
+
+/** Who produced a pass: modelled crowd / demo conductor, staff demo token, or a real fan */
+export function voucherSource(v: IssuedVoucher): PassSource {
+  if (v.source) return v.source;
+  if (v.campaignId === STAFF_DEMO_CAMPAIGN_ID) return 'staff-demo';
+  return /^(crowd|sim|demo)-/.test(v.claimedByDeviceId) ? 'simulation' : 'observed';
+}
 
 type Policy = WhatIfParams['policy'];
 
@@ -107,11 +124,18 @@ export interface ClaimRequest {
   partySize?: number;
   squadId?: string;
   idempotencyKey?: string;
+  /** Roster hash the members confirmed; a different current roster is a 409 roster_changed */
+  rosterHash?: string;
+  source?: PassSource;
 }
 
 export interface ClaimResult {
   ok: boolean;
   reason?: string;
+  /** Machine reason for HTTP 409 (or 422 idempotency_mismatch) */
+  code?: ClaimConflict | 'idempotency_mismatch';
+  /** Funds held for this claim (base + maximum group bonus) */
+  heldCents?: number;
   voucher?: IssuedVoucher;
   vouchers?: IssuedVoucher[];
 }
@@ -125,6 +149,10 @@ export interface RedeemRequest {
   redeemedAtMs?: number;
   offline?: boolean;
   clientTsMs?: number;
+  /** Scanner's own event id: an exact retry returns the saved outcome */
+  eventId?: string;
+  /** Scanner session subject (defaults to 'server' for internal calls) */
+  scannerId?: string;
 }
 
 export interface RedeemResult {
@@ -132,6 +160,11 @@ export interface RedeemResult {
   error?: string;
   duplicate?: boolean;
   voucher?: IssuedVoucher;
+  /** Terminal outcome (HTTP 200); `retryable` results map to 429/5xx */
+  status: RedeemStatus;
+  reason?: string;
+  eventId: string;
+  retryable?: boolean;
 }
 
 export interface StoreOptions {
@@ -325,8 +358,12 @@ export class RadarStore {
   private claimTimesMs: number[] = [];
   private vouchers = new Map<string, IssuedVoucher>();
   private byShortCode = new Map<string, string>();
-  private idempotency = new Map<string, ClaimResult>();
+  readonly ledger: Ledger;
+  /** Bumps whenever the approvable plan changes (proposal, pause, reset); approvals must name it */
+  private planRevision = 1;
   private redeemedIds = new Set<string>();
+  /** voucherId -> scanner that redeemed it (a different scanner is a conflict) */
+  private redeemedBy = new Map<string, string>();
   private spentBySponsor: Record<string, number> = {};
 
   // people
@@ -353,6 +390,7 @@ export class RadarStore {
     this.crowdUptake = opts.crowdUptake ?? process.env.SIM_CROWD_UPTAKE !== '0';
     this.rand = mulberry32(opts.seed ?? 7);
     this.db = new RadarDb(opts.dbPath);
+    this.ledger = new Ledger(this.db.db);
     this.crypto = createVoucherCrypto(this.db);
     this.resetVenues();
     this.whatIfSummary = this.emptyWhatIf();
@@ -393,6 +431,18 @@ export class RadarStore {
       .sort((a, b) => b.issuedAtMs - a.issuedAtMs);
   }
 
+  /** Sponsors funding a campaign (active one in memory, else the stored row) */
+  campaignSponsors(campaignId: string): string[] {
+    const c =
+      this.activeCampaign?.campaignId === campaignId
+        ? this.activeCampaign
+        : (() => {
+            const r = this.db.db.prepare('SELECT json FROM campaigns WHERE campaign_id = ?').get(campaignId) as { json?: string } | undefined;
+            return r?.json ? (JSON.parse(r.json) as VoucherCampaign) : null;
+          })();
+    return c ? [...new Set(c.allocations.map((a) => a.sponsorName))] : [];
+  }
+
   isSquadMember(squadId: string, subjectId: string): boolean {
     return !!this.squads.get(squadId)?.members.some((m) => m.memberId === subjectId);
   }
@@ -428,7 +478,22 @@ export class RadarStore {
       this.vouchers.set(v.voucherId, v);
       this.byShortCode.set(v.shortCode, v.voucherId);
     }
-    for (const r of h.redemptions) this.redeemedIds.add(r.voucherId);
+    for (const r of h.redemptions) {
+      this.redeemedIds.add(r.voucherId);
+      this.redeemedBy.set(r.voucherId, r.scannerId ?? 'server');
+    }
+    // durable pauses, and balances rebuilt from the ledger (not the cached rows)
+    for (const p of this.ledger.pauses()) {
+      const v = this.venues.get(p.venueId);
+      if (!v) continue;
+      v.opStatus = p.opStatus as VenueOperationalStatus;
+      v.staffOverride = p.staffOverride as StaffOverrideBand;
+      v.live.opStatus = v.opStatus;
+      v.live.staffOverride = v.staffOverride;
+      if (v.opStatus !== 'open') v.live.severity = 'paused';
+    }
+    this.ledger.rebuildBalances();
+    this.spentBySponsor = Object.fromEntries(Object.entries(this.ledger.spentBySponsor()).map(([k, c]) => [k, c / 100]));
     for (const s of h.squads) this.squads.set(s.squadId, s);
     for (const c of h.checkins) {
       this.checkins.push(c);
@@ -443,6 +508,18 @@ export class RadarStore {
         a.discountCapRon ??= eurToRon(a.discountCapEur);
         a.currentWaitMin ??= a.expectedWaitBeforeMin;
       }
+      // allocation counts are a projection of the passes table
+      const counts = this.ledger.passCounts(live.campaignId);
+      if (counts.size) {
+        for (const a of live.allocations) {
+          const n = counts.get(a.venueId);
+          a.redeemed = n?.spent ?? 0;
+          a.claimed = [...this.vouchers.values()].filter(
+            (v) => v.campaignId === live.campaignId && v.venueId === a.venueId && v.status === 'claimed',
+          ).length;
+        }
+      }
+      this.ledger.ensureBudget(live.campaignId, Math.round(live.budgetCeilingEur * 100));
       this.refreshCampaignLive(live);
       this.activeCampaign = live;
       this.campNumSeq = live.campNum + 1;
@@ -695,6 +772,10 @@ export class RadarStore {
     for (const v of this.vouchers.values()) {
       if (v.status !== 'claimed' || v.expiresAtSec * 1000 > nowMs) continue;
       setVoucherStatus(v, 'expired');
+      // the arrival slot and the hold stay reserved: an offline scan may still sync
+      if (this.ledger.passState(v.voucherId) === 'held') {
+        this.ledger.effect(v.campaignId, `${effectPrefix(voucherSource(v))}pending:${v.voucherId}`, 0, 0, nowMs);
+      }
       const alloc = this.allocFor(v.campaignId, v.venueId);
       if (alloc) {
         alloc.claimed = Math.max(0, alloc.claimed - 1);
@@ -707,6 +788,32 @@ export class RadarStore {
       c.status = 'expired';
       this.db.upsertCampaign(c);
     }
+    // reconciliation close: release unused base + unearned bonus after the grace
+    this.ledger.releaseDue(nowMs - RECONCILE_GRACE_MS, nowMs);
+  }
+
+  // ---------------- ledger helpers ----------------
+
+  private minuteOf(c: VoucherCampaign): number {
+    return Math.floor(c.createdAtMs / 60_000);
+  }
+
+  /** Funds per pass: the campaign's per-slot budget (max discount + media fee), in cents */
+  private baseCents(c: VoucherCampaign): number {
+    return Math.round((c.budgetCeilingEur * 100) / Math.max(1, c.totalCap));
+  }
+
+  /** Mirror allocation caps and pauses into the shared arrival slots */
+  private syncSlots(c: VoucherCampaign | null): void {
+    if (!c || (c.status !== 'active' && c.status !== 'exhausted')) return;
+    for (const a of c.allocations) {
+      const open = this.venues.get(a.venueId)?.opStatus === 'open';
+      this.ledger.syncSlot(a.venueId, this.minuteOf(c), a.cap, open && a.status !== 'withdrawn');
+    }
+  }
+
+  private bumpPlan(): void {
+    this.planRevision++;
   }
 
   private expireSquads(nowMs: number): void {
@@ -913,15 +1020,28 @@ export class RadarStore {
     const excess = Math.min(SURGE_DEMO_CAP, this.originExcess());
     if (excess < 20) return;
     this.proposedCampaign = this.buildCampaign(excess, nowMs);
+    this.bumpPlan();
   }
 
-  approveCampaign(forceCap?: number): { ok: boolean; reason?: string; campaign?: VoucherCampaign } {
+  /**
+   * Approve. With `reviewed`, only the exact candidate the operator saw at that
+   * input revision is approved (else `stale_plan`); without it (demo conductor)
+   * the current proposal or a fresh one is used.
+   */
+  approveCampaign(
+    forceCap?: number,
+    reviewed?: { candidateId: string; inputRevision: number },
+  ): { ok: boolean; reason?: string; campaign?: VoucherCampaign; planRevision?: number } {
     const nowMs = this.now();
     if (this.activeCampaign && this.activeCampaign.status === 'active') {
       return { ok: true, campaign: this.activeCampaign, reason: 'ALREADY_ACTIVE' };
     }
     let c = this.proposedCampaign;
-    if (!c || (forceCap !== undefined && c.totalCap !== forceCap)) {
+    if (reviewed) {
+      if (!c || c.campaignId !== reviewed.candidateId || reviewed.inputRevision !== this.planRevision) {
+        return { ok: false, reason: 'stale_plan', planRevision: this.planRevision };
+      }
+    } else if (!c || (forceCap !== undefined && c.totalCap !== forceCap)) {
       c = this.buildCampaign(forceCap ?? Math.max(SURGE_DEMO_CAP, this.originExcess()), nowMs);
     }
     if (!c) return { ok: false, reason: 'NO_OPEN_TARGETS' };
@@ -934,6 +1054,9 @@ export class RadarStore {
     this.stepper = { ...this.stepper, lowTicks: 0, highTicks: 0 };
     this.claimTimesMs = [];
     this.db.upsertCampaign(c);
+    this.ledger.ensureBudget(c.campaignId, Math.round(c.budgetCeilingEur * 100));
+    this.syncSlots(c);
+    this.bumpPlan();
     const first = c.allocations[0];
     this.lastAlertRo = `Campanie aprobată: ${c.allocations.map((a) => `${a.cap} ${VENUE_BY_ID[a.venueId]?.shortName}`).join(' / ')} = ${c.totalCap}`;
     this.emit({
@@ -944,7 +1067,7 @@ export class RadarStore {
         venueId: first.venueId,
       },
     });
-    return { ok: true, campaign: c };
+    return { ok: true, campaign: c, planRevision: this.planRevision };
   }
 
   /**
@@ -979,6 +1102,7 @@ export class RadarStore {
       a.status = committed(a) >= a.cap ? 'exhausted' : 'active';
     }
     this.db.upsertCampaign(c);
+    this.syncSlots(c);
   }
 
   private campaignControl(nowMs: number): void {
@@ -1099,12 +1223,14 @@ export class RadarStore {
       });
   }
 
-  private issueVoucher(
+  /** Sign one pass (pure: nothing is registered until the claim commits) */
+  private buildVoucher(
     c: VoucherCampaign,
     a: CampaignAllocation,
     deviceId: string,
     rally: { squadId: string; rallyId: string; rallySize: number } | undefined,
     nowMs: number,
+    source: PassSource,
   ): IssuedVoucher {
     const expiresAtSec = Math.floor(nowMs / 1000) + VOUCHER_TTL_SEC;
     const sign = () =>
@@ -1119,7 +1245,8 @@ export class RadarStore {
     for (let i = 0; i < 4 && (this.vouchers.has(signed.voucherId) || this.byShortCode.has(signed.shortCode)); i++) {
       signed = sign();
     }
-    const v: IssuedVoucher = {
+    return {
+      source,
       voucherId: signed.voucherId,
       campaignId: c.campaignId,
       campNum: c.campNum,
@@ -1141,71 +1268,130 @@ export class RadarStore {
       state: 'active',
       claimedByDeviceId: deviceId,
     };
+  }
+
+  /** Inside the claim transaction: the pass row and the voucher row */
+  private persistPass(c: VoucherCampaign, v: IssuedVoucher, baseCents: number, bonusCents: number): void {
+    this.ledger.insertPass({
+      tokenId: v.voucherId,
+      campaignId: c.campaignId,
+      venueId: v.venueId,
+      minuteUtc: this.minuteOf(c),
+      rallyId: v.rallyId ?? null,
+      rallySize: v.rallySize ?? 1,
+      subjectId: v.claimedByDeviceId,
+      sponsor: v.sponsorName,
+      baseCents,
+      bonusCents,
+      source: voucherSource(v),
+      issuedMs: v.issuedAtMs,
+      expiresMs: v.expiresAtSec * 1000,
+    });
+    this.db.upsertVoucher(v);
+  }
+
+  /** After commit: in-memory projection + the walk to the Target bar */
+  private registerVoucher(v: IssuedVoucher, nowMs: number): void {
     this.vouchers.set(v.voucherId, v);
     this.byShortCode.set(v.shortCode, v.voucherId);
-    this.db.upsertVoucher(v);
-    // the fan leaves the Origin queue and walks to the Target bar
     const origin = this.venues.get(ORIGIN_ID);
     if (origin && origin.trueQueue >= 1) {
       origin.trueQueue -= 1;
       this.departures.set(ORIGIN_ID, (this.departures.get(ORIGIN_ID) ?? 0) + 1);
     }
-    this.walkers.push({ venueId: a.venueId, arriveSimSec: this.simSec + walkSecBetween(ORIGIN_ID, a.venueId) });
+    this.walkers.push({ venueId: v.venueId, arriveSimSec: this.simSec + walkSecBetween(ORIGIN_ID, v.venueId) });
     this.claimTimesMs.push(nowMs);
-    return v;
   }
 
-  /** Atomic Claim: Cap check and increment happen in one synchronous block */
+  private conflict(code: ClaimConflict, legacy: string): ClaimResult {
+    return { ok: false, reason: legacy, code };
+  }
+
+  /**
+   * Claim = one BEGIN IMMEDIATE transaction: idempotency record, conditional
+   * slot + budget updates (exactly one row each), one pass per member, the hold
+   * effect. Any failure (incl. signing) rolls everything back.
+   */
   claim(req: ClaimRequest): ClaimResult {
     const nowMs = this.now();
-    if (req.idempotencyKey) {
-      const prev = this.idempotency.get(req.idempotencyKey);
-      if (prev) return prev;
-    }
-    const remember = (r: ClaimResult) => {
-      if (req.idempotencyKey) {
-        this.idempotency.set(req.idempotencyKey, r);
-        if (this.idempotency.size > 5000) {
-          const first = this.idempotency.keys().next().value;
-          if (first !== undefined) this.idempotency.delete(first);
-        }
-      }
-      return r;
-    };
     if (!req.deviceId) return { ok: false, reason: 'MISSING_DEVICE' };
+    const reqHash = createHash('sha256')
+      .update(JSON.stringify([req.venueId ?? null, req.squadId ?? null, req.partySize ?? null, req.rosterHash ?? null]))
+      .digest('hex');
+    if (req.idempotencyKey) {
+      const prev = this.ledger.findRequest(req.deviceId, req.idempotencyKey);
+      if (prev) {
+        if (prev.hash !== reqHash) return { ok: false, reason: 'IDEMPOTENCY_KEY_REUSED', code: 'idempotency_mismatch' };
+        return JSON.parse(prev.result) as ClaimResult;
+      }
+    }
     const c = this.activeCampaign;
-    if (!c || c.status !== 'active' || c.expiresAtMs <= nowMs) return remember({ ok: false, reason: 'NO_ACTIVE_CAMPAIGN' });
+    if (!c || c.status !== 'active' || c.expiresAtMs <= nowMs) return { ok: false, reason: 'NO_ACTIVE_CAMPAIGN' };
 
-    if (req.squadId) return remember(this.claimRally(c, req, nowMs));
+    if (req.squadId) return this.claimRally(c, req, reqHash, nowMs);
 
     // one live Voucher per device per Campaign
     for (const v of this.vouchers.values()) {
       if (v.campaignId === c.campaignId && v.claimedByDeviceId === req.deviceId && v.status === 'claimed' && !v.squadId) {
-        return remember({ ok: true, voucher: v, reason: 'ALREADY_CLAIMED' });
+        return { ok: true, voucher: v, reason: 'ALREADY_CLAIMED' };
       }
     }
 
     const eligible = this.eligibleAllocations();
     let a = req.venueId ? eligible.find((x) => x.venueId === req.venueId) : undefined;
     if (!a) a = eligible[0];
-    if (!a) return remember({ ok: false, reason: 'SOLD_OUT' });
-    if (committed(a) + 1 > a.cap) return remember({ ok: false, reason: 'SOLD_OUT' });
+    if (!a || committed(a) + 1 > a.cap) {
+      const paused = c.allocations.some((x) => x.status === 'withdrawn');
+      return this.conflict(paused && !eligible.length ? 'paused' : 'capacity', 'SOLD_OUT');
+    }
+    const base = this.baseCents(c);
+    const source = req.source ?? (/^(crowd|sim|demo)-/.test(req.deviceId) ? 'simulation' : 'observed');
+    let result: ClaimResult;
+    try {
+      result = this.ledger.tx(() => {
+        this.ledger.allocate(a.venueId, this.minuteOf(c), 1);
+        const voucher = this.buildVoucher(c, a, req.deviceId, undefined, nowMs, source);
+        this.ledger.hold(c.campaignId, base, `${effectPrefix(source)}hold:${voucher.voucherId}`, nowMs);
+        this.persistPass(c, voucher, base, 0);
+        const r: ClaimResult = {
+          ok: true,
+          voucher,
+          heldCents: base,
+          reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined,
+        };
+        if (req.idempotencyKey) this.ledger.saveRequest(req.deviceId, req.idempotencyKey, reqHash, r, nowMs);
+        return r;
+      });
+    } catch (e) {
+      if (e instanceof LedgerConflict) return this.conflict(e.reason, e.reason === 'budget' ? 'BUDGET_EXHAUSTED' : 'SOLD_OUT');
+      throw e;
+    }
     a.claimed += 1;
     if (committed(a) >= a.cap) a.status = 'exhausted';
-    const voucher = this.issueVoucher(c, a, req.deviceId, undefined, nowMs);
+    this.registerVoucher(result.voucher!, nowMs);
     this.db.upsertCampaign(c);
-    return remember({ ok: true, voucher, reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined });
+    return result;
+  }
+
+  /** Members' ids in join order; a different hash at claim time means the roster changed */
+  rosterHash(squad: SquadGroup): string {
+    return createHash('sha256')
+      .update(squad.members.map((m) => m.memberId).join('|'))
+      .digest('hex')
+      .slice(0, 16);
   }
 
   /**
    * Squad Rally: one Voucher per Squad member, all at the same Target bar, in
-   * one synchronous block (all-or-nothing). If the preferred bar lacks seats
-   * it spills over to the next open bar that has a slot for every member.
+   * one transaction (all-or-nothing). If the preferred bar lacks seats it
+   * spills over to the next open bar that has a slot for every member. A party
+   * of >= 3 also holds the maximum group bonus.
    */
-  private claimRally(c: VoucherCampaign, req: ClaimRequest, nowMs: number): ClaimResult {
+  private claimRally(c: VoucherCampaign, req: ClaimRequest, reqHash: string, nowMs: number): ClaimResult {
     const squad = this.squads.get(req.squadId!);
     if (!squad) return { ok: false, reason: 'SQUAD_NOT_FOUND' };
     if (!squad.members.some((m) => m.memberId === req.deviceId)) return { ok: false, reason: 'NOT_A_MEMBER' };
+    if (req.rosterHash && req.rosterHash !== this.rosterHash(squad)) return this.conflict('roster_changed', 'ROSTER_CHANGED');
     if (squad.activeRally) {
       const existing = [...this.vouchers.values()].filter(
         (v) => v.squadId === squad.squadId && v.status === 'claimed' && v.campaignId === c.campaignId,
@@ -1227,13 +1413,37 @@ export class RadarStore {
       return wx - wy;
     });
     const a = eligible.find((x) => x.cap - committed(x) >= k);
-    if (!a) return { ok: false, reason: 'NOT_ENOUGH_SEATS' };
+    if (!a) return this.conflict('capacity', 'NOT_ENOUGH_SEATS');
+    const base = this.baseCents(c);
+    const bonus = k >= 3 ? GROUP_BONUS_CENTS : 0;
+    const source = req.source ?? (/^(crowd|sim|demo)-/.test(req.deviceId) ? 'simulation' : 'observed');
+    const rally = { squadId: squad.squadId, rallyId: `rally-${nowMs.toString(36)}-${randomBytes(3).toString('hex')}`, rallySize: k };
+    let result: ClaimResult;
+    try {
+      result = this.ledger.tx(() => {
+        this.ledger.allocate(a.venueId, this.minuteOf(c), k);
+        this.ledger.hold(c.campaignId, k * (base + bonus), `${effectPrefix(source)}hold:${rally.rallyId}`, nowMs);
+        const vouchers = members.map((m) => this.buildVoucher(c, a, m.memberId, rally, nowMs, source));
+        for (const v of vouchers) this.persistPass(c, v, base, bonus);
+        // initiator's Voucher first
+        vouchers.sort((x, y) => (x.claimedByDeviceId === req.deviceId ? -1 : y.claimedByDeviceId === req.deviceId ? 1 : 0));
+        const r: ClaimResult = {
+          ok: true,
+          voucher: vouchers[0],
+          vouchers,
+          heldCents: k * (base + bonus),
+          reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined,
+        };
+        if (req.idempotencyKey) this.ledger.saveRequest(req.deviceId, req.idempotencyKey, reqHash, r, nowMs);
+        return r;
+      });
+    } catch (e) {
+      if (e instanceof LedgerConflict) return this.conflict(e.reason, e.reason === 'budget' ? 'BUDGET_EXHAUSTED' : 'NOT_ENOUGH_SEATS');
+      throw e;
+    }
     a.claimed += k;
     if (committed(a) >= a.cap) a.status = 'exhausted';
-    const rally = { squadId: squad.squadId, rallyId: `rally-${nowMs.toString(36)}`, rallySize: k };
-    const vouchers = members.map((m) => this.issueVoucher(c, a, m.memberId, rally, nowMs));
-    // initiator's Voucher first
-    vouchers.sort((x, y) => (x.claimedByDeviceId === req.deviceId ? -1 : y.claimedByDeviceId === req.deviceId ? 1 : 0));
+    for (const v of result.vouchers!) this.registerVoucher(v, nowMs);
     squad.activeRally = {
       rallyId: rally.rallyId,
       targetVenueId: a.venueId,
@@ -1241,17 +1451,12 @@ export class RadarStore {
       seatsReserved: k,
       discountPct: a.discountPct,
       sponsorName: a.sponsorName,
-      expiresAtSec: vouchers[0].expiresAtSec,
+      expiresAtSec: result.vouchers![0].expiresAtSec,
       initiatedBy: squad.members.find((m) => m.memberId === req.deviceId)?.displayName ?? 'Squad',
     };
     this.db.upsertSquad(squad);
     this.db.upsertCampaign(c);
-    return {
-      ok: true,
-      voucher: vouchers[0],
-      vouchers,
-      reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined,
-    };
+    return result;
   }
 
   // ---------------- redemption ----------------
@@ -1267,56 +1472,105 @@ export class RadarStore {
     return true;
   }
 
+  /**
+   * Reconcile one scan. Re-verifies the signed QR, checks the scanner venue and
+   * the observed time against issuance and expiry, then settles the held base
+   * (and the group bonus on the final distinct member) exactly once. Terminal
+   * outcomes: accepted | duplicate (same scanner) | conflict (another scanner,
+   * or after reconciliation closed) | rejected. Only `retryable` is not final.
+   */
   redeem(req: RedeemRequest): RedeemResult {
     const nowMs = this.now();
-    if (!req.venueId) return { ok: false, error: 'MISSING_VENUE' };
+    const scannerId = req.scannerId || 'server';
+    const eventId = req.eventId || `ev-${nowMs.toString(36)}-${randomBytes(4).toString('hex')}`;
+    if (req.eventId) {
+      const prev = this.ledger.findScan(scannerId, req.eventId);
+      if (prev) {
+        const v = prev.tokenId ? this.vouchers.get(prev.tokenId) : undefined;
+        const status = prev.status as RedeemStatus;
+        const ok = status === 'accepted' || status === 'duplicate';
+        return { ok, status, reason: prev.reason ?? undefined, eventId, voucher: v, duplicate: status === 'duplicate' || undefined, error: ok ? undefined : prev.reason?.toUpperCase() };
+      }
+    }
+    const finish = (status: RedeemStatus, reason: string | undefined, v?: IssuedVoucher, extra: Partial<RedeemResult> = {}): RedeemResult => {
+      this.ledger.recordScan(scannerId, eventId, v?.voucherId ?? null, status, reason ?? null, nowMs);
+      if (status === 'conflict' && v) this.ledger.effect(v.campaignId, `${effectPrefix(voucherSource(v))}conflict:${eventId}`, 0, 0, nowMs);
+      const ok = status === 'accepted' || status === 'duplicate';
+      return { ok, status, reason, eventId, voucher: v, error: ok ? undefined : reason?.toUpperCase(), ...extra };
+    };
+    if (!req.venueId) return finish('rejected', 'missing_venue');
     let voucherId = req.voucherId?.toLowerCase();
 
     if (req.qrPayload) {
       const ver = verifyVoucherOffline(req.qrPayload, req.venueId, this.crypto.publicKeyHex, Math.floor(nowMs / 1000) + 86_400);
-      if (!ver.valid && ver.code !== 'EXPIRED') return { ok: false, error: ver.code };
+      if (!ver.valid && ver.code !== 'EXPIRED') return finish('rejected', ver.code.toLowerCase());
       voucherId = ver.payload?.voucherId ?? voucherId;
     }
     if (!voucherId && req.shortCode) {
-      if (!this.shortCodeAllowed(req.venueId, nowMs)) return { ok: false, error: 'RATE_LIMITED' };
+      if (!this.shortCodeAllowed(req.venueId, nowMs)) {
+        return { ok: false, status: 'rejected', reason: 'rate_limited', error: 'RATE_LIMITED', eventId, retryable: true };
+      }
       const norm = normalizeShortCode(req.shortCode);
       voucherId = norm ? this.byShortCode.get(norm) : undefined;
-      if (!voucherId) return { ok: false, error: 'NOT_FOUND' };
+      if (!voucherId) return finish('rejected', 'not_found');
     }
-    if (!voucherId) return { ok: false, error: 'MISSING_VOUCHER' };
+    if (!voucherId) return finish('rejected', 'missing_voucher');
     const v = this.vouchers.get(voucherId);
-    if (!v) return { ok: false, error: 'NOT_FOUND' };
-    if (v.venueId !== req.venueId) return { ok: false, error: 'WRONG_VENUE', voucher: v };
+    if (!v) return finish('rejected', 'not_found');
+    if (v.venueId !== req.venueId) return finish('rejected', 'wrong_venue', v);
 
-    // dedupe: offline batches may replay the same Redemption
+    // one accepted redemption per token: same scanner = identical retry, another = conflict
     if (v.status === 'redeemed' || this.redeemedIds.has(v.voucherId)) {
-      return { ok: true, duplicate: true, voucher: v };
+      const by = this.redeemedBy.get(v.voucherId) ?? 'server';
+      return by === scannerId ? finish('duplicate', 'already_redeemed', v, { duplicate: true }) : finish('conflict', 'redeemed_elsewhere', v);
     }
     const redeemedAtMs = Math.min(nowMs, req.redeemedAtMs ?? req.clientTsMs ?? nowMs);
-    const alloc = this.allocFor(v.campaignId, v.venueId);
     // a Voucher shown before it expired counts even if the till synced later (grace 30 s)
-    if (redeemedAtMs > v.expiresAtSec * 1000 + 30_000) {
-      if (v.status === 'claimed') {
-        setVoucherStatus(v, 'expired');
-        if (alloc) alloc.claimed = Math.max(0, alloc.claimed - 1);
-        this.db.upsertVoucher(v);
-      }
-      return { ok: false, error: 'EXPIRED', voucher: v };
-    }
+    if (redeemedAtMs > v.expiresAtSec * 1000 + 30_000) return finish('rejected', 'expired', v);
+    if (redeemedAtMs < v.issuedAtMs - SCAN_SKEW_MS) return finish('rejected', 'before_issue', v);
+    // reconciliation already closed: flag for review, never an automatic debit
+    if (this.ledger.passState(v.voucherId) === 'released') return finish('conflict', 'late_after_close', v);
 
-    // Claimed -> Redeemed moves the slot from `claimed` to `redeemed`; an Expired Voucher
-    // redeemed offline inside its window takes a slot back (it was given back on expiry)
-    if (alloc && v.status === 'claimed') alloc.claimed = Math.max(0, alloc.claimed - 1);
     const offline = !!req.offline || (req.redeemedAtMs !== undefined && nowMs - req.redeemedAtMs > 5_000);
+    const source = voucherSource(v);
+    const wasClaimed = v.status === 'claimed';
+    const prevState = { status: v.status, via: v.redeemedVia, at: v.redeemedAtMs };
     setVoucherStatus(v, 'redeemed', offline ? 'offline' : 'online');
     v.redeemedAtMs = redeemedAtMs;
-    this.redeemedIds.add(v.voucherId);
-    if (alloc) alloc.redeemed += 1;
-    if (v.campaignId !== STAFF_DEMO_CAMPAIGN_ID) {
-      const econ = this.economicsParams();
-      const discountEur = Math.min(econ.aov * (v.discountPct / 100), v.discountCapEur);
-      this.spentBySponsor[v.sponsorName] = (this.spentBySponsor[v.sponsorName] ?? 0) + discountEur + econ.mediaFee;
+    let settled = 0;
+    try {
+      settled = this.ledger.tx(() => {
+        const cents = this.ledger.settle(v.voucherId, nowMs);
+        this.db.upsertVoucher(v);
+        this.db.insertRedemption({
+          voucherId: v.voucherId,
+          venueId: v.venueId,
+          method: req.method ?? (req.shortCode ? 'short_code' : 'ed25519_qr'),
+          offline,
+          redeemedAtMs,
+          syncedAtMs: nowMs,
+          source,
+          scannerId,
+        });
+        this.ledger.recordScan(scannerId, eventId, v.voucherId, 'accepted', null, nowMs);
+        return cents;
+      });
+    } catch {
+      v.status = prevState.status;
+      v.redeemedVia = prevState.via;
+      v.state = legacyState(prevState.status, prevState.via);
+      v.redeemedAtMs = prevState.at;
+      return { ok: false, status: 'rejected', reason: 'storage_busy', error: 'STORAGE_BUSY', eventId, retryable: true };
     }
+    this.redeemedIds.add(v.voucherId);
+    this.redeemedBy.set(v.voucherId, scannerId);
+    // Claimed -> Redeemed moves the slot from `claimed` to `redeemed` (an expired pass already left `claimed`)
+    const alloc = this.allocFor(v.campaignId, v.venueId);
+    if (alloc) {
+      if (wasClaimed) alloc.claimed = Math.max(0, alloc.claimed - 1);
+      alloc.redeemed += 1;
+    }
+    if (settled > 0) this.spentBySponsor[v.sponsorName] = (this.spentBySponsor[v.sponsorName] ?? 0) + settled / 100;
 
     // FLIK sample: claim->redeem minus walking time = queue wait at the Target bar
     const venue = this.venues.get(v.venueId);
@@ -1327,18 +1581,8 @@ export class RadarStore {
         venue.flikTotal += 1;
       }
     }
-
-    this.db.upsertVoucher(v);
-    this.db.insertRedemption({
-      voucherId: v.voucherId,
-      venueId: v.venueId,
-      method: req.method ?? (req.shortCode ? 'short_code' : 'ed25519_qr'),
-      offline,
-      redeemedAtMs,
-      syncedAtMs: nowMs,
-    });
     if (this.activeCampaign) this.db.upsertCampaign(this.activeCampaign);
-    return { ok: true, voucher: v };
+    return { ok: true, status: 'accepted', eventId, voucher: v };
   }
 
   redeemBatch(items: RedeemRequest[]): { ok: boolean; results: RedeemResult[] } {
@@ -1442,6 +1686,10 @@ export class RadarStore {
     v.live.opStatus = opStatus;
     v.live.staffOverride = v.staffOverride;
     if (opStatus !== 'open') v.live.severity = 'paused';
+    // durable: a restart keeps the pause; new claims stop at the slot immediately
+    this.ledger.savePause(venueId, opStatus, v.staffOverride, this.now());
+    this.ledger.setVenueAccepting(venueId, opStatus === 'open');
+    this.bumpPlan();
     // kill switch: withdraw immediately and re-run the allocator now, not at the next tick
     const c = this.activeCampaign;
     if (c && c.status === 'active') {
@@ -1664,19 +1912,18 @@ export class RadarStore {
     };
   }
 
+  /** Remaining Vouchers per open Target bar for the CAPPED_VOUCHERS branch */
+  private capPlan(brokenVenueId: string | null): Record<string, number> | undefined {
+    const c = this.activeCampaign;
+    if (!c || c.status !== 'active') return undefined;
+    return Object.fromEntries(
+      c.allocations.map((a) => [a.venueId, a.status === 'withdrawn' || a.venueId === brokenVenueId ? 0 : Math.max(0, a.cap - committed(a))]),
+    );
+  }
+
   runTwin(params?: Partial<Omit<WhatIfParams, 'policy'>>, horizonMin = 20): TwinRunResult {
     const base = this.twinInputs();
-    const capPlan =
-      this.activeCampaign && this.activeCampaign.status === 'active'
-        ? Object.fromEntries(
-            this.activeCampaign.allocations.map((a) => [
-              a.venueId,
-              a.status === 'withdrawn' || a.venueId === (params?.brokenVenueId ?? base.brokenVenueId)
-                ? 0
-                : Math.max(0, a.cap - committed(a)),
-            ]),
-          )
-        : undefined;
+    const capPlan = this.capPlan(params?.brokenVenueId ?? base.brokenVenueId);
     const r = runDigitalTwin({
       ...base,
       horizonMin,
@@ -1701,18 +1948,46 @@ export class RadarStore {
     return r;
   }
 
-  /** Ops what-if: pinned for 30 s so the auto-refresh does not overwrite it */
-  whatIf(params: Omit<WhatIfParams, 'policy'>): { summary: Record<Policy, WhatIfBranchSummary>; elapsedMs: number } {
-    const r = this.runTwin(
+  /**
+   * Ops what-if on a copy of the live inputs. Nothing in the store changes: the
+   * public forecast stays the approved one. Returns a private scenario id, the
+   * named per-venue series per policy and the input revision it was built on.
+   */
+  whatIf(params: Omit<WhatIfParams, 'policy'>): {
+    scenarioId: string;
+    inputRevision: number;
+    horizonMin: number;
+    summary: Record<Policy, WhatIfBranchSummary>;
+    series: Record<Policy, Record<string, number[]>>;
+    forecast: ForecastPoint[];
+    elapsedMs: number;
+  } {
+    const base = this.twinInputs();
+    const brokenVenueId = params.brokenVenueId && VENUE_BY_ID[params.brokenVenueId] ? params.brokenVenueId : null;
+    const p = buildPreview(
       {
+        ...base,
+        horizonMin: 15,
         setDelayMin: Math.max(0, Math.min(30, Number(params.setDelayMin) || 0)),
         ambientTempC: Math.max(24, Math.min(38, Number(params.ambientTempC) || this.ambientTempC)),
-        brokenVenueId: params.brokenVenueId && VENUE_BY_ID[params.brokenVenueId] ? params.brokenVenueId : null,
+        brokenVenueId: brokenVenueId ?? base.brokenVenueId,
+        capPlan: this.capPlan(brokenVenueId ?? base.brokenVenueId),
       },
-      15,
+      clockLabel(DEMO_CLOCK_START_MIN + this.simSec / 60),
     );
-    this.twinPinnedUntilMs = this.now() + 30_000;
-    return { summary: this.whatIfSummary, elapsedMs: r.elapsedMs };
+    return {
+      scenarioId: `scn-${this.planRevision}-${randomBytes(4).toString('hex')}`,
+      inputRevision: this.planRevision,
+      horizonMin: 15,
+      summary: p.summary,
+      series: {
+        NO_ACTION: p.branches.NO_ACTION.waitSeries,
+        MAP_ONLY: p.branches.MAP_ONLY.waitSeries,
+        CAPPED_VOUCHERS: p.branches.CAPPED_VOUCHERS.waitSeries,
+      },
+      forecast: p.forecast,
+      elapsedMs: p.elapsedMs,
+    };
   }
 
   copilotContext(): CopilotContext {
@@ -1773,7 +2048,11 @@ export class RadarStore {
     const all = [...this.vouchers.values()];
     // staff demo tokens are not fan Vouchers: keep them out of Live figures
     const real = all.filter((v) => v.campaignId !== STAFF_DEMO_CAMPAIGN_ID);
-    const redeemed = real.filter((v) => v.status === 'redeemed');
+    // observed = real fans at real tills; simulated and staff tests stay in their own counts
+    const allRedeemed = all.filter((v) => v.status === 'redeemed');
+    const redeemed = allRedeemed.filter((v) => voucherSource(v) === 'observed');
+    const simulated = allRedeemed.filter((v) => voucherSource(v) === 'simulation').length;
+    const staffDemo = allRedeemed.filter((v) => voucherSource(v) === 'staff-demo').length;
     const offlineRedeemed = redeemed.filter((v) => v.redeemedVia === 'offline').length;
     const econ = this.economicsParams();
     const c = this.activeCampaign;
@@ -1834,11 +2113,17 @@ export class RadarStore {
         netRoasAllIn: e.netIncrementalRoasAllIn,
         allInCpaEur: e.allInCpaEur,
         verifiedRedemptions: redeemed.length,
+        observedRedemptions: redeemed.length,
+        estimatedGmvEur: e.directVerifiedGmvEur,
+        simulatedRedemptions: simulated,
+        simulatedGmvEur: round2(simulated * econ.aov),
+        staffDemoRedemptions: staffDemo,
         offlineVerifiedRedemptions: offlineRedeemed,
         fansShifted,
         modeled: true,
       },
       lastAlertRo: this.lastAlertRo,
+      planRevision: this.planRevision,
     };
   }
 
@@ -1914,8 +2199,10 @@ export class RadarStore {
     this.claimTimesMs = [];
     this.vouchers.clear();
     this.byShortCode.clear();
-    this.idempotency.clear();
     this.redeemedIds.clear();
+    this.redeemedBy.clear();
+    this.ledger.resetRun();
+    this.bumpPlan();
     this.spentBySponsor = {};
     this.observedHistory = [];
     this.twinPinnedUntilMs = 0;
