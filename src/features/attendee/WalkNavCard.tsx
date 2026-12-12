@@ -2,6 +2,7 @@ import { Check, Navigation, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useWalkNav } from './use-walk-nav';
 import { etaMin, navSignal } from './walk-nav';
+import { useFanPrefs } from '@/lib/fan-prefs';
 import './walk-nav.css';
 
 /**
@@ -21,6 +22,7 @@ export function WalkNavCard({
   bottomInsetPx: number;
   onSetZone: (zoneId: string) => void;
 }) {
+  const t = useFanPrefs();
   const { nav, geo, nowMs, start, stop, zoneFix } = useWalkNav({ routeTargetVenueId, userZoneId });
   const bottom = `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)`;
   const target = routeTargetVenueId ? VENUE_BY_ID[routeTargetVenueId] : null;
@@ -30,7 +32,7 @@ export function WalkNavCard({
     return (
       <button type="button" className="qr-btn qr-btn-primary wn-start" style={{ bottom }} onClick={start}>
         <Navigation size={16} strokeWidth={2.3} aria-hidden="true" />
-        Start drum
+        {t.L('Start drum', 'Start walk')}
       </button>
     );
   }
@@ -38,57 +40,69 @@ export function WalkNavCard({
   const dest = VENUE_BY_ID[nav.destId];
   if (nav.status === 'arrived') {
     return (
-      <section className="wn-card" style={{ bottom }} aria-label="Navigare">
+      <section className="wn-card" style={{ bottom }} aria-label={t.L('Navigare', 'Navigation')}>
         <div className="wn-head" role="status">
           <Check size={22} strokeWidth={2.6} aria-hidden="true" style={{ color: 'var(--clear)' }} />
           <div className="wn-main">
-            <div className="wn-big">Ai ajuns</div>
+            <div className="wn-big">{t.L('Ai ajuns', 'You have arrived')}</div>
             <div className="wn-dest">{dest?.name}</div>
           </div>
           <button type="button" className="qr-btn qr-btn-quiet wn-stop" onClick={stop}>
-            Gata
+            {t.L('Gata', 'Done')}
           </button>
         </div>
-        <p className="wn-note">Urmărirea locației s-a oprit.</p>
+        <p className="wn-note">{t.L('Urmărirea locației s-a oprit.', 'Location tracking stopped.')}</p>
       </section>
     );
   }
 
   const signal = navSignal(nav, geo, nowMs);
-  const origin = VENUE_BY_ID[nav.originZoneId]?.shortName ?? 'punctul de pornire';
-  const remaining = Math.round(nav.remainingM);
-  const estimateFrom = nav.originAssumed ? `${origin} (poziție neconfirmată)` : origin;
+  const origin = VENUE_BY_ID[nav.originZoneId]?.shortName ?? t.L('punctul de pornire', 'the starting point');
+  // Remaining metres stay the navigation's own unit; only the text follows the setting.
+  const remaining = t.dist(Math.round(nav.remainingM));
+  const estimateFrom = nav.originAssumed ? t.L(`${origin} (poziție neconfirmată)`, `${origin} (position not confirmed)`) : origin;
   let note: string;
   let warn = false;
   if (signal === 'live') {
-    note = nav.reroutes > 0 ? 'Traseu recalculat după poziția ta.' : 'Pe traseu. Locația rămâne pe telefon.';
+    note =
+      nav.reroutes > 0
+        ? t.L('Traseu recalculat după poziția ta.', 'Route recalculated from your position.')
+        : t.L('Pe traseu. Locația rămâne pe telefon.', 'On route. Your location stays on the phone.');
   } else if (signal === 'waiting') {
-    note = `Se caută semnalul GPS. Estimare de la ${estimateFrom}.`;
+    note = t.L(`Se caută semnalul GPS. Estimare de la ${estimateFrom}.`, `Looking for GPS. Estimate from ${estimateFrom}.`);
   } else if (signal === 'stale') {
     const min = Math.max(1, Math.round((nowMs - (nav.lastFixMs ?? nowMs)) / 60_000));
-    note = `Semnal pierdut de ${min} min. Distanța e ultima estimare, nu scade singură.`;
+    note = t.L(
+      `Semnal pierdut de ${min} min. Distanța e ultima estimare, nu scade singură.`,
+      `Signal lost ${min} min ago. The distance is the last estimate and will not count down on its own.`,
+    );
     warn = true;
   } else {
-    note = `${signal === 'denied' ? 'Fără acces la locație' : 'Locația nu e disponibilă'}. Estimare de la ${
-      nav.lastFixKind ? 'ultima poziție știută' : estimateFrom
-    }.`;
+    note = t.L(
+      `${signal === 'denied' ? 'Fără acces la locație' : 'Locația nu e disponibilă'}. Estimare de la ${
+        nav.lastFixKind ? 'ultima poziție știută' : estimateFrom
+      }.`,
+      `${signal === 'denied' ? 'No location access' : 'Location unavailable'}. Estimate from ${
+        nav.lastFixKind ? 'the last known position' : estimateFrom
+      }.`,
+    );
     warn = true;
   }
-  if (!isOnline && signal !== 'live') note += ' Fără internet: traseul merge offline.';
+  if (!isOnline && signal !== 'live') note += t.L(' Fără internet: traseul merge offline.', ' No internet: the route works offline.');
 
   return (
-    <section className="wn-card" style={{ bottom }} aria-label={`Navigare spre ${dest?.name ?? ''}`}>
+    <section className="wn-card" style={{ bottom }} aria-label={t.L(`Navigare spre ${dest?.name ?? ''}`, `Navigating to ${dest?.name ?? ''}`)}>
       <div className="wn-head">
         <Navigation size={20} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--accent)' }} />
         <div className="wn-main">
-          <div className="wn-dest">Spre {dest?.name}</div>
+          <div className="wn-dest">{t.L('Spre', 'To')} {dest?.name}</div>
           <div className="wn-big num">
-            {remaining} m · ~{etaMin(nav.remainingM)} min
+            {remaining} · ~{etaMin(nav.remainingM)} min
           </div>
         </div>
         <button type="button" className="qr-btn qr-btn-primary wn-stop" onClick={stop}>
           <X size={16} strokeWidth={2.4} aria-hidden="true" />
-          Oprește
+          {t.L('Oprește', 'Stop')}
         </button>
       </div>
       <p className="wn-note" data-tone={warn ? 'warn' : undefined}>
@@ -96,7 +110,7 @@ export function WalkNavCard({
       </p>
       {signal !== 'live' && (
         <label className="wn-zone">
-          <span>Sunt lângă</span>
+          <span>{t.L('Sunt lângă', 'I am near')}</span>
           <select
             value=""
             onChange={(e) => {
@@ -105,7 +119,7 @@ export function WalkNavCard({
               onSetZone(e.target.value);
             }}
           >
-            <option value="">alege locul…</option>
+            <option value="">{t.L('alege locul…', 'pick a place…')}</option>
             {NIBIRU_VENUES.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.name}

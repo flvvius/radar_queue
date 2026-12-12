@@ -360,8 +360,10 @@ export function funderKindOf(sponsorName: string | undefined): FunderKind {
 }
 
 /** Fan-facing line naming who pays for the shorter queue */
-export function funderLineRo(sponsorName: string | undefined): string {
-  return funderKindOf(sponsorName) === 'organizer' ? 'Ofertă de la festival' : `Coadă scurtată de ${sponsorName}`;
+export function funderLineRo(sponsorName: string | undefined, locale: 'ro' | 'en' = 'ro'): string {
+  const org = funderKindOf(sponsorName) === 'organizer';
+  if (locale === 'en') return org ? 'Festival offer' : `Shorter queue by ${sponsorName}`;
+  return org ? 'Ofertă de la festival' : `Coadă scurtată de ${sponsorName}`;
 }
 
 /** Alcohol is served at every bar: vouchers there need an 18+ fan */

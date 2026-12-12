@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ChevronDown, ChevronRight, Eye, EyeOff, Search, X } from 'lucide-react';
 import type { VenueKind, VenueLiveState } from '@/engine/types';
 import { QUEUE_VENUES, type QueueVisibility } from './queue-visibility';
-import { PLACE_KIND_LABEL, estimatePlaceWait, hasQueue, type MapPlace, type PlaceKind } from './place-queues';
+import { PLACE_KIND_LABEL, PLACE_KIND_LABEL_EN, estimatePlaceWait, hasQueue, type MapPlace, type PlaceKind } from './place-queues';
+import { useFanPrefs } from '@/lib/fan-prefs';
 import './map-queue-picker.css';
 
 /**
@@ -14,22 +15,23 @@ import './map-queue-picker.css';
 interface Group {
   key: string;
   label: string;
+  en: string;
   venueKinds: VenueKind[];
   placeKinds: PlaceKind[];
 }
 
 const GROUPS: Group[] = [
-  { key: 'bar', label: 'Baruri', venueKinds: ['bar'], placeKinds: ['bar'] },
-  { key: 'food', label: 'Mâncare', venueKinds: ['food'], placeKinds: ['food'] },
-  { key: 'coffee', label: 'Cafea', venueKinds: [], placeKinds: ['coffee'] },
-  { key: 'water', label: 'Apă', venueKinds: ['water'], placeKinds: [] },
-  { key: 'toilet', label: 'Toalete', venueKinds: ['toilet'], placeKinds: ['wc'] },
-  { key: 'ride', label: 'Distracție', venueKinds: [], placeKinds: ['ride'] },
-  { key: 'activity', label: 'Activități', venueKinds: [], placeKinds: ['activity'] },
-  { key: 'shop', label: 'Magazine', venueKinds: [], placeKinds: ['shop'] },
-  { key: 'beauty', label: 'Beauty', venueKinds: [], placeKinds: ['beauty'] },
-  { key: 'topup', label: 'Top-up', venueKinds: [], placeKinds: ['topup'] },
-  { key: 'gate', label: 'Intrări', venueKinds: [], placeKinds: ['gate'] },
+  { key: 'bar', label: 'Baruri', en: 'Bars', venueKinds: ['bar'], placeKinds: ['bar'] },
+  { key: 'food', label: 'Mâncare', en: 'Food', venueKinds: ['food'], placeKinds: ['food'] },
+  { key: 'coffee', label: 'Cafea', en: 'Coffee', venueKinds: [], placeKinds: ['coffee'] },
+  { key: 'water', label: 'Apă', en: 'Water', venueKinds: ['water'], placeKinds: [] },
+  { key: 'toilet', label: 'Toalete', en: 'Toilets', venueKinds: ['toilet'], placeKinds: ['wc'] },
+  { key: 'ride', label: 'Distracție', en: 'Rides', venueKinds: [], placeKinds: ['ride'] },
+  { key: 'activity', label: 'Activități', en: 'Activities', venueKinds: [], placeKinds: ['activity'] },
+  { key: 'shop', label: 'Magazine', en: 'Shops', venueKinds: [], placeKinds: ['shop'] },
+  { key: 'beauty', label: 'Beauty', en: 'Beauty', venueKinds: [], placeKinds: ['beauty'] },
+  { key: 'topup', label: 'Top-up', en: 'Top-up', venueKinds: [], placeKinds: ['topup'] },
+  { key: 'gate', label: 'Intrări', en: 'Entrances', venueKinds: [], placeKinds: ['gate'] },
 ];
 
 interface Row {
@@ -40,9 +42,9 @@ interface Row {
   measured: boolean;
 }
 
-function liveWait(st: VenueLiveState | undefined): string {
+function liveWait(st: VenueLiveState | undefined, en: boolean): string {
   if (!st) return '–';
-  if (st.severity === 'paused') return 'Pauză';
+  if (st.severity === 'paused') return en ? 'Paused' : 'Pauză';
   if (st.severity === 'outage') return 'POS';
   return `${Math.round(st.effectiveWaitMin)} min`;
 }
@@ -59,6 +61,8 @@ export interface MapQueuePickerProps {
 }
 
 export function MapQueuePicker({ visibility, places, live, isOnline, style }: MapQueuePickerProps) {
+  const t = useFanPrefs();
+  const en = t.locale === 'en';
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -77,14 +81,14 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
           id: v.id,
           name: v.name,
           meta: v.zoneLabel,
-          wait: liveWait(live[v.id]),
+          wait: liveWait(live[v.id], en),
           measured: true,
         })),
         ...vendors
           .filter((p) => g.placeKinds.includes(p.kind))
           .map((p) => {
             const est = estimatePlaceWait(p, live);
-            return { id: p.id, name: p.name, meta: PLACE_KIND_LABEL[p.kind], wait: est ? `${est.waitMin} min` : '–', measured: false };
+            return { id: p.id, name: p.name, meta: (en ? PLACE_KIND_LABEL_EN : PLACE_KIND_LABEL)[p.kind], wait: est ? `${est.waitMin} min` : '–', measured: false };
           })
           .sort((a, b) => a.name.localeCompare(b.name, 'ro')),
       ];
@@ -100,7 +104,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
       }
       return { ...g, rows };
     }).filter((g) => g.rows.length);
-  }, [open, vendors, live]);
+  }, [open, vendors, live, en]);
 
   const q = fold(query.trim());
   const searching = q.length > 0;
@@ -134,38 +138,38 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
         className="qr-btn qr-btn-float mqp-trigger"
         aria-expanded={open}
         aria-controls="mqp-panel"
-        aria-label={`Cozi pe hartă: ${shown} din ${total} afișate`}
+        aria-label={t.L(`Cozi pe hartă: ${shown} din ${total} afișate`, `Queues on the map: ${shown} of ${total} shown`)}
         onClick={() => setOpen((o) => !o)}
         style={some ? { background: 'var(--ink)', color: 'var(--bg)' } : undefined}
       >
         {some ? <EyeOff size={14} strokeWidth={2.4} /> : <Eye size={14} strokeWidth={2.4} />}
-        <span>Cozi</span>
+        <span>{t.L('Cozi', 'Queues')}</span>
         <span className="num">
           {shown}/{total}
         </span>
       </button>
 
       {open && (
-        <div id="mqp-panel" className="mqp-panel" role="dialog" aria-label="Alege cozile afișate pe hartă">
+        <div id="mqp-panel" className="mqp-panel" role="dialog" aria-label={t.L('Alege cozile afișate pe hartă', 'Choose which queues show on the map')}>
           <div className="mqp-head">
             <div>
-              <div className="mqp-title">Cozi pe hartă</div>
+              <div className="mqp-title">{t.L('Cozi pe hartă', 'Queues on the map')}</div>
               <div className="mqp-sub num">
-                {shown} din {total} afișate · {isOnline ? 'live' : 'fără semnal'}
+                {t.L(`${shown} din ${total} afișate`, `${shown} of ${total} shown`)} · {isOnline ? 'live' : t.L('fără semnal', 'offline')}
               </div>
             </div>
-            <button type="button" className="mqp-close" aria-label="Închide" onClick={() => setOpen(false)}>
+            <button type="button" className="mqp-close" aria-label={t.L('Închide', 'Close')} onClick={() => setOpen(false)}>
               <X size={16} strokeWidth={2.4} />
             </button>
           </div>
 
           <label className="mqp-search">
             <Search size={15} strokeWidth={2.4} aria-hidden="true" />
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Caută un loc" aria-label="Caută un loc" />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.L('Caută un loc', 'Search a place')} aria-label={t.L('Caută un loc', 'Search a place')} />
           </label>
 
           <p className="mqp-note">
-            Ascunse rămân pe hartă fără timp.
+            {t.L('Ascunse rămân pe hartă fără timp.', 'Hidden ones stay on the map without a time.')}
           </p>
 
           <div className="mqp-list">
@@ -177,17 +181,17 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
               const allOn = on === ids.length;
               const isOpen = searching || expanded.has(g.key);
               return (
-                <section key={g.key} className="mqp-group" aria-label={g.label}>
+                <section key={g.key} className="mqp-group" aria-label={t.L(g.label, g.en)}>
                   <div className="mqp-group-head">
                     <button type="button" className="mqp-group-toggle" aria-expanded={isOpen} onClick={() => toggleGroup(g.key)}>
                       {isOpen ? <ChevronDown size={15} strokeWidth={2.4} /> : <ChevronRight size={15} strokeWidth={2.4} />}
-                      <span>{g.label}</span>
+                      <span>{t.L(g.label, g.en)}</span>
                       <span className="num mqp-count">
                         {on}/{ids.length}
                       </span>
                     </button>
                     <button type="button" className="mqp-link" onClick={() => visibility.setMany(ids, !allOn)}>
-                      {allOn ? 'Ascunde tot' : 'Arată tot'}
+                      {allOn ? t.L('Ascunde tot', 'Hide all') : t.L('Arată tot', 'Show all')}
                     </button>
                   </div>
                   {isOpen &&
@@ -198,7 +202,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
                           <span className="mqp-name">
                             {r.name}
                             <span className="mqp-meta num">
-                              {shownRow ? r.wait : 'ascunsă'} · {r.meta}
+                              {shownRow ? r.wait : t.L('ascunsă', 'hidden')} · {r.meta}
                             </span>
                           </span>
                           <input type="checkbox" checked={shownRow} onChange={() => visibility.toggle(r.id)} />
@@ -212,7 +216,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
 
           <div className="mqp-foot">
             <button type="button" className="qr-btn qr-btn-quiet" disabled={!some} onClick={() => visibility.setMany(allIds, true)}>
-              Arată toate
+              {t.L('Arată toate', 'Show all')}
             </button>
           </div>
         </div>

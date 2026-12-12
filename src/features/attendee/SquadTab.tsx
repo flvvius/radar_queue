@@ -1,3 +1,4 @@
+import { useFanPrefs } from '@/lib/fan-prefs';
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Bell,
@@ -111,11 +112,6 @@ function queueMark(min: number): { glyph: string; color: string } {
   return { glyph: '◆', color: 'var(--jam)' };
 }
 
-function formatDistance(m: number): string {
-  if (m < 1000) return `${m} m`;
-  return `${(m / 1000).toFixed(1).replace('.', ',')} km`;
-}
-
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -192,6 +188,7 @@ export function SquadTab({
   onAgeAttest,
   top,
 }: SquadTabProps) {
+  const t = useFanPrefs();
   const [selfAgeChoice, setSelfAgeChoice] = useState<'unknown' | '16+' | 'under16'>(() => {
     try {
       const saved = sessionStorage.getItem(AGE_ATTEST_KEY);
@@ -1065,7 +1062,7 @@ export function SquadTab({
                         className="num"
                         style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', flexShrink: 0 }}
                       >
-                        {formatDistance(distM)}
+                        {t.dist(distM)}
                       </span>
                     )}
                   </button>

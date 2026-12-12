@@ -58,6 +58,22 @@ export const PLACE_KIND_LABEL: Record<PlaceKind, string> = {
   police: 'Poliție',
 };
 
+export const PLACE_KIND_LABEL_EN: Record<PlaceKind, string> = {
+  bar: 'Bar',
+  food: 'Food',
+  coffee: 'Coffee',
+  ride: 'Ride',
+  activity: 'Activity',
+  shop: 'Shop',
+  beauty: 'Beauty',
+  topup: 'Top-up',
+  gate: 'Entrance',
+  wc: 'Toilets',
+  medical: 'First aid',
+  info: 'Info',
+  police: 'Police',
+};
+
 /** Typical wait at a normal load, minutes. Null: nobody queues there. */
 const BASE_WAIT: Record<PlaceKind, number | null> = {
   bar: 4,

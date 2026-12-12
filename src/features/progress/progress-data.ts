@@ -145,6 +145,25 @@ export const FEATURES: Feature[] = [
     where: ['src/lib/outbox-db.ts', 'src/engine/offline-forecast.ts', 'src/components/OfflineReadinessBanner.tsx'],
   },
   {
+    id: 'fan-language-units',
+    area: 'Fan app',
+    title: 'Language and distance units',
+    what: 'Fans switch the app between Romanian and English and between metres and miles, and the choice sticks after a reload.',
+    status: 'partial',
+    have: [
+      'One saved setting for language and units, Romanian and metres by default, restored after an offline reload',
+      'Map, Queues, venue sheet, place cards, live walk card, alerts and tab names follow the language at once',
+      'Distances show in metres or miles (feet for short walks, never "0 mi") on the map, lists, vouchers, squad and walk card',
+      'The chat language switch changes the whole app',
+    ],
+    missing: [
+      'Setări tab with the language and unit controls (#25, built separately)',
+      'Vouchers, Squad, trip planner, flash offer card and offline banner texts are still Romanian in English mode',
+    ],
+    updated: '2026-12-12',
+    where: ['src/lib/fan-prefs.ts', 'tests/fan-prefs.test.ts'],
+  },
+  {
     id: 'fan-chat',
     area: 'Fan app',
     title: 'Ask for directions',
@@ -601,6 +620,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['fan-language-units'],
+    text: 'Fans see the map, queues, venue sheet, alerts and distances in English or Romanian and in metres or miles, saved on the phone.',
+  },
   {
     date: '2026-12-12',
     features: ['voucher-claims', 'squad-rally', 'flash-activations'],

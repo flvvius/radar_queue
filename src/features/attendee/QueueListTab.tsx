@@ -22,7 +22,7 @@ import { severityColor, severityGlyph, waitTrend } from '@/components/WaitBadge'
 import { allocationDiscount, claimableAllocations, displayWait, formatAge } from './fan-format';
 import { TripPlanner } from './TripPlanner';
 import { resolveUserZoneId } from './user-location';
-import { countRo } from '@/lib/ro-plural';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 
 const TRIP_PREFS_KEY = 'qr_trip_planner_prefs_v1';
 
@@ -44,16 +44,16 @@ function writeTripPrefs(prefs: TripPlannerPrefs): void {
   }
 }
 
-function tripRowBadge(plan: VenueTripPlan | undefined): { rec: VenueTripPlan['recommendation']; text: string } | null {
+function tripRowBadge(plan: VenueTripPlan | undefined, t: FanText): { rec: VenueTripPlan['recommendation']; text: string } | null {
   if (!plan || !plan.available) return null;
   const back = displayMinutes(plan.recommendedOption.backMin);
   if (plan.recommendation === 'stay') {
-    return { rec: 'stay', text: `● stai 1 piesă · ${back} min dus-întors` };
+    return { rec: 'stay', text: t.L(`● stai 1 piesă · ${back} min dus-întors`, `● stay 1 song · ${back} min round trip`) };
   }
   if (plan.recommendation === 'leave_now') {
-    return { rec: 'leave_now', text: `▲ pleacă acum · ${back} min dus-întors` };
+    return { rec: 'leave_now', text: t.L(`▲ pleacă acum · ${back} min dus-întors`, `▲ leave now · ${back} min round trip`) };
   }
-  return { rec: 'skip', text: '✕ nu încapi la set' };
+  return { rec: 'skip', text: t.L('✕ nu încapi la set', '✕ no time before the set') };
 }
 
 export interface QueueListTabProps {
@@ -77,12 +77,12 @@ export interface QueueListTabProps {
   onFlushOutbox?: () => void;
 }
 
-const CATEGORIES: Array<{ id: 'all' | VenueKind; label: string }> = [
-  { id: 'all', label: 'Toate' },
-  { id: 'bar', label: 'Baruri' },
-  { id: 'food', label: 'Mâncare' },
-  { id: 'water', label: 'Apă' },
-  { id: 'toilet', label: 'Toalete' },
+const CATEGORIES: Array<{ id: 'all' | VenueKind; label: string; en: string }> = [
+  { id: 'all', label: 'Toate', en: 'All' },
+  { id: 'bar', label: 'Baruri', en: 'Bars' },
+  { id: 'food', label: 'Mâncare', en: 'Food' },
+  { id: 'water', label: 'Apă', en: 'Water' },
+  { id: 'toilet', label: 'Toalete', en: 'Toilets' },
 ];
 
 export function QueueListTab({
@@ -101,6 +101,7 @@ export function QueueListTab({
   onFlushOutbox,
   top,
 }: QueueListTabProps) {
+  const t = useFanPrefs();
   const [tripPrefs, setTripPrefs] = useState<TripPlannerPrefs>(() => readTripPrefs());
   const [showTrip, setShowTrip] = useState(false);
   const simClockLabel = useRadar().state?.simClockLabel ?? null;
@@ -204,8 +205,8 @@ export function QueueListTab({
 
   const age = formatAge(offlineAgeSec);
   const freshnessText = !isOnline
-    ? `Fără semnal · date de acum ${age}`
-    : `Live · actualizat acum ${age}`;
+    ? t.L(`Fără semnal · date de acum ${age}`, `Offline · data from ${age} ago`)
+    : t.L(`Live · actualizat acum ${age}`, `Live · updated ${age} ago`);
   // Fresh live data needs no label; only stale, offline or unsent state earns a line.
   const showFreshness = !isOnline || offlineAgeSec > 60 || pendingOutboxCount > 0;
 
@@ -215,7 +216,9 @@ export function QueueListTab({
   const rest = shortest.slice(1);
 
   const voucherLine = (alloc: (typeof shortest)[number]['alloc']) =>
-    alloc ? `−${allocationDiscount(alloc, activeCampaign)?.pct ?? alloc.discountPct}% cu voucher ${funderKindOf(alloc.sponsorName) === 'organizer' ? 'de la festival' : alloc.sponsorName}` : null;
+    alloc
+      ? `−${allocationDiscount(alloc, activeCampaign)?.pct ?? alloc.discountPct}% ${t.L('cu voucher', 'with voucher')} ${funderKindOf(alloc.sponsorName) === 'organizer' ? t.L('de la festival', 'from the festival') : alloc.sponsorName}`
+      : null;
 
   return (
     <div
@@ -233,7 +236,7 @@ export function QueueListTab({
       {/* Title + scan action */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
-          Cozi acum
+          {t.L('Cozi acum', 'Queues now')}
         </h1>
         {onOpenDemoQrCheckin && (
           <button
@@ -243,7 +246,7 @@ export function QueueListTab({
             style={{ height: 40, minHeight: 40, padding: '0 14px 0 12px', fontSize: 14, flexShrink: 0 }}
           >
             <QrCode size={17} strokeWidth={2.2} aria-hidden="true" />
-            Scanează QR
+            {t.L('Scanează QR', 'Scan QR')}
           </button>
         )}
       </div>
@@ -276,7 +279,7 @@ export function QueueListTab({
             type="button"
             onClick={onFlushOutbox}
             className="chip qr-btn num"
-            title="Acțiuni salvate pe telefon, se trimit când revine semnalul"
+            title={t.L('Acțiuni salvate pe telefon, se trimit când revine semnalul', 'Actions saved on this phone, sent when signal returns')}
             style={{
               height: 44,
               minHeight: 44,
@@ -288,7 +291,7 @@ export function QueueListTab({
             }}
           >
             <RefreshCw size={13} strokeWidth={2.4} aria-hidden="true" />
-            {pendingOutboxCount} în coadă
+            {pendingOutboxCount} {t.L('în coadă', 'queued')}
           </button>
         )}
       </div>
@@ -297,7 +300,7 @@ export function QueueListTab({
       {/* Category filter */}
       <div
         role="group"
-        aria-label="Filtrează după categorie"
+        aria-label={t.L('Filtrează după categorie', 'Filter by category')}
         className="no-scrollbar"
         style={{
           display: 'flex',
@@ -318,7 +321,7 @@ export function QueueListTab({
               className="chip qr-btn"
               style={{ flex: 'none', minHeight: 40, height: 40, padding: '0 16px', fontSize: 15 }}
             >
-              {cat.label}
+              {t.L(cat.label, cat.en)}
             </button>
           );
         })}
@@ -342,14 +345,16 @@ export function QueueListTab({
             cursor: 'pointer',
           }}
         >
-          <div className="kicker">Cel mai rapid acum</div>
+          <div className="kicker">{t.L('Cel mai rapid acum', 'Fastest now')}</div>
           <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginTop: 6 }}>
             <div style={{ minWidth: 0, paddingBottom: 4 }}>
               <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.15, color: 'var(--ink)' }}>
                 {best.v.name}
               </div>
               <div className="num" style={{ marginTop: 4, fontSize: 15, color: 'var(--body)' }}>
-                {best.walkM > 0 ? `${best.walkM} m · ${Math.max(1, Math.round(best.walkM / 75))} min pe jos` : 'ești aici'}
+                {best.walkM > 0
+                  ? `${t.dist(best.walkM)} · ${Math.max(1, Math.round(best.walkM / 75))} min ${t.L('pe jos', 'walk')}`
+                  : t.L('ești aici', 'you are here')}
               </div>
             </div>
             <BigWait st={best.st} />
@@ -366,13 +371,13 @@ export function QueueListTab({
                 color: best.alloc ? 'var(--accent-text)' : 'var(--body)',
               }}
             >
-              {voucherLine(best.alloc) ?? 'Gratuit · oferit de Lidl'}
+              {voucherLine(best.alloc) ?? t.L('Gratuit · oferit de Lidl', 'Free · offered by Lidl')}
             </div>
           )}
         </button>
       ) : (
         <div className="card" style={{ marginTop: 20, padding: 16, fontSize: 15, color: 'var(--body)' }}>
-          Niciun punct liber în categoria selectată acum.
+          {t.L('Niciun punct liber în categoria selectată acum.', 'No open spot in this category right now.')}
         </div>
       )}
 
@@ -396,7 +401,7 @@ export function QueueListTab({
           fontWeight: 600,
         }}
       >
-        <span>Nu rata setul · planifică o pauză</span>
+        <span>{t.L('Nu rata setul · planifică o pauză', 'Don’t miss the set · plan a break')}</span>
         <ChevronRight
           size={17}
           strokeWidth={2.4}
@@ -427,10 +432,10 @@ export function QueueListTab({
 
       {/* Board: every other open point, shortest first */}
       {rest.length > 0 && (
-        <Section title="Mai departe" trailing={<span className="num">{countRo(rest.length, 'punct', 'puncte')}</span>}>
+        <Section title={t.L('Mai departe', 'Further away')} trailing={<span className="num">{t.count(rest.length, ['punct', 'puncte'], ['spot', 'spots'])}</span>}>
           {rest.map(({ v, st, walkM, alloc }) => {
             // Trip tags only while the planner is open; the plain list stays name, distance, wait.
-            const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id]) : null;
+            const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id], t) : null;
             return (
             <QueueRow
               key={v.id}
@@ -439,7 +444,7 @@ export function QueueListTab({
               onClick={() => onSelectVenueOnMap(v.id)}
               meta={
                 <>
-                  <span className="num">{walkM} m</span>
+                  <span className="num">{t.dist(walkM)}</span>
                   {badge && (
                     <span className="tp-row-tag num" data-rec={badge.rec}>
                       · {badge.text}
@@ -450,7 +455,7 @@ export function QueueListTab({
                       · {voucherLine(alloc)}
                     </span>
                   ) : v.kind === 'water' ? (
-                    <span>· gratuit</span>
+                    <span>· {t.L('gratuit', 'free')}</span>
                   ) : null}
                 </>
               }
@@ -463,12 +468,12 @@ export function QueueListTab({
       {/* Avoid in the next 15 min */}
       {avoidNext15.length > 0 && (
         <Section
-          title="De evitat în următoarele 15 min"
-          trailing={<span className="num">final set {nextStageEnd.endClock}</span>}
+          title={t.L('De evitat în următoarele 15 min', 'Avoid in the next 15 min')}
+          trailing={<span className="num">{t.L('final set', 'set ends')} {nextStageEnd.endClock}</span>}
         >
           {avoidNext15.map(({ v, st, walkM }) => {
             // Trip tags only while the planner is open; the plain list stays name, distance, wait.
-            const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id]) : null;
+            const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id], t) : null;
             return (
             <QueueRow
               key={v.id}
@@ -479,12 +484,12 @@ export function QueueListTab({
                 <>
                 <span className="num">
                   {v.id === 'bar-nord'
-                    ? `Scena principală · ${walkM} m · val la ${nextStageEnd.endClock}`
+                    ? t.L(`Scena principală · ${t.dist(walkM)} · val la ${nextStageEnd.endClock}`, `Main stage · ${t.dist(walkM)} · rush at ${nextStageEnd.endClock}`)
                     : st?.opStatus === 'paused_ice'
-                      ? `${walkM} m · pauză reîncărcare gheață`
+                      ? `${t.dist(walkM)} · ${t.L('pauză reîncărcare gheață', 'ice restock pause')}`
                       : st?.opStatus === 'paused_pos'
-                        ? `${walkM} m · casa repornește`
-                        : `${walkM} m · în 15 min ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
+                        ? `${t.dist(walkM)} · ${t.L('casa repornește', 'till restarting')}`
+                        : `${t.dist(walkM)} · ${t.L('în 15 min', 'in 15 min')} ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
                 </span>
                 {badge && (
                   <span className="tp-row-tag num" data-rec={badge.rec}>
@@ -535,6 +540,7 @@ function Section({
 
 /** The hero number: status colour, big tabular figures, glyph and trend for colour-blind reading. */
 function BigWait({ st }: { st: VenueLiveState | undefined }) {
+  const t = useFanPrefs();
   if (!st) return null;
   const sev = st.severity;
   const off = sev === 'paused' || sev === 'outage';
@@ -543,7 +549,7 @@ function BigWait({ st }: { st: VenueLiveState | undefined }) {
     <div style={{ textAlign: 'right', flexShrink: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 4, color }}>
         <span className="figure" style={{ fontSize: off ? 30 : 64 }}>
-          {sev === 'paused' ? 'Pauză' : sev === 'outage' ? 'Defect' : displayWait(st)}
+          {sev === 'paused' ? t.L('Pauză', 'Paused') : sev === 'outage' ? t.L('Defect', 'Down') : displayWait(st)}
         </span>
         {!off && <span style={{ fontSize: 17, fontWeight: 700 }}>min</span>}
       </div>
@@ -551,7 +557,7 @@ function BigWait({ st }: { st: VenueLiveState | undefined }) {
         <span aria-hidden="true" style={{ fontSize: 11, marginRight: 5 }}>
           {severityGlyph(sev)}
         </span>
-        {st.isOfflineEstimate ? 'fără semnal' : waitTrend(sev, st.waitVelocityPerMin)}
+        {st.isOfflineEstimate ? t.L('fără semnal', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
       </div>
     </div>
   );
@@ -569,6 +575,7 @@ function QueueRow({
   meta: React.ReactNode;
   onClick: () => void;
 }) {
+  const t = useFanPrefs();
   const sev = st?.severity ?? 'clear';
   const off = sev === 'paused' || sev === 'outage';
   const wait = displayWait(st);
@@ -608,7 +615,7 @@ function QueueRow({
           }}
         >
           {off ? (
-            <span style={{ fontSize: 13, fontWeight: 700 }}>{sev === 'paused' ? 'Pauză' : 'Defect'}</span>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{sev === 'paused' ? t.L('Pauză', 'Paused') : t.L('Defect', 'Down')}</span>
           ) : (
             <>
               <span className="figure" style={{ fontSize: 26, lineHeight: 1 }}>
@@ -655,7 +662,7 @@ function QueueRow({
             <span aria-hidden="true" style={{ fontSize: 10, marginRight: 4 }}>
               {severityGlyph(sev)}
             </span>
-            {st.isOfflineEstimate ? 'fără semnal' : waitTrend(sev, st.waitVelocityPerMin)}
+            {st.isOfflineEstimate ? t.L('fără semnal', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
           </>
         )}
       </span>

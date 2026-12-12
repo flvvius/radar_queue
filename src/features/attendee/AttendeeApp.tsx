@@ -1,4 +1,4 @@
-import { CLAIM_REASON_RO } from './RallyApproval';
+import { claimReason } from './RallyApproval';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
@@ -46,15 +46,18 @@ import {
   isExplicitCheckinSource,
   isMemberLocationKnown,
 } from './SquadActivity';
-import { countRo } from '@/lib/ro-plural';
+import { fanText, getFanPrefs, useFanPrefs } from '@/lib/fan-prefs';
+
+/** Text for event handlers: reads the language at the moment the alert shows. */
+const tr = (ro: string, en: string) => fanText(getFanPrefs()).L(ro, en);
 
 type Tab = 'map' | 'queues' | 'vouchers' | 'squad';
 
-const TABS: Array<{ id: Tab; label: string; Icon: typeof MapIcon }> = [
-  { id: 'map', label: 'Hartă', Icon: MapIcon },
-  { id: 'queues', label: 'Cozi', Icon: List },
-  { id: 'vouchers', label: 'Vouchere', Icon: Ticket },
-  { id: 'squad', label: 'Grup', Icon: Users },
+const TABS: Array<{ id: Tab; label: string; en: string; Icon: typeof MapIcon }> = [
+  { id: 'map', label: 'Hartă', en: 'Map', Icon: MapIcon },
+  { id: 'queues', label: 'Cozi', en: 'Queues', Icon: List },
+  { id: 'vouchers', label: 'Vouchere', en: 'Vouchers', Icon: Ticket },
+  { id: 'squad', label: 'Grup', en: 'Squad', Icon: Users },
 ];
 
 const SQUAD_KEY = 'qr_my_squad_id';
@@ -191,7 +194,12 @@ function serverBusy(err: unknown): boolean {
 }
 
 export default function AttendeeApp() {
+  const t = useFanPrefs();
   const radar = useRadar();
+  // Screen readers and hyphenation follow the fan's language.
+  useEffect(() => {
+    document.documentElement.lang = t.locale;
+  }, [t.locale]);
   const {
     state,
     isOnline,
@@ -449,18 +457,21 @@ export default function AttendeeApp() {
   const claim = useCallback(
     async (venueId?: string) => {
       if (hostContext.ageBand === 'under16') {
-        showNotice('Indisponibil', 'Voucherele pentru baruri nu sunt disponibile sub 16 ani.');
+        showNotice(tr('Indisponibil', 'Unavailable'), tr('Voucherele pentru baruri nu sunt disponibile sub 16 ani.', 'Bar vouchers are not available under 16.'));
         return;
       }
       // 16-17: no voucher where alcohol is served, but the free route still works
       if (isMinorForAlcohol(hostContext.ageBand) && (venueId ? servesAlcohol(venueId) : true)) {
-        showNotice('Doar 18+', CLAIM_REASON_RO.AGE_GATE_18, venueId);
+        showNotice(tr('Doar 18+', '18+ only'), claimReason('AGE_GATE_18', getFanPrefs().locale) ?? '', venueId);
         if (venueId) routeOnly(venueId);
         return;
       }
       if (showHeldPass()) return;
       if (!isOnline) {
-        showNotice('Fără semnal', 'Conectează-te ca să revendici. Revendicarea are nevoie de rețea; harta rămâne disponibilă.');
+        showNotice(
+          tr('Fără semnal', 'No signal'),
+          tr('Conectează-te ca să revendici. Revendicarea are nevoie de rețea; harta rămâne disponibilă.', 'Go online to claim. Claiming needs a connection; the map still works.'),
+        );
         return;
       }
       setClaiming(true);
@@ -481,11 +492,14 @@ export default function AttendeeApp() {
           setRouteTargetVenueId(v.venueId);
           setTab('vouchers');
         } else {
-          showNotice('Nu am putut revendica voucherul', CLAIM_REASON_RO[res.reason ?? ''] ?? 'Încearcă din nou sau alege alt bar.');
+          showNotice(
+            tr('Nu am putut revendica voucherul', 'Could not claim the voucher'),
+            claimReason(res.reason, getFanPrefs().locale) ?? tr('Încearcă din nou sau alege alt bar.', 'Try again or pick another bar.'),
+          );
         }
       } catch (err) {
-        if (serverBusy(err)) showNotice('Serverul e ocupat', 'Nu s-a revendicat nimic. Reîncearcă în câteva secunde.');
-        else showNotice('Fără semnal', 'Conectează-te ca să revendici. Încearcă din nou.');
+        if (serverBusy(err)) showNotice(tr('Serverul e ocupat', 'Server busy'), tr('Nu s-a revendicat nimic. Reîncearcă în câteva secunde.', 'Nothing was claimed. Try again in a few seconds.'));
+        else showNotice(tr('Fără semnal', 'No signal'), tr('Conectează-te ca să revendici. Încearcă din nou.', 'Go online to claim. Try again.'));
       } finally {
         setClaiming(false);
       }
@@ -500,7 +514,7 @@ export default function AttendeeApp() {
       }
       if (showHeldPass()) throw new Error('ACTIVE_PASS');
       if (!isOnline) {
-        showNotice('Fără semnal', 'Conectează-te ca să revendici pentru grup.');
+        showNotice(tr('Fără semnal', 'No signal'), tr('Conectează-te ca să revendici pentru grup.', 'Go online to claim for the squad.'));
         throw new Error('OFFLINE');
       }
       setClaiming(true);
@@ -508,8 +522,8 @@ export default function AttendeeApp() {
       try {
         res = await radar.claimSquadRally(squadId, venueId, hostContext.ageBand);
       } catch (err) {
-        if (serverBusy(err)) showNotice('Serverul e ocupat', 'Nu s-a revendicat nimic. Reîncearcă în câteva secunde.');
-        else showNotice('Fără semnal', 'Conectează-te ca să revendici pentru grup.');
+        if (serverBusy(err)) showNotice(tr('Serverul e ocupat', 'Server busy'), tr('Nu s-a revendicat nimic. Reîncearcă în câteva secunde.', 'Nothing was claimed. Try again in a few seconds.'));
+        else showNotice(tr('Fără semnal', 'No signal'), tr('Conectează-te ca să revendici pentru grup.', 'Go online to claim for the squad.'));
         throw err;
       } finally {
         setClaiming(false);
@@ -530,7 +544,10 @@ export default function AttendeeApp() {
         setTab('vouchers');
         return;
       }
-      showNotice('Rezervarea de grup a eșuat', CLAIM_REASON_RO[res.reason ?? ''] ?? 'Încearcă din nou sau alege alt bar.');
+      showNotice(
+        tr('Rezervarea de grup a eșuat', 'Squad booking failed'),
+        claimReason(res.reason, getFanPrefs().locale) ?? tr('Încearcă din nou sau alege alt bar.', 'Try again or pick another bar.'),
+      );
       throw new Error(res.reason ?? 'CLAIM_FAILED');
     },
     [hostContext.ageBand, isOnline, radar, showNotice, squadAllowed, showHeldPass],
@@ -547,7 +564,7 @@ export default function AttendeeApp() {
         type: 'qr:wallet-open',
         payload: { provider: 'btpay', reason: 'topup', venueId, shortCode },
       });
-      if (!sent) showNotice('BT Pay', 'Alimentarea se deschide din aplicația Nibiru.');
+      if (!sent) showNotice('BT Pay', tr('Alimentarea se deschide din aplicația Nibiru.', 'Top-up opens in the Nibiru app.'));
     },
     [showNotice],
   );
@@ -576,7 +593,7 @@ export default function AttendeeApp() {
       navigate(path);
     } else {
       setDemoPosterOk(false);
-      showNotice('Scanează posterul', 'Scanează un poster QR din zona ta ca să faci check-in.');
+      showNotice(tr('Scanează posterul', 'Scan the poster'), tr('Scanează un poster QR din zona ta ca să faci check-in.', 'Scan a QR poster in your area to check in.'));
     }
   }, [navigate, selectedVenueId, showNotice]);
 
@@ -686,8 +703,12 @@ export default function AttendeeApp() {
       if (effectiveNowMs - p.sentAtMs > 60_000) continue;
       const title = `${p.fromName} te caută`;
       const body = 'Deschide Grup sau scanează posterul din zona ta ca să confirmi manual unde ești.';
+      // The host gets its message as before; the in-app fallback follows the fan's language.
       if (!postToHost({ type: 'qr:notify-request', payload: { kind: 'squad_ping', title, body } })) {
-        showNotice(title, body);
+        showNotice(
+          tr(title, `${p.fromName} is looking for you`),
+          tr(body, 'Open Squad or scan the poster in your area to confirm where you are.'),
+        );
       }
     }
   }, [state, activeSquad, deviceId, effectiveNowMs, showNotice]);
@@ -718,10 +739,10 @@ export default function AttendeeApp() {
   const waterWait = displayWait(live[waterId]);
 
   const liveLabel = !state
-    ? 'Se conectează…'
+    ? t.L('Se conectează…', 'Connecting…')
     : isOnline
       ? `Live · ${state.simClockLabel}`
-      : `Fără semnal · date de acum ${formatAge(offlineAgeSec)}`;
+      : t.L(`Fără semnal · date de acum ${formatAge(offlineAgeSec)}`, `Offline · data from ${formatAge(offlineAgeSec)} ago`);
 
 
   // List screens and check-in scroll the page (Safari then shrinks its bars); the map stays fixed.
@@ -1143,8 +1164,11 @@ export default function AttendeeApp() {
                     setZone(zoneId);
                     if (res.queuedOffline) {
                       showNotice(
-                        'Check-in în așteptare',
-                        'Fără semnal — zona se va partaja cu grupul când revine conexiunea.',
+                        tr('Check-in în așteptare', 'Check-in pending'),
+                        tr(
+                          'Fără semnal — zona se va partaja cu grupul când revine conexiunea.',
+                          'No signal: your area will be shared with the squad when the connection returns.',
+                        ),
                       );
                     }
                   }}
@@ -1188,7 +1212,7 @@ export default function AttendeeApp() {
               type="button"
               onClick={() => setChatOpen(true)}
               className="qr-btn qr-btn-float qa-round"
-              aria-label="Întreabă unde e coadă mică sau cum ajungi"
+              aria-label={t.L('Întreabă unde e coadă mică sau cum ajungi', 'Ask where the queue is short or how to get there')}
             >
               <MessageCircle size={18} strokeWidth={2} />
             </button>
@@ -1207,12 +1231,12 @@ export default function AttendeeApp() {
               )
             ) : tab === 'map' && !heatFirst && installHint ? (
               <div className="qa-chip qa-hint surface-sheet" role="note">
-                <span>Ecran complet: ⋯ → Partajează → Adaugă pe ecranul principal</span>
+                <span>{t.L('Ecran complet: ⋯ → Partajează → Adaugă pe ecranul principal', 'Full screen: ⋯ → Share → Add to Home Screen')}</span>
                 <button
                   type="button"
                   className="qr-btn"
                   onClick={dismissInstallHint}
-                  aria-label="Ascunde sfatul"
+                  aria-label={t.L('Ascunde sfatul', 'Hide tip')}
                   style={{ width: 40, height: 40, minHeight: 40, padding: 0, flexShrink: 0, background: 'transparent', color: 'var(--muted)' }}
                 >
                   <X size={15} />
@@ -1225,11 +1249,14 @@ export default function AttendeeApp() {
                   type="button"
                   onClick={() => selectVenue(waterId)}
                   className="qr-btn qr-btn-float qa-chip num"
-                  aria-label={`Caniculă ${countRo(Math.round(state.ambientTempC), 'grad', 'grade')}: apă gratuită la ${water.shortName}, ${countRo(waterWait, 'minut', 'minute')}`}
+                  aria-label={t.L(
+                    `Caniculă ${t.count(Math.round(state.ambientTempC), ['grad', 'grade'], ['degree', 'degrees'])}: apă gratuită la ${water.shortName}, ${t.count(waterWait, ['minut', 'minute'], ['minute', 'minutes'])}`,
+                    `Heatwave ${t.count(Math.round(state.ambientTempC), ['grad', 'grade'], ['degree', 'degrees'])}: free water at ${water.shortName}, ${t.count(waterWait, ['minut', 'minute'], ['minute', 'minutes'])}`,
+                  )}
                 >
                   <Droplets size={15} style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" />
                   <span>
-                    Apă gratuită · {waterWait} min · {walkMetersBetween(userZoneId ?? 'bar-nord', waterId)} m
+                    {t.L('Apă gratuită', 'Free water')} · {waterWait} min · {t.dist(walkMetersBetween(userZoneId ?? 'bar-nord', waterId))}
                   </span>
                 </button>
               )
@@ -1240,7 +1267,7 @@ export default function AttendeeApp() {
                 type="button"
                 onClick={() => setChatOpen(true)}
                 className="qr-btn qr-btn-float qa-round"
-                aria-label="Întreabă unde e coadă mică sau cum ajungi"
+                aria-label={t.L('Întreabă unde e coadă mică sau cum ajungi', 'Ask where the queue is short or how to get there')}
               >
                 <MessageCircle size={18} strokeWidth={2} />
               </button>
@@ -1302,7 +1329,7 @@ export default function AttendeeApp() {
             <button
               type="button"
               onClick={closeToast}
-              aria-label="Închide notificarea"
+              aria-label={t.L('Închide notificarea', 'Close notification')}
               className="qr-btn"
               style={{ width: 48, minHeight: 48, padding: 0, background: 'transparent', color: 'var(--muted)' }}
             >
@@ -1320,10 +1347,10 @@ export default function AttendeeApp() {
         />
 
         {/* Docked tab bar */}
-        <nav className="qa-dock" aria-label="Secțiuni">
+        <nav className="qa-dock" aria-label={t.L('Secțiuni', 'Sections')}>
           {/* Page navigation, not an ARIA tablist (that promises arrow-key focus): aria-current marks the page. */}
           <div className="qa-tabs">
-            {TABS.map(({ id, label, Icon }) => {
+            {TABS.map(({ id, label, en, Icon }) => {
               const on = !zonePath && tab === id;
               return (
                 <button
@@ -1341,9 +1368,9 @@ export default function AttendeeApp() {
                   }}
                 >
                   <Icon size={22} strokeWidth={on ? 2.25 : 1.75} aria-hidden="true" />
-                  {label}
+                  {t.L(label, en)}
                   {id === 'vouchers' && activeVoucherCount > 0 && (
-                    <span className="qa-tab-count" aria-label={countRo(activeVoucherCount, 'voucher activ', 'vouchere active')}>
+                    <span className="qa-tab-count" aria-label={t.count(activeVoucherCount, ['voucher activ', 'vouchere active'], ['active voucher', 'active vouchers'])}>
                       {activeVoucherCount}
                     </span>
                   )}

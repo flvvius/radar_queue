@@ -5,6 +5,7 @@ import { WaitBadge } from '@/components/WaitBadge';
 import { useRadar } from '@/lib/radar-client';
 import { postToHost } from '@/lib/host-bridge';
 import { formatAge } from './fan-format';
+import { useFanPrefs } from '@/lib/fan-prefs';
 
 export interface CheckinLandingProps {
   zoneId: string;
@@ -32,6 +33,7 @@ export function CheckinLanding({
   onCheckedIn,
   onBackToMap,
 }: CheckinLandingProps) {
+  const t = useFanPrefs();
   const { state, sendCheckin, isOnline, offlineAgeSec } = useRadar();
   const venue = VENUE_BY_ID[zoneId] ?? null;
   // The poster secret lives on the server: here we only check the link is complete.
@@ -253,11 +255,11 @@ export function CheckinLanding({
             >
               <div style={{ minWidth: 0 }}>
                 <div className="kicker" style={{ marginBottom: 3 }}>
-                  Cea mai liberă alternativă
+                  {t.L('Cea mai liberă alternativă', 'Least busy alternative')}
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>{alternative.venue.shortName}</div>
                 <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                  {alternative.walkM} m · {alternative.walkMin} min pe jos
+                  {t.dist(alternative.walkM)} · {alternative.walkMin} min {t.L('pe jos', 'walk')}
                 </div>
               </div>
               <WaitBadge

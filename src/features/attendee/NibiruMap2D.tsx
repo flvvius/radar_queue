@@ -13,6 +13,7 @@ import { useQueueVisibility } from './queue-visibility';
 import { ClusterCard, PlaceCard } from './PlaceCard';
 import { buildMapPlaces, type MapPlace } from './place-queues';
 import { placeRoute, routeLabel, venueRoute } from './map-route';
+import { useFanPrefs } from '@/lib/fan-prefs';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -164,6 +165,7 @@ export function NibiruMap2D({
   festival = false,
   crowd = null,
 }: NibiruMap2DProps) {
+  const t = useFanPrefs();
   const [showCrowd, setShowCrowd] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<MapPlace | null>(null);
   const [selectedCluster, setSelectedCluster] = useState<MapPlace[] | null>(null);
@@ -528,7 +530,7 @@ export function NibiruMap2D({
         viewBox={viewBox}
         preserveAspectRatio="xMinYMin meet"
         role="group"
-        aria-label="Harta live Nibiru Costinești"
+        aria-label={t.L('Harta live Nibiru Costinești', 'Live map, Nibiru Costinești')}
         onClick={() => {
           // A tap on empty map closes the place card, like a maps app.
           if (movedRef.current) return;
@@ -616,7 +618,7 @@ export function NibiruMap2D({
               style={{ cursor: onSquadZoneBadgeClick ? 'pointer' : 'default' }}
               role={onSquadZoneBadgeClick ? 'button' : undefined}
               tabIndex={onSquadZoneBadgeClick ? 0 : undefined}
-              aria-label={`Grup · ${badge.memberCount} în ${badge.zoneName}`}
+              aria-label={t.L(`Grup · ${badge.memberCount} în ${badge.zoneName}`, `Squad · ${badge.memberCount} in ${badge.zoneName}`)}
               onClick={() => {
                 if (movedRef.current || !onSquadZoneBadgeClick) return;
                 onSquadZoneBadgeClick(badge.zoneId);
@@ -663,7 +665,7 @@ export function NibiruMap2D({
                   +{extra}
                 </text>
               )}
-              <title>{`Grup · ${badge.memberCount} în ${badge.zoneName}`}</title>
+              <title>{t.L(`Grup · ${badge.memberCount} în ${badge.zoneName}`, `Squad · ${badge.memberCount} in ${badge.zoneName}`)}</title>
             </g>
           );
         })}
@@ -709,7 +711,7 @@ export function NibiruMap2D({
                 fill="var(--accent-ink)"
                 style={{ fontFamily: 'var(--sans)', fontSize: 10, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
               >
-                {routeLabel(routeMeta)}
+                {routeLabel(routeMeta, t)}
               </text>
             </g>
           </g>
@@ -740,7 +742,7 @@ export function NibiruMap2D({
                 onClick={() => handleVenueTap(v.id)}
                 role="button"
                 tabIndex={0}
-                aria-label={`${v.name}, timp ascuns`}
+                aria-label={t.L(`${v.name}, timp ascuns`, `${v.name}, wait hidden`)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -776,7 +778,7 @@ export function NibiruMap2D({
           const hasVoucher = activeVoucherVenueIds.includes(v.id);
           const waitLabel =
             sev === 'paused'
-              ? 'Pauză'
+              ? t.L('Pauză', 'Paused')
               : sev === 'outage'
                 ? 'POS'
                 : `${Math.round(st?.effectiveWaitMin ?? 0)} min`;
@@ -986,7 +988,7 @@ export function NibiruMap2D({
           }}
         >
           <Users size={14} strokeWidth={2.4} />
-          Aglomerație
+          {t.L('Aglomerație', 'Crowds')}
         </button>
       )}
 
@@ -995,7 +997,7 @@ export function NibiruMap2D({
         <div
           className="map-chip"
           role="note"
-          aria-label="Legendă aglomerație"
+          aria-label={t.L('Legendă aglomerație', 'Crowd legend')}
           style={{
             position: 'absolute',
             left: 12,
@@ -1011,9 +1013,9 @@ export function NibiruMap2D({
         >
           <div style={{ display: 'flex', gap: 10, fontWeight: 600 }}>
             {[
-              ['var(--clear-fill)', 'Puțini'],
-              ['var(--build-fill)', 'Mulți'],
-              ['var(--jam-fill)', 'Înghesuit'],
+              ['var(--clear-fill)', t.L('Puțini', 'Few')],
+              ['var(--build-fill)', t.L('Mulți', 'Busy')],
+              ['var(--jam-fill)', t.L('Înghesuit', 'Packed')],
             ].map(([fill, label]) => (
               <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 2, background: fill, opacity: 0.75 }} />
@@ -1021,7 +1023,7 @@ export function NibiruMap2D({
               </span>
             ))}
           </div>
-          <div style={{ color: 'var(--body)', marginTop: 4 }}>Date demo simulate, nu o măsurătoare live.</div>
+          <div style={{ color: 'var(--body)', marginTop: 4 }}>{t.L('Date demo simulate, nu o măsurătoare live.', 'Simulated demo data, not a live measurement.')}</div>
         </div>
       )}
 
@@ -1031,7 +1033,7 @@ export function NibiruMap2D({
           type="button"
           onClick={handleResetZoom}
           className="qr-btn qr-btn-float"
-          aria-label="Resetează zoom-ul hărții"
+          aria-label={t.L('Resetează zoom-ul hărții', 'Reset map zoom')}
           style={{
             position: 'absolute',
             right: 12,

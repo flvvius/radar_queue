@@ -25,7 +25,7 @@ import {
 } from '@/components/WaitBadge';
 import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
 import { estimateRedirect, type RedirectEstimate } from '@/engine/redirect-estimate';
-import { countRo } from '@/lib/ro-plural';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { allowanceCopyRo, redeemAllowance } from '@/engine/redemption-window';
 import type { HostAgeBand } from '@/lib/host-bridge';
 
@@ -55,12 +55,19 @@ export interface VenueBottomSheetProps {
 /** Tiles and buttons inside the sheet use the control radius. */
 const TILE_R = 'var(--r-sm)';
 
-const KIND_KICKER: Record<string, string> = {
+const KIND_KICKER_RO: Record<string, string> = {
   stage: 'Scenă',
   bar: 'Bar',
   food: 'Mâncare',
   water: 'Hidratare gratuită',
   toilet: 'Toalete',
+};
+const KIND_KICKER_EN: Record<string, string> = {
+  stage: 'Stage',
+  bar: 'Bar',
+  food: 'Food',
+  water: 'Free water',
+  toilet: 'Toilets',
 };
 
 /** A bar counts as busy when it is jammed, or building past 8 min. */
@@ -111,6 +118,8 @@ export function VenueBottomSheet({
   onHeightChange,
   openRequest,
 }: VenueBottomSheetProps) {
+  const t = useFanPrefs();
+  const KIND_KICKER = t.locale === 'en' ? KIND_KICKER_EN : KIND_KICKER_RO;
   // Start at the peek so the whole map is visible; a tap on a Venue opens the sheet.
   const [collapsed, setCollapsed] = useState(true);
   const [dragY, setDragY] = useState(0);
@@ -290,11 +299,11 @@ export function VenueBottomSheet({
   const squadSeats = squad ? Math.min(8, squad.members.length) : 0;
 
   // ---- Peek line ----
-  let peekKicker = 'Lângă tine';
-  let peekTitle: React.ReactNode = 'Cozi scurte în jur';
+  let peekKicker = t.L('Lângă tine', 'Near you');
+  let peekTitle: React.ReactNode = t.L('Cozi scurte în jur', 'Short queues around');
   let peekBadge: React.ReactNode = null;
   if (redirect) {
-    peekKicker = discount ? `Mai liber · −${discount.pct}%` : 'Mai liber';
+    peekKicker = discount ? `${t.L('Mai liber', 'Less busy')} · −${discount.pct}%` : t.L('Mai liber', 'Less busy');
     peekTitle = (
       <>
         {redirect.origin.shortName}{' '}
@@ -309,7 +318,7 @@ export function VenueBottomSheet({
     );
   } else if (single) {
     peekKicker = KIND_KICKER[single.venue.kind];
-    peekTitle = <PlaceWithDistance name={single.venue.shortName} walkM={single.walkM} />;
+    peekTitle = <PlaceWithDistance name={single.venue.shortName} walkM={single.walkM} t={t} />;
     if (singleLive && single.venue.kind !== 'stage') {
       peekBadge = (
         <WaitBadge
@@ -322,7 +331,7 @@ export function VenueBottomSheet({
     }
   } else if (decision.mode === 'calm' && decision.nearby[0]) {
     const n = decision.nearby[0];
-    peekTitle = <PlaceWithDistance name={n.venue.shortName} walkM={n.walkM} />;
+    peekTitle = <PlaceWithDistance name={n.venue.shortName} walkM={n.walkM} t={t} />;
     peekBadge = (
       <WaitBadge
         waitMin={n.wait}
@@ -338,28 +347,31 @@ export function VenueBottomSheet({
     ? redirect.target.shortName
     : single
       ? single.venue.name
-      : 'Cele mai scurte cozi lângă tine';
+      : t.L('Cele mai scurte cozi lângă tine', 'Shortest queues near you');
   const headSub = redirect
-    ? `${redirect.origin.shortName} e ${redirect.fromSeverity === 'jam' ? 'plin' : 'aglomerat'} · ${redirect.walkM} m · ${redirect.walkMin} min de mers`
+    ? t.L(
+        `${redirect.origin.shortName} e ${redirect.fromSeverity === 'jam' ? 'plin' : 'aglomerat'} · ${t.dist(redirect.walkM)} · ${redirect.walkMin} min de mers`,
+        `${redirect.origin.shortName} is ${redirect.fromSeverity === 'jam' ? 'packed' : 'busy'} · ${t.dist(redirect.walkM)} · ${redirect.walkMin} min walk`,
+      )
     : single
       ? [
           KIND_KICKER[single.venue.kind],
           // zoneLabel carries a distance from the stage; the fan's own walk is the one that counts.
           single.venue.zoneLabel.split(' · ')[0],
-          single.walkM > 0 ? `${single.walkMin} min pe jos` : 'ești aici',
+          single.walkM > 0 ? t.L(`${single.walkMin} min pe jos`, `${single.walkMin} min walk`) : t.L('ești aici', 'you are here'),
           single.venue.kind === 'stage'
-            ? `${single.venue.capacityPersons.toLocaleString('ro-RO')} pers.`
+            ? t.L(`${single.venue.capacityPersons.toLocaleString('ro-RO')} pers.`, `${single.venue.capacityPersons.toLocaleString('en-GB')} people`)
             : single.venue.kind === 'water'
-              ? 'gratuit'
+              ? t.L('gratuit', 'free')
               : singleLive?.isOfflineEstimate
-                ? 'fără semnal'
+                ? t.L('fără semnal', 'offline')
                 : singleLive
-                  ? trendLabel(singleLive.severity, singleLive.waitVelocityPerMin)
+                  ? trendLabel(singleLive.severity, singleLive.waitVelocityPerMin, t.locale)
                   : null,
         ]
           .filter(Boolean)
           .join(' · ')
-      : 'Lângă tine · fără aglomerație';
+      : t.L('Lângă tine · fără aglomerație', 'Near you · no crowds');
 
   return (
     <section
@@ -399,7 +411,7 @@ export function VenueBottomSheet({
             setCollapsed((c) => !c);
           }
         }}
-        aria-label={collapsed ? 'Extinde panoul' : 'Restrânge panoul'}
+        aria-label={collapsed ? t.L('Extinde panoul', 'Expand panel') : t.L('Restrânge panoul', 'Collapse panel')}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -477,7 +489,7 @@ export function VenueBottomSheet({
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               {single && peekBadge}
-              <RoundIconButton label="Restrânge panoul" onClick={() => setCollapsed(true)}>
+              <RoundIconButton label={t.L('Restrânge panoul', 'Collapse panel')} onClick={() => setCollapsed(true)}>
                 <ChevronDown size={18} strokeWidth={2.4} />
               </RoundIconButton>
             </div>
@@ -513,8 +525,8 @@ export function VenueBottomSheet({
                 −{discount.pct}%
               </span>
               <span className="num" style={{ lineHeight: 1.35, minWidth: 0 }}>
-                plafonat la {discount.capRon} RON · {funderLineRo(redirect.alloc?.sponsorName)}
-                {slotsLeft !== null ? ` · ${countRo(slotsLeft, 'loc', 'locuri')}` : ''}
+                {t.L('plafonat la', 'capped at')} {discount.capRon} RON · {funderLineRo(redirect.alloc?.sponsorName, t.locale)}
+                {slotsLeft !== null ? ` · ${t.count(slotsLeft, ['loc', 'locuri'], ['spot left', 'spots left'])}` : ''}
               </span>
             </div>
           )}
@@ -524,7 +536,7 @@ export function VenueBottomSheet({
             const allowance = redeemAllowance(userZoneId, redirect.target.id);
             return allowance ? (
               <p className="num" style={{ margin: '8px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
-                {allowanceCopyRo(allowance)}
+                {t.locale === 'en' ? allowanceCopyEn(allowance) : allowanceCopyRo(allowance)}
               </p>
             ) : null;
           })()}
@@ -538,12 +550,18 @@ export function VenueBottomSheet({
                 lineHeight: 1.45,
               }}
             >
-              Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Poți folosi traseul sau Apă Gratuită.
+              {t.L(
+                'Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Poți folosi traseul sau Apă Gratuită.',
+                'Under-16 profile: bar vouchers are off. You can still use the route or Free Water.',
+              )}
             </p>
           )}
           {isUnder18AtBar && redirect?.alloc && (
             <p style={{ margin: '10px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
-              Voucherele la bar cer 18+ (se servește alcool). Traseul spre {redirect.target.shortName} rămâne gratuit.
+              {t.L(
+                `Voucherele la bar cer 18+ (se servește alcool). Traseul spre ${redirect.target.shortName} rămâne gratuit.`,
+                `Bar vouchers need 18+ (alcohol is served). The route to ${redirect.target.shortName} stays free.`,
+              )}
             </p>
           )}
 
@@ -555,32 +573,35 @@ export function VenueBottomSheet({
                   <ActionTile
                     primary
                     icon={<Ticket size={20} strokeWidth={2.2} />}
-                    label={!isOnline ? 'Conectează-te ca să revendici' : claiming ? 'Se revendică…' : 'Vreau voucherul'}
+                    label={!isOnline ? t.L('Conectează-te ca să revendici', 'Go online to claim') : claiming ? t.L('Se revendică…', 'Claiming…') : t.L('Vreau voucherul', 'Get the voucher')}
                     disabled={claiming || !isOnline}
                     onClick={() => onClaimVoucher(redirect.target.id)}
                   />
                   <ActionTile
                     icon={<Navigation size={19} strokeWidth={2.2} />}
-                    label={`Traseu spre ${redirect.target.shortName}`}
-                    ariaLabel={`Doar traseul spre ${redirect.target.shortName}, alternativa sugerată (${redirect.walkM} m)`}
+                    label={t.L(`Traseu spre ${redirect.target.shortName}`, `Route to ${redirect.target.shortName}`)}
+                    ariaLabel={t.L(
+                      `Doar traseul spre ${redirect.target.shortName}, alternativa sugerată (${t.dist(redirect.walkM)})`,
+                      `Just the route to ${redirect.target.shortName}, the suggested alternative (${t.dist(redirect.walkM)})`,
+                    )}
                     onClick={() => onRouteOnly(redirect.target.id)}
                   />
                   {selectedVenueId !== redirect.target.id && (
                     <ActionTile
                       icon={<Navigation size={19} strokeWidth={2.2} />}
-                      label={`Tot la ${redirect.origin.shortName}`}
-                      ariaLabel={`Traseu spre ${redirect.origin.shortName}, locul ales de tine`}
+                      label={t.L(`Tot la ${redirect.origin.shortName}`, `Stay at ${redirect.origin.shortName}`)}
+                      ariaLabel={t.L(`Traseu spre ${redirect.origin.shortName}, locul ales de tine`, `Route to ${redirect.origin.shortName}, your pick`)}
                       onClick={() => onRouteOnly(redirect.origin.id)}
                     />
                   )}
                   {canSquadRally && squad && (
                     <ActionTile
                       icon={<Users size={20} strokeWidth={2.2} />}
-                      label={isMultiMemberSquad ? `Propune grup · ${squadSeats}` : `Voucher de grup · ${squadSeats}`}
+                      label={isMultiMemberSquad ? t.L(`Propune grup · ${squadSeats}`, `Propose to squad · ${squadSeats}`) : t.L(`Voucher de grup · ${squadSeats}`, `Squad voucher · ${squadSeats}`)}
                       ariaLabel={
                         isMultiMemberSquad
-                          ? `Deschide aprobarea de grup · ${redirect.target.shortName} · ${squadSeats} membri`
-                          : `Voucher de grup · ${redirect.target.shortName} · ${squadSeats} vouchere`
+                          ? t.L(`Deschide aprobarea de grup · ${redirect.target.shortName} · ${squadSeats} membri`, `Open squad approval · ${redirect.target.shortName} · ${squadSeats} members`)
+                          : t.L(`Voucher de grup · ${redirect.target.shortName} · ${squadSeats} vouchere`, `Squad voucher · ${redirect.target.shortName} · ${squadSeats} vouchers`)
                       }
                       disabled={!isMultiMemberSquad && claiming}
                       onClick={() => {
@@ -599,15 +620,18 @@ export function VenueBottomSheet({
                     primary
                     ink
                     icon={<Navigation size={19} strokeWidth={2.2} />}
-                    label={`Traseu spre ${redirect.target.shortName} · ${redirect.walkM} m`}
-                    ariaLabel={`Traseu spre ${redirect.target.shortName}, alternativa sugerată (${redirect.walkM} m)`}
+                    label={t.L(`Traseu spre ${redirect.target.shortName} · ${t.dist(redirect.walkM)}`, `Route to ${redirect.target.shortName} · ${t.dist(redirect.walkM)}`)}
+                    ariaLabel={t.L(
+                      `Traseu spre ${redirect.target.shortName}, alternativa sugerată (${t.dist(redirect.walkM)})`,
+                      `Route to ${redirect.target.shortName}, the suggested alternative (${t.dist(redirect.walkM)})`,
+                    )}
                     onClick={() => onRouteOnly(redirect.target.id)}
                   />
                   {selectedVenueId !== redirect.target.id && (
                     <ActionTile
                       icon={<Navigation size={19} strokeWidth={2.2} />}
-                      label={`Tot la ${redirect.origin.shortName}`}
-                      ariaLabel={`Traseu spre ${redirect.origin.shortName}, locul ales de tine`}
+                      label={t.L(`Tot la ${redirect.origin.shortName}`, `Stay at ${redirect.origin.shortName}`)}
+                      ariaLabel={t.L(`Traseu spre ${redirect.origin.shortName}, locul ales de tine`, `Route to ${redirect.origin.shortName}, your pick`)}
                       onClick={() => onRouteOnly(redirect.origin.id)}
                     />
                   )}
@@ -617,8 +641,8 @@ export function VenueBottomSheet({
                   primary
                   ink
                   icon={<Navigation size={19} strokeWidth={2.2} />}
-                  label={single.walkM > 0 ? `Arată traseul · ${single.walkM} m` : 'Arată pe hartă'}
-                  ariaLabel={single.walkM > 0 ? `Arată traseul (${single.walkM} m)` : 'Arată pe hartă'}
+                  label={single.walkM > 0 ? t.L(`Arată traseul · ${t.dist(single.walkM)}`, `Show route · ${t.dist(single.walkM)}`) : t.L('Arată pe hartă', 'Show on map')}
+                  ariaLabel={single.walkM > 0 ? t.L(`Arată traseul (${t.dist(single.walkM)})`, `Show route (${t.dist(single.walkM)})`) : t.L('Arată pe hartă', 'Show on map')}
                   onClick={() => onRouteOnly(single.venue.id)}
                 />
               ) : null}
@@ -629,12 +653,12 @@ export function VenueBottomSheet({
           {redirect ? (
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               <StatTile
-                label="Coadă"
+                label={t.L('Coadă', 'Queue')}
                 value={<WaitValue sev={redirect.toSeverity} min={redirect.toWait} />}
                 foot={redirect.target.shortName}
               />
               <StatTile
-                label="Câștigi"
+                label={t.L('Câștigi', 'You save')}
                 value={
                   <Figure
                     n={savedMin !== null ? String(savedMin) : '–'}
@@ -644,7 +668,7 @@ export function VenueBottomSheet({
                 }
                 foot={
                   <>
-                    {redirect.origin.shortName} acum{' '}
+                    {redirect.origin.shortName} {t.L('acum', 'now')}{' '}
                     <span style={{ color: sevColor(redirect.fromSeverity), whiteSpace: 'nowrap' }}>
                       {sevGlyph(redirect.fromSeverity)} {redirect.fromWait} min
                     </span>
@@ -687,7 +711,7 @@ export function VenueBottomSheet({
                         {n.venue.shortName}
                       </span>
                       <span className="num" style={{ fontSize: 13, fontWeight: 500, color: 'var(--body)' }}>
-                        {KIND_KICKER[n.venue.kind]} · {n.walkM} m
+                        {KIND_KICKER[n.venue.kind]} · {t.dist(n.walkM)}
                       </span>
                     </span>
                     <WaitBadge
@@ -708,14 +732,23 @@ export function VenueBottomSheet({
   );
 }
 
+/** English twin of allowanceCopyRo (same numbers). */
+function allowanceCopyEn(a: NonNullable<ReturnType<typeof redeemAllowance>>): string {
+  const total = Math.ceil(a.allowanceSec / 60);
+  if (a.basis === 'at_venue') return `You have ${total} min to use it: you are already here.`;
+  const walk = Math.max(1, Math.ceil(a.walkSec / 60));
+  const why = a.basis === 'routed' ? '' : " (we don't know where you start, so we took the longest walk)";
+  return `You have ${total} min: ${walk} min walk${why} + ${Math.round(a.bufferSec / 60)} min at the bar.`;
+}
+
 /** Place name with its walking distance in a muted tabular suffix. */
-function PlaceWithDistance({ name, walkM }: { name: string; walkM: number }) {
+function PlaceWithDistance({ name, walkM, t }: { name: string; walkM: number; t: FanText }) {
   return (
     <>
       {name}
       <span className="num" style={{ color: 'var(--muted)', fontWeight: 500 }}>
         {' '}
-        · {walkM} m
+        · {t.dist(walkM)}
       </span>
     </>
   );
@@ -879,8 +912,9 @@ function Figure({
 /** Wait figure in its state colour with the shape glyph. */
 function WaitValue({ sev, min }: { sev: QueueSeverity; min: number }) {
   const color = sevColor(sev);
+  const t = useFanPrefs();
   if (sev === 'paused' || sev === 'outage') {
-    return <Figure n={`✕ ${sev === 'paused' ? 'Pauză' : 'Defect'}`} color={color} small />;
+    return <Figure n={`✕ ${sev === 'paused' ? t.L('Pauză', 'Paused') : t.L('Defect', 'Down')}`} color={color} small />;
   }
   return (
     <Figure

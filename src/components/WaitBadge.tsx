@@ -1,4 +1,5 @@
 import type { QueueSeverity } from '@/engine/types';
+import { useFanPrefs, type FanLocale } from '@/lib/fan-prefs';
 
 interface WaitBadgeProps {
   waitMin: number;
@@ -31,12 +32,13 @@ export function severityTint(severity: QueueSeverity): string {
   return 'var(--clear-bg)';
 }
 
-export function waitTrend(severity: QueueSeverity, velocity?: number): string {
-  if (severity === 'paused') return 'pauză';
-  if (severity === 'outage') return 'POS lent';
-  if (velocity !== undefined && velocity > 0.35) return '↗ crește';
-  if (velocity !== undefined && velocity < -0.35) return '↘ scade';
-  return 'stabil';
+export function waitTrend(severity: QueueSeverity, velocity?: number, locale: FanLocale = 'ro'): string {
+  const en = locale === 'en';
+  if (severity === 'paused') return en ? 'paused' : 'pauză';
+  if (severity === 'outage') return en ? 'slow POS' : 'POS lent';
+  if (velocity !== undefined && velocity > 0.35) return en ? '↗ rising' : '↗ crește';
+  if (velocity !== undefined && velocity < -0.35) return en ? '↘ falling' : '↘ scade';
+  return en ? 'steady' : 'stabil';
 }
 
 /**
@@ -52,7 +54,8 @@ export function WaitBadge({
   isOfflineEstimate = false,
 }: WaitBadgeProps) {
   const glyph = severityGlyph(severity);
-  const trend = waitTrend(severity, velocity);
+  const t = useFanPrefs();
+  const trend = waitTrend(severity, velocity, t.locale);
 
   return (
     <div
@@ -84,9 +87,9 @@ export function WaitBadge({
           {glyph}
         </span>
         {severity === 'paused' ? (
-          <span>Pauză</span>
+          <span>{t.L('Pauză', 'Paused')}</span>
         ) : severity === 'outage' ? (
-          <span>Defect</span>
+          <span>{t.L('Defect', 'Down')}</span>
         ) : (
           <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 3 }}>
             <span>{Math.round(waitMin)}</span>
@@ -96,7 +99,7 @@ export function WaitBadge({
       </div>
       {!compact && (
         <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--body)', lineHeight: 1 }}>
-          {isOfflineEstimate ? 'fără semnal' : trend}
+          {isOfflineEstimate ? t.L('fără semnal', 'offline') : trend}
         </div>
       )}
     </div>

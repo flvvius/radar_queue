@@ -1,3 +1,4 @@
+import type { FanText } from '@/lib/fan-prefs';
 import type { VenueNode } from '@/engine/types';
 import { walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { siteToSvg, walkPath, type SiteModel } from '@/lib/site-model';
@@ -69,7 +70,7 @@ export function venueRoute(site: SiteModel | null, venue: VenueNode, from: Route
 }
 
 /** Text for the route pill: "~" when the line is a straight estimate. */
-export function routeLabel(r: RoutePreview): string {
-  if (r.status === 'here') return 'Ești aici';
-  return `${r.status === 'straight' ? '~' : ''}${r.meters} m · ${r.mins} min`;
+export function routeLabel(r: RoutePreview, t?: FanText): string {
+  if (r.status === 'here') return t ? t.L('Ești aici', 'You are here') : 'Ești aici';
+  return `${r.status === 'straight' ? '~' : ''}${t ? t.dist(r.meters) : `${r.meters} m`} · ${r.mins} min`;
 }

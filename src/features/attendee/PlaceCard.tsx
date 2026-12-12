@@ -3,9 +3,9 @@ import { Navigation, X } from 'lucide-react';
 import type { VenueLiveState } from '@/engine/types';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
 import { PLACE_ICON } from './MapPlaces2D';
-import { PLACE_KIND_LABEL, estimatePlaceWait, type MapPlace } from './place-queues';
+import { PLACE_KIND_LABEL, PLACE_KIND_LABEL_EN, estimatePlaceWait, type MapPlace } from './place-queues';
 import { placeRoute } from './map-route';
-import { countRo } from '@/lib/ro-plural';
+import { useFanPrefs } from '@/lib/fan-prefs';
 import './place-card.css';
 
 export interface PlaceCardProps {
@@ -27,6 +27,9 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
   // Same numbers as the route the map draws to this place.
   const walk = placeRoute(place, from);
   const there = walk.status === 'here';
+  const t = useFanPrefs();
+  const kind = (t.locale === 'en' ? PLACE_KIND_LABEL_EN : PLACE_KIND_LABEL)[place.kind];
+  const d = t.dist(walk.meters);
   return (
     <section className="place-card" role="dialog" aria-label={place.name} style={style}>
       <div className="place-card-head">
@@ -35,12 +38,12 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
         </span>
         <div className="place-card-meta">
           <span className="kicker">
-            {PLACE_KIND_LABEL[place.kind]} ·{' '}
-            {there ? 'ești aici' : <><span className="num">{walk.meters} m · {walk.mins} min</span> pe jos</>}
+            {kind} ·{' '}
+            {there ? t.L('ești aici', 'you are here') : <><span className="num">{d} · {walk.mins} min</span> {t.L('pe jos', 'walk')}</>}
           </span>
           <h2 className="place-card-name">{place.name}</h2>
         </div>
-        <button type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label="Închide">
+        <button type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label={t.L('Închide', 'Close')}>
           <X size={18} strokeWidth={2.4} />
         </button>
       </div>
@@ -50,15 +53,15 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
             <span aria-hidden="true" style={{ fontSize: 16, marginRight: 6, verticalAlign: 'middle' }}>
               {severityGlyph(est.severity)}
             </span>
-            {est.waitMin === 0 ? 'Fără coadă' : `${est.waitMin} min`}
+            {est.waitMin === 0 ? t.L('Fără coadă', 'No queue') : `${est.waitMin} min`}
           </span>
         </div>
       ) : (
-        <p className="place-card-why">{place.kind === 'medical' || place.kind === 'info' || place.kind === 'police' ? 'Fără coadă.' : 'Nu avem încă date despre coada din zonă.'}</p>
+        <p className="place-card-why">{place.kind === 'medical' || place.kind === 'info' || place.kind === 'police' ? t.L('Fără coadă.', 'No queue.') : t.L('Nu avem încă date despre coada din zonă.', 'No queue data for this area yet.')}</p>
       )}
       {onRoute &&
         (there ? (
-          <p className="place-card-why">Ești chiar lângă: nu e nevoie de traseu.</p>
+          <p className="place-card-why">{t.L('Ești chiar lângă: nu e nevoie de traseu.', 'You are right next to it: no route needed.')}</p>
         ) : (
           <>
             <button
@@ -66,12 +69,12 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
               className={`qr-btn ${routed ? 'qr-btn-quiet' : 'qr-btn-primary'} place-card-route`}
               onClick={onRoute}
               aria-pressed={routed}
-              aria-label={`Arată traseul spre ${place.name} (${walk.meters} m)`}
+              aria-label={t.L(`Arată traseul spre ${place.name} (${d})`, `Show the route to ${place.name} (${d})`)}
             >
               <Navigation size={17} strokeWidth={2.2} aria-hidden="true" />
-              {routed ? 'Traseu afișat pe hartă' : `Arată traseul · ${walk.meters} m`}
+              {routed ? t.L('Traseu afișat pe hartă', 'Route shown on the map') : t.L(`Arată traseul · ${d}`, `Show route · ${d}`)}
             </button>
-            {routed && <p className="place-card-why">Aleile spre acest loc nu sunt măsurate: linie dreaptă, distanță aproximativă.</p>}
+            {routed && <p className="place-card-why">{t.L('Aleile spre acest loc nu sunt măsurate: linie dreaptă, distanță aproximativă.', 'Paths to this place are not measured: straight line, approximate distance.')}</p>}
           </>
         ))}
     </section>
@@ -91,14 +94,16 @@ export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCar
   const rows = places
     .map((p) => ({ p, est: estimatePlaceWait(p, live) }))
     .sort((a, b) => (a.est?.waitMin ?? 99) - (b.est?.waitMin ?? 99));
+  const t = useFanPrefs();
+  const n = t.count(places.length, ['loc', 'locuri'], ['place', 'places']);
   return (
-    <section className="place-card" role="dialog" aria-label={countRo(places.length, 'loc', 'locuri')} style={style}>
+    <section className="place-card" role="dialog" aria-label={n} style={style}>
       <div className="place-card-head">
         <div className="place-card-meta">
-          <span className="kicker">Cea mai scurtă coadă sus</span>
-          <h2 className="place-card-name">{countRo(places.length, 'loc', 'locuri')} aici</h2>
+          <span className="kicker">{t.L('Cea mai scurtă coadă sus', 'Shortest queue on top')}</span>
+          <h2 className="place-card-name">{t.L(`${n} aici`, `${n} here`)}</h2>
         </div>
-        <button type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label="Închide">
+        <button type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label={t.L('Închide', 'Close')}>
           <X size={18} strokeWidth={2.4} />
         </button>
       </div>
@@ -113,7 +118,7 @@ export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCar
                 </span>
                 <span className="place-card-row-name">{p.name}</span>
                 <span className="num place-card-row-wait" style={{ color: est ? severityColor(est.severity) : 'var(--body)' }}>
-                  {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? 'liber' : `${est.waitMin} min`}` : '–'}
+                  {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? t.L('liber', 'free') : `${est.waitMin} min`}` : '–'}
                 </span>
               </button>
             </li>

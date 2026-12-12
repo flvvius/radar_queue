@@ -76,6 +76,26 @@ export const CLAIM_REASON_RO: Record<string, string> = {
   AGE_GATE_18: 'Voucherele la bar cer 18+ (se servește alcool). Traseul gratuit rămâne pe hartă.',
 };
 
+export const CLAIM_REASON_EN: Record<string, string> = {
+  MEMBER_HAS_PASS: 'A member already has an active voucher for this campaign.',
+  WALK_TOO_LONG: 'The walk is longer than the voucher stays valid. Pick a closer bar.',
+  SOLD_OUT: 'No spots left.',
+  STORE_UNAVAILABLE: 'We could not save the booking. Try again.',
+  NOT_ENOUGH_SEATS: 'Not enough spots left at this bar for the whole squad.',
+  BUDGET_EXHAUSTED: 'Vouchers have run out.',
+  NO_ACTIVE_CAMPAIGN: 'No offer right now.',
+  OFFLINE: 'No connection. Go online to issue the vouchers.',
+  SQUAD_NOT_READY: 'Not every squad member has confirmed yet.',
+  CONSENT_REQUIRED: 'Not every squad member has confirmed yet.',
+  AGE_GATE_18: 'Bar vouchers need 18+ (alcohol is served). The free route stays on the map.',
+};
+
+/** Claim refusal reason in the fan's language (Romanian when there is no English text). */
+export function claimReason(reason: string | undefined, locale: 'ro' | 'en'): string | undefined {
+  const k = reason ?? '';
+  return (locale === 'en' ? CLAIM_REASON_EN[k] : undefined) ?? CLAIM_REASON_RO[k];
+}
+
 function mmss(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

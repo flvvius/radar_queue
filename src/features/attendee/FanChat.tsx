@@ -3,6 +3,7 @@ import { ArrowUp, MapPin, X } from 'lucide-react';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { DEFAULT_FROM, rulesAnswer, venueTable, type ChatLocale } from '@/engine/fan-chat-rules';
 import type { VenueLiveState } from '@/engine/types';
+import { getFanPrefs, setFanLocale, useFanPrefs } from '@/lib/fan-prefs';
 import './fan-chat.css';
 
 interface Msg {
@@ -11,8 +12,6 @@ interface Msg {
   venueIds?: string[];
   greeting?: boolean;
 }
-
-const LOCALE_KEY = 'qr_chat_locale';
 
 const T = {
   ro: {
@@ -55,17 +54,6 @@ const T = {
   },
 } as const;
 
-function initialLocale(): ChatLocale {
-  try {
-    const saved = localStorage.getItem(LOCALE_KEY);
-    if (saved === 'ro' || saved === 'en') return saved;
-  } catch {
-    // private mode: fall through to the browser language
-  }
-  const lang = typeof navigator !== 'undefined' ? navigator.language : 'ro';
-  return /^ro\b/i.test(lang) || !lang ? 'ro' : 'en';
-}
-
 export function FanChat({
   userZoneId,
   isOnline,
@@ -80,9 +68,10 @@ export function FanChat({
   onClose: () => void;
   onShowVenue: (venueId: string) => void;
 }) {
-  const [locale, setLocale] = useState<ChatLocale>(initialLocale);
+  // Shared app language (Setări, #24): the chat switch changes it for the whole app.
+  const locale: ChatLocale = useFanPrefs().locale;
   const t = T[locale];
-  const [msgs, setMsgs] = useState<Msg[]>(() => [{ role: 'assistant', content: T[initialLocale()].greeting, greeting: true }]);
+  const [msgs, setMsgs] = useState<Msg[]>(() => [{ role: 'assistant', content: T[getFanPrefs().locale].greeting, greeting: true }]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -124,17 +113,11 @@ export function FanChat({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const switchLocale = () => {
-    const next: ChatLocale = locale === 'ro' ? 'en' : 'ro';
-    setLocale(next);
-    try {
-      localStorage.setItem(LOCALE_KEY, next);
-    } catch {
-      // keeps working for this session
-    }
-    // the untouched greeting follows the language
-    setMsgs((m) => m.map((x) => (x.greeting ? { ...x, content: T[next].greeting } : x)));
-  };
+  const switchLocale = () => setFanLocale(locale === 'ro' ? 'en' : 'ro');
+  // the untouched greeting follows the language, however it was changed
+  useEffect(() => {
+    setMsgs((m) => m.map((x) => (x.greeting ? { ...x, content: T[locale].greeting } : x)));
+  }, [locale]);
 
   /** Same rules the server falls back to, over the waits cached on the phone. */
   const localAnswer = (q: string, serverFailed = false): Msg => {

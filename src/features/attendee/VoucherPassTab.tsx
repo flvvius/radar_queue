@@ -1,3 +1,4 @@
+import { useFanPrefs } from '@/lib/fan-prefs';
 import { FanRewards } from '@/features/rewards/Rewards';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
@@ -182,6 +183,7 @@ export function VoucherPassTab({
   onWalletOpen,
   top,
 }: VoucherPassTabProps) {
+  const t = useFanPrefs();
   // Keep the selection by id: a new pass (group voucher, server push) shifts positions, and the
   // pass on screen at the till must not silently change to another one.
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -661,7 +663,7 @@ export function VoucherPassTab({
               style={{ marginTop: 20, width: '100%', height: 52, fontSize: 17, padding: '0 20px' }}
             >
               <Navigation size={18} />
-              Traseu spre {venueInfo.node?.shortName ?? currentVoucher.venueName} · {venueInfo.walkM} m
+              {t.L('Traseu spre', 'Route to')} {venueInfo.node?.shortName ?? currentVoucher.venueName} · {t.dist(venueInfo.walkM)}
             </button>
           )}
 
@@ -702,10 +704,10 @@ export function VoucherPassTab({
                 </span>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span className="num" style={{ display: 'block', fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
-                    {venueInfo.node?.shortName ?? currentVoucher.venueName} · coadă {venueWait} min
+                    {venueInfo.node?.shortName ?? currentVoucher.venueName} · {t.L('coadă', 'queue')} {venueWait} min
                   </span>
                   <span className="num" style={{ display: 'block', fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                    {venueInfo.walkM} m · {venueInfo.walkMin} min pe jos · deschide pe hartă
+                    {t.dist(venueInfo.walkM)} · {venueInfo.walkMin} min {t.L('pe jos · deschide pe hartă', 'walk · open on map')}
                   </span>
                 </span>
                 <ChevronRight size={18} style={{ color: 'var(--muted)', flexShrink: 0 }} />
