@@ -314,7 +314,8 @@ export class RallyConsent {
       if (params.quoteId && params.quoteId !== p.quoteId) return fail('QUOTE_CHANGED');
       if (p.venueId !== venueId) {
         const othersIn = [...p.consents.keys()].some((id) => id !== fanId);
-        if (othersIn) return fail('VENUE_MISMATCH');
+        // the group voted for this bar: one member cannot swap it for another
+        if (othersIn || p.vote?.outcome === 'winner') return fail('VENUE_MISMATCH');
         p = null; // only the caller had agreed: re-propose
       }
     } else if (params.quoteId) {
@@ -389,10 +390,11 @@ export class RallyConsent {
       return this.render(squad, fanId, p.vote.outcome === 'open' ? p : null, nowMs);
     }
     if (p) {
-      p.consents.delete(fanId);
-      if (p.consents.size === 0) this.proposals.delete(squad.squadId);
+      const had = p.consents.delete(fanId);
+      // a vote's winner stays until it expires; only a caller who had agreed can end a plain invite
+      if (had && p.consents.size === 0 && !p.vote) this.proposals.delete(squad.squadId);
     }
-    return this.render(squad, fanId, p && p.consents.size ? p : null, nowMs);
+    return this.render(squad, fanId, p && this.proposals.get(squad.squadId) === p ? p : null, nowMs);
   }
 
   /** Drop any proposal: call on leave/join, after a successful claim, or on Squad delete. */

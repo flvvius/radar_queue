@@ -533,7 +533,9 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   const effectiveState = useMemo(() => {
     if (!rawState) return null;
     if (!isOnline && (offlineAgeSec > 180 || rawState.simulatedOffline)) {
-      const simAge = rawState.simulatedOffline ? Math.max(offlineAgeSec, 240) : offlineAgeSec;
+      // simulated offline shows ~4 sim minutes ahead at any speed (240 wall s × 60× was 4 sim hours)
+      const speed = rawState.simSpeed && rawState.simSpeed > 0 ? rawState.simSpeed : 1;
+      const simAge = rawState.simulatedOffline ? Math.max(offlineAgeSec, 240 / speed) : offlineAgeSec;
       return applyOfflineFallbackToSnapshot(rawState, simAge);
     }
     return rawState;

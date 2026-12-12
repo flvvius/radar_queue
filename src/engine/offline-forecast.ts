@@ -366,8 +366,10 @@ export function applyOfflineFallbackToSnapshot(
 ): RadarWorldState {
   const lastSnapshotMs = options?.lastSnapshotMs ?? snapshot.serverTimeMs;
   const nowMs = options?.nowMs ?? Date.now();
-  const resolvedElapsedSec =
-    typeof elapsedOfflineSec === 'number' && Number.isFinite(elapsedOfflineSec)
+  // a paused timeline does not move while the phone is offline
+  const resolvedElapsedSec = snapshot.sim?.paused
+    ? 0
+    : typeof elapsedOfflineSec === 'number' && Number.isFinite(elapsedOfflineSec)
       ? Math.max(0, elapsedOfflineSec)
       : Number.isFinite(lastSnapshotMs)
         ? Math.max(0, (nowMs - lastSnapshotMs) / 1000)
