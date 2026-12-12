@@ -20,6 +20,7 @@ import { useRadar } from '@/lib/radar-client';
 import { severityColor, severityGlyph, waitTrend } from '@/components/WaitBadge';
 import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
 import { TripPlanner } from './TripPlanner';
+import { resolveUserZoneId } from './user-location';
 
 const TRIP_PREFS_KEY = 'qr_trip_planner_prefs_v1';
 
@@ -59,6 +60,8 @@ export interface QueueListTabProps {
   category: 'all' | VenueKind;
   onCategoryChange: (cat: 'all' | VenueKind) => void;
   userZoneId: string | null;
+  /** Moves the fan's location (map dot, distances) when they say where they are. */
+  onSetUserZone?: (zoneId: string) => void;
   isOnline: boolean;
   offlineAgeSec: number;
   pendingOutboxCount: number;
@@ -88,6 +91,7 @@ export function QueueListTab({
   category,
   onCategoryChange,
   userZoneId,
+  onSetUserZone,
   isOnline,
   offlineAgeSec,
   pendingOutboxCount,
@@ -100,24 +104,25 @@ export function QueueListTab({
   const simClockLabel = useRadar().state?.simClockLabel ?? null;
 
   const updateTripPrefs = useCallback((patch: Partial<TripPlannerPrefs>) => {
+    // "Unde ești acum?" moves the fan on the map too: one location for every surface.
+    if (patch.fromZoneId !== undefined) {
+      if (VENUE_BY_ID[patch.fromZoneId]) onSetUserZone?.(patch.fromZoneId);
+      patch = { ...patch, fromZoneId: 'auto' };
+    }
     setTripPrefs((prev) => {
       const next = sanitizeTripPrefs({ ...prev, ...patch });
       writeTripPrefs(next);
       return next;
     });
-  }, []);
+  }, [onSetUserZone]);
 
-  const resolvedFromZoneId =
-    tripPrefs.fromZoneId !== 'auto' && VENUE_BY_ID[tripPrefs.fromZoneId]
-      ? tripPrefs.fromZoneId
-      : userZoneId && VENUE_BY_ID[userZoneId]
-        ? userZoneId
-        : tripPrefs.nextStageId;
-
-  const fromId =
-    tripPrefs.fromZoneId !== 'auto' && VENUE_BY_ID[tripPrefs.fromZoneId]
-      ? tripPrefs.fromZoneId
-      : (userZoneId ?? 'bar-nord');
+  // Same zone the map's blue dot uses, so planner, list and map never disagree.
+  const resolvedFromZoneId = resolveUserZoneId(userZoneId);
+  const fromId = resolvedFromZoneId;
+  const plannerPrefs = useMemo<TripPlannerPrefs>(
+    () => ({ ...tripPrefs, fromZoneId: userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : 'auto' }),
+    [tripPrefs, userZoneId],
+  );
 
   const nextSetInMin = useMemo(
     () => resolveDeadlineMinutes(tripPrefs, simClockLabel),
@@ -407,7 +412,7 @@ export function QueueListTab({
       {showTrip && (
       <div style={{ marginTop: 8 }}>
       <TripPlanner
-        prefs={tripPrefs}
+        prefs={plannerPrefs}
         onUpdatePrefs={updateTripPrefs}
         userZoneId={userZoneId}
         resolvedFromZoneId={resolvedFromZoneId}

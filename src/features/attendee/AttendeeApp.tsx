@@ -28,6 +28,7 @@ import {
   type HostContext,
 } from '@/lib/host-bridge';
 import { NibiruMap2D, type SquadZoneBadge, type UserLocation } from './NibiruMap2D';
+import { userLocationFor } from './user-location';
 import { VenueBottomSheet } from './VenueBottomSheet';
 import { QueueListTab } from './QueueListTab';
 import { FanChat } from './FanChat';
@@ -364,14 +365,8 @@ export default function AttendeeApp() {
     return [...byZone.values()];
   }, [activeSquad, deviceId, effectiveNowMs]);
 
-  const userLocation: UserLocation = useMemo(() => {
-    const id = userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : 'bar-nord';
-    // Default: the post-set crowd between Nibiru Arena and BAR 13.
-    if (id === 'bar-nord') return { svgX: 76, svgY: 226, zoneId: userZoneId };
-    const v = VENUE_BY_ID[id];
-    // Sit just beside the venue marker so the dot never hides the wait figure.
-    return { svgX: v.svgX + 16, svgY: v.svgY + 20, zoneId: userZoneId };
-  }, [userZoneId]);
+  // Dot and distances share one zone (see user-location.ts).
+  const userLocation: UserLocation = useMemo(() => userLocationFor(userZoneId), [userZoneId]);
 
   // ---- Actions ----
   const showNotice = useCallback((title: string, body: string, venueId?: string) => {
@@ -962,6 +957,7 @@ export default function AttendeeApp() {
                   category={category}
                   onCategoryChange={changeCategory}
                   userZoneId={userZoneId}
+                  onSetUserZone={setZone}
                   isOnline={isOnline}
                   offlineAgeSec={offlineAgeSec}
                   pendingOutboxCount={pendingOutboxCount}
