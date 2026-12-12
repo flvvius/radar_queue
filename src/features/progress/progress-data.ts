@@ -302,10 +302,10 @@ export const FEATURES: Feature[] = [
     title: 'Offline pass scanner',
     what: 'Staff scan passes with no signal. A pass works once, and every result is visible until synced.',
     status: 'partial',
-    have: ['Camera QR and short code entry', 'Offline signature checks', 'Save the signed scan before confirmation', 'Block repeat scans on the same phone', 'Keep pending, rejected and conflicting scans visible after sync'],
-    missing: ['Two disconnected scanners can both accept a pass until they reconnect'],
+    have: ['Scan a signed pass offline and block local reuse', 'Saved scans survive a restart and reconnect with the original event ID', 'Distinguish an identical retry from two scanners presenting the same pass, even at the same instant'],
+    missing: ['Two disconnected scanners can each accept a provisional scan before reconnecting'],
     updated: '2026-12-12',
-    where: ['src/features/staff/StaffPad.tsx', 'src/lib/outbox-db.ts'],
+    where: ['src/features/staff/StaffPad.tsx', 'src/lib/outbox-db.ts', 'server/scan-receipts.ts'],
   },
   {
     id: 'staff-pause',
@@ -410,6 +410,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ["offline-scanner","budget-safety"],
+    text: "Staff see a conflict if another scanner used the pass, even when both scans had the same timestamp.",
+  },
   {
     date: '2026-12-12',
     features: ["squad-rally"],

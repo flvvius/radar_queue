@@ -146,10 +146,16 @@ describe('sessions and role-scoped access', () => {
     const post = (payload: object) => app.inject({ method: 'POST', url: '/api/staff/redeem', headers: h, payload, ...LAN });
     expect((await post({ voucherId: v.voucherId, venueId: v.venueId })).statusCode).toBe(400);
     expect((await post({ qrPayload: v.qrPayload, venueId: other })).statusCode).toBe(403);
-    const ok = (await post({ qrPayload: v.qrPayload, venueId: v.venueId })).json() as { ok: boolean; voucher: IssuedVoucher; state: RadarWorldState };
+    const scan = { qrPayload: v.qrPayload, venueId: v.venueId, eventId: 'scan-test-1', scannerSeq: 1, redeemedAtMs: v.issuedAtMs, offline: true };
+    const ok = (await post(scan)).json() as { ok: boolean; voucher: IssuedVoucher; state: RadarWorldState };
     expect(ok.ok).toBe(true);
     expect(ok.voucher.claimedByDeviceId).toBe('');
     expect(ok.state.vouchers.every((x) => x.venueId === v.venueId && x.claimedByDeviceId === '')).toBe(true);
+    expect((await post(scan)).json().status).toBe('duplicate');
+    const second = await app.inject({ method: 'POST', url: '/api/session/login', payload: { code: CODES[v.venueId], venueId: v.venueId }, ...LAN });
+    const sync = await app.inject({ method: 'POST', url: '/api/staff/redeem', headers: { cookie: cookieOf(second) }, payload: { batch: [scan] }, ...LAN });
+    expect(sync.json().results[0]).toMatchObject({ ok: false, status: 'conflict', voucher: { claimedByDeviceId: '' } });
+    expect(store.snapshot().kpis.verifiedRedemptions).toBe(1);
     const status = await app.inject({ method: 'POST', url: '/api/staff/status', headers: h, payload: { venueId: other, opStatus: 'paused_manual' }, ...LAN });
     expect(status.statusCode).toBe(403);
   });

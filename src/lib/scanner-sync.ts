@@ -56,6 +56,8 @@ export async function deliverOutboxItem(item: OutboxAction): Promise<DeliveryOut
     voucher?: IssuedVoucher;
     /** server/store.ts RedeemOutcome */
     outcome?: 'accepted' | 'duplicate' | 'review' | 'rejected' | 'retry';
+    /** Authoritative scan-receipt verdict; absent when the server has no exact evidence */
+    status?: 'duplicate' | 'conflict';
     review?: string;
   };
   const body: RedeemBody | null = await res.json().then(
@@ -77,8 +79,17 @@ export async function deliverOutboxItem(item: OutboxAction): Promise<DeliveryOut
   }
 
   let reason = body?.reason ?? body?.review ?? body?.error ?? (verdict === 'rejected' ? `HTTP_${res.status}` : undefined);
-  if (body?.duplicate || body?.outcome === 'duplicate') {
-    // An identical retry echoes our observed time; any other time means it was used elsewhere.
+  if (body?.status === 'conflict') {
+    // Authoritative (server/scan-receipts.ts): another device or scan event redeemed it first.
+    verdict = 'conflict';
+    reason = 'ALREADY_REDEEMED';
+  } else if (body?.status === 'duplicate') {
+    // Authoritative: the server matched our own scan event exactly. Identical retry.
+    verdict = body.review || body.outcome === 'review' ? 'review' : 'duplicate';
+    reason = verdict === 'review' ? body.review || 'REVIEW' : undefined;
+  } else if (body?.duplicate || body?.outcome === 'duplicate') {
+    // Legacy server answer without exact evidence: an identical retry echoes our observed
+    // time; any other time means it was used elsewhere.
     const ours = Number(item.payload.redeemedAtMs ?? item.clientTsMs);
     const theirs = body.voucher?.redeemedAtMs;
     const same = typeof theirs === 'number' && Math.abs(theirs - ours) <= SAME_REDEMPTION_TOLERANCE_MS;

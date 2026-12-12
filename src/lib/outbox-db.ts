@@ -195,7 +195,7 @@ export async function loadCachedPublicKeyHex(): Promise<string> {
 
 /** Check-ins and friction pulses (no liability). Staff scans go through recordScanAtomically. */
 export async function enqueueOutboxAction(
-  kind: OutboxAction['kind'],
+  kind: Exclude<OutboxAction['kind'], 'staff_redeem'>,
   payload: Record<string, unknown>,
 ): Promise<OutboxAction> {
   const item = newOutboxItem(kind, payload);

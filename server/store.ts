@@ -49,6 +49,7 @@ import {
 import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher.js';
 import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-secrets.js';
 import { RallyConsent, type RallyView } from './rally-consent.js';
+import { ScanReceipts, type ScanReceiptInput } from './scan-receipts.js';
 import {
   createEstimatorState,
   effectiveWait,
@@ -140,6 +141,8 @@ export interface ClaimResult {
 }
 
 export interface RedeemRequest {
+  /** Authenticated scan identity, set by the HTTP handler after checking the bar. */
+  receipt?: Omit<ScanReceiptInput, 'voucherId' | 'venueId'>;
   voucherId?: string;
   shortCode?: string;
   qrPayload?: string;
@@ -159,6 +162,7 @@ export type RedeemOutcome = 'accepted' | 'duplicate' | 'review' | 'rejected' | '
 
 export interface RedeemResult {
   ok: boolean;
+  status?: 'duplicate' | 'conflict';
   error?: string;
   duplicate?: boolean;
   voucher?: IssuedVoucher;
@@ -332,6 +336,7 @@ export class RadarStore {
   readonly db: RadarDb;
   readonly rewards: Rewards;
   readonly reports: CampaignReports;
+  private readonly receipts: ScanReceipts;
   private readonly now: () => number;
   private readonly simSpeed: number;
   private readonly tickMs: number;
@@ -401,6 +406,7 @@ export class RadarStore {
     this.crowdUptake = opts.crowdUptake ?? process.env.SIM_CROWD_UPTAKE !== '0';
     this.rand = mulberry32(opts.seed ?? 7);
     this.db = new RadarDb(opts.dbPath);
+    this.receipts = new ScanReceipts(this.db);
     this.rewards = new Rewards(this.db);
     this.reports = new CampaignReports(this.db);
     this.crypto = createVoucherCrypto(this.db);
@@ -1585,9 +1591,16 @@ export class RadarStore {
     if (!v) return reject('NOT_FOUND');
     if (v.venueId !== req.venueId) return reject('WRONG_VENUE', v);
 
-    // dedupe: offline batches may replay the same Redemption
+    // Bind evidence to the verified pass. A second phone can scan at exactly the same instant.
+    const receipt = req.receipt && { ...req.receipt, voucherId: v.voucherId, venueId: v.venueId };
     if (v.status === 'redeemed' || this.redeemedIds.has(v.voucherId)) {
-      return { ok: true, duplicate: true, voucher: v, outcome: 'duplicate', review: this.ledger.get(v.voucherId)?.review ?? undefined };
+      const verdict = receipt ? this.receipts.classify(receipt) : 'legacy';
+      if (verdict === 'conflict') {
+        return { ok: false, error: 'ALREADY_REDEEMED', status: 'conflict', outcome: 'rejected', voucher: v };
+      }
+      return { ok: true, duplicate: true, voucher: v, outcome: 'duplicate',
+        status: verdict === 'duplicate' ? 'duplicate' : undefined,
+        review: this.ledger.get(v.voucherId)?.review ?? undefined };
     }
     // Staff may reconnect late. Reject implausible clocks instead of accepting arbitrary backdating.
     const scanned = req.redeemedAtMs ?? req.clientTsMs ?? nowMs;
@@ -1660,6 +1673,7 @@ export class RadarStore {
           syncedAtMs: nowMs,
           review,
         });
+        if (receipt) this.receipts.record(receipt, nowMs);
         this.db.upsertLedger(entry);
         if (v.rallyId && !review && entry.source === 'observed') {
           this.rewards.recordRallyScan(v.voucherId, redeemedAtMs, nowMs);
@@ -2394,6 +2408,7 @@ export class RadarStore {
     this.rallyConsent = new RallyConsent();
     this.db.transaction(() => {
       this.db.resetCampaignData();
+      this.receipts.reset();
       this.rewards.reset();
       this.reports.reset();
     });

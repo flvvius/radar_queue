@@ -505,11 +505,13 @@ export async function buildApp(
   }
 
   /** Venue scope + credential checks, then a staff-shaped (holder-free) result. */
-  function redeemAs(g: Grants | null, req: RedeemRequest): RedeemResult {
+  function redeemAs(g: Grants | null, b: Body): RedeemResult {
+    const req = toRedeem(b);
     if (!g || !(g.demo || g.venues.includes('*') || g.venues.includes(req.venueId))) {
       return { ok: false, error: 'VENUE_FORBIDDEN' };
     }
     if (!req.qrPayload && !req.shortCode) return { ok: false, error: 'QR_OR_CODE_REQUIRED' };
+    req.receipt = { principal: g.fanId, eventId: b.eventId, scannerSeq: b.scannerSeq, redeemedAtMs: b.redeemedAtMs };
     const r = store.redeem(req);
     if (!r.voucher) return r;
     if (r.error === 'WRONG_VENUE' || !canStaffVenue(g, r.voucher.venueId)) {
@@ -524,10 +526,10 @@ export async function buildApp(
     if (!hasStaff(g)) return deny(reply, g);
     const b = body(req);
     if (Array.isArray(b.batch)) {
-      const items = (b.batch as unknown[]).slice(0, 500).map((x) => toRedeem((x ?? {}) as Body));
+      const items = (b.batch as unknown[]).slice(0, 500).map((x) => (x ?? {}) as Body);
       return withState({ ok: true, results: items.map((i) => redeemAs(g, i)) }, g);
     }
-    const r = redeemAs(g, toRedeem(b));
+    const r = redeemAs(g, b);
     if (r.error === 'RATE_LIMITED') reply.code(429);
     else if (r.outcome === 'retry') reply.code(503);
     else if (r.error === 'VENUE_FORBIDDEN') reply.code(403);

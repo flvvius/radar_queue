@@ -703,10 +703,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       offline?: boolean;
     }) => {
       if (payload.offline || !isOnline) {
-        // Committed to the outbox, not accepted: callers must not label this synced.
-        await enqueueOutboxAction('staff_redeem', payload);
-        await refreshPendingCount();
-        return { ok: true, queued: true };
+        // Only recordScanAtomically can create a pending redemption with a used mark.
+        throw new Error('OFFLINE');
       }
       // A 200 with ok:false (wrong venue, expired, bad signature...) is returned as-is.
       return postJson<{ ok: boolean; error?: string; voucher?: IssuedVoucher; duplicate?: boolean }>(
@@ -714,7 +712,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         payload,
       );
     },
-    [isOnline, postJson, refreshPendingCount],
+    [isOnline, postJson],
   );
 
   const setStaffVenueStatus = useCallback(
