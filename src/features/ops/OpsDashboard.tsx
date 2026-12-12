@@ -58,7 +58,7 @@ const CONDUCTOR: { key: string; label: string; action: ConductorAction; extra?: 
   { key: '2', label: 'Val 23:00', action: 'trigger_surge' },
   { key: '3', label: 'Aprobă 220', action: 'approve_220' },
   { key: '4', label: 'Simulează 40 Claim-uri', action: 'simulate_claims', extra: { count: 40 } },
-  { key: '5', label: 'Caniculă 35°C', action: 'toggle_heatwave' },
+  { key: '5', label: 'Caniculă 34°C', action: 'toggle_heatwave' },
   { key: '6', label: 'POS căzut la Ursus Remix', action: 'simulate_broken_sunset' },
   { key: '7', label: 'Squad rally', action: 'simulate_squad_rally' },
   { key: '8', label: 'Simulează offline', action: 'toggle_offline' },
@@ -140,7 +140,8 @@ function buildAlerts(state: RadarWorldState | null, isOnline: boolean): Alert[] 
   if (state.simulatedOffline || !isOnline) {
     out.push({ id: 'off', glyph: '▲', tone: 'build', text: 'Fără rețea · cozile sunt estimate din program; răscumpărările se sincronizează la revenire' });
   }
-  if (state.lastAlertRo && !out.some((a) => a.text === state.lastAlertRo)) {
+  // heat has its own live alert above (the server's copy says the same, or that it ended)
+  if (state.lastAlertRo && !state.lastAlertRo.startsWith('Caniculă') && !out.some((a) => a.text === state.lastAlertRo)) {
     out.push({ id: 'last', glyph: '▲', tone: 'build', text: state.lastAlertRo });
   }
   return out;
@@ -326,7 +327,7 @@ function PlanPanel() {
         </div>
         <h2 className="ops-h2 text-display">
           <span className="sr-only">{statusText}: </span>
-          {fmtInt(camp.totalCap)} {nounRo(camp.totalCap, 'voucher', 'vouchere')} −{discount}%
+          {fmtInt(camp.totalCap)} {nounRo(camp.totalCap, 'voucher', 'vouchere')} {discount > 0 ? `−${discount}%` : '· direcții gratuite'}
         </h2>
 
         <div className="ops-route">

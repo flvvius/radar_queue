@@ -2732,7 +2732,10 @@ export class RadarStore {
     this.syncSlots(this.activeCampaign);
     this.planRevision++;
     if (opStatus === 'closed') this.lastAlertRo = `${v.node.shortName} închis de staff.`;
-    else if (opStatus !== 'open') this.lastAlertRo = `${v.node.shortName} pus pe pauză de staff (${opStatus}).`;
+    else if (opStatus !== 'open') {
+      const why = opStatus === 'paused_pos' ? 'POS căzut' : opStatus === 'paused_ice' ? 'fără gheață' : 'pauză manuală';
+      this.lastAlertRo = `${v.node.shortName} pus pe pauză de staff (${why}).`;
+    }
     return { ok: true };
   }
 

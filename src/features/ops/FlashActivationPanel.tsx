@@ -304,6 +304,13 @@ export function FlashActivationPanel() {
 }
 
 function ActivationRow({ a, serverNow, onEnd, busy }: { a: OpsActivation; serverNow: number; onEnd?: () => void; busy?: boolean }) {
+  // ending is final (no restart): the first press arms it for 4 s, the second one ends it
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = window.setTimeout(() => setArmed(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [armed]);
   const l = a.ledger;
   const pct = Math.min(100, Math.round((a.committed / a.slots) * 100));
   const unit = FLASH_KINDS[a.kind] ?? FLASH_KINDS.sampling;
@@ -357,8 +364,18 @@ function ActivationRow({ a, serverNow, onEnd, busy }: { a: OpsActivation; server
         </div>
       </dl>
       {onEnd && (
-        <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" disabled={busy} onClick={onEnd}>
-          Oprește acum
+        <button
+          type="button"
+          className="qr-btn qr-btn-quiet ops-btn-sm"
+          disabled={busy}
+          style={armed ? { color: 'var(--jam)' } : undefined}
+          onClick={() => {
+            if (!armed) return setArmed(true);
+            setArmed(false);
+            onEnd();
+          }}
+        >
+          {armed ? 'Confirmă oprirea (definitiv)' : 'Oprește acum'}
         </button>
       )}
     </section>

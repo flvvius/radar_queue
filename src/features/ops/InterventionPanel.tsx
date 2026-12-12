@@ -120,15 +120,16 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
             >
               Editează înainte
             </button>
-            {applyMsg && (
-              <span
-                className="iv-dim"
-                role={applyMsg.failed ? 'alert' : 'status'}
-                style={applyMsg.failed ? { color: 'var(--jam)', fontWeight: 600 } : undefined}
-              >
-                {applyMsg.text}
-              </span>
-            )}
+          </div>
+        )}
+        {/* outside the 'proposed' block: after a successful approval that block unmounts */}
+        {applyMsg && (
+          <div
+            className="iv-dim"
+            role={applyMsg.failed ? 'alert' : 'status'}
+            style={{ marginTop: 8, ...(applyMsg.failed ? { color: 'var(--jam)', fontWeight: 600 } : {}) }}
+          >
+            {applyMsg.text}
           </div>
         )}
       </div>

@@ -229,10 +229,10 @@ export class ScanReceipts {
     }));
   }
 
-  /** Mark a conflict reviewed/resolved by an operator. */
+  /** Mark a conflict reviewed/resolved by an operator; a decision already taken (another tab) is never overwritten. */
   resolveConflict(id: string, resolution: ScanConflictResolution, nowMs: number): boolean {
     const info = this.radar.db
-      .prepare(`UPDATE scan_conflicts SET status = 'resolved', resolution = ?, resolved_at_ms = ? WHERE id = ?`)
+      .prepare(`UPDATE scan_conflicts SET status = 'resolved', resolution = ?, resolved_at_ms = ? WHERE id = ? AND status = 'pending_review'`)
       .run(resolution, nowMs, id);
     return Number(info.changes) > 0;
   }
