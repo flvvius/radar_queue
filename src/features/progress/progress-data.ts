@@ -695,6 +695,22 @@ export const FEATURES: Feature[] = [
     updated: '2026-12-13',
     where: ['src/features/staff/StaffStatsPage.tsx', 'server/staff-stats.ts'],
   },
+  {
+    id: 'staff-workspace',
+    area: 'Staff',
+    title: 'Staff pages by task and place',
+    what: 'Staff open a page for scanning, one for queue counts and service status, and one for venue activity, offered by what their place does: a bar or food stand starts on scanning, a water point or toilet on the queue.',
+    status: 'done',
+    have: [
+      'Direct links /staff/scanare, /staff/coada and /staff/activitate keep the place in the URL, so refresh and Back land on the same page',
+      'Places come from the session: single-place logins see no picker, multi-place logins pick from a list, a login with no place gets a clear message',
+      'Water points, toilets and the food court can log in and count queues; bar-only words replaced',
+      'Scans, the offline verifier and pending sync survive page changes; leaving a tool releases its camera and the scanner and counter never run together',
+    ],
+    missing: [],
+    updated: '2026-12-13',
+    where: ['src/features/staff/StaffPad.tsx', 'src/features/staff/StaffNav.tsx', 'src/features/staff/staff-tasks.ts'],
+  },
 
   /* --------------------------------------------------------------- Sponsors */
   {
@@ -822,6 +838,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['staff-workspace'],
+    text: 'Staff get separate Scanare, Coadă and Activitate pages for their place, and water points, toilets and the food court can now use /staff to count queues and set their status.',
+  },
   {
     date: '2026-12-13',
     features: ['demo-markers'],

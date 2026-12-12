@@ -17,7 +17,8 @@ function allowed(route: GatedRoute, s: SessionView | null): boolean {
   return s.venues.length > 0;
 }
 
-const BARS = NIBIRU_VENUES.filter((v) => v.kind === 'bar');
+/** Every place staff can work at (bars, food, water points, toilets); stages have no counter. */
+const BARS = NIBIRU_VENUES.filter((v) => v.kind !== 'stage');
 
 const ERRORS: Record<string, string> = {
   BAD_CODE: 'Cod greșit pentru acest rol sau bar.',
@@ -111,7 +112,7 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
         )}
         {route === 'staff' && (
           <label style={{ display: 'grid', gap: 6, fontSize: 14, fontWeight: 600 }}>
-            Bar sau stație
+            Locul tău (bar, stand sau stație)
             <select style={field} value={venueId} onChange={(e) => setVenueId(e.target.value)}>
               {BARS.map((b) => (
                 <option key={b.id} value={b.id}>
