@@ -249,6 +249,7 @@ export const FEATURES: Feature[] = [
       'The festival app tab is named Radar (accessible name Queue Radar); Hartă stays the map inside it, and the wallet sheet returns to Radar',
       'Inside the festival app (WebView or /bridge, both brands) there is one bottom bar, the host’s; Radar’s sections Hartă, Cozi, Vouchere, Grup and Setări sit in a compact switcher above the content with the voucher badge, and switching host tabs keeps the section and map',
       'A host venue selection or push tap opens the venue on the map even from a QR check-in page',
+      'In /bridge a QR check-in page keeps the simulator after a reload and on return; standalone links and the real WebView are unchanged',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -869,6 +870,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['festival-app-bridge', 'dont-miss-show'],
+    text: 'Reloading a QR check-in inside /bridge stays in the festival app; picking another venue drops an unstarted route preview, "already there" shows no route, and Cozi lists vendor distances along the same walking route as the map.',
+  },
   {
     date: '2026-12-13',
     features: ['venue-entrances'],
