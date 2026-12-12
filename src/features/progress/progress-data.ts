@@ -573,21 +573,16 @@ export const FEATURES: Feature[] = [
     area: 'Trust',
     title: 'Demo controls look different',
     what: 'Operators and staff can tell at a glance which controls only drive the demo simulation or a debug tool.',
-    status: 'partial',
+    status: 'done',
     have: [
       'One yellow-and-black police-tape frame with a Demo/Debug label (src/components/DemoTape.tsx)',
       'Marked on /ops: scenario switch, Demo conductor (menu link and Shift+D panel), simulator pause/speed and skip-to-mark, camera demo clips; and the local demo login',
       'Live views (fan app, KPIs, alerts, plan approval) carry no tape',
+      'Fan Grup tab: the "Adaugă 3 prieteni demo" row is framed as Demo',
       'Marked on /staff: test-voucher buttons, the simulated Mod avion switch (header reads "Mod avion · demo") and the demo/test clip buttons of the camera counter; the real scanner, camera button and connection errors stay plain',
       'A "Voucher valid" test tap only uses a server staff-demo voucher, never a fan\'s live pass',
     ],
-    missing: ['Squad "add demo friends" row'],
-  },
-  {
-    date: '2026-12-13',
-      'Fan Grup tab: the "Adaugă 3 prieteni demo" row is framed as Demo',
-    ],
-    missing: ['Staff demo controls (#48)'],
+    missing: [],
     updated: '2026-12-13',
     where: ['src/components/DemoTape.tsx', 'src/components/demo-tape.css'],
   },
@@ -834,6 +829,7 @@ export const LOG: LogEntry[] = [
   },
   {
     date: '2026-12-13',
+    features: ['demo-markers'],
     text: 'In the fan Grup tab, the "Adaugă 3 prieteni demo" row now sits in the Demo police-tape frame, so it is not mistaken for a real invite.',
   },
   {
