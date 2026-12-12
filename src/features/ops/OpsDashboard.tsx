@@ -181,8 +181,8 @@ function KpiTile({
   return (
     <div className="ops-kpi glass-thick">
       <div className="ops-kpi-label">
-        <Icon size="1.1em" strokeWidth={2.4} aria-hidden="true" style={{ color: tone, flex: 'none' }} />
-        <span style={{ color: tone }}>{label}</span>
+        <Icon size="1.1em" strokeWidth={2.4} aria-hidden="true" style={{ flex: 'none' }} />
+        <span>{label}</span>
       </div>
       <div className="ops-kpi-v text-display num">{children}</div>
       <div className="ops-kpi-k">{foot}</div>
@@ -615,7 +615,7 @@ export default function OpsDashboard() {
           </KpiTile>
           <KpiTile
             icon={TriangleAlert}
-            tone="var(--ops-purple)"
+            tone="var(--accent)"
             label="Vânzări în risc"
             values={history.risk}
             foot="estimat din simulator"
@@ -625,7 +625,7 @@ export default function OpsDashboard() {
           </KpiTile>
           <KpiTile
             icon={BadgeEuro}
-            tone="var(--ops-teal)"
+            tone="var(--accent)"
             label="GMV verificat"
             values={history.gmv}
             foot={
@@ -638,7 +638,7 @@ export default function OpsDashboard() {
           </KpiTile>
           <KpiTile
             icon={Footprints}
-            tone="var(--ops-indigo)"
+            tone="var(--accent)"
             label="Fani mutați"
             values={history.fans}
             foot={<>{fmtInt(k?.verifiedRedemptions)} răscumpărați · live</>}
@@ -715,29 +715,21 @@ export default function OpsDashboard() {
 /* --------------------------------------------------------------------- css */
 
 const OPS_CSS = `
-@property --ops-spin{syntax:'<angle>';inherits:false;initial-value:0deg}
-
 .ops-root{
   --ops-gutter:clamp(12px,1.05vw,22px);
   --ops-panel-w:clamp(400px,35vw,700px);
   --twin-safe-right:calc(var(--ops-panel-w) + var(--ops-gutter) * 2);
   --twin-safe-bottom:var(--ops-gutter);
   --twin-safe-left:var(--ops-gutter);
-  --ops-purple:#BF5AF2;--ops-teal:#64D2FF;--ops-indigo:#7D7AFF;
-  --ops-ai-1:var(--accent);--ops-ai-2:var(--ops-purple);--ops-ai-3:#FF375F;--ops-ai-4:#FF9F0A;
   --ops-card:var(--fill-2);
   --ops-card-edge:inset 0 0 0 .5px var(--rule);
   --ops-seg-on:color-mix(in srgb,var(--ink) 20%,transparent);
   position:relative;height:100dvh;width:100vw;overflow:hidden;background:var(--bg);color:var(--ink);
   font-family:var(--sans);font-size:clamp(13px,.8vw,17px);line-height:1.4}
 :root[data-theme="paper"] .ops-root{
-  --ops-purple:#8944AB;--ops-teal:#0071A4;--ops-indigo:#3634A3;--ops-ai-3:#D30F45;--ops-ai-4:#C93400;
   --ops-card:var(--raised);
   --ops-card-edge:inset 0 0 0 .5px var(--rule),0 1px 2px rgba(0,0,0,.04),0 6px 16px -10px rgba(0,0,0,.12);
   --ops-seg-on:var(--raised)}
-:root[data-brand="beach-please"] .ops-root{--ops-purple:var(--brand-2);--ops-teal:var(--clear);--ops-indigo:var(--brand-3);
-  --ops-ai-3:var(--brand-2);--ops-ai-4:var(--brand-3)}
-:root[data-brand="beach-please"][data-theme="paper"] .ops-root{--ops-purple:color-mix(in srgb,var(--brand-2) 70%,#000);--ops-indigo:var(--build)}
 
 .ops-root button{font:inherit}
 .ops-root .num,.ops-mono{font-family:var(--num);font-variant-numeric:tabular-nums}
@@ -781,7 +773,7 @@ const OPS_CSS = `
 /* ---- KPI tiles (Fitness-style summary) */
 .ops-kpis{grid-column:1;grid-row:2;align-self:start;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ops-gutter);min-width:0}
 .ops-kpi{border-radius:var(--r-xl);padding:.85em 1.15em .7em;min-width:0;display:flex;flex-direction:column}
-.ops-kpi-label{display:flex;align-items:center;gap:.42em;font-weight:650;font-size:.92em;white-space:nowrap;min-width:0}
+.ops-kpi-label{display:flex;align-items:center;gap:.42em;font-weight:650;font-size:.92em;white-space:nowrap;min-width:0;color:var(--muted)}
 .ops-kpi-label>span{overflow:hidden;text-overflow:ellipsis}
 .ops-kpi-v{font-family:var(--display);font-weight:700;letter-spacing:-.04em;font-size:clamp(28px,2.55vw,54px);line-height:1;
   margin-top:.2em;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -795,8 +787,7 @@ const OPS_CSS = `
 .ops-right{grid-column:2;grid-row:2/4;display:flex;flex-direction:column;min-height:0;border-radius:var(--r-xl);padding:.7em}
 .ops-tabs{display:flex;width:100%;flex:none}
 .ops-root .ops-tabs>button{flex:1;position:relative;height:2.5em;font-size:.98em}
-.ops-dot{display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--accent);
-  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 28%,transparent);animation:opsPulse 1.8s var(--ease-in-out) infinite}
+.ops-dot{display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--accent)}
 .ops-tabpanel{flex:1;min-height:0;position:relative;margin-top:.45em}
 .ops-panel-scroll{position:absolute;inset:0;overflow:auto;padding:.7em .55em 1.4em;scrollbar-width:thin;
   -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 .7em,#000 calc(100% - 1.4em),transparent);
@@ -834,7 +825,6 @@ const OPS_CSS = `
   font-size:.84em;white-space:nowrap;background:var(--fill);color:var(--body);flex:none}
 .ops-status::before{content:"";width:.5em;height:.5em;border-radius:50%;background:currentColor}
 .ops-status.is-proposed{background:var(--accent);color:var(--accent-ink)}
-.ops-status.is-proposed::before{animation:opsBlink 1.6s ease-in-out infinite}
 .ops-status.is-active{background:var(--clear-bg);color:var(--clear)}
 .ops-status.is-exhausted{background:var(--build-bg);color:var(--build)}
 .ops-status.is-expired{background:var(--fill);color:var(--muted)}
@@ -866,8 +856,7 @@ const OPS_CSS = `
 .ops-meter i{display:block;height:100%;background:var(--accent);border-radius:inherit;transform-origin:left center;transition:transform 500ms var(--ease-out)}
 .ops-quote{margin:.9em 0 0;padding:.75em 1.05em;max-width:92%;border-radius:var(--r-lg) var(--r-lg) var(--r-lg) 6px;
   background:color-mix(in srgb,var(--accent) 14%,var(--ops-card));color:var(--ink);font-size:.95em}
-.ops-approve{width:100%;height:3.3em;margin-top:1.1em;font-size:clamp(16px,1.2vw,22px);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 14px 34px -14px color-mix(in srgb,var(--accent) 85%,transparent)}
+.ops-approve{width:100%;height:3.3em;margin-top:1.1em;font-size:clamp(16px,1.2vw,22px)}
 
 /* ---- What-if: Stocks-style chart + iOS sliders */
 .ops-chart{background:var(--ops-card);box-shadow:var(--ops-card-edge);border-radius:var(--r-lg);padding:.7em .5em .25em}
@@ -900,16 +889,8 @@ const OPS_CSS = `
 .ops-select{font:inherit;font-weight:600;color:var(--ink);background:var(--fill);border:0;border-radius:var(--r-pill);height:2.3em;
   padding:0 .9em;cursor:pointer;justify-self:start;max-width:100%}
 
-/* ---- Copilot: Apple Intelligence-style edge glow */
-.ops-ai-edge{position:relative}
-.ops-ai-edge::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;
-  background:conic-gradient(from var(--ops-spin),var(--ops-ai-1),var(--ops-ai-2),var(--ops-ai-3),var(--ops-ai-4),var(--ops-ai-1));
-  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
-  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;opacity:.28;transition:opacity 320ms ease}
-.ops-copilot[data-active="true"] .ops-ai-edge::before{opacity:1;animation:opsSpin 2.6s linear infinite}
-.ops-copilot[data-active="true"] .ops-ask{box-shadow:var(--ops-card-edge),0 0 28px -6px color-mix(in srgb,var(--ops-ai-2) 60%,transparent),
-  0 0 44px -14px color-mix(in srgb,var(--ops-ai-1) 70%,transparent)}
-.ops-ask:focus-within.ops-ai-edge::before{opacity:.85}
+/* ---- Copilot */
+.ops-ask:focus-within{box-shadow:var(--ops-card-edge),inset 0 0 0 1.5px var(--accent)}
 .ops-ask{display:flex;align-items:center;gap:.4em;margin-top:.1em;padding:.35em;border-radius:var(--r-pill);background:var(--ops-card);
   box-shadow:var(--ops-card-edge);transition:box-shadow 320ms ease}
 .ops-input{flex:1;min-width:0;height:2.5em;padding:0 .4em 0 .85em;border:0;background:transparent;color:var(--ink);font:inherit;font-size:1.02em;outline:none}
@@ -955,9 +936,6 @@ const OPS_CSS = `
 .ops-conductor-grid button:active{transform:scale(.96)}
 
 @keyframes opsConductorIn{from{opacity:0;transform:translate(-50%,14px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
-@keyframes opsPulse{0%,100%{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 28%,transparent)}50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 0%,transparent)}}
-@keyframes opsBlink{0%,100%{opacity:1}50%{opacity:.35}}
-@keyframes opsSpin{to{--ops-spin:360deg}}
 
 /* ---- Beach, Please! brand: poster headings in Anton's single weight */
 :root[data-brand="beach-please"] .ops-root :is(.ops-h1,.ops-h2,.ops-h3,.ops-answer-h){font-weight:400;letter-spacing:0;text-transform:uppercase}

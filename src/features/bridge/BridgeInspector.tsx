@@ -100,19 +100,13 @@ const EXPANDED_INDENT = 16 + 92 + 12 + 72 + 12;
 
 const PAGE_CSS = `
 .bi-root { height: 100vh; min-height: 640px; display: flex; flex-direction: column; color: var(--ink); overflow: hidden;
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(45% 55% at 0% 0%, var(--wall-1), transparent 70%),
-    radial-gradient(40% 45% at 100% 100%, var(--wall-2), transparent 70%); }
+  background-color: var(--bg); }
 
-/* Xcode Previews-style canvas: soft colour fields + a faint dot grid. */
+/* Xcode Previews-style canvas: a faint dot grid. */
 .bi-canvas { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
   min-height: 0; padding: 22px 24px 18px; border-radius: var(--r-xl); overflow: hidden;
   background:
     radial-gradient(circle, var(--rule-strong) 1px, transparent 1.4px) 0 0 / 20px 20px,
-    radial-gradient(60% 45% at 25% 12%, var(--wall-1), transparent 72%),
-    radial-gradient(55% 45% at 85% 90%, var(--wall-2), transparent 72%),
-    radial-gradient(50% 40% at 10% 95%, var(--wall-3), transparent 72%),
     var(--raised);
   box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow); }
 

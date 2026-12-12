@@ -57,10 +57,11 @@
   --sea-label: #6A8DB3;
   --sand: #111114;
 
-  /* Ambient wallpaper behind the glass (gives the material something to tint from). */
-  --wall-1: rgba(10, 132, 255, 0.20);
-  --wall-2: rgba(191, 90, 242, 0.14);
-  --wall-3: rgba(48, 209, 88, 0.08);
+  /* Wallpaper colour fields. Off in Glass (flat system background, like iOS);
+     the Beach, Please! layer sets them from the festival's own site. */
+  --wall-1: transparent;
+  --wall-2: transparent;
+  --wall-3: transparent;
 
   /* Glass material */
   --glass-bg: rgba(36, 36, 40, 0.52);
@@ -111,10 +112,6 @@
   --sea-wave: #9DC4EA;
   --sea-label: #3B6790;
   --sand: #F7F7FA;
-
-  --wall-1: rgba(0, 122, 255, 0.12);
-  --wall-2: rgba(175, 82, 222, 0.08);
-  --wall-3: rgba(52, 199, 89, 0.06);
 
   --glass-bg: rgba(255, 255, 255, 0.58);
   --glass-bg-thick: rgba(255, 255, 255, 0.80);
@@ -180,15 +177,6 @@ body,
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
-}
-
-/* Ambient wallpaper: soft colour fields the glass picks up. Static, so it costs nothing. */
-body {
-  background-image:
-    radial-gradient(60% 45% at 12% 0%, var(--wall-1), transparent 70%),
-    radial-gradient(55% 40% at 100% 18%, var(--wall-2), transparent 70%),
-    radial-gradient(70% 50% at 50% 110%, var(--wall-3), transparent 70%);
-  background-attachment: fixed;
 }
 
 ::selection {
@@ -336,7 +324,7 @@ body {
 .qr-btn-accent {
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 18px -8px color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .qr-btn-quiet {

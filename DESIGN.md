@@ -11,7 +11,7 @@ Queue Radar follows Apple's Liquid Glass language (iOS 26 / 27, macOS Tahoe). To
 5. **Colour.** iOS system palette. `--accent` is system blue (primary actions, selection). Queue states are `--clear`, `--build` and `--jam`, always shown with minutes and a glyph (● ▲ ◆). Fills for quiet controls are `--fill` and `--fill-2`. Hairlines are 0.5px `--rule`.
 6. **Surfaces.** `.card` is an opaque content card (`--r-lg`). `.group` is an iOS inset-grouped list. `.seg` is a segmented control and `.chip` a filter chip (`aria-pressed` / `aria-selected` mark the selected one). `.field` is a text input.
 7. **Motion.** Springy but short: `--ease-spring` for presses and selection pills, `--ease-drawer` for sheets. Press feedback is `scale(0.96)`. Never `transition: all`. Reduced motion is honoured globally.
-8. **Fan app shell.** The header and the tab bar float over full-bleed content. Scroll containers pad their top with `calc(var(--head-h) + 12px)` and their bottom with `calc(var(--dock-h) + 16px)`, and keep a transparent background so the wallpaper and the scroll-edge fades show through.
+8. **Fan app shell.** The header and the tab bar float over full-bleed content. Scroll containers pad their top with `calc(var(--head-h) + 12px)` and their bottom with `calc(var(--dock-h) + 16px)`, and keep a transparent background so the background and the scroll-edge fades show through.
 
 ## Second direction: Beach, Please!
 
@@ -28,7 +28,20 @@ For both directions to work, components must stay token-driven:
 - Headings use `.text-title` / `.text-display`, and labels use `.kicker`.
 - Radii above 16px use `--r-*`.
 
+## No AI tells
+
+These patterns make a UI read as machine-made. Sources: Fountain Institute, developersdigest.tech, uizze.com and similar 2026 checklists. Do not add them:
+
+- Gradients as decoration: colour blobs behind content, gradient buttons, gradient passes or bands, gradient text. Fills are flat.
+- Coloured glows: drop shadows tinted with the accent or a status colour, neon halos, rainbow or conic "AI" edges.
+- A sparkle icon or purple to mean "AI". The copilot uses the same accent and icons as everything else.
+- Several unrelated hues on peer elements (one colour per KPI tile). Colour carries meaning (accent, queue state) or nothing.
+- Looping pulse, blink, shimmer or scan-line animations. Motion answers an action; only real progress spins.
+- Dots or badges that do not map to a state.
+- Emoji as icons. Use lucide.
+
 ## Not used, on purpose
 
 - **SVG refraction** (`backdrop-filter: url(#displacement)`). It is Chromium-only, and WebKit (every iPhone browser) renders nothing. The glass has to look finished without it.
 - **Serif display type, mono "kicker" labels, paper grain and warm beige.** These were the old "editorial" look.
+- **Ambient wallpaper colour fields in Glass.** The background is the flat system colour. Only the Beach, Please! layer sets `--wall-*`, from the festival's own site.

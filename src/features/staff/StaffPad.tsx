@@ -313,10 +313,6 @@ const SCOPED_CSS = `
 .sp-corner[data-c="tr"] { top: 0; right: 0; border-top-width: 5px; border-right-width: 5px; border-top-right-radius: var(--r-xl); }
 .sp-corner[data-c="bl"] { bottom: 0; left: 0; border-bottom-width: 5px; border-left-width: 5px; border-bottom-left-radius: var(--r-xl); }
 .sp-corner[data-c="br"] { bottom: 0; right: 0; border-bottom-width: 5px; border-right-width: 5px; border-bottom-right-radius: var(--r-xl); }
-.sp-scan { position: absolute; inset: 12%; pointer-events: none; }
-.sp-scan::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; border-radius: 2px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.9), transparent);
-  box-shadow: 0 0 14px rgba(255,255,255,0.55); animation: spScan 2.2s var(--ease-in-out) infinite alternate; }
 .sp-hint { position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 2; width: max-content;
   max-width: calc(100% - 32px); padding: 10px 16px; border-radius: var(--r-pill); text-align: center;
   font: 600 14px/1.25 var(--sans); color: var(--ink); }
@@ -369,7 +365,7 @@ const SCOPED_CSS = `
   max-width: 576px; margin: 0 auto; padding: 10px; border-radius: var(--r-sheet); }
 .sp-pause { width: 100%; height: 60px; font-size: 17px; }
 .sp-pause[data-paused="0"] { background: var(--jam); color: var(--accent-ink);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 8px 20px -10px color-mix(in srgb, var(--jam) 80%, transparent); }
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.2); }
 .sp-pause[data-paused="1"] { background: var(--clear-bg); color: var(--clear);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--clear) 45%, transparent); }
 .sp-bands { margin-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--r-pill); background: var(--fill-2); }
@@ -389,7 +385,7 @@ const SCOPED_CSS = `
   box-shadow: inset 0 0 0 0.5px var(--rule), var(--panel-shadow); animation: spFlashPop 380ms var(--ease-spring) both; }
 .sp-flash-icon { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center;
   background: var(--sp-c); color: var(--accent-ink);
-  box-shadow: 0 0 0 10px color-mix(in srgb, var(--sp-c) 18%, transparent), 0 16px 36px -12px color-mix(in srgb, var(--sp-c) 80%, transparent);
+  box-shadow: 0 0 0 10px color-mix(in srgb, var(--sp-c) 18%, transparent);
   animation: spIconIn 620ms var(--ease-spring) 60ms both; }
 .sp-flash-icon > svg { animation: spGlyphIn 420ms var(--ease-spring) 240ms both; }
 .sp-flash-word { margin-top: 22px; font-family: var(--display); font-weight: 700; letter-spacing: -0.035em; line-height: 1.05; color: var(--ink); }
@@ -405,7 +401,6 @@ const SCOPED_CSS = `
 @keyframes spIconIn { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
 @keyframes spGlyphIn { from { opacity: 0; transform: scale(0.3) rotate(-12deg); } to { opacity: 1; transform: none; } }
 @keyframes spFrameIn { from { opacity: 0; transform: translate(-50%, -50%) scale(1.12); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
-@keyframes spScan { from { top: 0; } to { top: 100%; } }
 @keyframes spCharIn { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
 
 @media (max-width: 380px) {
@@ -1282,7 +1277,6 @@ export default function StaffPad() {
                   <span className="sp-corner" data-c="tr" />
                   <span className="sp-corner" data-c="bl" />
                   <span className="sp-corner" data-c="br" />
-                  <span className="sp-scan" />
                 </div>
                 <p className="sp-hint glass" style={{ margin: 0 }}>
                   Ține QR-ul clientului în cadru.

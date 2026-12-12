@@ -60,21 +60,18 @@ function getStateMeta(voucher: IssuedVoucher, nowSec: number): { label: string; 
 function bandStyle(tone: PassTone): CSSProperties {
   if (tone === 'redeemed') {
     return {
-      background:
-        'linear-gradient(135deg, color-mix(in srgb, var(--clear) 58%, var(--paper-ink)), color-mix(in srgb, var(--clear) 70%, var(--paper-ink)))',
+      background: 'color-mix(in srgb, var(--clear) 64%, var(--paper-ink))',
       color: 'var(--paper)',
     };
   }
   if (tone === 'expired') {
     return {
-      background:
-        'linear-gradient(135deg, color-mix(in srgb, var(--paper-muted) 80%, var(--paper-ink)), var(--paper-muted))',
+      background: 'var(--paper-muted)',
       color: 'var(--paper)',
     };
   }
   return {
-    background:
-      'linear-gradient(120deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 80%, var(--paper-ink)) 100%)',
+    background: 'var(--accent)',
     color: 'var(--accent-ink)',
   };
 }

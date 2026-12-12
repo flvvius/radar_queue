@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CopilotResponse, CopilotToolArtifact } from '@/engine/types';
-import { Mic, Sparkles } from 'lucide-react';
+import { LoaderCircle, Mic } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
 
 /*
@@ -148,7 +148,7 @@ export function OpsCopilotDrawer() {
   };
 
   return (
-    <div className="ops-panel-scroll ops-copilot" data-active={busy || listening}>
+    <div className="ops-panel-scroll ops-copilot">
       <div className="ops-sec-head">
         <h2 className="ops-h2 text-display">Copilot Ops</h2>
         <div className="seg" role="group" aria-label="Limba">
@@ -161,7 +161,7 @@ export function OpsCopilotDrawer() {
       </div>
 
       <form
-        className="ops-ask ops-ai-edge"
+        className="ops-ask"
         onSubmit={(e) => {
           e.preventDefault();
           void ask(query);
@@ -204,15 +204,14 @@ export function OpsCopilotDrawer() {
       {error && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {error}</p>}
       {busy && !answer && (
         <p className="ops-note ops-answer-q">
-          <Sparkles size="1.05em" strokeWidth={2.2} aria-hidden="true" style={{ color: 'var(--ops-purple)' }} />
+          <LoaderCircle size="1.05em" strokeWidth={2.2} aria-hidden="true" className="animate-spin" />
           Copilotul rulează uneltele…
         </p>
       )}
 
       {answer && (
-        <section className="ops-answer ops-ai-edge" aria-live="polite" style={{ opacity: busy ? 0.5 : 1 }}>
+        <section className="ops-answer" aria-live="polite" style={{ opacity: busy ? 0.5 : 1 }}>
           <div className="ops-answer-q">
-            <Sparkles size="1.05em" strokeWidth={2.2} aria-hidden="true" style={{ color: 'var(--ops-purple)', flex: 'none' }} />
             <span>{answer.query}</span>
           </div>
           <h3 className="ops-answer-h text-display">{answer.headline}</h3>

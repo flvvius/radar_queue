@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import { RadarProvider } from './lib/radar-client';
 import AttendeeApp from './features/attendee/AttendeeApp';
 
@@ -77,7 +78,7 @@ function RouteFallback() {
       }}
     >
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-        <span className="live-dot" aria-hidden="true" style={{ background: 'var(--accent)', boxShadow: '0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent)' }} />
+        <LoaderCircle size={18} strokeWidth={2.4} className="animate-spin" aria-hidden="true" />
         Se încarcă…
       </span>
     </div>
