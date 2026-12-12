@@ -231,9 +231,11 @@ function KpiTile({
         <Icon size="1.1em" strokeWidth={2.4} aria-hidden="true" style={{ flex: 'none' }} />
         <span>{label}</span>
       </div>
-      <div className="ops-kpi-v text-display num">{children}</div>
+      <div className="ops-kpi-row">
+        <div className="ops-kpi-v text-display num">{children}</div>
+        <Sparkline values={values} color={tone} />
+      </div>
       <div className="ops-kpi-k" title={typeof foot === 'string' ? foot : undefined}>{foot}</div>
-      <Sparkline values={values} color={tone} />
     </div>
   );
 }
@@ -698,7 +700,7 @@ export default function OpsDashboard() {
         <header className="ops-header" ref={headerRef}>
           <div className="ops-title surface-sheet">
             <div className="ops-kicker kicker">
-              <span className="ops-kicker-text">
+              <span className="ops-kicker-text" title={scenario.note}>
                 Queue Radar · Ops · {scenario.kicker}
               </span>
               <span className={`ops-conn ${connected ? 'is-on' : ''}`}>{connected ? '● live' : '▲ reconectare'}</span>
@@ -706,7 +708,6 @@ export default function OpsDashboard() {
             <h1 className="ops-h1 text-display">
               <span className="ops-clock num">{state?.simClockLabel ?? '--:--'}</span> {headline}
             </h1>
-            <p className="ops-scenario-note">{scenario.note}</p>
           </div>
 
           <div className="ops-toolbar map-chip">
@@ -982,16 +983,15 @@ const OPS_CSS = `
 
 /* ---- header: title card, floating toolbar */
 .ops-header{grid-column:1/-1;display:flex;align-items:stretch;gap:var(--ops-gutter);min-width:0}
-.ops-title{flex:1;min-width:0;border-radius:var(--r-xl);padding:.8em 1.35em .9em;display:flex;flex-direction:column;justify-content:center;gap:.3em}
-.ops-kicker{display:flex;align-items:center;gap:.6em;min-width:0;font-size:.86em}
+.ops-title{flex:1;min-width:0;border-radius:var(--r-lg);padding:.45em 1em .5em;display:flex;flex-direction:column;justify-content:center;gap:.15em}
+.ops-kicker{display:flex;align-items:center;gap:.6em;min-width:0;font-size:.8em}
 .ops-kicker-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ops-conn{flex:none;display:inline-flex;align-items:center;height:1.75em;padding:0 .7em;border-radius:var(--r-pill);
   background:var(--build-bg);color:var(--build);font-weight:600;letter-spacing:0;text-transform:none}
 .ops-conn.is-on{background:var(--clear-bg);color:var(--clear)}
-.ops-h1{font-family:var(--display);font-weight:700;letter-spacing:-.035em;font-size:clamp(26px,2.35vw,48px);line-height:1.04;margin:0;
+.ops-h1{font-family:var(--display);font-weight:700;letter-spacing:-.035em;font-size:clamp(18px,1.45vw,30px);line-height:1.1;margin:0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ops-clock{color:var(--muted);margin-right:.12em}
-.ops-scenario-note{margin:0;color:var(--body);font-size:.86em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ops-timeline{grid-column:1;grid-row:4;min-width:0}
 .ops-settings{position:relative;display:flex}
 .ops-settings-btn{display:inline-grid;place-items:center;width:2.3em;height:2.3em;border:0;border-radius:var(--r-sm);background:transparent;color:var(--body);cursor:pointer}
@@ -1015,16 +1015,17 @@ const OPS_CSS = `
 .ops-analytics-link{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--body);text-decoration:none}
 .ops-analytics-link:hover{color:var(--ink)}
 .ops-kpis{grid-column:1;grid-row:2;align-self:start;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ops-gutter);min-width:0}
-.ops-kpi{border-radius:var(--r-xl);padding:.85em 1.15em .7em;min-width:0;display:flex;flex-direction:column}
-.ops-kpi-label{display:flex;align-items:center;gap:.42em;font-weight:650;font-size:.92em;white-space:nowrap;min-width:0;color:var(--muted)}
+.ops-kpi{border-radius:var(--r-lg);padding:.45em .85em .45em;min-width:0;display:flex;flex-direction:column}
+.ops-kpi-label{display:flex;align-items:center;gap:.42em;font-weight:650;font-size:.84em;white-space:nowrap;min-width:0;color:var(--muted)}
+.ops-kpi-row{display:flex;align-items:flex-end;gap:.6em;min-width:0}
 .ops-kpi-label>span{overflow:hidden;text-overflow:ellipsis}
-.ops-kpi-v{font-family:var(--display);font-weight:700;letter-spacing:-.04em;font-size:clamp(28px,2.55vw,54px);line-height:1;
-  margin-top:.2em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ops-kpi-v{font-family:var(--display);font-weight:700;letter-spacing:-.04em;font-size:clamp(20px,1.6vw,34px);line-height:1;
+  margin-top:.15em;white-space:nowrap;font-variant-numeric:tabular-nums;flex:none}
 .ops-kpi-v small{font-size:.4em;font-weight:600;color:var(--muted);letter-spacing:-.01em}
 .ops-kpi-glyph{font-size:.38em;vertical-align:.6em;margin-right:.22em}
-.ops-kpi-k{color:var(--muted);font-size:.86em;margin-top:.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.45em;
+.ops-kpi-k{color:var(--muted);font-size:.8em;margin-top:.15em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.45em;
   font-variant-numeric:tabular-nums}
-.ops-spark{display:block;width:100%;height:1.9em;margin-top:.3em;overflow:visible}
+.ops-spark{display:block;flex:1;min-width:2em;height:1.3em;overflow:visible}
 
 /* ---- side panel */
 .ops-right{grid-column:2;grid-row:2/5;display:flex;flex-direction:column;min-height:0;border-radius:var(--r-xl);padding:.7em}
@@ -1196,9 +1197,7 @@ const OPS_CSS = `
 :root[data-brand="beach-please"] .ops-root :is(.ops-kpi-v,.ops-route-v){font-weight:400;letter-spacing:0}
 
 @media (max-height:760px){
-  .ops-title{padding:.55em 1.1em .6em}
-  .ops-kpi{padding:.6em .95em .5em}
-  .ops-spark{height:1.4em}
+  .ops-spark{height:1.1em}
   .ops-panel-scroll{padding:.6em .45em 1.1em}
 }
 @media (max-width:1100px){

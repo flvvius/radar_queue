@@ -297,8 +297,11 @@ export const FEATURES: Feature[] = [
     title: 'Compact ops dashboard',
     what: 'Operators see more of the map: a slim header, compact numbers and panels they can fold away.',
     status: 'partial',
-    have: ['The /ops header no longer carries the fan-app QR card; title and controls use the freed width'],
-    missing: ['Smaller status area and KPI row (#33)', 'Collapse controls for the side panel, timeline and map menus (#34)'],
+    have: [
+      'The /ops header no longer carries the fan-app QR card; title and controls use the freed width',
+      'Slim status header and compact KPI tiles with an inline trend: the top area is 152 px instead of 254 px at 1366×768 (197 px instead of 324 px at 1920×1080); the scenario note moved to a tooltip',
+    ],
+    missing: ['Collapse controls for the side panel, timeline and map menus (#34)'],
     updated: '2026-12-13',
     where: ['src/features/ops/OpsDashboard.tsx'],
   },
@@ -747,6 +750,11 @@ export const LOG: LogEntry[] = [
     date: '2026-12-13',
     features: ['flash-activations'],
     text: 'A claimed flash pass now shows only its venue, QR, code and one deadline, and a scanned one shows a short "Folosit" with nothing left to scan.',
+  },
+  {
+    date: '2026-12-13',
+    features: ['ops-compact-layout'],
+    text: 'Operators see about 100 px more map on a laptop: the /ops status header and KPI tiles are compact and keep wait, sales at risk, basket and redemptions visible.',
   },
   {
     date: '2026-12-13',
