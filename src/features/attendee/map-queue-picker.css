@@ -130,6 +130,10 @@
   background: var(--fill);
   color: var(--body);
 }
+.mqp-search:focus-within {
+  /* the input drops its outline; show focus on the field instead */
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
 .mqp-search input {
   flex: 1;
   min-width: 0;
