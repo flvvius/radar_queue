@@ -12,6 +12,7 @@ const pages = import.meta.glob<PageModule>([
   './features/ops/OpsDashboard.tsx',
   './features/staff/StaffPad.tsx',
   './features/bridge/BridgeInspector.tsx',
+  './features/progress/ProgressPage.tsx',
 ]);
 
 function lazyPage(path: string, label: string) {
@@ -25,6 +26,7 @@ function lazyPage(path: string, label: string) {
 const OpsDashboard = lazyPage('./features/ops/OpsDashboard.tsx', '/ops');
 const StaffPad = lazyPage('./features/staff/StaffPad.tsx', '/staff');
 const BridgeInspector = lazyPage('./features/bridge/BridgeInspector.tsx', '/bridge');
+const ProgressPage = lazyPage('./features/progress/ProgressPage.tsx', '/progress');
 
 function NotBuilt({ label }: { label: string }) {
   return (
@@ -51,13 +53,14 @@ function NotBuilt({ label }: { label: string }) {
   );
 }
 
-type Route = 'attendee' | 'ops' | 'staff' | 'bridge';
+type Route = 'attendee' | 'ops' | 'staff' | 'bridge' | 'progress';
 
 function routeFor(pathname: string): Route {
   const first = pathname.split('/').filter(Boolean)[0] ?? '';
   if (first === 'ops') return 'ops';
   if (first === 'staff') return 'staff';
   if (first === 'bridge') return 'bridge';
+  if (first === 'progress') return 'progress';
   // "/" and "/z/:zoneId" (poster check-ins) both belong to the fan app.
   return 'attendee';
 }
@@ -135,6 +138,17 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: Err
 
 export function App() {
   const route = routeFor(window.location.pathname);
+
+  // Internal team page: static data, no live connection to the radar server.
+  if (route === 'progress') {
+    return (
+      <RouteErrorBoundary>
+        <Suspense fallback={<RouteFallback />}>
+          <ProgressPage />
+        </Suspense>
+      </RouteErrorBoundary>
+    );
+  }
 
   return (
     <RadarProvider>
