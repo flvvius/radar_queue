@@ -58,7 +58,7 @@ type Question = 'need' | 'set' | 'minutes' | 'from';
 type WizardStep = Question | 'result';
 
 const QUESTIONS: Record<Question, string> = {
-  need: 'Ce vrei să iei?',
+  need: 'De ce ai nevoie?',
   set: 'Ce set nu vrei să ratezi?',
   minutes: 'Peste cât începe?',
   from: 'Unde ești acum?',
@@ -69,7 +69,7 @@ const NEEDS: Array<{ id: TripCategory; label: string; short: string; icon: typeo
   { id: 'food', label: 'Ceva de mâncat', short: 'Mâncare', icon: Utensils },
   { id: 'water', label: 'Apă', short: 'Apă', icon: GlassWater },
   { id: 'toilet', label: 'Toaletă', short: 'Toaletă', icon: Toilet },
-  { id: 'all', label: 'Orice, unde e mai rapid', short: 'Oricare', icon: Shuffle },
+  { id: 'all', label: 'Nu contează · cea mai scurtă coadă', short: 'Oricare', icon: Shuffle },
 ];
 
 /** Answers stay for this browser session, so reopening goes straight to the answer. */
