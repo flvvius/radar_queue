@@ -6,6 +6,12 @@
  * or the 3-minute quote expiry voids it. Nothing is reserved here: the
  * coordinator calls ready() right before the real /api/vouchers/claim.
  *
+ * Optional per-invite vote (#23): the organizer can send an invite with
+ * `vote: true`. Members then pick among the Campaign's bars first; a ballot is a
+ * preference only and never spends a voucher. Rule: the most votes wins once
+ * every current member voted or after RALLY_VOTE_WINDOW_MS. A tie or no votes
+ * picks nothing. A winner becomes a normal proposal and everyone still confirms.
+ *
  * Responses carry counts and the caller's own consent only, never member IDs,
  * names or other members' starting zones.
  */
@@ -15,8 +21,24 @@ import { VENUE_BY_ID, walkSecBetween } from '../src/engine/nibiru-venues.js';
 
 export const RALLY_QUOTE_TTL_MS = 3 * 60_000;
 export const RALLY_DEFAULT_START = 'bar-nord';
+export const RALLY_VOTE_WINDOW_MS = 90_000;
+/** How long a vote with no winner stays on screen before the invite goes */
+export const RALLY_VOTE_RESULT_MS = 60_000;
 
-export type RallyState = 'none' | 'pending' | 'ready' | 'claimed';
+export type RallyState = 'none' | 'voting' | 'no_decision' | 'pending' | 'ready' | 'claimed';
+export type RallyVoteOutcome = 'open' | 'winner' | 'tie' | 'no_votes';
+
+/** Tally for one invite (counts only, never who voted for what) */
+export interface RallyVoteView {
+  outcome: RallyVoteOutcome;
+  options: { venueId: string; venueName: string; votes: number; proposed: boolean }[];
+  voted: number;
+  needed: number;
+  /** The caller's own current ballot */
+  yourChoice: string | null;
+  closesAtMs: number;
+  winnerVenueId: string | null;
+}
 export type RallyReason =
   | 'NOT_A_MEMBER'
   | 'SOLO'
@@ -24,7 +46,10 @@ export type RallyReason =
   | 'UNKNOWN_VENUE'
   | 'VENUE_MISMATCH'
   | 'QUOTE_CHANGED'
-  | 'ALREADY_CLAIMED';
+  | 'ALREADY_CLAIMED'
+  | 'VOTE_OPEN'
+  | 'VOTE_CLOSED'
+  | 'NO_VOTE';
 
 export interface RallyView {
   ok: boolean;
@@ -43,7 +68,20 @@ export interface RallyView {
   expiresAtMs: number | null;
   /** Slowest member's walk to the bar; only once everyone has confirmed */
   slowestWalkMin: number | null;
+  /** Set only for an invite sent with a vote */
+  vote: RallyVoteView | null;
   serverNowMs: number;
+}
+
+interface Vote {
+  options: string[];
+  proposedVenueId: string;
+  closesAtMs: number;
+  /** memberId -> venueId; one current ballot per member, a new one replaces it */
+  ballots: Map<string, string>;
+  outcome: RallyVoteOutcome;
+  tally: Record<string, number>;
+  winnerVenueId: string | null;
 }
 
 interface Consent {
@@ -57,7 +95,9 @@ interface Proposal {
   campaignId: string;
   rosterKey: string;
   expiresAtMs: number;
+  campaignExpiresAtMs: number;
   consents: Map<string, Consent>;
+  vote: Vote | null;
 }
 
 const rosterKeyOf = (squad: SquadGroup): string =>
@@ -87,7 +127,62 @@ export class RallyConsent {
       this.proposals.delete(squad.squadId);
       return null;
     }
+    if (p.vote?.outcome === 'open') this.maybeClose(squad, p, nowMs);
     return p;
+  }
+
+  /** Closes when every current member voted or the window ended; never picks a bar on a tie or no votes. */
+  private maybeClose(squad: SquadGroup, p: Proposal, nowMs: number): void {
+    const v = p.vote!;
+    const current = squad.members.filter((m) => v.ballots.has(m.memberId));
+    if (current.length < squad.members.length && nowMs < v.closesAtMs) return;
+    const tally: Record<string, number> = {};
+    for (const id of v.options) tally[id] = 0;
+    for (const m of current) tally[v.ballots.get(m.memberId)!] += 1;
+    const top = Math.max(0, ...Object.values(tally));
+    const leaders = v.options.filter((id) => tally[id] === top);
+    const closedAt = Math.min(nowMs, v.closesAtMs);
+    v.tally = tally;
+    v.closesAtMs = closedAt;
+    if (top === 0 || leaders.length !== 1) {
+      v.outcome = top === 0 ? 'no_votes' : 'tie';
+      p.expiresAtMs = Math.min(closedAt + RALLY_VOTE_RESULT_MS, p.campaignExpiresAtMs);
+      return;
+    }
+    v.outcome = 'winner';
+    v.winnerVenueId = leaders[0];
+    // hand over to the normal consent flow: fresh quote, nobody has consented yet
+    p.venueId = leaders[0];
+    p.quoteId = randomBytes(9).toString('base64url');
+    p.consents.clear();
+    p.expiresAtMs = Math.min(closedAt + RALLY_QUOTE_TTL_MS, p.campaignExpiresAtMs);
+  }
+
+  private voteView(squad: SquadGroup, fanId: string, p: Proposal | null): RallyVoteView | null {
+    const v = p?.vote;
+    if (!v) return null;
+    const tally: Record<string, number> = { ...v.tally };
+    if (v.outcome === 'open') {
+      for (const id of v.options) tally[id] = 0;
+      for (const m of squad.members) {
+        const b = v.ballots.get(m.memberId);
+        if (b) tally[b] += 1;
+      }
+    }
+    return {
+      outcome: v.outcome,
+      options: v.options.map((id) => ({
+        venueId: id,
+        venueName: VENUE_BY_ID[id]?.name ?? id,
+        votes: tally[id] ?? 0,
+        proposed: id === v.proposedVenueId,
+      })),
+      voted: squad.members.filter((m) => v.ballots.has(m.memberId)).length,
+      needed: squad.members.length,
+      yourChoice: v.ballots.get(fanId) ?? null,
+      closesAtMs: v.closesAtMs,
+      winnerVenueId: v.winnerVenueId,
+    };
   }
 
   private prune(nowMs: number): void {
@@ -123,12 +218,15 @@ export class RallyConsent {
         yourFromZoneId: null,
         expiresAtMs: r.expiresAtSec * 1000,
         slowestWalkMin: null,
+        vote: null,
         serverNowMs: nowMs,
       };
     }
-    const mine = p?.consents.get(fanId) ?? null;
-    const approvals = p ? squad.members.filter((m) => p.consents.has(m.memberId)).length : 0;
-    const allIn = !!p && approvals === needed && needed >= 2;
+    const voteOutcome = p?.vote?.outcome;
+    const consenting = !!p && (!voteOutcome || voteOutcome === 'winner');
+    const mine = consenting ? (p!.consents.get(fanId) ?? null) : null;
+    const approvals = consenting ? squad.members.filter((m) => p!.consents.has(m.memberId)).length : 0;
+    const allIn = consenting && approvals === needed && needed >= 2;
     let slowest: number | null = null;
     if (allIn) {
       slowest = 0;
@@ -137,7 +235,15 @@ export class RallyConsent {
     return {
       ok,
       reason,
-      state: !p ? 'none' : allIn ? 'ready' : 'pending',
+      state: !p
+        ? 'none'
+        : voteOutcome === 'open'
+          ? 'voting'
+          : voteOutcome === 'tie' || voteOutcome === 'no_votes'
+            ? 'no_decision'
+            : allIn
+              ? 'ready'
+              : 'pending',
       quoteId: p?.quoteId ?? null,
       venueId: p?.venueId ?? null,
       venueName: p ? (VENUE_BY_ID[p.venueId]?.name ?? p.venueId) : null,
@@ -147,6 +253,7 @@ export class RallyConsent {
       yourFromZoneId: mine?.fromZoneId ?? null,
       expiresAtMs: p?.expiresAtMs ?? null,
       slowestWalkMin: slowest,
+      vote: this.voteView(squad, fanId, p),
       serverNowMs: nowMs,
     };
   }
@@ -166,6 +273,7 @@ export class RallyConsent {
       yourFromZoneId: null,
       expiresAtMs: null,
       slowestWalkMin: null,
+      vote: null,
       serverNowMs: nowMs,
     };
   }
@@ -179,7 +287,7 @@ export class RallyConsent {
     squad: SquadGroup,
     fanId: string,
     campaign: VoucherCampaign | null,
-    params: { venueId: string; fromZoneId?: string; quoteId?: string },
+    params: { venueId: string; fromZoneId?: string; quoteId?: string; vote?: boolean },
     nowMs: number,
   ): RallyView {
     this.prune(nowMs);
@@ -194,6 +302,11 @@ export class RallyConsent {
     const fromZoneId =
       params.fromZoneId && VENUE_BY_ID[params.fromZoneId] ? params.fromZoneId : RALLY_DEFAULT_START;
 
+    // a finished vote with no winner: a new invite replaces it
+    if (p && !params.quoteId && (p.vote?.outcome === 'tie' || p.vote?.outcome === 'no_votes')) p = null;
+    if (p?.vote?.outcome === 'open') return fail('VOTE_OPEN');
+    if (p && p.vote && p.vote.outcome !== 'winner') return fail('VOTE_CLOSED');
+
     if (p) {
       // a stale screen never consents to terms it didn't see
       if (params.quoteId && params.quoteId !== p.quoteId) return fail('QUOTE_CHANGED');
@@ -207,17 +320,59 @@ export class RallyConsent {
     }
 
     if (!p) {
+      const withVote = params.vote === true;
       p = {
         quoteId: randomBytes(9).toString('base64url'),
         venueId,
         campaignId: campaign.campaignId,
         rosterKey: rosterKeyOf(squad),
-        expiresAtMs: Math.min(nowMs + RALLY_QUOTE_TTL_MS, campaign.expiresAtMs),
+        campaignExpiresAtMs: campaign.expiresAtMs,
+        // a vote keeps the invite alive past its window so the result can be read
+        expiresAtMs: Math.min(
+          nowMs + (withVote ? RALLY_VOTE_WINDOW_MS + RALLY_VOTE_RESULT_MS : RALLY_QUOTE_TTL_MS),
+          campaign.expiresAtMs,
+        ),
         consents: new Map(),
+        vote: withVote
+          ? {
+              // the proposed bar first, then every other bar this Campaign funds
+              options: [venueId, ...campaign.allocations.map((a) => a.venueId).filter((id) => id !== venueId)],
+              proposedVenueId: venueId,
+              closesAtMs: Math.min(nowMs + RALLY_VOTE_WINDOW_MS, campaign.expiresAtMs),
+              ballots: new Map(),
+              outcome: 'open',
+              tally: {},
+              winnerVenueId: null,
+            }
+          : null,
       };
       this.proposals.set(squad.squadId, p);
+      // sending a voting invite is not consent: everyone votes, then everyone confirms
+      if (withVote) return this.render(squad, fanId, p, nowMs);
     }
     p.consents.set(fanId, { fromZoneId, atMs: nowMs });
+    return this.render(squad, fanId, p, nowMs);
+  }
+
+  /** One current ballot per member for this invite; repeating it is a no-op, a new choice replaces the old one. */
+  vote(
+    squad: SquadGroup,
+    fanId: string,
+    campaign: VoucherCampaign | null,
+    params: { quoteId: string; venueId: string },
+    nowMs: number,
+  ): RallyView {
+    if (!isMember(squad, fanId)) return this.denied(nowMs);
+    const p = this.live(squad, campaign, nowMs);
+    const fail = (reason: RallyReason) => this.render(squad, fanId, p, nowMs, false, reason);
+    if (this.claimed(squad, nowMs)) return fail('ALREADY_CLAIMED');
+    if (!p) return fail(params.quoteId ? 'QUOTE_CHANGED' : 'NO_VOTE');
+    if (!p.vote) return fail('NO_VOTE');
+    if (params.quoteId !== p.quoteId) return fail('QUOTE_CHANGED');
+    if (p.vote.outcome !== 'open') return fail('VOTE_CLOSED');
+    if (!p.vote.options.includes(params.venueId)) return fail('UNKNOWN_VENUE');
+    p.vote.ballots.set(fanId, params.venueId);
+    this.maybeClose(squad, p, nowMs);
     return this.render(squad, fanId, p, nowMs);
   }
 
@@ -225,6 +380,12 @@ export class RallyConsent {
   withdraw(squad: SquadGroup, fanId: string, campaign: VoucherCampaign | null, nowMs: number): RallyView {
     if (!isMember(squad, fanId)) return this.denied(nowMs);
     const p = this.live(squad, campaign, nowMs);
+    if (p?.vote && p.vote.outcome !== 'winner') {
+      // a voting invite stays for the others; a finished one with no winner goes
+      if (p.vote.outcome === 'open') p.vote.ballots.delete(fanId);
+      else this.proposals.delete(squad.squadId);
+      return this.render(squad, fanId, p.vote.outcome === 'open' ? p : null, nowMs);
+    }
     if (p) {
       p.consents.delete(fanId);
       if (p.consents.size === 0) this.proposals.delete(squad.squadId);
@@ -242,6 +403,8 @@ export class RallyConsent {
     if (squad.members.length < 2 || this.claimed(squad, nowMs)) return false;
     const p = this.live(squad, campaign, nowMs);
     if (!p || p.venueId !== venueId) return false;
+    // a ballot is never consent: a voting invite needs a winner, then everyone confirms it
+    if (p.vote && p.vote.outcome !== 'winner') return false;
     return squad.members.every((m) => p.consents.has(m.memberId));
   }
 }

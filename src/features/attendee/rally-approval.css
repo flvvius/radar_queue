@@ -72,3 +72,47 @@
 .ra-warn {
   color: var(--jam);
 }
+.ra-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 15px;
+  color: var(--ink);
+}
+.ra-toggle input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.ra-vote {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ra-vote-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  cursor: pointer;
+}
+.ra-vote-opt.is-mine {
+  border-color: var(--accent);
+}
+.ra-vote-opt:disabled {
+  cursor: default;
+}
+.ra-vote-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}

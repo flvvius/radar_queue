@@ -196,7 +196,7 @@ export const FEATURES: Feature[] = [
     title: 'Squad Rally',
     what: 'One tap gets a pass for every squad member at the same bar, timed for the slowest member.',
     status: 'done',
-    have: ['Each person confirms the same bar before any pass is issued', 'See a shared arrival window based on the longest walk, without sharing individual start points', 'Keep the whole group together or decline if there is no room', 'Demo: a lone fan taps "Adaugă 3 prieteni demo" to get mock friends (2 with a zone, 1 hidden) who agree to any bar; a demo campaign starts if none runs, and their passes count as simulation'],
+    have: ['Each person confirms the same bar before any pass is issued', 'See a shared arrival window based on the longest walk, without sharing individual start points', 'Keep the whole group together or decline if there is no room', 'Demo: a lone fan taps "Adaugă 3 prieteni demo" to get mock friends (2 with a zone, 1 hidden) who agree to any bar; a demo campaign starts if none runs, and their passes count as simulation', 'Optional "Vot pentru această invitație": members vote among the campaign\'s bars (most votes wins, closes when all voted or after 90 s, a tie or no votes picks nothing); the winner still needs every confirm and spends no voucher until the claim'],
     missing: [],
     updated: '2026-12-12',
     where: ['src/features/attendee/RallyApproval.tsx', 'src/features/attendee/VoucherPassTab.tsx', 'server/rally-consent.ts', 'server/store.ts'],
@@ -600,6 +600,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['squad-rally'],
+    text: 'A group invite can go to a vote first: members pick the bar, see the tally and their own choice, and a tie or no votes picks nothing; the winning bar then goes through the usual confirm.',
+  },
   {
     date: '2026-12-12',
     features: ['my-schedule'],

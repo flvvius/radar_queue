@@ -1981,12 +1981,13 @@ export class RadarStore {
     return this.rallyConsent.view(this.rallySquad(squadId), fanId, this.activeCampaign, this.now());
   }
 
-  rallyConfirm(fanId: string, squadId: string, params: { venueId: string; fromZoneId?: string; quoteId?: string }): RallyView {
+  rallyConfirm(fanId: string, squadId: string, params: { venueId: string; fromZoneId?: string; quoteId?: string; vote?: boolean }): RallyView {
     this.ensureDemoCampaign(squadId, fanId);
     const squad = this.rallySquad(squadId);
     const nowMs = this.now();
     const v = this.rallyConsent.confirm(squad, fanId, this.activeCampaign, params, nowMs);
-    if (!v.ok || !v.quoteId || isDemoFriend(fanId)) return v;
+    // a voting invite: mock friends wait for the fan's ballot (rallyVote)
+    if (!v.ok || !v.quoteId || isDemoFriend(fanId) || v.state === 'voting') return v;
     // mock friends agree to whatever bar the real fan picked
     const friends = squad.members.filter((m) => isDemoFriend(m.memberId));
     if (!friends.length) return v;
@@ -2047,6 +2048,19 @@ export class RadarStore {
       this.db.upsertCampaign(c);
     }
     this.approveCampaign(SURGE_DEMO_CAP);
+  }
+
+  /** One ballot on a voting invite (#23); a preference only, it never claims or spends a voucher. */
+  rallyVote(fanId: string, squadId: string, params: { quoteId: string; venueId: string }): RallyView {
+    const squad = this.rallySquad(squadId);
+    const nowMs = this.now();
+    const v = this.rallyConsent.vote(squad, fanId, this.activeCampaign, params, nowMs);
+    if (!v.ok || isDemoFriend(fanId)) return v;
+    // mock friends vote the way the real fan did
+    for (const m of squad.members.filter((x) => isDemoFriend(x.memberId))) {
+      this.rallyConsent.vote(squad, m.memberId, this.activeCampaign, params, nowMs);
+    }
+    return this.rallyConsent.view(squad, fanId, this.activeCampaign, nowMs);
   }
 
   rallyWithdraw(fanId: string, squadId: string): RallyView {

@@ -583,7 +583,7 @@ export async function buildApp(
     return v;
   });
 
-  /** Body { squadId, venueId, fromZoneId?, quoteId? } confirms; { squadId, withdraw: true } takes it back. -> RallyView */
+  /** Body { squadId, venueId, fromZoneId?, quoteId?, vote? } confirms (vote: true sends a voting invite); { squadId, quoteId, ballot } votes; { squadId, withdraw: true } takes it back. -> RallyView */
   app.post('/api/squads/rally', async (req, reply) => {
     const g = fanOf(req, reply);
     if (!g) return noSession;
@@ -591,11 +591,14 @@ export async function buildApp(
     const squadId = str(b.squadId);
     const v = b.withdraw === true
       ? store.rallyWithdraw(g.fanId, squadId)
-      : store.rallyConfirm(g.fanId, squadId, {
-          venueId: str(b.venueId),
-          fromZoneId: str(b.fromZoneId) || undefined,
-          quoteId: str(b.quoteId) || undefined,
-        });
+      : typeof b.ballot === 'string'
+        ? store.rallyVote(g.fanId, squadId, { quoteId: str(b.quoteId), venueId: str(b.ballot) })
+        : store.rallyConfirm(g.fanId, squadId, {
+            venueId: str(b.venueId),
+            fromZoneId: str(b.fromZoneId) || undefined,
+            quoteId: str(b.quoteId) || undefined,
+            vote: b.vote === true,
+          });
     if (v.reason === 'NOT_A_MEMBER') reply.code(403);
     return v;
   });

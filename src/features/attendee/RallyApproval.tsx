@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Clock, Users, X } from 'lucide-react';
+import { Check, Clock, Users, Vote, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import './rally-approval.css';
 
@@ -7,7 +7,7 @@ import './rally-approval.css';
 interface RallyView {
   ok: boolean;
   reason?: string;
-  state: 'none' | 'pending' | 'ready' | 'claimed';
+  state: 'none' | 'voting' | 'no_decision' | 'pending' | 'ready' | 'claimed';
   quoteId: string | null;
   venueId: string | null;
   venueName: string | null;
@@ -17,7 +17,18 @@ interface RallyView {
   yourFromZoneId: string | null;
   expiresAtMs: number | null;
   slowestWalkMin: number | null;
+  vote: RallyVoteView | null;
   serverNowMs: number;
+}
+
+interface RallyVoteView {
+  outcome: 'open' | 'winner' | 'tie' | 'no_votes';
+  options: { venueId: string; venueName: string; votes: number; proposed: boolean }[];
+  voted: number;
+  needed: number;
+  yourChoice: string | null;
+  closesAtMs: number;
+  winnerVenueId: string | null;
 }
 
 export interface RallyApprovalProps {
@@ -45,6 +56,9 @@ const REASON_RO: Record<string, string> = {
   SOLO: 'Ești singur în grup: folosește voucherul individual.',
   ALREADY_CLAIMED: 'Grupul are deja vouchere.',
   NOT_A_MEMBER: 'Nu mai faci parte din grup.',
+  VOTE_OPEN: 'Votul e încă deschis. Votează întâi barul.',
+  VOTE_CLOSED: 'Votul s-a închis.',
+  NO_VOTE: 'Invitația nu mai are vot. Verifică din nou.',
 };
 
 export const CLAIM_REASON_RO: Record<string, string> = {
@@ -81,6 +95,8 @@ export function RallyApproval({
   const [busy, setBusy] = useState(false);
   const [issuing, setIssuing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Draft only: the next invite this fan sends goes to a vote first. Off keeps the old flow. */
+  const [withVote, setWithVote] = useState(false);
   const [tick, setTick] = useState(() => Date.now());
   const skewRef = useRef(0); // serverNow - clientNow
   const claimedQuoteRef = useRef<string | null>(null);
@@ -142,11 +158,19 @@ export function RallyApproval({
 
   // countdown only while a quote is open
   const open = view?.state === 'pending' || view?.state === 'ready';
+  const voting = view?.state === 'voting';
+  const closesAtMs = voting ? (view?.vote?.closesAtMs ?? null) : null;
   useEffect(() => {
-    if (!open) return;
+    if (!open && !voting) return;
     const id = window.setInterval(() => setTick(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [open]);
+  }, [open, voting]);
+
+  // the window ended with nobody polling: ask the server to close it
+  const voteDue = voting && closesAtMs != null && tick + skewRef.current >= closesAtMs;
+  useEffect(() => {
+    if (voteDue) void refresh();
+  }, [voteDue, refresh]);
 
   // follow another member's proposed bar
   const proposedVenue = open ? view?.venueId ?? null : null;
@@ -197,8 +221,11 @@ export function RallyApproval({
         venueId: target,
         fromZoneId,
         quoteId: open ? (view?.quoteId ?? undefined) : undefined,
+        vote: !open && withVote,
       });
       accept(v);
+      // the toggle belongs to the invite just sent; the next draft starts off again
+      if (v?.ok && v.state === 'voting') setWithVote(false);
       // last one in issues for the whole group; nothing is reserved before this
       if (v?.ok && v.state === 'ready') await issue(v);
     } catch (err) {
@@ -207,6 +234,19 @@ export function RallyApproval({
           ? 'Serverul nu răspunde. Confirmarea nu a fost trimisă, încearcă din nou.'
           : 'Fără conexiune. Confirmarea nu a fost trimisă.',
       );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const castBallot = async (ballot: string) => {
+    if (busy || !isOnline || !view?.quoteId) return;
+    setBusy(true);
+    try {
+      // same quote + same bar twice is a no-op on the server, so a retry can't double count
+      accept(await post({ quoteId: view.quoteId, ballot }));
+    } catch {
+      setNotice('Fără conexiune. Votul nu a fost trimis.');
     } finally {
       setBusy(false);
     }
@@ -230,6 +270,96 @@ export function RallyApproval({
   const barId = open && view?.venueId ? view.venueId : venueId;
   const barName = VENUE_BY_ID[barId]?.shortName ?? view?.venueName ?? barId;
   const otherProposal = open && view?.venueId && view.venueId !== venueId && !view.youConfirmed;
+
+  if (state === 'voting' || state === 'no_decision') {
+    const vt = view?.vote;
+    const voteLeft = vt ? vt.closesAtMs - nowServer : 0;
+    return (
+      <div className="ra-box">
+        {vt && (
+          <div className="ra-row" role="status" aria-live="polite">
+            <Vote size={18} aria-hidden="true" />
+            <span className="num">
+              <strong>
+                {vt.voted}/{vt.needed}
+              </strong>{' '}
+              au votat
+            </span>
+            {state === 'voting' && (
+              <span className="ra-timer num" aria-label="Votul se închide în">
+                <Clock size={14} aria-hidden="true" /> {mmss(voteLeft)}
+              </span>
+            )}
+          </div>
+        )}
+        <p className="ra-note">
+          Câștigă barul cu cele mai multe voturi. Votul se închide când votează toți sau la final de timp.
+          La egalitate sau fără voturi nu se alege nimic. Votul nu rezervă și nu folosește niciun voucher:
+          după vot, fiecare confirmă barul câștigător.
+        </p>
+        {vt && (
+          <div className="ra-vote" role={state === 'voting' ? 'radiogroup' : undefined} aria-label="Vot bar">
+            {vt.options.map((o) => {
+              const mine = vt.yourChoice === o.venueId;
+              return (
+                <button
+                  key={o.venueId}
+                  type="button"
+                  role={state === 'voting' ? 'radio' : undefined}
+                  aria-checked={state === 'voting' ? mine : undefined}
+                  className={`ra-vote-opt num${mine ? ' is-mine' : ''}`}
+                  disabled={state !== 'voting' || busy || !isOnline}
+                  onClick={() => void castBallot(o.venueId)}
+                >
+                  <span className="ra-ellipsis">
+                    {VENUE_BY_ID[o.venueId]?.shortName ?? o.venueName}
+                    {o.proposed ? ' · propus' : ''}
+                  </span>
+                  <span className="ra-vote-count">
+                    {mine && <Check size={14} aria-label="Votul tău" />} {o.votes}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {state === 'voting' && vt && !vt.yourChoice && <p className="ra-note">Nu ai votat încă.</p>}
+        {state === 'no_decision' && (
+          <>
+            <p className="ra-note ra-warn" role="status">
+              {vt?.outcome === 'tie'
+                ? 'Egalitate: nu s-a ales niciun bar. Trimiteți o invitație nouă.'
+                : 'Nimeni nu a votat: nu s-a ales niciun bar. Trimiteți o invitație nouă.'}
+            </p>
+            <button
+              type="button"
+              className="qr-btn qr-btn-quiet ra-secondary"
+              disabled={busy || !isOnline}
+              onClick={() => void withdraw()}
+            >
+              <X size={16} aria-hidden="true" /> Închide
+            </button>
+          </>
+        )}
+        {state === 'voting' && vt?.yourChoice && (
+          <button
+            type="button"
+            className="qr-btn qr-btn-quiet ra-secondary"
+            disabled={busy || !isOnline}
+            onClick={() => void withdraw()}
+          >
+            <X size={16} aria-hidden="true" /> Retrage votul
+          </button>
+        )}
+        {notice && (
+          <p className="ra-note ra-warn" role="alert">
+            {notice}
+          </p>
+        )}
+        {!isOnline && <p className="ra-note">Fără semnal: votul cere conexiune.</p>}
+      </div>
+    );
+  }
 
   if (state === 'claimed') {
     return (
@@ -258,7 +388,14 @@ export function RallyApproval({
           </span>
         </div>
       )}
-      {otherProposal && <p className="ra-note">Un membru al grupului a propus {barName}.</p>}
+      {open && view?.vote?.outcome === 'winner' ? (
+        <p className="ra-note">
+          Grupul a votat {barName} ({view.vote.options.find((o) => o.venueId === view.venueId)?.votes ?? 0} din{' '}
+          {view.vote.voted} voturi). Confirmă ca să emiți voucherele.
+        </p>
+      ) : (
+        otherProposal && <p className="ra-note">Un membru al grupului a propus {barName}.</p>
+      )}
       {state === 'ready' && view?.slowestWalkMin != null && (
         <p className="ra-note">Toți sunt gata. Cel mai lung drum: ~{view.slowestWalkMin} min pe jos.</p>
       )}
@@ -273,6 +410,13 @@ export function RallyApproval({
               </option>
             ))}
           </select>
+        </label>
+      )}
+
+      {!open && (
+        <label className="ra-toggle">
+          <input type="checkbox" checked={withVote} onChange={(e) => setWithVote(e.target.checked)} disabled={busy} />
+          <span>Vot pentru această invitație</span>
         </label>
       )}
 
@@ -311,7 +455,13 @@ export function RallyApproval({
         >
           <Users size={18} aria-hidden="true" />
           <span className="ra-ellipsis">
-            {busy ? 'Se trimite…' : open ? `Confirm · ${barName}` : `Propune grupului · ${barName}`}
+            {busy
+              ? 'Se trimite…'
+              : open
+                ? `Confirm · ${barName}`
+                : withVote
+                  ? `Pune la vot · ${barName}`
+                  : `Propune grupului · ${barName}`}
           </span>
         </button>
       )}
