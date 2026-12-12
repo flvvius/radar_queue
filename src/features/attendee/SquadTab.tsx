@@ -11,8 +11,9 @@ import {
   Users,
   Check,
 } from 'lucide-react';
-import type { SquadGroup, SquadPing, VenueLiveState } from '@/engine/types';
-import { TARGET_BAR_IDS, VENUE_BY_ID, walkMetersBetween } from '@/engine/nibiru-venues';
+import type { SquadGroup, SquadPing, VenueLiveState, VoucherCampaign } from '@/engine/types';
+import { VENUE_BY_ID, isMinorForAlcohol, walkMetersBetween } from '@/engine/nibiru-venues';
+import { rallyDestinations } from '@/engine/rally-destinations';
 import { QrSvg } from '@/components/QrSvg';
 import type { HostContext } from '@/lib/host-bridge';
 import { zoneOfVenue } from './fan-format';
@@ -36,6 +37,8 @@ export interface SquadTabProps {
   squad: SquadGroup | null;
   pings: SquadPing[];
   live: Record<string, VenueLiveState>;
+  /** Live voucher campaign: its venues (bars or not) are the group invitation destinations (#22) */
+  activeCampaign?: VoucherCampaign | null;
   hostContext: HostContext;
   deviceId: string;
   isOnline?: boolean;
@@ -73,6 +76,8 @@ function formatRelativeAge(secAgo: number): string {
 }
 
 /* ---------- Presentation helpers ---------- */
+
+const KIND_RO: Record<string, string> = { bar: 'bar', food: 'mâncare', water: 'apă', toilet: 'toalete', stage: 'scenă' };
 
 const FOOTNOTE: CSSProperties = { fontSize: 13, lineHeight: 1.4, color: 'var(--muted)', margin: 0 };
 
@@ -169,6 +174,7 @@ export function SquadTab({
   squad,
   pings,
   live,
+  activeCampaign = null,
   hostContext,
   deviceId,
   isOnline = true,
@@ -205,8 +211,9 @@ export function SquadTab({
   const [formError, setFormError] = useState<string | null>(null);
   const [showInviteQr, setShowInviteQr] = useState(false);
   const rallySectionRef = useRef<HTMLDivElement | null>(null);
-  const [selectedRallyVenue, setSelectedRallyVenue] = useState<string>(() =>
-    preferredRallyVenueId && VENUE_BY_ID[preferredRallyVenueId] ? preferredRallyVenueId : 'sunset-bar',
+  // The fan's draft destination: set only by the fan (or the venue sheet they came from), never by a refresh
+  const [selectedRallyVenue, setSelectedRallyVenue] = useState<string | null>(() =>
+    preferredRallyVenueId && VENUE_BY_ID[preferredRallyVenueId] ? preferredRallyVenueId : null,
   );
   const [pingSentMap, setPingSentMap] = useState<Record<string, number>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -278,16 +285,23 @@ export function SquadTab({
     }
   };
 
-  // Pick default rally venue as the quietest open target bar
-  const openTargetBars = useMemo(() => {
-    return TARGET_BAR_IDS.map((id) => ({
-      id,
-      venue: VENUE_BY_ID[id],
-      st: live[id],
-    }))
-      .filter((x) => x.st && x.st.opStatus === 'open' && x.st.severity !== 'paused')
-      .sort((a, b) => (a.st?.effectiveWaitMin ?? 20) - (b.st?.effectiveWaitMin ?? 20));
-  }, [live]);
+  // Every destination of the live offer, in a stable order; a refresh only updates the details (#22)
+  const minorForAlcohol = isMinorForAlcohol(hostContext.ageBand);
+  const destinations = useMemo(
+    () =>
+      rallyDestinations(activeCampaign, live, effectiveNowMs).map((d) =>
+        !d.unavailable && d.needs18 && minorForAlcohol ? { ...d, unavailable: 'Cere 18+ (se servește alcool).' } : d,
+      ),
+    [activeCampaign, live, effectiveNowMs, minorForAlcohol],
+  );
+  const selectedDestination = destinations.find((d) => d.venueId === selectedRallyVenue) ?? null;
+  const selectionProblem = !selectedRallyVenue
+    ? null
+    : !selectedDestination
+      ? `${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Destinația aleasă'} nu mai are ofertă. Alege altă destinație.`
+      : selectedDestination.unavailable
+        ? `${selectedDestination.name}: ${selectedDestination.unavailable} Alege altă destinație.`
+        : null;
 
   useEffect(() => {
     if (preferredRallyVenueId && VENUE_BY_ID[preferredRallyVenueId]) {
@@ -295,15 +309,6 @@ export function SquadTab({
       rallySectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     }
   }, [preferredRallyVenueId]);
-
-  useEffect(() => {
-    if (
-      openTargetBars.length > 0 &&
-      !openTargetBars.some((b) => b.id === selectedRallyVenue)
-    ) {
-      setSelectedRallyVenue(openTargetBars[0].id);
-    }
-  }, [openTargetBars, selectedRallyVenue]);
 
   // Privacy staleness rule: known only when checkedInAtMs > 0 and age <= 30 min.
   // Anything with checkedInAtMs === 0 or older than 30 min renders as unknown location.
@@ -931,52 +936,86 @@ export function SquadTab({
             </div>
           </div>
 
-          {/* Squad rally voucher */}
+          {/* Group invitation: the fan picks a destination deliberately, then sends it (#22) */}
           <div ref={rallySectionRef}>
-            <SectionHeader title="Mergeți la un bar" detail="voucher pentru fiecare" />
+            <SectionHeader title="Mergeți împreună" detail="voucher pentru fiecare" />
             <div className="card" style={{ padding: 16 }}>
-              <div
-                className="no-scrollbar"
-                role="group"
-                aria-label="Alege barul"
-                style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '0 -16px', padding: '0 16px' }}
-              >
-                {openTargetBars.map(({ id, venue, st }) => {
-                  const active = selectedRallyVenue === id;
-                  const wait = Math.round(st?.effectiveWaitMin ?? 3);
-                  const mark = queueMark(wait);
+              <p style={{ ...FOOTNOTE, marginBottom: 10 }}>
+                Alege unde vreți să mergeți. Alegerea rămâne a ta până trimiți invitația.
+              </p>
+              <div role="radiogroup" aria-label="Alege destinația" style={{ display: 'grid', gap: 8 }}>
+                {destinations.map((d) => {
+                  const active = selectedRallyVenue === d.venueId;
+                  const mark = d.waitMin != null ? queueMark(d.waitMin) : null;
                   return (
                     <button
-                      key={id}
+                      key={d.venueId}
                       type="button"
-                      onClick={() => setSelectedRallyVenue(id)}
-                      aria-pressed={active}
-                      className="chip num"
-                      style={{ flex: 'none', height: 44, padding: '0 14px', fontSize: 14, cursor: 'pointer' }}
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setSelectedRallyVenue(d.venueId)}
+                      style={{
+                        display: 'grid',
+                        gap: 2,
+                        textAlign: 'left',
+                        minHeight: 56,
+                        padding: '10px 12px',
+                        borderRadius: 'var(--r-lg)',
+                        cursor: 'pointer',
+                        background: active ? 'color-mix(in srgb, var(--accent) 12%, var(--raised))' : 'var(--raised)',
+                        border: active ? '2px solid var(--accent)' : '1px solid var(--rule)',
+                        color: 'var(--ink)',
+                        opacity: d.unavailable ? 0.65 : 1,
+                      }}
                     >
-                      {venue.shortName}
-                      <span style={{ color: active ? 'inherit' : mark.color, opacity: active ? 0.85 : 1 }}>
-                        {mark.glyph} {wait} min
+                      <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 15, fontWeight: 600 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+                          {active && <Check size={14} aria-hidden="true" />}
+                          {d.name}
+                          <span style={{ fontWeight: 400, color: 'var(--muted)' }}> · {KIND_RO[d.kind] ?? d.kind}</span>
+                        </span>
+                        {mark && (
+                          <span className="num" style={{ color: mark.color, fontSize: 14 }}>
+                            {mark.glyph} {d.waitMin} min
+                          </span>
+                        )}
+                      </span>
+                      <span className="num" style={{ fontSize: 13, color: 'var(--body)' }}>
+                        −{d.discountPct}% (max {d.discountCapRon} lei) · {d.sponsorName}
+                      </span>
+                      <span style={{ fontSize: 13, color: d.unavailable ? 'var(--jam)' : 'var(--muted)' }}>
+                        {d.unavailable ??
+                          [
+                            d.placesLeft != null ? `${d.placesLeft} locuri cu voucher` : null,
+                            d.needs18 ? 'doar 18+' : 'fără limită de vârstă',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                       </span>
                     </button>
                   );
                 })}
               </div>
-              {openTargetBars.length === 0 && (
-                <div style={{ ...FOOTNOTE }}>Niciun bar liber deschis acum.</div>
+              {destinations.length === 0 && (
+                <div style={{ ...FOOTNOTE }}>Nicio ofertă acum. Invitația se poate trimite când pornește una.</div>
+              )}
+              {selectionProblem && (
+                <p role="alert" style={{ ...FOOTNOTE, color: 'var(--jam)', marginTop: 10 }}>
+                  {selectionProblem}
+                </p>
               )}
               {activeSquad.members.length > 1 ? (
                 <RallyApproval
                   squadId={activeSquad.squadId}
-                  venueId={selectedRallyVenue}
+                  venueId={selectedDestination && !selectionProblem ? selectedDestination.venueId : null}
+                  venueName={selectedDestination?.name ?? null}
                   isOnline={isOnline}
                   defaultFromZoneId={userZoneId}
                   onClaim={(agreedVenueId) => onClaimSquadRally(activeSquad.squadId, agreedVenueId)}
-                  onVenueChange={setSelectedRallyVenue}
                 />
               ) : (
                 <p style={{ ...FOOTNOTE, marginTop: 12 }}>
-                  Invită prieteni: când toți aleg același bar, fiecare primește un voucher.
+                  Invită prieteni în grup: după ce toți confirmă aceeași destinație, fiecare primește un voucher.
                 </p>
               )}
             </div>
