@@ -7,7 +7,6 @@ import {
   ChevronRight,
   GlassWater,
   Navigation,
-  Shuffle,
   Star,
   Toilet,
   Utensils,
@@ -64,12 +63,11 @@ const QUESTIONS: Record<Question, string> = {
   from: 'Unde ești acum?',
 };
 
-const NEEDS: Array<{ id: TripCategory; label: string; short: string; icon: typeof Beer }> = [
+const NEEDS: Array<{ id: VenueKind; label: string; short: string; icon: typeof Beer }> = [
   { id: 'bar', label: 'Ceva de băut', short: 'Băutură', icon: Beer },
   { id: 'food', label: 'Ceva de mâncat', short: 'Mâncare', icon: Utensils },
   { id: 'water', label: 'Apă', short: 'Apă', icon: GlassWater },
   { id: 'toilet', label: 'Toaletă', short: 'Toaletă', icon: Toilet },
-  { id: 'all', label: 'Nu contează · cea mai scurtă coadă', short: 'Oricare', icon: Shuffle },
 ];
 
 /** Answers stay for this browser session, so reopening goes straight to the answer. */
@@ -481,7 +479,7 @@ export function TripPlanner({
     advanceFrom('from');
   };
 
-  const needLabel = NEEDS.find((n) => n.id === category)?.short ?? 'Oricare';
+  const needLabel = NEEDS.find((n) => n.id === category)?.short ?? 'Toate';
   const setLabel =
     prefs.deadlineMode === 'clock' && prefs.deadlineClock
       ? `${nextStage?.shortName ?? 'Scena'} ${prefs.deadlineClock}`
@@ -531,7 +529,6 @@ export function TripPlanner({
                     key={n.id}
                     type="button"
                     className="tp-wz-tile tp-wz-tile-icon"
-                    data-wide={n.id === 'all' ? 'true' : 'false'}
                     aria-pressed={category === n.id}
                     onClick={() => pickNeed(n.id)}
                   >
