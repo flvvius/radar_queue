@@ -866,7 +866,7 @@ export default function AttendeeApp() {
                     {activeSquad ? <Users size={38} strokeWidth={2.2} /> : <MapPin size={38} strokeWidth={2.2} />}
                   </span>
                   <div className="kicker" style={{ marginTop: 18 }}>
-                    Check-in poster QR · {checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}
+                    Cod QR de check-in · {checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}
                   </div>
                   <h1
                     className="text-display"
@@ -909,7 +909,7 @@ export default function AttendeeApp() {
                               ? `Grupul tău (niciun prieten acum · cod ${activeSquad.joinCode})`
                               : checkinAudienceMembers.length === 1
                                 ? `1 prieten din grup: ${checkinAudienceMembers[0].displayName}`
-                                : `${checkinAudienceMembers.length} prieteni din grup: ${checkinAudienceMembers.map((m) => m.displayName).join(', ')}`
+                                : `${t.count(checkinAudienceMembers.length, ['prieten', 'prieteni'], ['friend', 'friends'])} din grup: ${checkinAudienceMembers.map((m) => m.displayName).join(', ')}`
                             : 'Nimeni (doar pe acest telefon)'}
                       </div>
                       <div className="num" style={{ marginTop: 3, fontSize: 13, color: 'var(--muted)', lineHeight: 1.4 }}>
