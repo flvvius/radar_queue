@@ -151,6 +151,7 @@ export interface CrowdWorldInput {
 
 /** People per m² a packed festival line reaches */
 const LINE_DENSITY = 2.2;
+const STAGE_IDS = new Set(STAGE_SCHEDULE.map((st) => st.stageId));
 
 export function crowdComponents(w: CrowdWorldInput, pathOf: (a: string, b: string) => Flat): Component[] {
   const out: Component[] = [];
@@ -283,11 +284,12 @@ export function defaultCameras(pathOf: (a: string, b: string) => Flat): CameraDe
     const x = Math.round(px * 10) / 10, z = Math.round(pz * 10) / 10;
     out.push({ id: `cam-${id}`, label, x_m: x, z_m: z, headingDeg: aim(x, z, v.x, v.z), fovDeg: fov, rangeM: range, venueId: id });
   };
-  atVenue('bar-nord', 'Cameră coadă BAR 13', 22, 80, 40);
-  atVenue('sunset-bar', 'Cameră coadă Est', 18, 75, 35);
-  atVenue('beer-garden', 'Cameră Berărie', 18, 75, 35);
-  atVenue('motans-bar', 'Cameră Red Bull', 16, 75, 32);
-  atVenue('food-court', 'Cameră Food Corner', 20, 90, 40);
+  // queue cameras: short pole, tight cone on the line itself, so a stage audience nearby is not counted as the queue
+  atVenue('bar-nord', 'Cameră coadă BAR 13', 7, 100, 12);
+  atVenue('sunset-bar', 'Cameră coadă Est', 7, 100, 12);
+  atVenue('beer-garden', 'Cameră Berărie', 7, 100, 12);
+  atVenue('motans-bar', 'Cameră Red Bull', 7, 100, 12);
+  atVenue('food-court', 'Cameră Food Corner', 8, 100, 14);
   // Arena exit: pole on the walking line out of the Arena, looking back at the exit
   const arena = pathOf('nibiru-arena', HUB);
   if (arena.length >= 4) {
@@ -411,9 +413,12 @@ export function stepCrowdFeed(st: CrowdFeedState, world: CrowdWorldInput, dtSec:
 
   // true people per cell
   const truth = new Float64Array(n);
+  // what a queue camera's ROI sees: the fenced line and the walkers, not a stage audience behind it
+  const lineTruth = new Float64Array(n);
   let peopleTotal = 0;
   for (const c of comps) {
     rasterise(grid, truth, c);
+    if (!c.key.startsWith('aud:')) rasterise(grid, lineTruth, c);
     peopleTotal += c.people;
   }
 
@@ -443,11 +448,12 @@ export function stepCrowdFeed(st: CrowdFeedState, world: CrowdWorldInput, dtSec:
   const cameras: CrowdCamera[] = st.cams.map((cam, ci) => {
     const gain = Math.max(0.7, 1 + 0.06 * gauss(rand));
     let count = 0;
+    const src = cam.venueId && SITE_VENUE_GEO[cam.venueId] && !STAGE_IDS.has(cam.venueId) ? lineTruth : truth;
     for (const [i, share] of st.cover[ci]) {
       const dens = truth[i] / cellArea;
       const occl = dens > 2 ? 1 - Math.min(0.25, (dens - 2) * 0.08) : 1;
       const seen = dens * gain * occl;
-      count += seen * cellArea * share;
+      count += (src[i] / cellArea) * gain * occl * cellArea * share;
       const prevW = camWeight[i];
       camera[i] = prevW > 0 ? (camera[i] * prevW + seen * share) / (prevW + share) : seen;
       camWeight[i] = prevW + share;

@@ -1340,7 +1340,7 @@ const LABEL_CSS = `
 .qrt-poi-wc{padding:1px 5px;font-size:12px}
 .qrt-cam{position:absolute;left:0;top:0;white-space:nowrap;padding:2px 6px;border-radius:var(--r-xs);background:var(--ink);color:var(--bg);
   font:700 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;will-change:transform;transition:opacity 200ms ease}
-.qrt-crowd{pointer-events:auto;position:absolute;right:0;top:34px;width:min(380px,48%);padding:10px 12px;border-radius:var(--r-md);display:grid;gap:8px;color:var(--body)}
+.qrt-crowd{pointer-events:auto;position:absolute;right:0;bottom:100px;width:min(300px,46%);padding:10px 12px;border-radius:var(--r-md);display:grid;gap:8px;color:var(--body)}
 .qrt-crowd-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .qrt-crowd-title{font:700 13px/1.2 var(--sans);color:var(--ink)}
 .qrt-sim{font:700 12px/1 var(--sans);padding:3px 6px;border-radius:var(--r-xs);box-shadow:inset 0 0 0 1px var(--rule-strong);color:var(--body)}
