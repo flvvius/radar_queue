@@ -43,6 +43,15 @@ describe('fan chat offline + English', () => {
     expect(r.reply).toMatch(/^Shortest queues for toilets/);
     expect(r.venueIds.length).toBeGreaterThan(0);
   });
+
+  it('sends emergencies to 112 and a steward, and reads „apă” as water', () => {
+    const rows = venueTable({ venues: {} }, 'bar-nord');
+    const sos = rulesAnswer(rows, 'unde e prim ajutor?', 'bar-nord', 'ro');
+    expect(sos.reply).toMatch(/112/);
+    expect(sos.venueIds).toEqual([]);
+    expect(rulesAnswer(rows, 'my friend fainted', 'bar-nord', detectLocale('my friend fainted')).reply).toMatch(/^For a medical/);
+    expect(rulesAnswer(rows, 'apă gratis', 'bar-nord', 'ro').reply).toMatch(/^Cele mai scurte cozi la apă/);
+  });
 });
 
 describe('flash alert', () => {

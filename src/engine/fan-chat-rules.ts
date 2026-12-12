@@ -60,7 +60,8 @@ export function venueTable(state: { venues: Record<string, VenueLiveState> }, fr
 
 const KIND_WORDS: Array<[VenueKind, RegExp]> = [
   ['toilet', /toalet|wc\b|baie|bathroom|toilet|restroom|pipi/i],
-  ['water', /\bap[aă]\b|water|hidrat|s[eă]te|thirst/i],
+  // \b treats „ă” as a non-letter, so „apă” needs a Unicode-aware edge
+  ['water', /(?<!\p{L})ap[aă](?!\p{L})|water|hidrat|s[eă]te|thirst/iu],
   ['food', /m[aâ]ncare|food|burger|pizza|foame|hungry|eat|m[aă]nc/i],
   ['bar', /\bbar|bere|beer|drink|b[aă]utur|cocktail|ursus/i],
   ['stage', /scen|stage|concert|cânt|cant|dj|headliner|arena/i],
@@ -74,7 +75,7 @@ export function detectKind(text: string): VenueKind | null {
 /** Best guess at the fan's language from their own words (the app's own setting wins when given). */
 export function detectLocale(text: string): ChatLocale {
   if (/[ăâîșşțţ]/i.test(text)) return 'ro';
-  return /\b(where|how|the|nearest|queue|line|toilet|water|food|get|is|shortest)\b/i.test(text) ? 'en' : 'ro';
+  return /\b(where|how|the|nearest|queue|line|toilet|water|food|get|is|shortest|my|need|help|friend|what|can)\b/i.test(text) ? 'en' : 'ro';
 }
 
 /** Wait + walk there: the cost a fan actually pays. */
@@ -87,6 +88,15 @@ export function rulesAnswer(
   locale: ChatLocale = 'ro',
 ): { reply: string; venueIds: string[] } {
   const en = locale === 'en';
+  // Safety first, same rule as the model's prompt: never answer an emergency with a queue list
+  if (/prim ajutor|first aid|medic|ambulan|urgen|emergenc|r[aă]nit|injur|le[șş]in|faint|\b112\b|help me|ajutor!/i.test(question)) {
+    return {
+      reply: en
+        ? 'For a medical or safety emergency call 112, or go to the nearest steward: any staff member can take you to first aid (marked + on the map).'
+        : 'Pentru o urgență medicală sau de siguranță sună la 112 sau mergi la cel mai apropiat steward: orice membru al personalului te duce la prim ajutor (marcat cu + pe hartă).',
+      venueIds: [],
+    };
+  }
   const kind = detectKind(question);
   const fromName = VENUE_BY_ID[fromVenueId]?.shortName ?? VENUE_BY_ID[DEFAULT_FROM]!.shortName;
   // A named venue wins over a category ("cum ajung la Sunset Bar?")
@@ -98,10 +108,15 @@ export function rulesAnswer(
         ? en ? 'open' : 'deschis'
         : en ? `queue ~${named.waitMin} min` : `coadă ~${named.waitMin} min`
       : en ? 'closed now' : 'închis acum';
+    const here = named.walkM < 30;
     return {
       reply: en
-        ? `${named.name} (${named.zone}): ${named.walkM} m from ${fromName}, ~${named.walkMin} min on foot · ${state}. Tap the name to see the route on the map.`
-        : `${named.name} (${named.zone}): ${named.walkM} m de la ${fromName}, ~${named.walkMin} min pe jos · ${state}. Apasă pe nume ca să vezi traseul pe hartă.`,
+        ? here
+          ? `${named.name} (${named.zone}): you are here · ${state}.`
+          : `${named.name} (${named.zone}): ${named.walkM} m from ${fromName}, ~${named.walkMin} min on foot · ${state}. Tap the name to see the route on the map.`
+        : here
+          ? `${named.name} (${named.zone}): ești aici · ${state}.`
+          : `${named.name} (${named.zone}): ${named.walkM} m de la ${fromName}, ~${named.walkMin} min pe jos · ${state}. Apasă pe nume ca să vezi traseul pe hartă.`,
       venueIds: [named.id],
     };
   }
@@ -124,8 +139,8 @@ export function rulesAnswer(
       : `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `coadă ~${r.waitMin} min · `}${walk(r)}`,
   );
   const head = en
-    ? kind ? `Shortest queues for ${KIND_PL_EN[kind]}, from ${fromName}:` : `Free spots now, from ${fromName}:`
-    : kind ? `Cele mai scurte cozi la ${KIND_PL_RO[kind]}, de la ${fromName}:` : `Locuri libere acum, de la ${fromName}:`;
+    ? kind === 'stage' ? `Stages, nearest first, from ${fromName}:` : kind ? `Shortest queues for ${KIND_PL_EN[kind]}, from ${fromName}:` : `Free spots now, from ${fromName}:`
+    : kind === 'stage' ? `Scenele, cea mai apropiată întâi, de la ${fromName}:` : kind ? `Cele mai scurte cozi la ${KIND_PL_RO[kind]}, de la ${fromName}:` : `Locuri libere acum, de la ${fromName}:`;
   const tail = en ? 'Tap a name to see the route.' : 'Apasă pe un nume ca să vezi traseul.';
   return { reply: `${head}\n${lines.join('\n')}\n${tail}`, venueIds: best.map((r) => r.id) };
 }
