@@ -563,7 +563,8 @@ export const FEATURES: Feature[] = [
     status: 'partial',
     have: [
       'Ops tab "Activări": copilot proposal (jam, quiet spot within 4 min, slots) to approve, manual deploy, live slots / redeemed / crowd moved / cost vs budget, end early',
-      'Fan card in Cozi and Vouchere for fans near the jam: countdown, slots left, walk time, claim a signed QR pass kept on the phone for offline use',
+      'Fan card in Cozi and Vouchere for fans near the jam: offer countdown, slots left, walk time, claim a signed QR pass kept on the phone for offline use',
+      'After the claim the card shows only the pass: venue, QR, short code and one deadline ("Folosește-l până la HH:MM"); once scanned a compact "Folosit" with no QR or timer; expired and "waiting for reconnect" read differently',
       'Staff redeem the pass with the existing scanner, online or offline',
       'Slots and budget never oversold (SQL limits); a live activation reserves its budget against the sponsor',
       'Simulated crowd shifts toward a live activation, labelled as simulated',
@@ -571,7 +572,7 @@ export const FEATURES: Feature[] = [
       'A fan who already holds a Voucher or another pass sees a note pointing to it instead of the claim button, and gets no alert',
     ],
     missing: ['Fan card and ops tab not yet checked in a phone browser'],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
     where: ['server/flash-activations.ts', 'src/engine/flash-activations.ts', 'src/features/ops/FlashActivationPanel.tsx', 'src/features/attendee/FlashActivationCard.tsx', 'src/features/attendee/use-flash-alert.ts'],
   },
   /* ------------------------------------------------------------------ Staff */
@@ -723,6 +724,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['flash-activations'],
+    text: 'A claimed flash pass now shows only its venue, QR, code and one deadline, and a scanned one shows a short "Folosit" with nothing left to scan.',
+  },
   {
     date: '2026-12-13',
     features: ['ops-compact-layout'],

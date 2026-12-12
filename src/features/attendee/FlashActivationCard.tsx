@@ -9,8 +9,8 @@ import { countRo } from '@/lib/ro-plural';
 import { timeoutSignal } from '@/lib/timeout-signal';
 
 /*
- * Fan card for a live flash activation near the fan's zone: countdown, slots left, walk time and
- * a Claim that returns a signed pass. The pass is kept on the phone, so it shows (and scans) offline.
+ * Fan card for a live flash activation near the fan's zone. Before the claim: offer clock, slots left, walk time and
+ * a Claim. After it: only the signed pass (venue, QR, code, one deadline), kept on the phone for offline scans.
  */
 
 interface FlashPublic {
@@ -155,25 +155,30 @@ export function FlashActivationCard({
         const reachable = !!allowance && passExpiresAtSec(serverNow, a.endsAtMs, allowance) !== null;
         return (
           <section key={a.id} className="fac" aria-label={`Activare flash: ${a.titleRo}`}>
-            <div className="fac-top">
-              <div>
-                <div className="kicker">Activare flash · {a.sponsorName}</div>
-                <div className="fac-perk">{a.perkRo}</div>
-                <div className="fac-where">
-                  {FLASH_KINDS[a.kind]?.labelRo ?? a.titleRo} la {a.spotName} · {a.walkMin} min de mers de la {a.jamName}
-                </div>
-              </div>
-              <div className="fac-clock">
-                {/* mm:ss alone reads like a time of day: say it's what's left. */}
-                <div className="fac-figure num" aria-label={`Timp rămas ${mmss(a.endsAtMs - serverNow)}`}>
-                  {mmss(a.endsAtMs - serverNow)}
-                </div>
-                <div className="fac-sub">timp rămas</div>
-                {!pass && <div className="fac-sub">{countRo(a.slotsLeft, 'loc liber', 'locuri libere')}</div>}
-              </div>
-            </div>
             {pass ? (
-              <PassView pass={pass} serverNow={serverNow} />
+              /* After the claim only the pass matters: venue, code and its own deadline. No offer clock. */
+              <div className="kicker">Locul tău · {a.sponsorName}</div>
+            ) : (
+              <div className="fac-top">
+                <div>
+                  <div className="kicker">Activare flash · {a.sponsorName}</div>
+                  <div className="fac-perk">{a.perkRo}</div>
+                  <div className="fac-where">
+                    {FLASH_KINDS[a.kind]?.labelRo ?? a.titleRo} la {a.spotName} · {a.walkMin} min de mers de la {a.jamName}
+                  </div>
+                </div>
+                <div className="fac-clock">
+                  {/* mm:ss alone reads like a time of day: say it's the offer that ends. */}
+                  <div className="fac-figure num" aria-label={`Oferta se încheie în ${mmss(a.endsAtMs - serverNow)}`}>
+                    {mmss(a.endsAtMs - serverNow)}
+                  </div>
+                  <div className="fac-sub">până se încheie</div>
+                  <div className="fac-sub">{countRo(a.slotsLeft, 'loc liber', 'locuri libere')}</div>
+                </div>
+              </div>
+            )}
+            {pass ? (
+              <PassView pass={pass} serverNow={serverNow} isOnline={isOnline} perkRo={a.perkRo} />
             ) : held ? (
               <p className="fac-note">
                 Ai deja un voucher activ la {held.venueName} (cod <span className="font-code">{held.shortCode}</span>). Folosește-l sau
@@ -202,9 +207,8 @@ export function FlashActivationCard({
       })}
       {orphanPasses.map((p) => (
         <section key={p.voucherId} className="fac" aria-label={`Voucher activare: ${p.venueName}`}>
-          <div className="kicker">Activare flash · {p.sponsorName}</div>
-          <div className="fac-perk">{p.venueName}</div>
-          <PassView pass={p} serverNow={serverNow} />
+          <div className="kicker">Locul tău · {p.sponsorName}</div>
+          <PassView pass={p} serverNow={serverNow} isOnline={isOnline} />
         </section>
       ))}
       {error && (
@@ -216,15 +220,45 @@ export function FlashActivationCard({
   );
 }
 
-function PassView({ pass, serverNow }: { pass: IssuedVoucher; serverNow: number }) {
-  if (pass.status === 'redeemed') return <p className="fac-done">✓ Folosit. Distracție plăcută!</p>;
+function clockRo(ms: number): string {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * One pass, one state: usable (QR + code + a single deadline), used (compact, nothing to scan),
+ * expired, or waiting for the network to confirm whether an offline scan happened.
+ */
+function PassView({ pass, serverNow, isOnline, perkRo }: { pass: IssuedVoucher; serverNow: number; isOnline: boolean; perkRo?: string }) {
+  if (pass.status === 'redeemed') {
+    return (
+      <p className="fac-done" role="status">
+        ✓ Folosit la {pass.venueName}
+        {pass.redeemedVia === 'offline' ? ' (scanat fără semnal)' : ''}. Distracție plăcută!
+      </p>
+    );
+  }
+  const leftMs = pass.expiresAtSec * 1000 - serverNow;
+  if (pass.status === 'expired' || leftMs <= 0) {
+    return isOnline ? (
+      <p className="fac-note fac-ended">Expirat la {clockRo(pass.expiresAtSec * 1000)}. Codul {pass.shortCode} nu mai e valabil.</p>
+    ) : (
+      <p className="fac-note fac-ended">
+        Se confirmă la reconectare: dacă ai fost scanat fără semnal, apare aici ca folosit; altfel a expirat la{' '}
+        {clockRo(pass.expiresAtSec * 1000)}.
+      </p>
+    );
+  }
   return (
     <div className="fac-pass">
       <QrSvg value={pass.qrPayload} size={132} label={`Cod ${pass.shortCode}`} />
-      <div>
+      <div className="fac-pass-text">
+        <div className="fac-venue">{pass.venueName}</div>
+        {perkRo && <div className="fac-sub">{perkRo}</div>}
         <div className="fac-code font-code">{pass.shortCode}</div>
-        <div className="fac-sub">Arată codul la {pass.venueName}</div>
-        <div className="fac-sub num">Valabil încă {mmss(pass.expiresAtSec * 1000 - serverNow)}</div>
+        <div className="fac-sub num" aria-label={`Folosește-l până la ${clockRo(pass.expiresAtSec * 1000)}, încă ${mmss(leftMs)}`}>
+          Folosește-l până la <strong>{clockRo(pass.expiresAtSec * 1000)}</strong> (încă {mmss(leftMs)})
+        </div>
       </div>
     </div>
   );
