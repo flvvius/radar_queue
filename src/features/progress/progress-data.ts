@@ -298,10 +298,10 @@ export const FEATURES: Feature[] = [
     title: 'Offline pass scanner',
     what: 'Staff scan passes with no signal. A pass works once, and every result is visible until synced.',
     status: 'partial',
-    have: ['Camera QR and short code entry', 'Offline signature check', 'Duplicate scans blocked on one device'],
-    missing: ['Show success only after the scan is saved', 'Rejected scans stay visible', 'A late sync can’t go over the cap'],
+    have: ['Camera QR and short code entry', 'Offline signature check', 'Duplicate scans blocked on one device', 'Success shows only after the scan is saved in one storage write', 'Rejected and conflicting scans stay visible for review'],
+    missing: ['A late sync can’t go over the cap', 'Server returns explicit accepted / duplicate / conflict / rejected'],
     updated: '2026-12-12',
-    where: ['src/features/staff/StaffPad.tsx'],
+    where: ['src/features/staff/StaffPad.tsx', 'src/lib/outbox-db.ts'],
   },
   {
     id: 'staff-pause',
@@ -405,6 +405,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['offline-scanner'],
+    text: 'Staff see a scan as accepted only after the phone has saved it, and rejected scans stay on screen for review.',
+  },
   {
     date: '2026-12-12',
     features: ['one-more-song', 'dont-miss-show', 'my-schedule'],
