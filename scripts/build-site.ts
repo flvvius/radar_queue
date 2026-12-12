@@ -8,6 +8,7 @@
  *   osm-costinesti.geojson   OpenStreetMap: coastline, sea, beaches, town buildings, roads, railway
  *   dem-glo30.json           Copernicus GLO-30 elevation, 10 m grid, north -> south rows
  *   beach-please-2026.geojson  festival-only builds (Main Stage, VIP), georeferenced from the festival map
+ *   entrances.json           entrance audit: which side of each venue a route may end at, and why
  *
  * Outputs:
  *   public/site/nibiru-site.json         heavy geometry, fetched lazily by the 3D twin and the maps
@@ -18,6 +19,11 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import {
+  encodeWalkGrid, flatLength, flatOf, isOpen, routeToAccess, search, smoothPath, snapOpen, toCell, trace,
+  type Search, type WalkGrid,
+} from '../src/features/attendee/entrance-route';
+import { loadEntrances, venueApproaches, type VenueAccess } from './site-entrances';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SRC = path.join(ROOT, 'site-data/sources');
@@ -486,168 +492,62 @@ for (const f of offBuildings) {
   paint(cleanRing(f.geometry.coordinates[0]), Infinity);
 }
 
-class Heap {
-  k: number[] = [];
-  p: number[] = [];
-  push(key: number, pr: number) {
-    const k = this.k, p = this.p;
-    let i = k.length;
-    k.push(key);
-    p.push(pr);
-    while (i > 0) {
-      const u = (i - 1) >> 1;
-      if (p[u] <= pr) break;
-      k[i] = k[u]; p[i] = p[u];
-      i = u;
-    }
-    k[i] = key; p[i] = pr;
-  }
-  pop(): number {
-    const k = this.k, p = this.p;
-    const top = k[0];
-    const lk = k.pop()!, lp = p.pop()!;
-    if (k.length) {
-      let i = 0;
-      for (;;) {
-        let c = 2 * i + 1;
-        if (c >= k.length) break;
-        if (c + 1 < k.length && p[c + 1] < p[c]) c++;
-        if (p[c] >= lp) break;
-        k[i] = k[c]; p[i] = p[c];
-        i = c;
-      }
-      k[i] = lk; p[i] = lp;
-    }
-    return top;
-  }
-  get size() {
-    return this.k.length;
-  }
-}
-const toCell = (x: number, z: number) => {
-  const i = Math.max(0, Math.min(WW - 1, Math.floor((x - WX0) / CELL)));
-  const j = Math.max(0, Math.min(WH - 1, Math.floor((z - WZ0) / CELL)));
-  return j * WW + i;
-};
-const cellCenter = (k: number): XZ => [WX0 + ((k % WW) + 0.5) * CELL, WZ0 + (Math.floor(k / WW) + 0.5) * CELL];
-/** Nearest walkable cell to a point (spiral search). */
-function snap(x: number, z: number): number {
-  const k0 = toCell(x, z);
-  if (Number.isFinite(cost[k0]) && cost[k0] < 5) return k0;
-  for (let rad = 1; rad < 60; rad++) {
-    let best = -1, bd = Infinity;
-    const ci = k0 % WW, cj = Math.floor(k0 / WW);
-    for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) {
-      if (Math.max(Math.abs(di), Math.abs(dj)) !== rad) continue;
-      const i = ci + di, j = cj + dj;
-      if (i < 0 || j < 0 || i >= WW || j >= WH) continue;
-      const k = j * WW + i;
-      if (!(cost[k] < 5)) continue;
-      const d = di * di + dj * dj;
-      if (d < bd) {
-        bd = d;
-        best = k;
-      }
-    }
-    if (best >= 0) return best;
-  }
-  return k0;
-}
-const NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
-function dijkstra(start: number): Int32Array {
-  const dist = new Float64Array(WW * WH).fill(Infinity);
-  const prev = new Int32Array(WW * WH).fill(-1);
-  dist[start] = 0;
-  const h = new Heap();
-  h.push(start, 0);
-  while (h.size) {
-    const k = h.pop();
-    const dk = dist[k];
-    const i = k % WW, j = Math.floor(k / WW);
-    for (const [di, dj] of NB) {
-      const ii = i + di, jj = j + dj;
-      if (ii < 0 || jj < 0 || ii >= WW || jj >= WH) continue;
-      const kk = jj * WW + ii;
-      const c = (cost[k] + cost[kk]) / 2;
-      if (!Number.isFinite(c)) continue;
-      // no corner cutting through buildings
-      if (di && dj && (!Number.isFinite(cost[j * WW + ii]) || !Number.isFinite(cost[jj * WW + i]))) continue;
-      const nd = dk + c * (di && dj ? Math.SQRT2 : 1) * CELL;
-      if (nd < dist[kk]) {
-        dist[kk] = nd;
-        prev[kk] = k;
-        h.push(kk, nd);
-      }
-    }
-  }
-  return prev;
-}
-function pathTo(prev: Int32Array, start: number, end: number): Ring {
-  const out: Ring = [];
-  let k = end;
-  let guard = 0;
-  while (k !== -1 && guard++ < WW * WH) {
-    out.push(cellCenter(k));
-    if (k === start) break;
-    k = prev[k];
-  }
-  return out.reverse();
-}
-function smoothPath(p: Ring): Ring {
-  // Chaikin twice, then simplify: removes the 8-direction grid stair-steps.
-  let q = p;
-  for (let it = 0; it < 2; it++) {
-    const n: Ring = [q[0]];
-    for (let i = 0; i < q.length - 1; i++) {
-      const [ax, az] = q[i], [bx, bz] = q[i + 1];
-      n.push([ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25], [ax * 0.25 + bx * 0.75, az * 0.25 + bz * 0.75]);
-    }
-    n.push(q[q.length - 1]);
-    q = n;
-  }
-  return simplify(q, 0.8);
-}
-const lengthOf = (p: Ring) => p.reduce((s, pt, i) => (i ? s + Math.hypot(pt[0] - p[i - 1][0], pt[1] - p[i - 1][1]) : 0), 0);
+const grid: WalkGrid = { x0: WX0, z0: WZ0, cell: CELL, w: WW, h: WH, cost };
 
+// Reachable = connected to Poarta Acces 1 through the fenced site (pockets between stalls are not).
+const gateFeature = featById.get('nib-156');
+if (!gateFeature) throw new Error('missing official gate nib-156 (Poarta Acces 1)');
+const gateC = centroid(cleanRing(gateFeature.geometry.coordinates[0]));
+const fromGate = search(grid, [snapOpen(grid, gateC[0], gateC[1])]);
+const reachable = (k: number) => Number.isFinite(fromGate.dist[k]) && isOpen(grid, k);
+
+// Venue approaches: the sides allowed by site-data/sources/entrances.json, label anchor untouched.
+const entrances = loadEntrances(path.join(SRC, 'entrances.json'));
 const ids = ANCHORS.map((a) => a.venueId);
-const access: Record<string, number> = {};
-for (const id of ids) access[id] = snap(venueGeo[id].x, venueGeo[id].z);
-const prevs: Record<string, Int32Array> = {};
-for (const id of ids) prevs[id] = dijkstra(access[id]);
+const venueAccess: Record<string, VenueAccess> = {};
+for (const a of ANCHORS) {
+  const rings = a.featureIds.map((id) => flat(cleanRing(featById.get(id)!.geometry.coordinates[0])));
+  venueAccess[a.venueId] = venueApproaches(grid, a.venueId, rings, entrances.venues[a.venueId], reachable);
+}
+
+// One full search per approach; each pair takes the cheapest (approach of a, approach of b).
+const searches = new Map<string, Search>();
+for (const id of ids) for (const p of venueAccess[id].points) searches.set(p.id, search(grid, [toCell(grid, p.x, p.z)]));
 const walk: Record<string, Record<string, number>> = {};
-for (const a of ids) {
-  walk[a] = {};
-  for (const b of ids) {
-    if (a === b) {
-      walk[a][b] = 0;
-      continue;
-    }
-    const p = smoothPath(pathTo(prevs[a], access[a], access[b]));
-    walk[a][b] = Math.round(lengthOf(p));
-  }
-}
-// Make the matrix symmetric (grid paths can differ by a metre or two each way).
+const walkEnds: Record<string, [string, string]> = {};
+const paths: Record<string, number[]> = {};
+for (const a of ids) walk[a] = { [a]: 0 };
 for (const a of ids) for (const b of ids) {
-  const m = Math.round((walk[a][b] + walk[b][a]) / 2);
-  walk[a][b] = walk[b][a] = m;
+  if (a >= b) continue;
+  let best = { cost: Infinity, from: venueAccess[a].points[0], to: venueAccess[b].points[0] };
+  for (const pa of venueAccess[a].points) for (const pb of venueAccess[b].points) {
+    const c = searches.get(pa.id)!.dist[toCell(grid, pb.x, pb.z)];
+    if (c < best.cost) best = { cost: c, from: pa, to: pb };
+  }
+  if (!Number.isFinite(best.cost)) throw new Error(`no walking route ${a} -> ${b}`);
+  const line = smoothPath(trace(grid, searches.get(best.from.id)!.prev, toCell(grid, best.to.x, best.to.z)));
+  // "a|b" with a < b: the attendee map's walking line, ending at the approach used for its metres.
+  paths[`${a}|${b}`] = flatOf(line);
+  walk[a][b] = walk[b][a] = Math.round(flatLength(paths[`${a}|${b}`]));
+  walkEnds[`${a}|${b}`] = [best.from.id, best.to.id];
 }
+
+const pairPath = (a: string, b: string): number[] => {
+  if (a < b) return paths[`${a}|${b}`];
+  const p = paths[`${b}|${a}`];
+  const out: number[] = [];
+  for (let i = p.length - 2; i >= 0; i -= 2) out.push(p[i], p[i + 1]);
+  return out;
+};
 
 // Crowd routes for the twin: Arena audience -> BAR 13, then BAR 13 -> every other bar.
 const arenaStage = outStages.find((s) => s.id === 'nib-189');
 const arenaCrowd: XZ = arenaStage ? [arenaStage.c[0], arenaStage.c[1] - 34] : [venueGeo['nibiru-arena'].x, venueGeo['nibiru-arena'].z];
-const arenaStart = snap(arenaCrowd[0], arenaCrowd[1]);
-const fromArena = dijkstra(arenaStart);
-const routes: Record<string, number[]> = {
-  arenaToOrigin: flat(smoothPath(pathTo(fromArena, arenaStart, access['bar-nord']))),
-};
+const toBar13 = routeToAccess(grid, [snapOpen(grid, arenaCrowd[0], arenaCrowd[1])], venueAccess['bar-nord'].points);
+if (!toBar13) throw new Error('no route from the Arena crowd to BAR 13');
+const routes: Record<string, number[]> = { arenaToOrigin: toBar13.path };
 for (const id of ['sunset-bar', 'beer-garden', 'motans-bar', 'food-court', 'center-stage', 'water-center', 'water-sud', 'wc-promenada']) {
-  routes[id] = flat(smoothPath(pathTo(prevs['bar-nord'], access['bar-nord'], access[id])));
-}
-// Every venue pair, for the attendee map's walking line ("a|b" with a < b).
-const paths: Record<string, number[]> = {};
-for (const a of ids) for (const b of ids) {
-  if (a >= b) continue;
-  paths[`${a}|${b}`] = flat(smoothPath(pathTo(prevs[a], access[a], access[b])));
+  routes[id] = pairPath('bar-nord', id);
 }
 
 /* ------------------------------------------------------------ 2D map frame */
@@ -728,6 +628,8 @@ const site = {
   routes,
   paths,
   arenaCrowd: arenaCrowd.map(r1),
+  // The walking grid the paths were searched on, so the fan map can route to any named place the same way.
+  walkGrid: encodeWalkGrid(grid),
 };
 mkdirSync(path.join(ROOT, 'public/site'), { recursive: true });
 const siteJson = JSON.stringify(site);
@@ -744,7 +646,20 @@ export const SITE_VENUE_GEO: Record<string, {
   x: number; z: number; y: number; w: number; d: number; rot: number; lat: number; lng: number;
 }> = ${JSON.stringify(venueGeo, null, 2)};
 
-/** Walking metres between venues along the real paths (grid search around buildings). */
+/**
+ * Where a route to each venue may end: reachable exterior approaches (site metres), never the label
+ * anchor above. basis says how much is known (see site-data/sources/entrances.json); no door here
+ * is field-verified unless basis is "verified".
+ */
+export const SITE_VENUE_ACCESS: Record<string, {
+  basis: 'verified' | 'official-gate' | 'official-facing' | 'estimated'; fallback: boolean;
+  points: { id: string; side: 'N' | 'E' | 'S' | 'W'; x: number; z: number; basis: 'verified' | 'official-gate' | 'official-facing' | 'estimated' }[];
+}> = ${JSON.stringify(venueAccess)};
+
+/** For each "a|b" path (a < b): the approach it leaves from and the one it ends at. */
+export const SITE_WALK_ENDS: Record<string, [string, string]> = ${JSON.stringify(walkEnds)};
+
+/** Walking metres between venues along the real paths, approach to approach (grid search around buildings). */
 export const SITE_WALK_M: Record<string, Record<string, number>> = ${JSON.stringify(walk)};
 
 /** Crowd routes for the twin, flat [x, z, x, z, ...] in site metres. */
@@ -765,3 +680,8 @@ console.log(
     `${context.length} town buildings · ${roads.length} roads · ${trees.length / 3} trees · dem ${GW}x${GH}`,
 );
 console.log('walk from bar-nord:', walk['bar-nord']);
+console.log(`walk grid: ${grid.w}x${grid.h} cells, ${site.walkGrid.runs.length / 2} runs`);
+for (const id of ids) {
+  const v = venueAccess[id];
+  console.log(`access ${id}: ${v.basis}${v.fallback ? ' (fallback)' : ''} ${v.points.map((p) => `${p.side}@${p.x},${p.z}`).join(' ')}`);
+}

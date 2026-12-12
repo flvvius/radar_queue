@@ -1,0 +1,66 @@
+{
+  "checked": "2026-12-13",
+  "about": "Entrance audit for the ten queue venues (issue #9). Sides are compass sides of each footprint's oriented box in site metres (N = towards the camping, E = towards the sea). scripts/build-site.ts puts one approach on open, reachable ground just outside each listed side and routes to the cheapest one from the fan's side. No entry here is field-verified yet: the official map marks two site gates (nib-156 Poarta Acces 1, nib-008 Poarta Acces 2) and a 'facing' orientation for some builds, but no building doors.",
+  "venues": {
+    "nibiru-arena": {
+      "sides": ["N", "E", "W"],
+      "basis": "estimated",
+      "evidence": "nib-155 is an open enclosure with no gate drawn. Its stage nib-189 sits at the south end and faces north (nibiru.net press), so the south side is treated as backstage and left out.",
+      "fieldCheck": "Locate the public Arena entry gates and whether the east and west sides are open during shows."
+    },
+    "center-stage": {
+      "sides": ["W"],
+      "basis": "official-facing",
+      "evidence": "The official map turns nib-350 to face west; the audience stands on that side. The east side is behind the stage.",
+      "fieldCheck": "Confirm the audience area is entered from the west and where its barrier opens."
+    },
+    "bar-nord": {
+      "sides": "all",
+      "basis": "estimated",
+      "evidence": "nib-225 has no facing on the official map and backs onto a larger structure to the north-west. Every side with open ground nearby is used.",
+      "fieldCheck": "Find which side the BAR 13 counter serves from; drop the other approaches."
+    },
+    "sunset-bar": {
+      "sides": ["W"],
+      "basis": "official-facing",
+      "evidence": "The official map turns nib-152 (Ursus Remix) to face west.",
+      "fieldCheck": "Confirm the serving counter is on the west side."
+    },
+    "beer-garden": {
+      "sides": ["E"],
+      "basis": "official-facing",
+      "evidence": "nib-162 is an open enclosure the official map turns to face east.",
+      "fieldCheck": "Locate the Beer Garden enclosure opening(s); the east side is assumed."
+    },
+    "motans-bar": {
+      "sides": ["E"],
+      "basis": "official-facing",
+      "evidence": "The official map turns nib-191 (Red Bull) to face east.",
+      "fieldCheck": "Confirm the serving counter is on the east side."
+    },
+    "food-court": {
+      "sides": "all",
+      "basis": "estimated",
+      "evidence": "nib-284 (KFC) and nib-285 (Taco Bell) have no facing on the official map; the pair is treated as one block.",
+      "fieldCheck": "Find the ordering windows of both stalls."
+    },
+    "water-sud": {
+      "sides": "all",
+      "basis": "estimated",
+      "evidence": "nib-298 is a vending-machine block with no facing. The water station itself is a planned Lidl hydration point, not on the official map.",
+      "fieldCheck": "Place the water station on site and record its tap side."
+    },
+    "water-center": {
+      "sides": "all",
+      "basis": "estimated",
+      "evidence": "nib-053 (LIDL) has no facing. The water station itself is a planned Lidl hydration point, not on the official map.",
+      "fieldCheck": "Place the water station on site and record its tap side."
+    },
+    "wc-promenada": {
+      "sides": "all",
+      "basis": "estimated",
+      "evidence": "nib-129 (WC) has no facing; toilet blocks often open on more than one side.",
+      "fieldCheck": "Record which sides of WC Est have doors and which are service-only."
+    }
+  }
+}

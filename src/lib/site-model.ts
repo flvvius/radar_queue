@@ -5,6 +5,7 @@
  * Rings and lines are flat [x, z, x, z, ...] arrays.
  */
 import { SITE_SVG_FRAME } from '@/engine/site-geo.generated';
+import type { WalkGridData } from '@/features/attendee/entrance-route';
 
 export type Flat = number[];
 
@@ -70,9 +71,11 @@ export interface SiteModel {
     ziplines: Flat[];
   };
   routes: Record<string, Flat>;
-  /** walking line for every venue pair, key "a|b" with a < b */
+  /** walking line for every venue pair, key "a|b" with a < b; it ends at the approaches in SITE_WALK_ENDS */
   paths: Record<string, Flat>;
   arenaCrowd: [number, number];
+  /** the grid those paths were searched on (entrance-route.ts), absent in older builds */
+  walkGrid?: WalkGridData;
 }
 
 let pending: Promise<SiteModel> | null = null;

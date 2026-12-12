@@ -75,6 +75,24 @@ export const FEATURES: Feature[] = [
     where: ['src/features/attendee/walk-nav.ts', 'src/features/attendee/use-walk-nav.ts', 'src/features/attendee/WalkNavCard.tsx', 'tests/walk-nav.test.ts'],
   },
   {
+    id: 'venue-entrances',
+    area: 'Fan app',
+    title: 'Routes end at a reachable entrance',
+    what: 'Map routes, distances and walking times end at a public entrance of the destination, reached from the fan\'s side, with unverified entrances clearly marked as estimates.',
+    status: 'partial',
+    have: [
+      'Entrance audit for all 10 queue venues in site-data/sources/entrances.json: official facing side for 5, estimated reachable sides for the rest, what to check on site for each',
+      'Venue-to-venue paths, metres and ETA run approach to approach, picking the cheapest side from the fan\'s side; label pins stay put',
+      'The walk grid ships with the site model, so any named place can be routed to the same way',
+    ],
+    missing: [
+      'No entrance is field-verified yet: every door is an official facing hint or an estimate',
+      'Map line and place cards still need the hookup that stops at the approach and labels estimates',
+    ],
+    updated: '2026-12-13',
+    where: ['site-data/sources/entrances.json', 'scripts/site-entrances.ts', 'src/features/attendee/entrance-route.ts', 'tests/site-entrances.test.ts'],
+  },
+  {
     id: 'voucher-claims',
     area: 'Fan app',
     title: 'Voucher offers and passes',
@@ -780,6 +798,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['venue-entrances'],
+    text: 'Walking distances between venues now end at a reachable side of each building (an official facing side where the map gives one, otherwise an estimate), not at its label.',
+  },
   {
     date: '2026-12-13',
     features: ['dont-miss-show'],
