@@ -55,7 +55,10 @@ function speechCtor(): SpeechCtor | null {
 }
 
 export function OpsCopilotDrawer() {
-  const { askCopilot, approveCampaign, runConductor, setStaffVenueStatus } = useRadar();
+  const { askCopilot, approveCampaign, runConductor, setStaffVenueStatus, state, isOnline, connected } = useRadar();
+  const proposal = state?.proposedCampaign;
+  const proposalKey = proposal ? `${proposal.campaignId}:${proposal.totalCap}` : null;
+  const reviewedProposal = useRef<string | null>(null);
   const [locale, setLocale] = useState<Locale>('ro');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,6 +79,7 @@ export function OpsCopilotDrawer() {
       setBusy(true);
       setError(null);
       setActionState('idle');
+      reviewedProposal.current = proposalKey;
       const t0 = performance.now();
       try {
         const res = await askCopilot(text, locale, 'fast');
@@ -94,7 +98,7 @@ export function OpsCopilotDrawer() {
         setBusy(false);
       }
     },
-    [askCopilot, busy, locale],
+    [askCopilot, busy, locale, proposalKey],
   );
 
   const startTalk = () => {
@@ -137,12 +141,18 @@ export function OpsCopilotDrawer() {
     if (!a) return;
     setActionState('running');
     try {
-      if (a.type === 'APPROVE_CAMPAIGN') await approveCampaign();
+      if (a.type === 'APPROVE_CAMPAIGN') {
+        if (!proposalKey || proposalKey !== reviewedProposal.current) {
+          throw new Error('Oferta s-a schimbat. Verifică noua propunere înainte de aprobare.');
+        }
+        await approveCampaign();
+      }
       else if (a.type === 'TRIGGER_HEATWAVE') await runConductor('toggle_heatwave');
       else if (a.type === 'PAUSE_BROKEN_BAR') await setStaffVenueStatus(a.venueId ?? 'sunset-bar', 'paused_pos');
       else if (a.type === 'SWITCH_PROMENADE') await runConductor('set_mode', { mode: 'promenade' });
       setActionState('done');
-    } catch {
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Acțiunea nu a fost aplicată.');
       setActionState('failed');
     }
   };
@@ -242,13 +252,12 @@ export function OpsCopilotDrawer() {
                 type="button"
                 className="qr-btn qr-btn-accent ops-btn-sm"
                 onClick={() => void runSuggested()}
-                disabled={actionState === 'running' || actionState === 'done'}
+                disabled={!isOnline || !connected || busy || actionState === 'running' || actionState === 'done'}
               >
                 {actionState === 'done' ? '✓ Aprobat' : actionState === 'running' ? '…' : 'Aprob'}
               </button>
             </div>
           )}
-          {actionState === 'failed' && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ Acțiunea nu a mers. Serverul nu a răspuns.</p>}
         </section>
       )}
     </div>

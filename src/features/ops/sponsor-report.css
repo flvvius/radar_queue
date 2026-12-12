@@ -1,0 +1,98 @@
+/* Sponsor report: ops panel badges, report sheet and print layout. Local to SponsorRoiPanel. */
+
+/* ---------------------------------------------------------------- panel */
+.spr-meta { margin: 2px 0 14px; font-size: 12.5px; color: var(--ink-muted, inherit); opacity: 0.85; font-variant-numeric: tabular-nums; }
+.spr-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.spr-sec-title { display: flex; align-items: baseline; gap: 8px; margin-top: 20px; }
+.spr-basis {
+  display: inline-block; font-size: 10.5px; font-weight: 600; line-height: 1; white-space: nowrap;
+  border-radius: 999px; padding: 3px 7px; margin-left: 6px; vertical-align: 1px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.spr-basis[data-basis='observed'] { color: #1f8a4c; }
+.spr-basis[data-basis='derived'] { color: #2b6cb0; }
+.spr-basis[data-basis='modelled'] { color: #8a6d1f; }
+.spr-basis[data-basis='simulated'] { color: #8a3fa8; }
+.spr-note { display: block; font-size: 11.5px; opacity: 0.7; margin-top: 1px; }
+.spr-warn { font-size: 12.5px; margin: 8px 0 0; color: #b45309; }
+
+/* ---------------------------------------------------------------- report sheet */
+.qr-report-root {
+  position: fixed; inset: 0; z-index: 10000; display: flex; align-items: flex-start; justify-content: center;
+  overflow: auto; padding: 32px 16px;
+  background: color-mix(in srgb, #000 48%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%);
+  animation: fadeUp 260ms var(--ease-out) both;
+}
+.qr-report-wrap { width: min(794px, 100%); }
+.qr-report-sheet {
+  width: 100%; background: var(--paper); color: var(--paper-ink); padding: 48px 52px 40px; border-radius: var(--r-xl);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+  font-size: 13.5px; line-height: 1.45; letter-spacing: -0.006em; -webkit-font-smoothing: antialiased;
+  box-shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.12);
+  animation: sheetIn 420ms var(--ease-drawer) both;
+}
+.qr-report-sheet h1 {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+  font-weight: 700; font-size: 32px; line-height: 1.05; letter-spacing: -0.03em; margin: 8px 0 10px; text-transform: none;
+}
+.qr-report-sheet h2 {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+  font-weight: 700; font-size: 17px; letter-spacing: -0.02em; margin: 24px 0 8px; text-transform: none;
+}
+.qr-report-sheet .k { font-size: 12.5px; font-weight: 600; color: var(--paper-muted); }
+.qr-report-sheet .lede { margin: 0; color: var(--paper-body); }
+.qr-report-sheet .stamp {
+  display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 12px; color: var(--paper-muted);
+  font-variant-numeric: tabular-nums;
+}
+.qr-report-sheet .stamp b { color: var(--paper-ink); font-weight: 600; }
+.qr-report-sheet table {
+  width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--paper-rule); border-radius: 14px; overflow: hidden;
+}
+.qr-report-sheet th, .qr-report-sheet td { text-align: left; padding: 7px 12px; font-weight: 400; vertical-align: baseline; }
+.qr-report-sheet td { border-top: 1px solid color-mix(in srgb, var(--paper-rule) 60%, var(--paper)); }
+.qr-report-sheet th {
+  font-size: 11.5px; font-weight: 600; color: var(--paper-muted); background: var(--paper-raised); padding-top: 8px; padding-bottom: 6px;
+}
+.qr-report-sheet .num { text-align: right; white-space: nowrap; }
+.qr-report-sheet .muted { color: var(--paper-muted); }
+.qr-report-sheet .hero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 20px 0 6px; }
+.qr-report-sheet .hero > div {
+  padding: 12px 14px 13px; background: var(--paper-raised); border-radius: 16px; color: var(--paper-muted); font-size: 12px; font-weight: 500;
+}
+.qr-report-sheet .hero b {
+  display: block; color: var(--paper-ink); font-weight: 700; font-size: 26px; line-height: 1.1; letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums; margin-bottom: 3px;
+}
+.qr-report-sheet .foot { margin-top: 18px; font-size: 12px; color: var(--paper-muted); }
+.qr-report-sheet .spr-basis { background: var(--paper-raised); }
+.qr-report-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-bottom: 16px; }
+.qr-report-actions button { height: 40px; padding: 0 18px; font-size: 14px; }
+
+@media (max-width: 600px) {
+  .qr-report-sheet { padding: 28px 18px 24px; }
+  .qr-report-sheet h1 { font-size: 26px; }
+  .qr-report-sheet .hero { grid-template-columns: 1fr; }
+}
+
+/* Only while the report is open, so printing other screens is unaffected. */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body:has(.qr-report-root) > *:not(.qr-report-root) { display: none !important; }
+  body:has(.qr-report-root)::after { display: none !important; }
+  html:has(.qr-report-root), body:has(.qr-report-root) {
+    background: #ffffff !important; background-image: none !important; height: auto !important;
+  }
+  .qr-report-root {
+    position: static; background: none; padding: 0; display: block; overflow: visible;
+    -webkit-backdrop-filter: none; backdrop-filter: none; animation: none;
+  }
+  .qr-report-sheet { box-shadow: none; width: auto; padding: 0; border-radius: 0; animation: none; }
+  .qr-report-sheet .hero > div, .qr-report-sheet th, .qr-report-sheet .spr-basis {
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .qr-report-sheet table, .qr-report-sheet .hero { break-inside: avoid; }
+  .qr-report-actions { display: none !important; }
+}

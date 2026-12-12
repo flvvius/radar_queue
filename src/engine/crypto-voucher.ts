@@ -187,8 +187,9 @@ export function verifyVoucherOffline(
   const kid = msg[16];
 
   const venue = VENUE_BY_IDX[venueIdx];
-  const venueId = venue?.id ?? 'sunset-bar';
-  const venueName = venue?.name ?? `Bar #${venueIdx}`;
+  if (!venue) return { valid: false, code: 'BAD_FORMAT', messageRo: 'INVALID · Bar necunoscut' };
+  const venueId = venue.id;
+  const venueName = venue.name;
 
   const payload: DecodedVoucherPayload = {
     version: msg[0],

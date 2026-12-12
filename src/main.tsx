@@ -17,12 +17,54 @@ import '@fontsource/geist-sans/800.css';
 import './styles/tokens.css';
 import './styles/brand-beach-please.css';
 import { App } from './App';
+import { SessionGate } from './features/session/SessionGate';
+import { bootstrapSession, type BootResult } from './features/session/session-client';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
+const rootEl = root;
 
-createRoot(root).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+/**
+ * Online first use: get a server session (HttpOnly cookie) and sync the local device ID
+ * BEFORE the app mounts, so every request and the realtime feed act as that fan.
+ * Offline cold load: mount at once from the prepared cache and bind the session later;
+ * if the server then binds a different ID, reload once so the app uses it.
+ */
+function bindLater(): void {
+  let timer = 0;
+  const attempt = () => {
+    window.clearTimeout(timer);
+    if (!navigator.onLine) return;
+    bootstrapSession()
+      .then((r) => {
+        window.removeEventListener('online', attempt);
+        if (r.deviceChanged) window.location.reload();
+      })
+      .catch(() => {
+        timer = window.setTimeout(attempt, 15_000);
+      });
+  };
+  window.addEventListener('online', attempt);
+  attempt();
+}
+
+async function start(): Promise<void> {
+  let boot: BootResult | null = null;
+  if (navigator.onLine !== false) {
+    try {
+      boot = await bootstrapSession();
+    } catch {
+      boot = null;
+    }
+  }
+  if (!boot) bindLater();
+  createRoot(rootEl).render(
+    <StrictMode>
+      <SessionGate boot={boot}>
+        <App />
+      </SessionGate>
+    </StrictMode>,
+  );
+}
+
+void start();

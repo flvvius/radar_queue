@@ -271,6 +271,9 @@ export interface RadarWorldState {
   tick: number;
   serverTimeMs: number;
   simClockLabel: string;
+  simSec?: number;
+  setEndSimSec?: number | null;
+  simSpeed?: number;
   mode: OperatingMode;
   surgeActive: boolean;
   ambientTempC: number;

@@ -1,0 +1,145 @@
+import { useMemo, useState } from 'react';
+import type { RadarWorldState } from '@/engine/types';
+import {
+  DEFAULT_INTERVENTION_ASSUMPTIONS as D,
+  INTERVENTION_HORIZON_MIN,
+  INTERVENTION_LABEL,
+  evaluateInterventions,
+  interventionSensitivity,
+  type InterventionOutcome,
+} from '@/engine/interventions';
+import { EstimatNote, fmtEur, fmtInt, fmtMin } from './ops-format';
+import './interventions.css';
+
+/*
+ * Private ops decision support. Reads the LIVE snapshot only (never the what-if preview sliders)
+ * and compares interventions on the same queues and arrivals. Recommends; changes nothing.
+ */
+
+const TARGETS = [8, 10, 12];
+
+function costCell(o: InterventionOutcome) {
+  if (o.id === 'none' || o.id === 'free') return '€0';
+  if (o.id === 'reserve') return fmtEur(o.costEur);
+  return `${fmtEur(o.costEur)} / max ${fmtEur(o.maxLiabilityEur)}`;
+}
+
+export function InterventionPanel({ state }: { state: RadarWorldState }) {
+  const [uplift, setUplift] = useState(D.responseUplift);
+  const [target, setTarget] = useState(D.targetWaitMin);
+  const a = useMemo(() => ({ responseUplift: uplift, targetWaitMin: target }), [uplift, target]);
+  const ev = useMemo(() => evaluateInterventions(state, a), [state, a]);
+  const sens = useMemo(() => interventionSensitivity(state, a), [state, a]);
+
+  if (!ev) return <div className="ops-empty">Niciun bar în snapshotul live.</div>;
+  const pick = ev.outcomes.find((o) => o.id === ev.selectedId)!;
+  const base = ev.outcomes[0];
+
+  return (
+    <section className="iv" aria-label="Recomandare intervenție">
+      <div className="ops-sec-head">
+        <h3 className="ops-h3 text-display">Ce facem la {ev.originName}, următoarele {INTERVENTION_HORIZON_MIN} min</h3>
+        <span className="iv-live">date LIVE</span>
+      </div>
+      <p className="ops-note iv-lead">
+        Folosește cozile și sosirile live de acum, nu cursoarele what-if de mai sus. Toate opțiunile pornesc din aceleași
+        cozi. Doar recomandare: nu modifică nicio campanie reală.
+      </p>
+
+      <div className={`iv-pick ${ev.goalMet ? '' : 'is-unmet'}`}>
+        <div className="iv-pick-k">{ev.goalMet ? 'Recomandat' : '▲ Ținta nu e atinsă de nicio opțiune'}</div>
+        <div className="iv-pick-v">
+          {INTERVENTION_LABEL[pick.id]}
+          {!ev.goalMet && pick.id !== 'none' && <span className="iv-dim"> · cea mai bună disponibilă</span>}
+        </div>
+        <div className="iv-pick-m">
+          {ev.originName} la T+{INTERVENTION_HORIZON_MIN}: <b>{fmtMin(pick.originEndWaitMin)}</b> (fără acțiune{' '}
+          {fmtMin(base.originEndWaitMin)}) · {fmtInt(pick.netMinutesSaved)} min-fan salvate nete · cost {costCell(pick)}
+        </div>
+      </div>
+
+      <div className="ops-controls iv-controls">
+        <label className="ops-ctl">
+          <span className="ops-ctl-k">Răspuns la ofertă</span>
+          <input type="range" min={0} max={0.6} step={0.05} value={uplift} onChange={(e) => setUplift(Number(e.target.value))} />
+          <span className="ops-ctl-v">+{Math.round(uplift * 100)}%</span>
+        </label>
+        <label className="ops-ctl">
+          <span className="ops-ctl-k">Țintă așteptare</span>
+          <select className="ops-select" value={target} onChange={(e) => setTarget(Number(e.target.value))}>
+            {TARGETS.map((t) => (
+              <option key={t} value={t}>≤ {t} min</option>
+            ))}
+          </select>
+          <span className="ops-ctl-v" />
+        </label>
+      </div>
+
+      <div className="iv-scroll">
+        <table className="ops-table iv-table">
+          <thead>
+            <tr>
+              <th>Opțiune</th>
+              <th className="num">T+{INTERVENTION_HORIZON_MIN} origine</th>
+              <th className="num">Max destinații</th>
+              <th className="num">Mutați</th>
+              <th className="num">Min-fan nete</th>
+              <th className="num">Cost estimat</th>
+              <th>Verdict</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ev.outcomes.map((o) => (
+              <tr key={o.id} className={o.id === ev.selectedId ? 'is-pick' : o.excluded ? 'iv-excl' : ''}>
+                <td>
+                  {INTERVENTION_LABEL[o.id]}
+                  {o.uptake > 0 && <span className="iv-dim"> · {Math.round(o.uptake * 100)}%</span>}
+                </td>
+                <td className="num">{fmtMin(o.originEndWaitMin)}</td>
+                <td className="num">{fmtMin(o.receiverPeakWaitMin)}</td>
+                <td className="num">{o.moved ? fmtInt(o.moved) : '–'}</td>
+                <td className="num">{o.id === 'none' ? '–' : fmtInt(o.netMinutesSaved)}</td>
+                <td className="num">{costCell(o)}</td>
+                <td className="iv-verdict">
+                  {o.excluded ? (
+                    <span className="iv-dim">✗ {o.excluded}</span>
+                  ) : o.meetsGoal ? (
+                    '✓ atinge ținta'
+                  ) : (
+                    <span className="iv-dim">nu atinge ținta</span>
+                  )}
+                  {o.unresolvedPeople > 0 && <span className="ops-flag">{fmtInt(o.unresolvedPeople)} blocați</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="iv-sens" aria-label="Sensibilitate">
+        <span className="iv-sens-k">Sensibilitate</span>
+        {sens.map((s) => (
+          <span key={s.label} className={`iv-chip ${s.changed ? 'is-changed' : ''}`} title={s.changed ? 'Decizia se schimbă' : 'Aceeași decizie'}>
+            {s.label}: {s.selectedId ? INTERVENTION_LABEL[s.selectedId] : '–'}
+            {s.goalMet ? '' : ' ▲'}
+          </span>
+        ))}
+      </div>
+
+      <details className="iv-assume">
+        <summary>Ipoteze și model</summary>
+        <ul>
+          <li>Model de coadă determinist, minut cu minut: servit = min(coadă + sosiri, capacitate). Sosirile live rămân constante 15 min (prudent).</li>
+          <li>Capacitate = rată nominală × eficiența live; barurile oprite, fără POS sau în pană au capacitate 0. Voucherele deja pe drum ocupă loc la destinație.</li>
+          <li>Ținta: origine ≤ {target} min la T+{INTERVENTION_HORIZON_MIN}; nicio destinație împinsă peste {target} min. Mutăm doar dacă drumul + coada nouă &lt; coada actuală.</li>
+          <li>Min-fan nete = minute la coadă (+ golirea cozii rămase) + minutele de mers în plus, față de fără acțiune.</li>
+          <li>Direcții gratuite: {Math.round(D.baseUptake * 100)}% din sosiri. €1/€2/€3: + 0,5× / 1× / 1,25× răspunsul. La răspuns 0 nu cheltuim nimic.</li>
+          <li>Plătim și pe cei care veneau oricum: {Math.round(D.organicRedeemShare * 100)}% din sosirile proprii ale destinației folosesc aceeași ofertă. Plafon buget {fmtEur(D.budgetEur)}; o ofertă trebuie să salveze &gt; {D.minPerEur} min/€ peste gratuit.</li>
+          <li>Echipa de rezervă: +{D.reserveRatePerMin} comenzi/min după {D.reserveDelayMin} min, cost presupus {fmtEur(D.reserveCostEur)}. Nu o trimitem la o pană de plată.</li>
+          <li>Alegem cea mai ieftină opțiune care atinge ținta; altfel cea cu cele mai multe minute salvate minus {D.minPerEur} min/€, marcată ▲.</li>
+        </ul>
+      </details>
+      <EstimatNote>model de decizie pe date live; cifrele nu sunt observate</EstimatNote>
+    </section>
+  );
+}

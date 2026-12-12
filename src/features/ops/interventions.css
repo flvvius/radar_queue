@@ -1,0 +1,31 @@
+/* Scoped to InterventionPanel (.iv). */
+.iv { margin-top: 22px; }
+.iv .iv-lead { margin: 0 .2em .8em; }
+.iv .iv-live {
+  display: inline-flex; align-items: center; gap: .4em; height: 1.7em; padding: 0 .7em;
+  border-radius: 999px; font-size: .78em; font-weight: 650; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--accent-text); background: var(--clear-bg); white-space: nowrap;
+}
+.iv .iv-live::before { content: ''; width: .5em; height: .5em; border-radius: 50%; background: var(--accent); }
+.iv .iv-pick {
+  padding: .8em 1em; margin-bottom: .8em; border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 11%, transparent); box-shadow: inset 0 0 0 1px var(--rule);
+}
+.iv .iv-pick.is-unmet { background: var(--build-bg); }
+.iv .iv-pick-k { font-size: .8em; color: var(--muted); font-weight: 600; }
+.iv .iv-pick.is-unmet .iv-pick-k { color: var(--build); }
+.iv .iv-pick-v { font-size: 1.15em; font-weight: 700; color: var(--ink); margin: .1em 0 .25em; }
+.iv .iv-pick-m { font-size: .9em; color: var(--body); font-variant-numeric: tabular-nums; }
+.iv .iv-controls { margin-bottom: .8em; }
+.iv .iv-scroll { overflow-x: auto; max-width: 100%; }
+.iv .iv-table { font-size: .9em; }
+.iv .iv-table tr.iv-excl td { color: var(--muted); }
+.iv .iv-verdict { white-space: nowrap; }
+.iv .iv-dim { color: var(--muted); font-weight: 400; }
+.iv .iv-sens { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; margin: .8em .2em; font-size: .82em; }
+.iv .iv-sens-k { color: var(--muted); font-weight: 600; margin-right: .2em; }
+.iv .iv-chip { padding: .25em .65em; border-radius: 999px; background: var(--fill); color: var(--body); white-space: nowrap; }
+.iv .iv-chip.is-changed { background: var(--build-bg); color: var(--build); font-weight: 600; }
+.iv .iv-assume { margin: .4em .2em; font-size: .84em; color: var(--body); }
+.iv .iv-assume summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.iv .iv-assume ul { margin: .5em 0 0; padding-left: 1.2em; display: grid; gap: .3em; }

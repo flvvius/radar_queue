@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { StationRewards } from '@/features/rewards/Rewards';
 import {
   Ban,
   Camera,
@@ -29,14 +30,17 @@ import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
 import {
+  AlreadyRedeemedLocallyError,
   checkLocalRedeemed,
+  commitLocalRedemption,
   listLocalRedeemed,
   listOutboxActions,
   loadCachedPublicKeyHex,
-  markLocalRedeemedSynced,
   recordLocalRedeemed,
   type LocalRedeemedRecord,
 } from '@/lib/outbox-db';
+import { setOutboxHold } from '@/lib/scanner-sync';
+import { cachedSessionView } from '@/features/session/session-client';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // StaffPad (/staff): bar staff redeem vouchers on a phone, one-handed, wet
@@ -109,9 +113,12 @@ function writeLs(key: string, value: unknown) {
   }
 }
 
-function isStaffBar(id: unknown): id is StaffBarId {
-  return STAFF_BARS.some((b) => b.id === id);
+/** Server review flags (server/store.ts RedeemReview) in staff words. */
+function reviewLabel(code?: string): string {
+  return code === 'OVER_CAP' ? 'peste plafon' : code === 'OVER_BUDGET' ? 'peste buget' : code && code !== 'REVIEW' ? code : 'de reconciliat';
 }
+/** Outbox errors that mean the staff session must log in again (the item stays queued). */
+const AUTH_ERRORS = new Set(['HTTP_401', 'HTTP_403', 'NO_SESSION', 'FORBIDDEN', 'VENUE_FORBIDDEN']);
 
 function fmtClock(ms: number): string {
   const d = new Date(ms);
@@ -441,10 +448,28 @@ export default function StaffPad() {
   const state = radar.state;
 
   // ── Bar + connectivity ────────────────────────────────────────────────────
-  const [bar, setBar] = useState<StaffBarId>(() => {
+  // The server session decides which bars this phone may scan: a staff login for one bar
+  // pins the pad to it (demo / operator / '*' logins may pick any bar).
+  const [sessionView, setSessionView] = useState(() => cachedSessionView());
+  useEffect(() => {
+    const reread = () => setSessionView(cachedSessionView());
+    window.addEventListener('focus', reread);
+    document.addEventListener('visibilitychange', reread);
+    return () => {
+      window.removeEventListener('focus', reread);
+      document.removeEventListener('visibilitychange', reread);
+    };
+  }, []);
+  const barOptions = useMemo((): ReadonlyArray<{ id: string; label: string }> => {
+    const s = sessionView;
+    if (!s || s.demo || s.venues.includes('*')) return STAFF_BARS;
+    return STAFF_BARS.filter((b) => s.venues.includes(b.id));
+  }, [sessionView]);
+  const [savedBar, setBar] = useState<string>(() => {
     const saved = readLs<unknown>(LS_BAR, null);
-    return isStaffBar(saved) ? saved : 'sunset-bar';
+    return typeof saved === 'string' ? saved : 'sunset-bar';
   });
+  const bar = barOptions.some((b) => b.id === savedBar) ? savedBar : (barOptions[0]?.id ?? 'sunset-bar');
   useEffect(() => writeLs(LS_BAR, bar), [bar]);
 
   const [airplane, setAirplaneState] = useState(false);
@@ -466,8 +491,16 @@ export default function StaffPad() {
   offlineRef.current = offline;
   const setAirplane = useCallback((on: boolean) => {
     setAirplaneState(on);
+    setOutboxHold('staff-airplane', on);
     offlineRef.current = on || !navigator.onLine || offlineRef.current;
   }, []);
+  // Airplane mode keeps the queue on the phone; turning it off sends it.
+  const flushOutboxNow = radar.flushOutboxNow;
+  useEffect(() => {
+    setOutboxHold('staff-airplane', airplane);
+    if (!airplane) void flushOutboxNow();
+  }, [airplane, flushOutboxNow]);
+  useEffect(() => () => setOutboxHold('staff-airplane', false), []);
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -486,11 +519,15 @@ export default function StaffPad() {
   // ── Local ledger + per-redemption metadata ───────────────────────────────
   const [ledger, setLedger] = useState<LocalRedeemedRecord[]>([]);
   const [meta, setMeta] = useState<RedeemMeta>(() => readLs<RedeemMeta>(LS_META, {}));
-  const syncingRef = useRef(new Set<string>());
 
+  /** outboxId -> last retryable error (network, 5xx, STORE_UNAVAILABLE, 401/403 while re-login). */
+  const [outboxErr, setOutboxErr] = useState<Record<string, string>>({});
   const refreshLedger = useCallback(async () => {
     try {
       setLedger(await listLocalRedeemed());
+      const errs: Record<string, string> = {};
+      for (const it of await listOutboxActions()) if (it.lastError) errs[it.id] = it.lastError;
+      setOutboxErr(errs);
     } catch {
       // keep last known list
     }
@@ -507,29 +544,17 @@ export default function StaffPad() {
     });
   }, []);
 
-  /** Mark local rows synced once their outbox item is gone (flushed by us or by the client's auto-flush). */
-  const reconcileLedger = useCallback(async () => {
-    try {
-      const [rows, outbox] = await Promise.all([listLocalRedeemed(), listOutboxActions()]);
-      const pending = new Set(
-        outbox
-          .filter((a) => a.kind === 'staff_redeem')
-          .map((a) => String((a.payload as { voucherId?: unknown }).voucherId ?? '')),
-      );
-      for (const r of rows) {
-        if (!r.synced && !pending.has(r.voucherId) && !syncingRef.current.has(r.voucherId)) {
-          await markLocalRedeemedSynced(r.voucherId);
-        }
-      }
-    } catch {
-      // ignore; next reconcile will retry
-    }
-    await refreshLedger();
-  }, [refreshLedger]);
-
+  // Row status comes only from the server's answer recorded by the outbox flusher
+  // (synced / duplicate / conflict / rejected); a row leaving the queue is not proof of sync.
   useEffect(() => {
-    void reconcileLedger();
-  }, [radar.pendingOutboxCount, reconcileLedger]);
+    void refreshLedger();
+  }, [radar.pendingOutboxCount, refreshLedger]);
+  // Background flushes that fail keep the count unchanged: re-read so their errors show.
+  useEffect(() => {
+    if (!radar.pendingOutboxCount) return;
+    const id = window.setInterval(() => void refreshLedger(), 5_000);
+    return () => window.clearInterval(id);
+  }, [radar.pendingOutboxCount, refreshLedger]);
 
   // ── Flash overlay ─────────────────────────────────────────────────────────
   const [flash, setFlash] = useState<Flash | null>(null);
@@ -572,7 +597,7 @@ export default function StaffPad() {
   const verifyingRef = useRef(false);
 
   const redeemToken = useCallback(
-    async (token: string, method: Method): Promise<Verdict> => {
+    async (token: string, method: Method, shortCodeHint?: string): Promise<Verdict> => {
       if (verifyingRef.current) return 'busy';
       verifyingRef.current = true;
       try {
@@ -632,60 +657,146 @@ export default function StaffPad() {
 
         const redeemedAtMs = Date.now();
         const goOffline = offlineRef.current;
-        syncingRef.current.add(p.voucherId);
-        await recordLocalRedeemed({
-          voucherId: p.voucherId,
-          venueId: bar,
-          discountPct: p.discountPct,
-          shortCode: serverV?.shortCode,
-          redeemedAtMs,
-          synced: false,
-        }).catch(() => {});
+        const shortCode = serverV?.shortCode ?? shortCodeHint;
+        // The used mark, the signed evidence and the outbox event commit together, before any "Validat".
+        try {
+          await commitLocalRedemption(
+            { voucherId: p.voucherId, venueId: bar, discountPct: p.discountPct, shortCode, qrPayload: token, redeemedAtMs },
+            {
+              voucherId: p.voucherId,
+              qrPayload: token,
+              shortCode,
+              venueId: bar,
+              method: method === 'cod' ? 'short_code' : 'ed25519_qr',
+              redeemedAtMs,
+              offline: goOffline,
+            },
+          );
+        } catch (err) {
+          if (err instanceof AlreadyRedeemedLocallyError) {
+            const at = err.existing?.redeemedAtMs ?? null;
+            showFlash({
+              ...base,
+              kind: 'replay',
+              word: 'Deja folosit',
+              reason: at ? `Folosit la ${fmtClock(at)}. Un voucher merge o singură dată.` : 'Un voucher merge o singură dată.',
+            });
+            return 'replay';
+          }
+          showFlash({
+            ...base,
+            kind: 'bad',
+            word: 'Nesalvat',
+            reason: 'Telefonul nu a putut salva validarea. Nu aplica reducerea; reîncearcă.',
+          });
+          return 'bad';
+        }
         patchMeta(p.voucherId, { method });
+        void refreshLedger();
 
         showFlash({
           ...base,
           kind: 'ok',
           word: 'Validat',
-          reason: goOffline ? 'Verificat offline · salvat, se trimite când revine semnalul' : 'Verificat offline · trimis la server',
+          reason: goOffline
+            ? 'Verificat pe telefon · salvat, se trimite când revine semnalul'
+            : 'Verificat pe telefon · salvat, se trimite la server',
         });
 
-        // Report to the server in the background; the verdict never waits on the network.
-        void (async () => {
-          const payload = {
-            voucherId: p.voucherId,
-            shortCode: serverV?.shortCode,
-            venueId: bar,
-            method: method === 'cod' ? ('short_code' as const) : ('ed25519_qr' as const),
-            redeemedAtMs,
-          };
-          try {
-            if (goOffline) {
-              await radar.syncStaffRedemption({ ...payload, offline: true });
-            } else {
-              let r: { ok: boolean; error?: string };
-              try {
-                r = await radar.syncStaffRedemption(payload);
-              } catch {
-                r = await radar.syncStaffRedemption({ ...payload, offline: true }).then(() => ({ ok: false, error: 'queued' }));
-              }
-              // Demo vouchers minted on this phone are unknown to the server; delivery is what counts there.
-              if (r.ok || (r.error !== 'queued' && !serverV)) await markLocalRedeemedSynced(p.voucherId);
-              else if (r.error !== 'queued') patchMeta(p.voucherId, { method, note: 'respins' });
-            }
-          } catch {
-            // outbox write failed; row stays "în coadă" and reconcile will retry
-          } finally {
-            syncingRef.current.delete(p.voucherId);
-            await refreshLedger();
-          }
-        })();
+        // Deliver in the background (shared, de-duplicated flush); the row shows the server's answer.
+        if (!goOffline) void radar.flushOutboxNow().finally(() => void refreshLedger());
         return 'ok';
       } finally {
         verifyingRef.current = false;
       }
     },
     [bar, pubKeyHex, keyFp, sponsorFor, showFlash, state, patchMeta, radar, refreshLedger],
+  );
+
+  /**
+   * A short code this phone has no signed token for (snapshots no longer list other fans'
+   * vouchers): only the server can resolve it, so it needs signal and is never accepted offline.
+   */
+  const redeemShortCodeOnline = useCallback(
+    async (full: string): Promise<Verdict | 'unknown' | 'nosignal' | 'retry' | 'unavailable' | 'auth'> => {
+      if (verifyingRef.current) return 'busy';
+      if (offlineRef.current) return 'nosignal';
+      verifyingRef.current = true;
+      try {
+        const t0 = performance.now();
+        const redeemedAtMs = Date.now();
+        let r: {
+          ok: boolean;
+          error?: string;
+          voucher?: IssuedVoucher;
+          duplicate?: boolean;
+          queued?: boolean;
+          outcome?: 'accepted' | 'duplicate' | 'review' | 'rejected' | 'retry';
+          review?: string;
+        };
+        try {
+          r = await radar.syncStaffRedemption({ shortCode: full, venueId: bar, method: 'short_code', redeemedAtMs });
+        } catch {
+          return 'nosignal';
+        }
+        if (r.queued) return 'nosignal';
+        // Nothing was recorded: never a "Validat", never counted as a bad code.
+        if (r.error === 'RATE_LIMITED') return 'retry';
+        if (r.outcome === 'retry' || r.error === 'STORE_UNAVAILABLE') return 'unavailable';
+        if (r.error && AUTH_ERRORS.has(r.error)) return 'auth';
+        const v = r.voucher;
+        const base = {
+          verifyMs: performance.now() - t0,
+          keyFp,
+          method: 'cod' as Method,
+          venueName: v ? (VENUE_BY_ID[v.venueId]?.name ?? null) : null,
+          discountPct: v?.discountPct ?? null,
+          sponsor: v ? sponsorFor(v.voucherId, v.venueId) : null,
+        };
+        if (r.ok && !r.duplicate) {
+          const voucherId = v?.voucherId ?? `code:${full}`;
+          const review = r.review || (r.outcome === 'review' ? 'REVIEW' : undefined);
+          await recordLocalRedeemed({
+            voucherId,
+            venueId: bar,
+            discountPct: v?.discountPct ?? 0,
+            shortCode: full,
+            redeemedAtMs: v?.redeemedAtMs ?? redeemedAtMs,
+            synced: !review,
+            syncStatus: review ? 'review' : 'synced',
+            syncReason: review,
+          }).catch(() => {});
+          patchMeta(voucherId, { method: 'cod' });
+          void refreshLedger();
+          showFlash({
+            ...base,
+            kind: 'ok',
+            word: 'Validat',
+            reason: review
+              ? `Verificat de server după cod · marcat pentru verificare (${reviewLabel(review)}).`
+              : 'Verificat de server după cod.',
+          });
+          return 'ok';
+        }
+        if (r.ok && r.duplicate) {
+          const at = v?.redeemedAtMs ?? null;
+          showFlash({ ...base, kind: 'replay', word: 'Deja folosit', reason: at ? `Folosit la ${fmtClock(at)}. Un voucher merge o singură dată.` : 'Un voucher merge o singură dată.' });
+          return 'replay';
+        }
+        if (r.error === 'WRONG_VENUE') {
+          showFlash({ ...base, kind: 'wrongbar', word: 'Alt bar', reason: `Voucherul e pentru ${base.venueName ?? 'alt bar'}. Trimite clientul acolo.` });
+          return 'wrongbar';
+        }
+        if (r.error === 'EXPIRED') {
+          showFlash({ ...base, kind: 'expired', word: 'Expirat', reason: 'Au trecut cele 15 minute. Nu aplica reducerea.' });
+          return 'expired';
+        }
+        return 'unknown';
+      } finally {
+        verifyingRef.current = false;
+      }
+    },
+    [radar, bar, keyFp, sponsorFor, showFlash, patchMeta, refreshLedger],
   );
 
   // ── Demo panel ────────────────────────────────────────────────────────────
@@ -815,15 +926,22 @@ export default function StaffPad() {
     const token =
       state?.vouchers.find((v) => v.shortCode?.toUpperCase() === full)?.qrPayload ?? demoCodesRef.current.get(full) ?? null;
     if (!token) {
-      registerFail(`${full} nu există în lista salvată pe telefon.`);
+      const out = await redeemShortCodeOnline(full);
+      if (out === 'busy') return;
+      if (out === 'nosignal') setCodeMsg(`${full} nu e salvat pe telefon și nu e semnal. Scanează QR-ul clientului.`);
+      else if (out === 'retry') setCodeMsg('Prea multe coduri într-un minut. Așteaptă puțin sau scanează QR-ul.');
+      else if (out === 'unavailable') setCodeMsg(`Serverul nu a putut salva ${full}. Nu aplica reducerea; reîncearcă sau scanează QR-ul.`);
+      else if (out === 'auth') setCodeMsg('Sesiunea de staff a expirat sau nu are acces la acest bar. Autentifică-te din nou.');
+      else if (out === 'unknown') registerFail(`${full} nu e un voucher valid.`);
+      else setCodeMsg(null);
       setCode('');
       return;
     }
     setCodeMsg(null);
-    const verdict = await redeemToken(token, 'cod');
+    const verdict = await redeemToken(token, 'cod', full);
     if (verdict === 'bad') registerFail(`${full} nu a trecut verificarea.`);
     if (verdict !== 'busy') setCode('');
-  }, [locked, code, state, registerFail, redeemToken]);
+  }, [locked, code, state, registerFail, redeemToken, redeemShortCodeOnline]);
 
   useEffect(() => {
     if (!locked && lockUntil > 0) {
@@ -989,16 +1107,38 @@ export default function StaffPad() {
   const band: StaffOverrideBand = opt?.band ?? venue?.staffOverride ?? 'none';
   const myPauseLeft = Math.max(0, (pauseUntil[bar] ?? 0) - now);
 
+  /** Sends the status and reports whether the server applied it; every failure stays on screen. */
   const pushStatus = useCallback(
-    async (op: VenueOperationalStatus, override?: StaffOverrideBand) => {
+    async (op: VenueOperationalStatus, override?: StaffOverrideBand): Promise<boolean> => {
+      let res: Response;
+      let j: { ok?: boolean; error?: string } | null = null;
       try {
-        await radar.setStaffVenueStatus(bar, op, override);
-        setStatusMsg(null);
+        res = await fetch('/api/staff/status', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ venueId: bar, opStatus: op, staffOverride: override }),
+        });
+        j = await res.json().catch(() => null);
       } catch {
-        setStatusMsg('Fără semnal: schimbarea nu a ajuns încă la Ops. Reîncearcă când revine semnalul.');
+        setStatusMsg('Fără semnal: schimbarea NU a ajuns la Ops. Reîncearcă când revine semnalul.');
+        return false;
       }
+      if (res.ok && j?.ok !== false) {
+        setStatusMsg(null);
+        return true;
+      }
+      const err = j?.error ?? `HTTP_${res.status}`;
+      setStatusMsg(
+        res.status === 401 || res.status === 403
+          ? 'Sesiunea de staff nu are acces la acest bar: schimbarea NU s-a aplicat. Autentifică-te din nou.'
+          : err === 'STORE_UNAVAILABLE'
+            ? 'Serverul nu a putut salva schimbarea. NU s-a aplicat; reîncearcă.'
+            : `Schimbarea NU s-a aplicat (${err}).`,
+      );
+      return false;
     },
-    [radar, bar],
+    [bar],
   );
 
   const setPauseFor = useCallback((id: string, until: number | null) => {
@@ -1011,34 +1151,52 @@ export default function StaffPad() {
     });
   }, []);
 
-  const togglePause = useCallback(() => {
+  const togglePause = useCallback(async () => {
     const pausing = !isPaused;
+    // Reopening needs the server to hear it now; never reopen from an offline phone.
+    if (!pausing && offlineRef.current) {
+      setStatusMsg('Fără semnal: barul nu poate fi redeschis offline. Rămâne în pauză până revine semnalul.');
+      vibrate([120, 60, 120]);
+      return;
+    }
+    const prevUntil = pauseUntil[bar] ?? null;
     setOptimistic({ bar, paused: pausing, band: opt?.band, at: Date.now() });
     setPauseFor(bar, pausing ? Date.now() + PAUSE_MS : null);
     vibrate([60]);
-    void pushStatus(pausing ? 'paused_manual' : 'open', band);
-  }, [isPaused, bar, opt, band, setPauseFor, pushStatus]);
-
-  // Auto-resume after the 10 minutes this phone asked for.
-  useEffect(() => {
-    const until = pauseUntil[bar];
-    if (until && now >= until) {
-      setPauseFor(bar, null);
-      if (isPaused) {
-        setOptimistic({ bar, paused: false, at: Date.now() });
-        void pushStatus('open', band);
-      }
+    if (!(await pushStatus(pausing ? 'paused_manual' : 'open', band))) {
+      // show the server's truth, not the tap
+      setOptimistic(null);
+      setPauseFor(bar, prevUntil);
     }
-  }, [now, pauseUntil, bar, isPaused, band, setPauseFor, pushStatus]);
+  }, [isPaused, bar, opt, band, pauseUntil, setPauseFor, pushStatus]);
+
+  // Our timer belongs to our pause only: once the server shows the bar reopened (by Ops or
+  // another phone), forget it, so a newer pause set by someone else is never reopened by it.
+  const myPauseStartedAt = (pauseUntil[bar] ?? 0) - PAUSE_MS;
+  useEffect(() => {
+    if (!pauseUntil[bar] || !venue || opt) return;
+    if (!serverPaused && now - myPauseStartedAt > 15_000) setPauseFor(bar, null);
+  }, [now, pauseUntil, bar, venue, opt, serverPaused, myPauseStartedAt, setPauseFor]);
+
+  // The 10 minutes are a reminder only: the bar never reopens on its own. Reopening takes a
+  // fresh tap on "Reia serviciul" (online), so a timer can't undo an ice/POS/Ops pause.
+  const pauseExpired = isPaused && !!pauseUntil[bar] && myPauseLeft === 0;
 
   const pickBand = useCallback(
-    (b: StaffOverrideBand) => {
+    async (b: StaffOverrideBand) => {
+      // Keep the current pause kind exactly; a band tap must never reopen the bar.
+      const op: VenueOperationalStatus | undefined =
+        opt?.paused !== undefined ? (opt.paused ? 'paused_manual' : 'open') : venue?.opStatus;
+      if (!op) {
+        setStatusMsg('Starea barului nu e încă încărcată. Reîncearcă după sincronizare.');
+        return;
+      }
       const next: StaffOverrideBand = band === b ? 'none' : b;
       setOptimistic({ bar, paused: isPaused, band: next, at: Date.now() });
       vibrate([30]);
-      void pushStatus(isPaused ? 'paused_manual' : 'open', next);
+      if (!(await pushStatus(op, next))) setOptimistic(null);
     },
-    [band, bar, isPaused, pushStatus],
+    [band, bar, isPaused, opt, venue, pushStatus],
   );
 
   // Drop the optimistic override as soon as the server agrees.
@@ -1090,15 +1248,32 @@ export default function StaffPad() {
     setSyncMsg(null);
     try {
       const sent = await radar.flushOutboxNow();
-      const left = (await listOutboxActions()).length;
-      await reconcileLedger();
-      setSyncMsg(left === 0 ? `Trimis: ${sent}. Totul e sincronizat.` : `Trimis: ${sent}. Rămase: ${left}, reîncerc mai târziu.`);
+      const rest = await listOutboxActions();
+      const left = rest.length;
+      const needLogin = rest.filter((x) => x.lastError && AUTH_ERRORS.has(x.lastError)).length;
+      await refreshLedger();
+      setSyncMsg(
+        left === 0
+          ? `Acceptate: ${sent}. Coada e goală.`
+          : needLogin
+            ? `Acceptate: ${sent}. Rămase: ${left} · sesiunea a expirat, autentifică-te din nou (rămân salvate).`
+            : `Acceptate: ${sent}. Rămase: ${left}, reîncerc mai târziu.`,
+      );
     } catch {
       setSyncMsg('Nu am putut trimite. Datele rămân salvate pe telefon.');
     } finally {
       setSyncing(false);
     }
-  }, [offline, syncing, radar, reconcileLedger]);
+  }, [offline, syncing, radar, refreshLedger]);
+
+  /** Redemptions the server refused or saw as already used elsewhere: not counted, staff must look. */
+  const issues = useMemo(
+    () =>
+      ledger.filter(
+        (r) => r.syncStatus === 'rejected' || r.syncStatus === 'conflict' || r.syncStatus === 'review' || meta[r.voucherId]?.note === 'respins',
+      ).length,
+    [ledger, meta],
+  );
 
   // ── Recent redemptions for this bar ───────────────────────────────────────
   const recent = useMemo(() => {
@@ -1110,7 +1285,16 @@ export default function StaffPad() {
         at: r.redeemedAtMs,
         discountPct: r.discountPct,
         method: meta[r.voucherId]?.method ?? 'qr',
-        sync: (r.synced ? 'ok' : meta[r.voucherId]?.note === 'respins' ? 'rejected' : 'queued') as 'ok' | 'queued' | 'rejected',
+        sync: (r.syncStatus === 'conflict'
+          ? 'conflict'
+          : r.syncStatus === 'review'
+            ? 'review'
+            : r.syncStatus === 'rejected' || meta[r.voucherId]?.note === 'respins'
+              ? 'rejected'
+              : r.synced && (r.syncStatus === undefined || r.syncStatus === 'synced' || r.syncStatus === 'duplicate')
+                ? 'ok'
+                : 'queued') as SyncState,
+        reason: r.syncStatus === 'pending' || !r.syncStatus ? (r.outboxId ? outboxErr[r.outboxId] : undefined) : r.syncReason,
       }));
     const localIds = new Set(local.map((r) => r.voucherId));
     const server = (state?.vouchers ?? [])
@@ -1121,12 +1305,13 @@ export default function StaffPad() {
         at: v.redeemedAtMs ?? v.issuedAtMs,
         discountPct: v.discountPct,
         method: (meta[v.voucherId]?.method ?? 'qr') as Method,
-        sync: 'ok' as const,
+        sync: 'ok' as SyncState,
+        reason: undefined as string | undefined,
       }));
     return [...local, ...server].sort((a, b) => b.at - a.at).slice(0, 8);
-  }, [ledger, meta, state, bar]);
+  }, [ledger, meta, state, bar, outboxErr]);
 
-  const barName = STAFF_BARS.find((b) => b.id === bar)!.label;
+  const barName = barOptions.find((b) => b.id === bar)?.label ?? VENUE_BY_ID[bar]?.name ?? bar;
 
   // On-screen keypad (wet hands: big keys instead of the tiny native keyboard).
   const [pad, setPad] = useState<'123' | 'ABC'>('123');
@@ -1144,6 +1329,9 @@ export default function StaffPad() {
   }, [locked]);
 
   // ─────────────────────────────────────────────────────────────────────────
+  if (!barOptions.length) {
+    return <div className="sp-root"><style>{SCOPED_CSS}</style><div className="sp-col"><StationRewards /></div></div>;
+  }
   return (
     <div className="sp-root">
       <style>{SCOPED_CSS}</style>
@@ -1159,7 +1347,7 @@ export default function StaffPad() {
 
         <section className="sp-section" aria-label="Barul tău și conexiunea">
           <div role="radiogroup" aria-label="Barul tău" className="sp-bars">
-            {STAFF_BARS.map((b) => {
+            {barOptions.map((b) => {
               const active = b.id === bar;
               const vs = state?.venues?.[b.id];
               const paused = vs?.opStatus?.startsWith('paused');
@@ -1217,20 +1405,24 @@ export default function StaffPad() {
               </span>
               <span className="sp-row-text">
                 <span className="sp-row-title">Sincronizează acum</span>
-                <span className="sp-row-sub num">{syncing ? 'Se trimite…' : `${pending} în coadă`}</span>
+                <span className="sp-row-sub num">
+                  {syncing ? 'Se trimite…' : `${pending} în coadă`}
+                  {issues > 0 && <span style={{ color: 'var(--jam)' }}>{` · ${issues} respinse/conflict`}</span>}
+                </span>
               </span>
               <span className="sp-count" data-on={pending > 0 ? '1' : '0'} aria-hidden>
                 {pending}
               </span>
             </button>
           </div>
-          {(syncMsg || (offline && pending > 0)) && (
+          {(syncMsg || (offline && pending > 0) || issues > 0) && (
             <p className="sp-foot">
               {offline && pending > 0
                 ? airplane
                   ? 'Oprește Mod avion ca să trimiți coada.'
                   : 'Fără semnal. Coada pleacă singură când revine.'
-                : syncMsg}
+                : (syncMsg ??
+                  `${issues} ${issues === 1 ? 'validare respinsă' : 'validări respinse'} de server. Nu sunt contabilizate; verifică lista de mai jos.`)}
             </p>
           )}
         </section>
@@ -1321,6 +1513,7 @@ export default function StaffPad() {
             </button>
           </div>
 
+          <StationRewards />
           {/* Demo panel (hidden when the server offers no demo tokens) */}
           {demoAvail !== false && (
           <div style={{ marginTop: 22 }}>
@@ -1511,7 +1704,7 @@ export default function StaffPad() {
                         · {fmtClock(r.at)}
                       </span>
                     </span>
-                    <SyncTag sync={r.sync} />
+                    <SyncTag sync={r.sync} reason={r.reason} />
                   </span>
                   <span className="sp-tx-amt num">−{r.discountPct}%</span>
                 </li>
@@ -1535,13 +1728,13 @@ export default function StaffPad() {
           type="button"
           className="sp-btn qr-btn sp-pause"
           data-paused={isPaused ? '1' : '0'}
-          onClick={togglePause}
+          onClick={() => void togglePause()}
           aria-pressed={isPaused}
         >
           {isPaused ? <Play size={22} fill="currentColor" aria-hidden /> : <Pause size={22} fill="currentColor" aria-hidden />}
           {isPaused ? (
             <span>
-              Pauză activă · Reia serviciul
+              {pauseExpired ? 'Cele 10 min au trecut · Reia serviciul' : 'Pauză activă · Reia serviciul'}
               {myPauseLeft > 0 && <span className="num"> ({fmtMinSec(myPauseLeft)})</span>}
             </span>
           ) : (
@@ -1565,7 +1758,7 @@ export default function StaffPad() {
                 role="radio"
                 aria-checked={active}
                 className="sp-btn sp-band"
-                onClick={() => pickBand(x.b)}
+                onClick={() => void pickBand(x.b)}
                 style={vars}
               >
                 <span className="num" style={{ fontSize: 18, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -1622,15 +1815,33 @@ function DemoBtn({ icon, label, onClick }: { icon: ReactNode; label: string; onC
   );
 }
 
-function SyncTag({ sync }: { sync: 'ok' | 'queued' | 'rejected' }) {
+type SyncState = 'ok' | 'queued' | 'rejected' | 'conflict' | 'review';
+
+function SyncTag({ sync, reason }: { sync: SyncState; reason?: string }) {
   const cfg =
     sync === 'ok'
       ? { icon: <Check size={13} strokeWidth={3} aria-hidden />, text: 'Sincronizat', color: 'var(--clear)' }
       : sync === 'queued'
-        ? { icon: <CloudOff size={13} aria-hidden />, text: 'Offline · în coadă', color: 'var(--build)' }
-        : { icon: <CircleX size={13} aria-hidden />, text: 'Respins de server', color: 'var(--jam)' };
+        ? {
+            icon: <CloudOff size={13} aria-hidden />,
+            text: !reason
+              ? 'În coadă · netrimis'
+              : AUTH_ERRORS.has(reason)
+                ? 'În coadă · autentifică-te din nou'
+                : reason === 'STORE_UNAVAILABLE'
+                  ? 'În coadă · server indisponibil'
+                  : reason === 'NETWORK'
+                    ? 'În coadă · fără semnal'
+                  : `În coadă · ${reason}`,
+            color: 'var(--build)',
+          }
+        : sync === 'review'
+          ? { icon: <TriangleAlert size={13} aria-hidden />, text: `De verificat · ${reviewLabel(reason)}`, color: 'var(--build)' }
+        : sync === 'conflict'
+          ? { icon: <TriangleAlert size={13} aria-hidden />, text: 'Conflict · folosit deja', color: 'var(--jam)' }
+          : { icon: <CircleX size={13} aria-hidden />, text: reason ? `Respins de server · ${reason}` : 'Respins de server', color: 'var(--jam)' };
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color: cfg.color, whiteSpace: 'nowrap' }}>
+    <span title={reason} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color: cfg.color, whiteSpace: 'nowrap' }}>
       {cfg.icon}
       {cfg.text}
     </span>

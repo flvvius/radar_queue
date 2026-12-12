@@ -1,5 +1,7 @@
+import { InterventionPanel } from './InterventionPanel';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { ForecastPoint, RadarWorldState, WhatIfBranchSummary } from '@/engine/types';
+import type { TwinPolicy, TwinRunResult } from '@/engine/digital-twin';
 import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
 import { EstimatNote, fmtEur, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
@@ -41,7 +43,15 @@ function useWidth<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
-function ForecastChart({ points, originName }: { points: ForecastPoint[]; originName: string }) {
+function ForecastChart({
+  points,
+  originName,
+  markMinute = null,
+}: {
+  points: ForecastPoint[];
+  originName: string;
+  markMinute?: number | null;
+}) {
   const [wrapRef, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const gid = `fc${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -156,6 +166,10 @@ function ForecastChart({ points, originName }: { points: ForecastPoint[]; origin
           </g>
         )}
 
+        {markMinute !== null && markMinute >= xMin && markMinute <= xMax && (
+          <line x1={x(markMinute)} x2={x(markMinute)} y1={pad.t} y2={pad.t + ih} stroke="var(--accent)" strokeWidth={2} strokeDasharray="4 4" strokeLinecap="round" pointerEvents="none" />
+        )}
+
         {paths.map(({ s, d }) => (
           <path key={s.key} d={d} fill="none" stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash} strokeLinecap="round" strokeLinejoin="round" />
         ))}
@@ -216,45 +230,184 @@ function ForecastChart({ points, originName }: { points: ForecastPoint[]; origin
   );
 }
 
-export function ForecastWhatIfPanel() {
-  const { state, runWhatIf } = useRadar();
+/** Twin origin bar for previews (mirrors TWIN_ORIGIN_ID; kept local so the twin code stays out of the client bundle). */
+const PREVIEW_ORIGIN_ID = 'bar-nord';
+const PREVIEW_HORIZON_MIN = 15;
+const PREVIEW_POLICIES: TwinPolicy[] = ['NO_ACTION', 'MAP_ONLY', 'CAPPED_VOUCHERS'];
+
+export type ForecastPreviewEvent = {
+  branches: TwinRunResult['branches'];
+  brokenVenueId: string | null;
+  minute: number;
+  policy: TwinPolicy;
+} | null;
+
+export interface ForecastWhatIfPanelProps {
+  /** Private preview for a parent view (e.g. the 3D twin). `null` = back to live. */
+  onPreview?: (data: ForecastPreviewEvent) => void;
+}
+
+interface PreviewData {
+  key: string;
+  summary: RadarWorldState['whatIfSummary'];
+  forecast: ForecastPoint[];
+  branches: TwinRunResult['branches'];
+  elapsedMs: number;
+}
+
+const ctlKey = (delay: number, temp: number, broken: string) => `${delay}|${temp}|${broken}`;
+
+function parsePreview(data: unknown, key: string): PreviewData {
+  const d = data as Partial<PreviewData> & { ok?: boolean; error?: string };
+  if (!d || typeof d !== 'object' || d.ok === false) throw new Error(d?.error || 'BAD_RESPONSE');
+  const okSummary = d.summary && PREVIEW_POLICIES.every((p) => d.summary?.[p] && typeof d.summary[p] === 'object');
+  const okBranches = d.branches && PREVIEW_POLICIES.every((p) => d.branches?.[p]?.waitSeries);
+  if (!okSummary || !Array.isArray(d.forecast) || !okBranches) throw new Error('BAD_RESPONSE');
+  return {
+    key,
+    summary: d.summary!,
+    forecast: d.forecast,
+    branches: d.branches!,
+    elapsedMs: typeof d.elapsedMs === 'number' ? d.elapsedMs : 0,
+  };
+}
+
+export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}) {
+  const { state } = useRadar();
+  const liveTemp = Math.round(state?.ambientTempC ?? 28);
   const [delay, setDelay] = useState(0);
-  const [temp, setTemp] = useState<number>(() => Math.round(state?.ambientTempC ?? 28));
+  const [temp, setTemp] = useState<number>(liveTemp);
   const [broken, setBroken] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewData | null>(null);
+  const [minute, setMinute] = useState(PREVIEW_HORIZON_MIN);
+  const [policy, setPolicy] = useState<TwinPolicy>('CAPPED_VOUCHERS');
+  const key = ctlKey(delay, temp, broken);
   // Only call the API when the controls change (StrictMode-safe: compare, don't count mounts).
-  const lastSent = useRef(`${delay}|${temp}|${broken}`);
+  const lastSent = useRef(key);
+  const seq = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const onPreviewRef = useRef(onPreview);
+  onPreviewRef.current = onPreview;
 
   useEffect(() => {
-    const key = `${delay}|${temp}|${broken}`;
     if (key === lastSent.current) return;
     const id = window.setTimeout(() => {
       lastSent.current = key;
+      abortRef.current?.abort();
+      const ac = new AbortController();
+      abortRef.current = ac;
+      const my = ++seq.current;
       setBusy(true);
       setErr(null);
-      runWhatIf({ setDelayMin: delay, ambientTempC: temp, brokenVenueId: broken || null })
-        .catch(() => setErr('Simularea nu a răspuns. Valorile de mai jos sunt ultimele primite.'))
-        .finally(() => setBusy(false));
+      // Private preview: same-origin fetch, the response is NOT applied to the shared live state.
+      fetch('/api/twin/what-if', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ setDelayMin: delay, ambientTempC: temp, brokenVenueId: broken || null }),
+        signal: ac.signal,
+      })
+        .then(async (res) => {
+          const data: unknown = await res.json().catch(() => null);
+          if (!res.ok) throw new Error((data as { error?: string } | null)?.error || `HTTP ${res.status}`);
+          return parsePreview(data, key);
+        })
+        .then((p) => {
+          if (my !== seq.current) return; // a newer request or a reset superseded this one
+          setPreview(p);
+        })
+        .catch(() => {
+          if (my !== seq.current || ac.signal.aborted) return;
+          setErr('Simularea nu a răspuns. Previzualizarea de mai jos (dacă există) arată setările anterioare.');
+        })
+        .finally(() => {
+          if (my === seq.current) setBusy(false);
+        });
     }, 280);
     return () => window.clearTimeout(id);
-  }, [delay, temp, broken, runWhatIf]);
+  }, [key, delay, temp, broken]);
 
-  const originId = state?.proposedCampaign?.originVenueId ?? state?.activeCampaign?.originVenueId ?? 'bar-nord';
+  // abort in-flight work and release the parent's preview on unmount
+  useEffect(
+    () => () => {
+      seq.current++;
+      abortRef.current?.abort();
+      onPreviewRef.current?.(null);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    onPreviewRef.current?.(preview ? { branches: preview.branches, minute, policy, brokenVenueId: preview.key.split('|')[2] || null } : null);
+  }, [preview, minute, policy]);
+
+  const resetToLive = () => {
+    seq.current++;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    const k = ctlKey(0, liveTemp, '');
+    lastSent.current = k;
+    setDelay(0);
+    setTemp(liveTemp);
+    setBroken('');
+    setPreview(null);
+    setErr(null);
+    setBusy(false);
+    setMinute(PREVIEW_HORIZON_MIN);
+  };
+
+  const isPreview = preview !== null;
+  const previewStale = isPreview && preview.key !== key;
+  const liveOriginId = state?.proposedCampaign?.originVenueId ?? state?.activeCampaign?.originVenueId ?? 'bar-nord';
+  const originId = isPreview ? PREVIEW_ORIGIN_ID : liveOriginId;
   const originName = NIBIRU_VENUES.find((v) => v.id === originId)?.shortName ?? 'Bar Nord';
-  const summary = state?.whatIfSummary;
+  const summary = isPreview ? preview.summary : state?.whatIfSummary;
+  const points = isPreview ? preview.forecast : (state?.forecast ?? []);
   const bars = NIBIRU_VENUES.filter((v) => v.kind === 'bar' || v.kind === 'food');
+  const scrubBranch = isPreview ? preview.branches[policy] : null;
+  const scrubWait = scrubBranch?.waitSeries[PREVIEW_ORIGIN_ID]?.[minute];
+  const scrubQueue = scrubBranch?.queueSeries?.[PREVIEW_ORIGIN_ID]?.[minute];
+  const policyLabel = (p: TwinPolicy) => POLICY_ROWS.find((r) => r.key === p)?.label ?? p;
 
   return (
     <div className="ops-panel-scroll">
       <div className="ops-sec-head">
         <h2 className="ops-h2 text-display">Coada la {originName}, T+15</h2>
-        <span className="ops-kicker kicker">prognoză</span>
+        <span className="ops-kicker kicker">{isPreview ? 'what-if privat' : 'prognoză live'}</span>
       </div>
-      <EstimatNote>prognoza și cele trei politici de mai jos vin din simulator.</EstimatNote>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '4px 0 8px' }}>
+        <span
+          className="ops-chip"
+          style={
+            isPreview
+              ? { background: 'var(--build)', color: 'var(--raised)', fontWeight: 700 }
+              : { fontWeight: 700 }
+          }
+          aria-live="polite"
+        >
+          {isPreview ? '◇ Previzualizare privată' : '● Live'}
+        </span>
+        {isPreview && <span className="ops-chip ops-chip-quiet">{preview.elapsedMs < 1 ? '<1' : Math.round(preview.elapsedMs)} ms</span>}
+        {(isPreview || key !== ctlKey(0, liveTemp, '')) && (
+          <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={resetToLive}>
+            Înapoi la live
+          </button>
+        )}
+      </div>
+      {isPreview ? (
+        <EstimatNote>
+          previzualizare doar pentru tine: nu schimbă starea live, campania sau ce văd fanii. Liniile arată coada la {originName}.
+        </EstimatNote>
+      ) : (
+        <EstimatNote>prognoza și cele trei politici de mai jos vin din simulator.</EstimatNote>
+      )}
 
-      <div className="ops-chart">
-        <ForecastChart points={state?.forecast ?? []} originName={originName} />
+      <div
+        className="ops-chart"
+        style={isPreview ? { outline: '2px dashed var(--build)', outlineOffset: 4, borderRadius: 12, opacity: previewStale ? 0.6 : 1 } : undefined}
+      >
+        <ForecastChart points={points} originName={originName} markMinute={isPreview ? minute : null} />
       </div>
 
       <div className="ops-controls" aria-busy={busy}>
@@ -296,11 +449,46 @@ export function ForecastWhatIfPanel() {
           </select>
           <span className="ops-ctl-v">{busy ? 'calculez…' : ''}</span>
         </label>
+        {isPreview && (
+          <label className="ops-ctl">
+            <span className="ops-ctl-k">Minut</span>
+            <input
+              type="range"
+              min={0}
+              max={PREVIEW_HORIZON_MIN}
+              step={1}
+              value={minute}
+              style={{ '--p': `${(minute / PREVIEW_HORIZON_MIN) * 100}%` } as CSSProperties}
+              onChange={(e) => setMinute(Number(e.target.value))}
+            />
+            <span className="ops-ctl-v">
+              {preview.forecast.find((p) => p.minuteOffset === minute)?.label ?? `T+${minute}`}
+            </span>
+          </label>
+        )}
       </div>
+      {isPreview && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 8 }}>
+          <div className="seg" role="group" aria-label="Politică previzualizată">
+            {PREVIEW_POLICIES.map((p) => (
+              <button key={p} type="button" aria-pressed={policy === p} onClick={() => setPolicy(p)}>
+                {policyLabel(p)}
+              </button>
+            ))}
+          </div>
+          <span className="ops-note" style={{ margin: 0 }}>
+            T+{minute}: {originName} {fmtMin(scrubWait ?? null)}
+            {scrubQueue !== undefined && <> · {fmtInt(Math.round(scrubQueue))} în coadă</>}
+          </span>
+        </div>
+      )}
+      {previewStale && !err && <p className="ops-note">Previzualizarea arată setările anterioare până răspunde simularea.</p>}
       {err && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {err}</p>}
 
       <div className="ops-sec-head" style={{ marginTop: 22 }}>
-        <h3 className="ops-h3 text-display">Trei politici, aceeași seară</h3>
+        <h3 className="ops-h3 text-display">
+          Trei politici, aceeași seară{isPreview ? ' · previzualizare' : ''}
+        </h3>
       </div>
       <table className="ops-table">
         <thead>
@@ -314,10 +502,10 @@ export function ForecastWhatIfPanel() {
           </tr>
         </thead>
         <tbody>
-          {POLICY_ROWS.map(({ key, label }) => {
-            const b: WhatIfBranchSummary | undefined = summary?.[key];
+          {POLICY_ROWS.map(({ key: rowKey, label }) => {
+            const b: WhatIfBranchSummary | undefined = summary?.[rowKey];
             return (
-              <tr key={key} className={key === 'CAPPED_VOUCHERS' ? 'is-pick' : undefined}>
+              <tr key={rowKey} className={rowKey === 'CAPPED_VOUCHERS' ? 'is-pick' : undefined}>
                 <td>{label}</td>
                 <td className="num">{fmtMin(b?.originPeakWaitMin)}</td>
                 <td className="num">
@@ -335,6 +523,7 @@ export function ForecastWhatIfPanel() {
       <p className="ops-note">
         „Doar hartă” trimite pe toți la același bar, deci coada se mută („turmă”). Plafoanele pe 2+ baruri o împart.
       </p>
+      {state && <InterventionPanel state={state} />}
     </div>
   );
 }

@@ -1,0 +1,494 @@
+/* Scoped styles for CameraPanel — all selectors prefixed with .vis- */
+
+.vis-root {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75em;
+  color: var(--ink);
+  font-family: var(--sans);
+  min-width: 0;
+}
+
+.vis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+  margin: 0.1em 0.15em 0.15em;
+  flex-wrap: wrap;
+}
+
+.vis-title {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(20px, 1.55vw, 30px);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+
+.vis-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42em;
+  height: 1.85em;
+  padding: 0 0.72em;
+  border-radius: var(--r-pill);
+  font-size: 0.8em;
+  font-weight: 650;
+  white-space: nowrap;
+  background: var(--fill);
+  color: var(--muted);
+}
+
+.vis-pill::before {
+  content: '';
+  width: 0.48em;
+  height: 0.48em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.vis-pill.is-live {
+  background: var(--clear-bg);
+  color: var(--clear);
+}
+
+.vis-pill.is-loading {
+  background: var(--build-bg);
+  color: var(--build);
+}
+
+.vis-pill.is-photo {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+}
+
+.vis-card {
+  background: var(--ops-card, var(--fill-2));
+  box-shadow: var(--ops-card-edge, inset 0 0 0 0.5px var(--rule));
+  border-radius: var(--r-lg);
+  padding: 0.85em 0.95em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65em;
+  min-width: 0;
+}
+
+.vis-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+}
+
+.vis-kicker {
+  font-size: 0.8em;
+  font-weight: 650;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+.vis-tag {
+  font-size: 0.74em;
+  font-weight: 600;
+  padding: 0.18em 0.55em;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.vis-notice {
+  background: color-mix(in srgb, var(--build) 9%, var(--ops-card, var(--fill-2)));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--build) 28%, var(--rule));
+  border-radius: var(--r-md);
+  padding: 0.68em 0.82em;
+  font-size: 0.83em;
+  line-height: 1.42;
+  color: var(--body);
+  display: flex;
+  flex-direction: column;
+  gap: 0.32em;
+}
+
+.vis-notice-title {
+  display: flex;
+  align-items: center;
+  gap: 0.42em;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.vis-notice ul {
+  margin: 0;
+  padding-left: 1.15em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+}
+
+.vis-notice li {
+  color: var(--muted);
+}
+
+.vis-notice strong {
+  color: var(--body);
+  font-weight: 600;
+}
+
+/* Bar selector grid */
+.vis-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.42em;
+}
+
+.vis-root .vis-bar-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.12em;
+  padding: 0.55em 0.72em;
+  border-radius: var(--r-md);
+  border: 0;
+  background: var(--fill-2);
+  color: var(--body);
+  box-shadow: inset 0 0 0 0.5px var(--rule);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition:
+    background-color 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out),
+    color 160ms ease,
+    transform 160ms var(--ease-spring);
+}
+
+.vis-bar-btn:hover {
+  background: var(--fill);
+}
+
+.vis-bar-btn:active {
+  transform: scale(0.98);
+}
+
+.vis-bar-btn[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.vis-bar-name {
+  font-weight: 650;
+  font-size: 0.9em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.vis-bar-zone {
+  font-size: 0.75em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Action buttons */
+.vis-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+}
+
+.vis-root .vis-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  min-height: 2.4em;
+  padding: 0.35em 0.9em;
+  border-radius: var(--r-pill);
+  border: 0;
+  font-family: var(--sans);
+  font-size: 0.88em;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 160ms var(--ease-spring),
+    background-color 160ms ease,
+    opacity 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.vis-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.vis-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.vis-btn-secondary {
+  background: var(--fill);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 0.5px var(--rule-strong);
+  flex: 1 1 auto;
+}
+
+.vis-btn-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 14%, var(--fill));
+}
+
+.vis-btn-danger {
+  background: var(--jam-bg);
+  color: var(--jam);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--jam) 35%, transparent);
+}
+
+.vis-btn-primary {
+  width: 100%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  min-height: 2.65em;
+  padding: 0.45em 1.05em;
+  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.vis-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.vis-root .vis-btn-ghost {
+  background: transparent;
+  color: var(--accent-text);
+  padding: 0.25em 0.6em;
+  min-height: 2em;
+  font-size: 0.82em;
+}
+
+.vis-btn-ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.vis-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Preview canvas */
+.vis-preview-wrap {
+  position: relative;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: #0a0a0d;
+  box-shadow: inset 0 0 0 0.5px var(--rule-strong);
+}
+
+.vis-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 260px;
+  object-fit: contain;
+}
+
+.vis-preview-badge {
+  position: absolute;
+  top: 0.55em;
+  left: 0.55em;
+  padding: 0.22em 0.62em;
+  border-radius: var(--r-pill);
+  background: rgba(10, 10, 14, 0.78);
+  color: #f5f5f7;
+  font-size: 0.76em;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(8px);
+}
+
+.vis-status {
+  margin: 0;
+  font-size: 0.83em;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.vis-status.is-error {
+  color: var(--jam);
+}
+
+/* Camera estimate confirmation box */
+.vis-estimate-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55em;
+  padding: 0.72em 0.82em;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.vis-estimate-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5em;
+  flex-wrap: wrap;
+}
+
+.vis-estimate-num {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(24px, 1.9vw, 34px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.vis-estimate-sub {
+  font-size: 0.8em;
+  color: var(--muted);
+}
+
+.vis-confirm-note {
+  margin: 0;
+  font-size: 0.78em;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+/* Manual fallback controls */
+.vis-manual-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.vis-root .vis-step-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.35em;
+  height: 2.25em;
+  padding: 0 0.45em;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: var(--fill);
+  color: var(--ink);
+  font-family: var(--num);
+  font-size: 0.84em;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 150ms var(--ease-spring);
+}
+
+.vis-step-btn:hover {
+  background: color-mix(in srgb, var(--ink) 14%, var(--fill));
+}
+
+.vis-step-btn:active {
+  transform: scale(0.95);
+}
+
+.vis-num-input {
+  flex: 1 1 4.5em;
+  min-width: 0;
+  height: 2.25em;
+  padding: 0 0.65em;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 0.5px var(--rule-strong);
+  font-family: var(--num);
+  font-size: 1.05em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.vis-range {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+  margin: 0.1em 0;
+}
+
+.vis-range-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Feedback banner */
+.vis-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.52em;
+  padding: 0.68em 0.82em;
+  border-radius: var(--r-md);
+  font-size: 0.84em;
+  line-height: 1.38;
+}
+
+.vis-feedback.is-ok {
+  background: var(--clear-bg);
+  color: var(--clear);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--clear) 32%, transparent);
+}
+
+.vis-feedback.is-err {
+  background: var(--jam-bg);
+  color: var(--jam);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--jam) 32%, transparent);
+}
+
+.vis-feedback-body {
+  color: var(--ink);
+  min-width: 0;
+}
+
+.vis-feedback-meta {
+  display: block;
+  font-size: 0.88em;
+  color: var(--muted);
+  margin-top: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+
+.vis-spin {
+  animation: visSpin 900ms linear infinite;
+}
+
+@keyframes visSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 420px) {
+  .vis-bars {
+    grid-template-columns: 1fr;
+  }
+}

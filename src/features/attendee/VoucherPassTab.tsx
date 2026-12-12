@@ -1,3 +1,4 @@
+import { FanRewards } from '@/features/rewards/Rewards';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ChevronRight, CreditCard, Map as MapIcon, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
@@ -775,6 +776,7 @@ export function VoucherPassTab({
           </div>
         </>
       )}
+      <FanRewards />
     </div>
   );
 }

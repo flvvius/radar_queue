@@ -10,14 +10,41 @@ import type {
   VenueOperationalStatus,
   WhatIfParams,
 } from '@/engine/types';
-import { applyOfflineTimetableFallback } from '@/engine/offline-forecast';
+import { applyOfflineFallbackToSnapshot } from '@/engine/offline-forecast';
+import { openRadarSocket } from './remote-socket';
 import {
   enqueueOutboxAction,
   listOutboxActions,
-  loadCachedSnapshot,
-  removeOutboxAction,
-  saveCachedSnapshot,
+  OUTBOX_CHANGED_EVENT,
 } from '@/lib/outbox-db';
+import {
+  activeOwnPasses,
+  currentSessionOwner,
+  loadFanPasses,
+  loadScopedSnapshot,
+  replaceFanPasses,
+  saveScopedSnapshot,
+} from '@/lib/pass-cache';
+import { deliverOutboxItem, outboxHeld } from '@/lib/scanner-sync';
+
+/** Romanian message for a refused or failed ops/conductor call (thrown to the dashboard). */
+function opsErrorMessage(status: number, code?: string): string {
+  const c = (code ?? '').toUpperCase();
+  if (status === 409 || /CHANGED|STALE|MISMATCH|NO_PROPOSAL|NO_OFFER|OFFER_/.test(c)) {
+    return 'Oferta propusă s-a schimbat sau nu mai există. Verifică propunerea actualizată și aprobă din nou.';
+  }
+  if (status === 401 || c === 'NO_SESSION') return 'Sesiunea a expirat. Autentifică-te din nou ca operator.';
+  if (c === 'DEMO_ONLY') return 'Comenzile demo sunt disponibile doar în sesiunea demo.';
+  if (status === 403 || c === 'FORBIDDEN') return 'Nu ai drepturi de operator pentru această acțiune.';
+  if (status === 429 || c === 'RATE_LIMITED') return 'Prea multe cereri. Așteaptă câteva secunde și încearcă din nou.';
+  if (c === 'NO_OPEN_TARGETS') return 'Niciun bar deschis nu poate primi campania acum.';
+  if (c === 'UNKNOWN_ACTION') return 'Comandă necunoscută pentru server.';
+  if (status >= 500) return `Eroare de server (HTTP ${status}). Încearcă din nou.`;
+  if (c) return `Serverul a refuzat acțiunea (${c}).`;
+  return status >= 400 ? `Serverul a refuzat acțiunea (HTTP ${status}).` : 'Serverul a refuzat acțiunea.';
+}
+
+const randomKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export interface ClaimVoucherResult {
   ok: boolean;
@@ -57,14 +84,16 @@ export interface RadarContextValue {
   sendFrictionPulse: (venueId: string, code: FrictionCode) => Promise<void>;
 
   // Staff actions
+  /** `qrPayload` (signed evidence) is required by the server for QR redemptions; short codes go by `shortCode`. */
   syncStaffRedemption: (payload: {
     voucherId?: string;
     shortCode?: string;
+    qrPayload?: string;
     venueId: string;
     method: 'ed25519_qr' | 'short_code';
     redeemedAtMs: number;
     offline?: boolean;
-  }) => Promise<{ ok: boolean; error?: string; voucher?: IssuedVoucher }>;
+  }) => Promise<{ ok: boolean; error?: string; voucher?: IssuedVoucher; duplicate?: boolean; queued?: boolean }>;
   setStaffVenueStatus: (
     venueId: string,
     opStatus: VenueOperationalStatus,
@@ -139,7 +168,19 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
 
   const [brand, setBrand] = useState<Brand>(initialBrand);
 
-  const deviceId = useMemo(() => getOrCreateDeviceId(), []);
+  const fallbackDeviceId = useMemo(() => getOrCreateDeviceId(), []);
+  // Session identity (fan + ops/staff grants) this browser's cookie was last bound to. Cached views
+  // and passes are scoped to it, and the realtime feed reconnects whenever it changes.
+  const [owner, setOwner] = useState(() => currentSessionOwner(fallbackDeviceId));
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
+  const deviceId = owner.fanId;
+  const rawStateRef = useRef<RadarWorldState | null>(null);
+  rawStateRef.current = rawState;
+  /** The fan's own active passes from the offline pass store (survive snapshot trimming / staleness). */
+  const [cachedPasses, setCachedPasses] = useState<IssuedVoucher[]>([]);
+  /** An authoritative server view already replaced the pass store for the current identity. */
+  const passesAuthoritativeRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
   const sseRef = useRef<EventSource | null>(null);
 
@@ -180,59 +221,128 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     setTheme((t) => (t === 'night' ? 'paper' : 'night'));
   }, []);
 
-  // Load cached snapshot immediately for <300ms offline-first paint
+  // Load this identity's cached view + passes immediately for <300ms offline-first paint.
+  // On an identity / grant change, drop the previous identity's private view first.
+  const prevOwnerKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    loadCachedSnapshot().then(({ state, savedAtMs }) => {
-      if (state) {
-        setRawState((prev) => prev ?? state);
-        if (savedAtMs) setLastSyncMs(savedAtMs);
-      }
+    let cancelled = false;
+    if (prevOwnerKeyRef.current !== null && prevOwnerKeyRef.current !== owner.ownerKey) {
+      setRawState(null);
+      setCachedPasses([]);
+    }
+    prevOwnerKeyRef.current = owner.ownerKey;
+    passesAuthoritativeRef.current = false;
+    loadScopedSnapshot(owner.ownerKey).then(({ state, savedAtMs }) => {
+      if (cancelled || !state) return;
+      setRawState((prev) => prev ?? state);
+      if (savedAtMs) setLastSyncMs(savedAtMs);
     });
+    loadFanPasses(owner.fanId).then((passes) => {
+      if (!cancelled && !passesAuthoritativeRef.current) setCachedPasses(passes);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [owner.ownerKey, owner.fanId]);
+
+  useEffect(() => {
     listOutboxActions().then((items) => setPendingOutboxCount(items.length));
   }, []);
 
-  // 1s clock for freshness & countdown displays
+  // 1s clock for freshness & countdown displays; also notices a session bind / login / logout.
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
+    const checkOwner = () => {
+      const next = currentSessionOwner(fallbackDeviceId);
+      setOwner((prev) => (prev.ownerKey === next.ownerKey ? prev : next));
+    };
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+      checkOwner();
+    }, 1000);
+    window.addEventListener('storage', checkOwner);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('storage', checkOwner);
+    };
+  }, [fallbackDeviceId]);
 
-  const applyServerSnapshot = useCallback((next: RadarWorldState) => {
+  /**
+   * A server view received with the session `viaOwnerKey` (the connection's or request's identity).
+   * Views from a previous identity are dropped. For a bound fan session the view is authoritative
+   * for that fan's passes (the server sends all of them), so it replaces the offline pass store.
+   */
+  const applyServerSnapshot = useCallback((next: RadarWorldState, viaOwnerKey: string) => {
+    const cur = ownerRef.current;
+    if (viaOwnerKey !== cur.ownerKey) return;
     setRawState(next);
     setLastSyncMs(Date.now());
-    void saveCachedSnapshot(next);
+    void saveScopedSnapshot(cur.ownerKey, next);
+    if (cur.bound) {
+      passesAuthoritativeRef.current = true;
+      const own = activeOwnPasses(next.vouchers, cur.fanId);
+      setCachedPasses(own);
+      void replaceFanPasses(cur.fanId, own);
+    }
   }, []);
 
-  // Outbox flusher (boot, online, visibilitychange — iOS Safari safe)
-  const flushOutboxNow = useCallback(async (): Promise<number> => {
+  const refreshPendingCount = useCallback(async () => {
+    try {
+      setPendingOutboxCount((await listOutboxActions()).length);
+    } catch {
+      // keep last count
+    }
+  }, []);
+
+  // Any committed outbox write (here or in StaffPad) refreshes the pending count.
+  useEffect(() => {
+    const onChanged = () => void refreshPendingCount();
+    window.addEventListener(OUTBOX_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(OUTBOX_CHANGED_EVENT, onChanged);
+  }, [refreshPendingCount]);
+
+  // Simulated offline (Ops conductor) must keep the outbox on the phone like a real outage.
+  const simulatedOfflineRef = useRef(false);
+  simulatedOfflineRef.current = rawState?.simulatedOffline ?? false;
+
+  // Outbox flusher (boot, online, transport reconnect, visibilitychange — iOS Safari safe).
+  // One flush at a time: concurrent callers share the in-flight run, and a call that lands
+  // mid-run schedules one more pass so items enqueued meanwhile are not skipped.
+  const flushInFlightRef = useRef<Promise<number> | null>(null);
+  const flushAgainRef = useRef(false);
+  const flushOnce = useCallback(async (): Promise<number> => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
-    const items = await listOutboxActions();
+    if (simulatedOfflineRef.current || outboxHeld()) return 0;
+    const items = (await listOutboxActions()).sort((a, b) => a.clientTsMs - b.clientTsMs);
     let flushed = 0;
     for (const item of items) {
-      try {
-        const endpoint =
-          item.kind === 'checkin'
-            ? '/api/checkins'
-            : item.kind === 'friction'
-              ? '/api/friction'
-              : '/api/staff/redeem';
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ ...item.payload, clientTsMs: item.clientTsMs }),
-        });
-        if (res.ok) {
-          await removeOutboxAction(item.id);
-          flushed++;
-        }
-      } catch {
-        break;
-      }
+      if (simulatedOfflineRef.current || outboxHeld()) break;
+      const out = await deliverOutboxItem(item).catch(() => ({ kind: 'stop' as const }));
+      if (out.kind === 'stop') break;
+      if (out.accepted) flushed++;
     }
-    const rem = await listOutboxActions();
-    setPendingOutboxCount(rem.length);
     return flushed;
   }, []);
+  const flushOutboxNow = useCallback((): Promise<number> => {
+    if (flushInFlightRef.current) {
+      flushAgainRef.current = true;
+      return flushInFlightRef.current;
+    }
+    const run = (async () => {
+      let total = 0;
+      try {
+        do {
+          flushAgainRef.current = false;
+          total += await flushOnce();
+        } while (flushAgainRef.current);
+      } finally {
+        flushInFlightRef.current = null;
+        await refreshPendingCount();
+      }
+      return total;
+    })();
+    flushInFlightRef.current = run;
+    return run;
+  }, [flushOnce, refreshPendingCount]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -260,8 +370,11 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   }, [flushOutboxNow]);
 
   // Dual-transport realtime: WebSocket primary -> SSE automatic fallback in 1.5s
+  const ownerKey = owner.ownerKey;
   useEffect(() => {
     let closed = false;
+    // the cookie this feed opens with belongs to this identity; a grant change reconnects
+    const connOwnerKey = ownerKey;
     let reconnectTimer: number | null = null;
     let fallbackTimer: number | null = null;
 
@@ -273,7 +386,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
           toast?: { title: string; body: string; venueId?: string };
         };
         if (msg.type === 'SNAPSHOT' && msg.state) {
-          applyServerSnapshot(msg.state);
+          applyServerSnapshot(msg.state, connOwnerKey);
         } else if (msg.type === 'VOUCHER_PUSH' && msg.toast) {
           setActiveToast({ id: `${Date.now()}`, ...msg.toast });
           if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -298,6 +411,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         es.onopen = () => {
           setConnected(true);
           setTransport('sse');
+          void flushOutboxNow();
         };
         es.onmessage = (e) => handleMessage(e.data);
         es.onerror = () => {
@@ -313,20 +427,21 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    const connectWs = () => {
+    const connectWs = async () => {
       if (closed) return;
       // Initial HTTP hydrate for instant first render
       fetch('/api/state')
         .then((r) => (r.ok ? r.json() : null))
         .then((data: RadarWorldState | null) => {
-          if (data && !closed) applyServerSnapshot(data);
+          if (data && !closed) applyServerSnapshot(data, connOwnerKey);
         })
         .catch(() => {});
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${proto}//${window.location.host}/ws`;
       try {
-        const ws = new WebSocket(wsUrl);
+        const ws = await openRadarSocket(wsUrl);
+        if (closed) { ws.close(); return; }
         wsRef.current = ws;
 
         fallbackTimer = window.setTimeout(() => {
@@ -373,66 +488,126 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       wsRef.current?.close();
       sseRef.current?.close();
     };
-  }, [applyServerSnapshot, flushOutboxNow]);
+  }, [applyServerSnapshot, flushOutboxNow, ownerKey]);
 
-  const isOnline = browserOnline && !(rawState?.simulatedOffline ?? false);
   const offlineAgeSec = Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000));
+  const isOnline = browserOnline && (connected || offlineAgeSec < 10) && !rawState?.simulatedOffline;
+
+  // Recover the queue when connectivity returns (incl. end of simulated offline), and keep
+  // retrying while items are pending (retryable failures stop a flush early).
+  const hasPendingOutbox = pendingOutboxCount > 0;
+  useEffect(() => {
+    if (!isOnline) return;
+    void flushOutboxNow();
+    if (!hasPendingOutbox) return;
+    const id = window.setInterval(() => void flushOutboxNow(), 20_000);
+    return () => window.clearInterval(id);
+  }, [isOnline, hasPendingOutbox, flushOutboxNow]);
 
   // Apply client-side offline timetable projection if disconnected > 180s or simulated offline
   const effectiveState = useMemo(() => {
     if (!rawState) return null;
     if (!isOnline && (offlineAgeSec > 180 || rawState.simulatedOffline)) {
       const simAge = rawState.simulatedOffline ? Math.max(offlineAgeSec, 240) : offlineAgeSec;
-      return {
-        ...rawState,
-        venues: applyOfflineTimetableFallback(rawState.venues, simAge, 5),
-      };
+      return applyOfflineFallbackToSnapshot(rawState, simAge);
     }
     return rawState;
   }, [rawState, isOnline, offlineAgeSec]);
 
+  // Own passes from the view, plus stored active passes the view lacks (cold offline, trimmed or stale snapshot).
   const myVouchers = useMemo(() => {
-    if (!effectiveState) return [];
-    return effectiveState.vouchers
-      .filter((v) => v.claimedByDeviceId === deviceId)
-      .sort((a, b) => b.issuedAtMs - a.issuedAtMs);
-  }, [effectiveState, deviceId]);
+    const own = effectiveState ? effectiveState.vouchers.filter((v) => v.claimedByDeviceId === deviceId) : [];
+    const seen = new Set(own.map((v) => v.voucherId));
+    const stored = cachedPasses.filter((v) => v.claimedByDeviceId === deviceId && !seen.has(v.voucherId));
+    return [...own, ...stored].sort((a, b) => b.issuedAtMs - a.issuedAtMs);
+  }, [effectiveState, deviceId, cachedPasses]);
 
-  const postJson = useCallback(async <T,>(url: string, body: unknown): Promise<T> => {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    const data = (await res.json()) as T & { state?: RadarWorldState };
-    if (data && typeof data === 'object' && 'state' in data && data.state) {
-      applyServerSnapshot(data.state);
-    }
-    return data;
-  }, [applyServerSnapshot]);
+  type ServerReply = { ok?: boolean; reason?: string; error?: string; state?: RadarWorldState };
+  /** POST; throws only on network failure. Applies any returned view (as the identity that sent it). */
+  const postRaw = useCallback(
+    async <T,>(url: string, body: unknown): Promise<{ status: number; data: (T & ServerReply) | null }> => {
+      const sentAs = ownerRef.current.ownerKey;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      let data: (T & ServerReply) | null = null;
+      try {
+        data = (await res.json()) as T & ServerReply;
+      } catch {
+        data = null;
+      }
+      if (data && typeof data === 'object' && data.state) applyServerSnapshot(data.state, sentAs);
+      return { status: res.status, data };
+    },
+    [applyServerSnapshot],
+  );
+
+  const postJson = useCallback(
+    async <T,>(url: string, body: unknown): Promise<T> => {
+      const { status, data } = await postRaw<T>(url, body);
+      if (!data || typeof data !== 'object') throw new Error(`HTTP ${status}`);
+      return data;
+    },
+    [postRaw],
+  );
+
+  /** Ops / conductor calls: network errors, HTTP errors and {ok:false} all throw a Romanian message. */
+  const postOps = useCallback(
+    async (url: string, body: unknown): Promise<ServerReply> => {
+      let r: { status: number; data: ServerReply | null };
+      try {
+        r = await postRaw<ServerReply>(url, body);
+      } catch {
+        throw new Error('Serverul nu răspunde. Verifică conexiunea și încearcă din nou.');
+      }
+      const d = r.data && typeof r.data === 'object' ? r.data : null;
+      if (r.status >= 400 || !d || d.ok === false) throw new Error(opsErrorMessage(r.status, d?.reason ?? d?.error));
+      return d;
+    },
+    [postRaw],
+  );
+
+  /**
+   * Claims never queue offline. One idempotency key per fan + campaign + venue/squad is reused
+   * across network / 429 / 5xx retries (the server replays the stored result) and renewed once
+   * the server gives a final answer, so a later claim is a new request.
+   */
+  const claimKeysRef = useRef(new Map<string, string>());
+  const postClaim = useCallback(
+    async (scope: string, body: Record<string, unknown>): Promise<ClaimVoucherResult> => {
+      if (!isOnline) throw new Error('OFFLINE');
+      const fanId = ownerRef.current.fanId;
+      const campaignId = rawStateRef.current?.activeCampaign?.campaignId ?? 'none';
+      const slot = `${fanId}|${campaignId}|${scope}`;
+      let key = claimKeysRef.current.get(slot);
+      if (!key) {
+        key = `${scope.startsWith('s:') ? 'rally' : 'claim'}-${randomKey()}`;
+        claimKeysRef.current.set(slot, key);
+      }
+      const { status, data } = await postRaw<ClaimVoucherResult>('/api/vouchers/claim', {
+        ...body,
+        deviceId: fanId,
+        idempotencyKey: key,
+      });
+      if (!data || typeof data !== 'object' || status === 429 || status >= 500) throw new Error(`HTTP ${status}`);
+      claimKeysRef.current.delete(slot);
+      return data;
+    },
+    [isOnline, postRaw],
+  );
 
   const claimVoucher = useCallback(
-    async (venueId?: string): Promise<ClaimVoucherResult> => {
-      return postJson<ClaimVoucherResult>('/api/vouchers/claim', {
-        deviceId,
-        venueId,
-        partySize: 1,
-        idempotencyKey: `${deviceId}-${Date.now()}`,
-      });
-    },
-    [deviceId, postJson],
+    async (venueId?: string): Promise<ClaimVoucherResult> =>
+      postClaim(`v:${venueId ?? '*'}`, { venueId, partySize: 1 }),
+    [postClaim],
   );
 
   const claimSquadRally = useCallback(
-    async (squadId: string, venueId?: string): Promise<ClaimVoucherResult> => {
-      return postJson<ClaimVoucherResult>('/api/vouchers/claim', {
-        deviceId,
-        squadId,
-        venueId,
-        idempotencyKey: `rally-${squadId}-${Date.now()}`,
-      });
-    },
-    [deviceId, postJson],
+    async (squadId: string, venueId?: string): Promise<ClaimVoucherResult> =>
+      postClaim(`s:${squadId}|v:${venueId ?? '*'}`, { squadId, venueId }),
+    [postClaim],
   );
 
   const createSquad = useCallback(
@@ -520,23 +695,25 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     async (payload: {
       voucherId?: string;
       shortCode?: string;
+      qrPayload?: string;
       venueId: string;
       method: 'ed25519_qr' | 'short_code';
       redeemedAtMs: number;
       offline?: boolean;
     }) => {
-      if (payload.offline || !browserOnline) {
+      if (payload.offline || !isOnline) {
+        // Committed to the outbox, not accepted: callers must not label this synced.
         await enqueueOutboxAction('staff_redeem', payload);
-        const rem = await listOutboxActions();
-        setPendingOutboxCount(rem.length);
-        return { ok: true };
+        await refreshPendingCount();
+        return { ok: true, queued: true };
       }
-      return postJson<{ ok: boolean; error?: string; voucher?: IssuedVoucher }>(
+      // A 200 with ok:false (wrong venue, expired, bad signature...) is returned as-is.
+      return postJson<{ ok: boolean; error?: string; voucher?: IssuedVoucher; duplicate?: boolean }>(
         '/api/staff/redeem',
         payload,
       );
     },
-    [browserOnline, postJson],
+    [isOnline, postJson, refreshPendingCount],
   );
 
   const setStaffVenueStatus = useCallback(
@@ -545,14 +722,18 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       opStatus: VenueOperationalStatus,
       staffOverride?: StaffOverrideBand,
     ) => {
-      await postJson('/api/staff/status', { venueId, opStatus, staffOverride });
+      await postOps('/api/staff/status', { venueId, opStatus, staffOverride });
     },
-    [postJson],
+    [postOps],
   );
 
+  /** Approves exactly the offer on screen; the server answers 409 if it is gone or changed. */
   const approveCampaign = useCallback(async () => {
-    await postJson('/api/ops/approve', {});
-  }, [postJson]);
+    if (!isOnline) throw new Error('Aprobarea are nevoie de conexiune la server. Reîncearcă după reconectare.');
+    const offer = rawState?.proposedCampaign;
+    if (!offer) throw new Error('Nu există nicio ofertă propusă de aprobat.');
+    await postOps('/api/ops/approve', { campaignId: offer.campaignId, cap: offer.totalCap });
+  }, [isOnline, postOps, rawState?.proposedCampaign]);
 
   const runConductor = useCallback(
     async (
@@ -568,9 +749,9 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         | 'set_mode',
       extra?: Record<string, unknown>,
     ) => {
-      await postJson('/api/conductor', { action, ...extra });
+      await postOps('/api/conductor', { action, ...extra });
     },
-    [postJson],
+    [postOps],
   );
 
   const runWhatIf = useCallback(

@@ -5,7 +5,9 @@ import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
 import { useRadar, type RadarContextValue } from '@/lib/radar-client';
 import { NibiruCrowdTwin3D, severityGlyph, severityVar, type TwinFallbackReason, type TwinView } from './NibiruCrowdTwin3D';
-import { ForecastWhatIfPanel } from './ForecastWhatIfPanel';
+import { ForecastWhatIfPanel, type ForecastPreviewEvent } from './ForecastWhatIfPanel';
+import { CameraPanel } from '../vision/CameraPanel';
+import { derivePreviewState, PREVIEW_POLICY_LABEL, type ActivePreview } from './preview-view';
 import { SponsorRoiPanel } from './SponsorRoiPanel';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
 import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
@@ -15,7 +17,7 @@ import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
  * Keys: 1/2/3 camera · L night/daylight · Shift+G 3D/2D · Shift+D demo conductor.
  */
 
-type Tab = 'plan' | 'whatif' | 'roi' | 'copilot';
+type Tab = 'plan' | 'whatif' | 'roi' | 'copilot' | 'camera';
 type ConductorAction = Parameters<RadarContextValue['runConductor']>[0];
 
 const TABS: { id: Tab; label: string }[] = [
@@ -23,7 +25,10 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'whatif', label: 'What-if' },
   { id: 'roi', label: 'Sponsor ROI' },
   { id: 'copilot', label: 'Copilot' },
+  { id: 'camera', label: 'Cameră' },
 ];
+
+const OFFLINE_ACTION_NOTE = 'Fără conexiune la server · acțiunea e oprită până revine rețeaua.';
 
 const CONDUCTOR: { key: string; label: string; action: ConductorAction; extra?: Record<string, unknown> }[] = [
   { key: '1', label: 'Calm 22:45', action: 'reset_calm' },
@@ -206,7 +211,8 @@ function BigMin({ v }: { v: number | null | undefined }) {
 /* ---------------------------------------------------------------- Plan AI */
 
 function PlanPanel() {
-  const { state, approveCampaign } = useRadar();
+  const { state, approveCampaign, isOnline, connected } = useRadar();
+  const offline = !isOnline || !connected;
   const [approving, setApproving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const proposed = state?.proposedCampaign ?? null;
@@ -214,12 +220,16 @@ function PlanPanel() {
   const camp = proposed ?? active;
 
   const approve = async () => {
+    if (offline) {
+      setErr(OFFLINE_ACTION_NOTE);
+      return;
+    }
     setApproving(true);
     setErr(null);
     try {
       await approveCampaign();
-    } catch {
-      setErr('Aprobarea nu a ajuns la server. Mai apasă o dată.');
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Aprobarea nu a ajuns la server. Încearcă din nou.');
     } finally {
       setApproving(false);
     }
@@ -363,11 +373,28 @@ function PlanPanel() {
       {camp.fanCopyRo && <blockquote className="ops-quote">„{camp.fanCopyRo}”</blockquote>}
 
       {isProposed && (
-        <button type="button" className="qr-btn qr-btn-accent ops-approve" onClick={() => void approve()} disabled={approving}>
-          {approving ? 'Se aprobă…' : `Aprobă ${fmtInt(camp.totalCap)} vouchere`}
-        </button>
+        <>
+          <button
+            type="button"
+            className="qr-btn qr-btn-accent ops-approve"
+            onClick={() => void approve()}
+            disabled={approving || offline}
+            aria-describedby={offline ? 'ops-approve-offline' : undefined}
+          >
+            {approving ? 'Se aprobă…' : `Aprobă ${fmtInt(camp.totalCap)} vouchere`}
+          </button>
+          {offline && (
+            <p id="ops-approve-offline" className="ops-note" style={{ color: 'var(--build)' }}>
+              ▲ {OFFLINE_ACTION_NOTE}
+            </p>
+          )}
+        </>
       )}
-      {err && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {err}</p>}
+      {err && !(offline && err === OFFLINE_ACTION_NOTE) && (
+        <p className="ops-note" role="alert" style={{ color: 'var(--build)' }}>
+          ▲ {err}
+        </p>
+      )}
     </div>
   );
 }
@@ -413,6 +440,16 @@ export default function OpsDashboard() {
   const [conductorOpen, setConductorOpen] = useState(false);
   const [conductorLast, setConductorLast] = useState<string | null>(null);
   const [modeBusy, setModeBusy] = useState(false);
+  const [actionErr, setActionErr] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ActivePreview | null>(null);
+  const [whatIfKey, setWhatIfKey] = useState(0);
+  const serverDown = !connected;
+  const simOffline = !!state?.simulatedOffline;
+  // Real link down: nothing reaches the server. Simulated offline: only the toggle back stays usable.
+  const conductorBlocked = useCallback(
+    (action: ConductorAction) => serverDown || (simOffline && action !== 'toggle_offline'),
+    [serverDown, simOffline],
+  );
   const rootRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const kpiRef = useRef<HTMLElement | null>(null);
@@ -423,11 +460,19 @@ export default function OpsDashboard() {
     (key: string) => {
       const c = CONDUCTOR.find((x) => x.key === key);
       if (!c) return;
+      if (conductorBlocked(c.action)) {
+        setConductorLast(`${c.key} · ${c.label} · oprit offline`);
+        return;
+      }
       setConductorLast(`${c.key} · ${c.label}`);
+      setActionErr(null);
       if (c.action === 'approve_220') setTab('plan');
-      runConductor(c.action, c.extra).catch(() => setConductorLast(`${c.key} · ${c.label} · eșuat`));
+      runConductor(c.action, c.extra).catch(() => {
+        setConductorLast(`${c.key} · ${c.label} · eșuat`);
+        setActionErr(`„${c.label}” nu a ajuns la server. Verifică conexiunea și încearcă din nou.`);
+      });
     },
-    [runConductor],
+    [runConductor, conductorBlocked],
   );
 
   const toggleView = useCallback(() => {
@@ -442,13 +487,14 @@ export default function OpsDashboard() {
 
   const setMode = useCallback(
     (mode: OperatingMode) => {
-      if (state?.mode === mode) return;
+      if (state?.mode === mode || conductorBlocked('set_mode')) return;
       setModeBusy(true);
+      setActionErr(null);
       runConductor('set_mode', { mode })
-        .catch(() => undefined)
+        .catch(() => setActionErr('Schimbarea modului nu a ajuns la server. Încearcă din nou.'))
         .finally(() => setModeBusy(false));
     },
-    [runConductor, state?.mode],
+    [runConductor, state?.mode, conductorBlocked],
   );
 
   useEffect(() => {
@@ -505,7 +551,19 @@ export default function OpsDashboard() {
     return () => ro.disconnect();
   }, []);
 
-  const alerts = useMemo(() => buildAlerts(state, isOnline), [state, isOnline]);
+  const onPreview = useCallback((ev: ForecastPreviewEvent) => setPreview(ev), []);
+  // Closing the preview remounts the what-if panel: its unmount sends `null`, the remount starts from live.
+  const closePreview = useCallback(() => {
+    setPreview(null);
+    setWhatIfKey((n) => n + 1);
+  }, []);
+  // Separate derived state for the twin only; KPIs, headline and alerts keep reading live `state`.
+  const twinState = useMemo(() => (preview ? derivePreviewState(state, preview) : state), [preview, state]);
+
+  const alerts = useMemo(() => {
+    const base = buildAlerts(state, isOnline);
+    return actionErr ? [{ id: 'action-err', glyph: '▲', tone: 'jam' as const, text: actionErr }, ...base] : base;
+  }, [state, isOnline, actionErr]);
 
   const worst = useMemo(() => {
     let best: { name: string; vs: VenueLiveState } | null = null;
@@ -534,9 +592,12 @@ export default function OpsDashboard() {
       <style>{OPS_CSS}</style>
 
       {/* ------------------------------------------------- content: the twin */}
-      <section className="ops-stage" aria-label="Harta live">
+      <section
+        className={`ops-stage ${preview ? 'is-preview' : ''}`}
+        aria-label={preview ? 'Harta · previzualizare what-if, nu e live' : 'Harta live'}
+      >
         <NibiruCrowdTwin3D
-          state={state}
+          state={twinState}
           theme={theme}
           view={view}
           preset={preset}
@@ -545,6 +606,17 @@ export default function OpsDashboard() {
           fallbackReason={fallbackReason}
         />
       </section>
+      {preview && (
+        <div className="ops-preview-badge glass-thick" role="status">
+          <span className="ops-preview-tag">◇ Previzualizare</span>
+          <span className="ops-preview-text">
+            {PREVIEW_POLICY_LABEL[preview.policy]} · T+{preview.minute} min · harta arată simularea, KPI-urile rămân live
+          </span>
+          <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={closePreview}>
+            Închide
+          </button>
+        </div>
+      )}
 
       {/* ------------------------------------------- controls: floating glass */}
       <div className="ops-chrome">
@@ -563,10 +635,15 @@ export default function OpsDashboard() {
 
           <div className="ops-toolbar glass">
             <div className="seg" role="group" aria-label="Mod">
-              <button type="button" aria-pressed={mode === 'surge'} disabled={modeBusy} onClick={() => setMode('surge')}>
+              <button type="button" aria-pressed={mode === 'surge'} disabled={modeBusy || conductorBlocked('set_mode')} onClick={() => setMode('surge')}>
                 Val festival
               </button>
-              <button type="button" aria-pressed={mode === 'promenade'} disabled={modeBusy} onClick={() => setMode('promenade')}>
+              <button
+                type="button"
+                aria-pressed={mode === 'promenade'}
+                disabled={modeBusy || conductorBlocked('set_mode')}
+                onClick={() => setMode('promenade')}
+              >
                 Nibiru Promenadă
               </button>
             </div>
@@ -626,11 +703,12 @@ export default function OpsDashboard() {
           <KpiTile
             icon={BadgeEuro}
             tone="var(--accent)"
-            label="GMV verificat"
+            label="Coș modelat"
             values={history.gmv}
             foot={
               <>
-                ROAS {fmtX(k?.directRoasAllIn)} · estimat
+                coș estimat × răscumpărări · ROAS {fmtX(k?.directRoasAllIn)}
+                {k?.simulatedGmvEur ? <> · +{fmtEurK(k.simulatedGmvEur)} simulat</> : null}
               </>
             }
           >
@@ -639,12 +717,16 @@ export default function OpsDashboard() {
           <KpiTile
             icon={Footprints}
             tone="var(--accent)"
-            label="Fani mutați"
+            label="Vouchere folosite"
             values={history.fans}
-            foot={<>{fmtInt(k?.verifiedRedemptions)} răscumpărați · live</>}
+            foot={
+              <>
+                {fmtInt(k?.verifiedRedemptions)} observați · {fmtInt(k?.simulatedRedemptions ?? 0)} simulați
+              </>
+            }
           >
             {fmtInt(k?.fansShifted)}
-            <small> fani</small>
+            <small> total</small>
           </KpiTile>
         </section>
 
@@ -652,17 +734,26 @@ export default function OpsDashboard() {
         <main className="ops-right glass-thick">
           <nav className="seg ops-tabs" role="tablist" aria-label="Panouri">
             {TABS.map((t) => (
-              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
+              <button
+                key={t.id}
+                id={`ops-tab-${t.id}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                aria-controls="ops-tabpanel"
+                onClick={() => setTab(t.id)}
+              >
                 {t.label}
                 {t.id === 'plan' && state?.proposedCampaign?.status === 'proposed' && <span className="ops-dot" aria-label="propunere nouă" />}
               </button>
             ))}
           </nav>
-          <div className="ops-tabpanel" role="tabpanel">
+          <div className="ops-tabpanel" role="tabpanel" id="ops-tabpanel" aria-labelledby={`ops-tab-${tab}`}>
             {tab === 'plan' && <PlanPanel />}
-            {tab === 'whatif' && <ForecastWhatIfPanel />}
+            {tab === 'whatif' && <ForecastWhatIfPanel key={whatIfKey} onPreview={onPreview} />}
             {tab === 'roi' && <SponsorRoiPanel />}
             {tab === 'copilot' && <OpsCopilotDrawer />}
+            {tab === 'camera' && <CameraPanel />}
           </div>
         </main>
 
@@ -700,11 +791,16 @@ export default function OpsDashboard() {
           <div className="ops-kicker kicker">Demo conductor · Shift+D închide · tasta = acțiune</div>
           <div className="ops-conductor-grid">
             {CONDUCTOR.map((c) => (
-              <button key={c.key} type="button" onClick={() => fireConductor(c.key)}>
+              <button key={c.key} type="button" disabled={conductorBlocked(c.action)} onClick={() => fireConductor(c.key)}>
                 <kbd>{c.key}</kbd> {c.label}
               </button>
             ))}
           </div>
+          {(serverDown || simOffline) && (
+            <div className="ops-subtle" style={{ color: 'var(--build)' }}>
+              ▲ {serverDown ? OFFLINE_ACTION_NOTE : 'Offline simulat · doar „Simulează offline” revine la rețea.'}
+            </div>
+          )}
           {conductorLast && <div className="ops-subtle">ultima: {conductorLast}</div>}
         </aside>
       )}
@@ -785,8 +881,8 @@ const OPS_CSS = `
 
 /* ---- side panel */
 .ops-right{grid-column:2;grid-row:2/4;display:flex;flex-direction:column;min-height:0;border-radius:var(--r-xl);padding:.7em}
-.ops-tabs{display:flex;width:100%;flex:none}
-.ops-root .ops-tabs>button{flex:1;position:relative;height:2.5em;font-size:.98em}
+.ops-tabs{display:flex;width:100%;flex:none;overflow-x:auto;scrollbar-width:none}
+.ops-root .ops-tabs>button{flex:1 0 auto;position:relative;height:2.5em;font-size:.98em;padding:0 .7em}
 .ops-dot{display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--accent)}
 .ops-tabpanel{flex:1;min-height:0;position:relative;margin-top:.45em}
 .ops-panel-scroll{position:absolute;inset:0;overflow:auto;padding:.7em .55em 1.4em;scrollbar-width:thin;
@@ -932,8 +1028,21 @@ const OPS_CSS = `
 .ops-conductor-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45em;margin:.7em 0 .5em}
 .ops-conductor-grid button{display:flex;align-items:center;gap:.6em;text-align:left;border:0;background:var(--fill-2);border-radius:var(--r-md);
   padding:.65em .75em;cursor:pointer;color:var(--ink);font-weight:550;transition:background-color 140ms ease,transform 180ms var(--ease-spring)}
-.ops-conductor-grid button:hover{background:var(--fill)}
-.ops-conductor-grid button:active{transform:scale(.96)}
+.ops-conductor-grid button:hover:not(:disabled){background:var(--fill)}
+.ops-conductor-grid button:active:not(:disabled){transform:scale(.96)}
+.ops-conductor-grid button:disabled,.ops-root .seg>button:disabled[aria-pressed="false"]{opacity:.45;cursor:not-allowed}
+.ops-approve:disabled{opacity:.5;cursor:not-allowed}
+
+/* ---- what-if preview on the twin (marked; live KPIs untouched) */
+.ops-stage.is-preview{box-shadow:inset 0 0 0 3px var(--build)}
+.ops-stage.is-preview::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--build) 7%,transparent) 0 14px,transparent 14px 28px)}
+.ops-preview-badge{position:absolute;z-index:2;left:var(--ops-gutter);top:calc(var(--twin-safe-top,0px) + 52px);
+  max-width:calc(100% - var(--twin-safe-right) - var(--ops-gutter));display:flex;align-items:center;gap:.7em;padding:.4em .45em .4em .5em;border-radius:var(--r-pill);
+  box-shadow:inset 0 0 0 1.5px var(--build)}
+.ops-preview-tag{flex:none;display:inline-flex;align-items:center;height:1.9em;padding:0 .8em;border-radius:var(--r-pill);
+  background:var(--build);color:var(--raised);font-weight:700;font-size:.86em;white-space:nowrap}
+.ops-preview-text{min-width:0;font-weight:600;font-size:.9em;color:var(--ink)}
 
 @keyframes opsConductorIn{from{opacity:0;transform:translate(-50%,14px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
 
@@ -949,5 +1058,21 @@ const OPS_CSS = `
 }
 @media (max-width:1100px){
   .ops-toolbar kbd{display:none}
+}
+/* narrow screens: stack the chrome and let it scroll; the twin stays behind as context */
+@media (max-width:900px){
+  .ops-root{--ops-panel-w:100%;--twin-safe-right:var(--ops-gutter);height:auto;min-height:100dvh}
+  .ops-stage{position:fixed}
+  .ops-chrome{position:relative;inset:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:none;min-height:100dvh}
+  .ops-header{flex-wrap:wrap}
+  .ops-title{flex-basis:100%}
+  .ops-toolbar{flex-wrap:wrap;border-radius:var(--r-xl)}
+  .ops-qr{display:none}
+  .ops-kpis{grid-column:1;grid-row:auto;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ops-right{grid-column:1;grid-row:auto;height:min(78dvh,760px)}
+  .ops-ribbon{grid-column:1;grid-row:auto;margin-bottom:0}
+  .ops-ribbon-text{white-space:normal}
+  .ops-preview-badge{position:fixed;top:auto;bottom:16px;left:16px;right:16px;max-width:none;flex-wrap:wrap;border-radius:var(--r-xl)}
+  .ops-conductor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 `;

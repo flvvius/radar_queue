@@ -1,9 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Droplets, List, Map as MapIcon, Moon, Sun, Ticket, Users, X } from 'lucide-react';
+import {
+  ChevronLeft,
+  Droplets,
+  EyeOff,
+  List,
+  Map as MapIcon,
+  MapPin,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Ticket,
+  Users,
+  X,
+} from 'lucide-react';
 import type { FrictionCode, SquadGroup, VenueKind } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween } from '@/engine/nibiru-venues';
 import { fetchDemoPosterPath } from './demo-poster';
-import { displayWait, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
+import { displayWait, FAN_ZONES, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
 import { useRadar } from '@/lib/radar-client';
 import {
   detectHostContext,
@@ -17,6 +30,12 @@ import { QueueListTab } from './QueueListTab';
 import { VoucherPassTab } from './VoucherPassTab';
 import { SquadTab } from './SquadTab';
 import { CheckinLanding } from './CheckinLanding';
+import {
+  SquadActivity,
+  clearSquadLocalState,
+  isExplicitCheckinSource,
+  isMemberLocationKnown,
+} from './SquadActivity';
 
 type Tab = 'map' | 'queues' | 'vouchers' | 'squad';
 
@@ -152,6 +171,7 @@ export default function AttendeeApp() {
   const [search, setSearch] = useState(() => window.location.search);
   useEffect(() => {
     const onPop = () => {
+      setConfirmedCheckin(null);
       setPathname(window.location.pathname);
       setSearch(window.location.search);
     };
@@ -181,6 +201,7 @@ export default function AttendeeApp() {
     const p = new URLSearchParams(window.location.search);
     const t = p.get('tab');
     if (p.get('join')) return 'squad';
+    if (t === 'trip') return 'queues';
     return t === 'queues' || t === 'vouchers' || t === 'squad' ? t : 'map';
   });
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
@@ -202,6 +223,10 @@ export default function AttendeeApp() {
   });
   const [sheetPx, setSheetPx] = useState(96);
   const [mySquadId, setMySquadId] = useState<string | null>(() => readLs(SQUAD_KEY));
+  const [confirmedCheckin, setConfirmedCheckin] = useState<{
+    key: string;
+    shareSquadId: string | null;
+  } | null>(null);
 
   const setZone = useCallback((zoneId: string) => {
     if (!VENUE_BY_ID[zoneId]) return;
@@ -213,20 +238,48 @@ export default function AttendeeApp() {
   const activeCampaign = state?.activeCampaign ?? null;
   const heatFirst = Boolean(state?.heatwaveActive && (state?.ambientTempC ?? 0) > 30);
 
+  // Server time adjusted to keep advancing offline (including across cached reloads via offlineAgeSec).
+  const rawServerTimeMs = state?.serverTimeMs ?? 0;
+  const serverClockAnchorRef = useRef<{ serverMs: number; clientMs: number; baseAgeSec: number } | null>(null);
+  if (rawServerTimeMs > 0) {
+    if (
+      !serverClockAnchorRef.current ||
+      serverClockAnchorRef.current.serverMs !== rawServerTimeMs ||
+      offlineAgeSec < serverClockAnchorRef.current.baseAgeSec
+    ) {
+      serverClockAnchorRef.current = {
+        serverMs: rawServerTimeMs,
+        clientMs: Date.now(),
+        baseAgeSec: offlineAgeSec,
+      };
+    }
+  }
+  const adjustedServerTimeMs = useMemo(() => {
+    if (rawServerTimeMs <= 0) return 0;
+    const anchor = serverClockAnchorRef.current;
+    const elapsedFromOfflineAgeMs = Math.max(0, offlineAgeSec) * 1000;
+    if (!anchor) return rawServerTimeMs + elapsedFromOfflineAgeMs;
+    const elapsedFromWallMs =
+      Math.max(0, Date.now() - anchor.clientMs) + Math.max(0, anchor.baseAgeSec) * 1000;
+    return rawServerTimeMs + Math.max(elapsedFromOfflineAgeMs, elapsedFromWallMs);
+  }, [rawServerTimeMs, offlineAgeSec]);
+  const effectiveNowMs = adjustedServerTimeMs > 0 ? adjustedServerTimeMs : Date.now();
+
   // ---- My squad (ephemeral, wiped at 06:00) ----
   const mySquad: SquadGroup | null = useMemo(() => {
     if (!state) return null;
-    const now = state.serverTimeMs || Date.now();
     const byId = mySquadId ? state.squads[mySquadId] : undefined;
+    const byIdMember = byId && byId.members.some((m) => m.memberId === deviceId) ? byId : undefined;
     const found =
-      byId ?? Object.values(state.squads).find((sq) => sq.members.some((m) => m.memberId === deviceId));
-    if (!found || found.expiresAtMs <= now) return null;
+      byIdMember ?? Object.values(state.squads).find((sq) => sq.members.some((m) => m.memberId === deviceId));
+    if (!found || found.expiresAtMs <= effectiveNowMs) return null;
     return found;
-  }, [state, mySquadId, deviceId]);
+  }, [state, mySquadId, deviceId, effectiveNowMs]);
 
   useEffect(() => {
-    // Squad expired or left elsewhere: drop the local pointer too.
+    // Squad expired or left elsewhere: drop the local pointer and cached activity state too.
     if (state && mySquadId && !mySquad) {
+      clearSquadLocalState(mySquadId);
       setMySquadId(null);
       writeLs(SQUAD_KEY, null);
     }
@@ -236,18 +289,20 @@ export default function AttendeeApp() {
   const squadAllowed =
     hostContext.ageBand === '16+' || (hostContext.ageBand === 'unknown' && selfDeclared16);
   const onAgeAttest = useCallback((band: '16+' | 'under16') => setSelfDeclared16(band === '16+'), []);
+  const activeSquad = squadAllowed ? mySquad : null;
 
   // Friends are shown per Zone (several Venues), never per exact bar.
+  // Exclude checkedInAtMs === 0, check-ins older than 30 min, unknown / non-explicit sources, and expired squads.
   const squadZoneBadges: SquadZoneBadge[] = useMemo(() => {
-    if (!mySquad || !squadAllowed) return [];
-    const now = Date.now();
+    if (!activeSquad || activeSquad.expiresAtMs <= effectiveNowMs) return [];
     const byZone = new Map<string, SquadZoneBadge>();
-    for (const m of mySquad.members) {
+    for (const m of activeSquad.members) {
       if (m.memberId === deviceId) continue;
-      const secAgo = Math.max(0, Math.floor((now - m.checkedInAtMs) / 1000));
-      if (secAgo >= 3 * 3600) continue;
+      if (!isExplicitCheckinSource(m.source)) continue;
+      if (!isMemberLocationKnown(m, effectiveNowMs)) continue;
       const zone = zoneOfVenue(m.lastZoneId);
       if (!zone) continue;
+      const secAgo = Math.max(0, Math.floor((effectiveNowMs - m.checkedInAtMs) / 1000));
       const cur = byZone.get(zone.id);
       const initial = (m.displayName.trim()[0] ?? '?').toUpperCase();
       if (cur) {
@@ -269,9 +324,7 @@ export default function AttendeeApp() {
       }
     }
     return [...byZone.values()];
-    // offlineAgeSec ticks every second; reuse it to refresh staleness tiers
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mySquad, squadAllowed, deviceId, Math.floor(offlineAgeSec / 30)]);
+  }, [activeSquad, deviceId, effectiveNowMs]);
 
   const userLocation: UserLocation = useMemo(() => {
     const id = userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : 'bar-nord';
@@ -438,8 +491,10 @@ export default function AttendeeApp() {
   const openDemoPoster = useCallback(async () => {
     const zone = selectedVenueId && VENUE_BY_ID[selectedVenueId]?.kind !== 'stage' ? selectedVenueId : 'bar-nord';
     const path = await fetchDemoPosterPath(zone);
-    if (path) navigate(path);
-    else {
+    if (path) {
+      setConfirmedCheckin(null);
+      navigate(path);
+    } else {
       setDemoPosterOk(false);
       showNotice('Scanează posterul', 'Scanează un poster QR din zona ta ca să faci Check-in.');
     }
@@ -447,11 +502,26 @@ export default function AttendeeApp() {
 
   const backToMap = useCallback(
     (focusVenueId?: string) => {
+      setConfirmedCheckin(null);
       navigate('/');
       setTab('map');
       if (focusVenueId) setSelectedVenueId(focusVenueId);
     },
     [navigate],
+  );
+
+  const selectSquadZone = useCallback(
+    (zoneOrVenueId: string) => {
+      // Open the Zone, never the friend's exact venue.
+      const z = zoneOfVenue(zoneOrVenueId) ?? FAN_ZONES.find((fz) => fz.id === zoneOrVenueId);
+      const focusId = z?.venueIds.find((id) => VENUE_BY_ID[id]?.kind !== 'stage') ?? zoneOrVenueId;
+      if (zonePath) {
+        setConfirmedCheckin(null);
+        navigate('/');
+      }
+      selectVenue(focusId);
+    },
+    [zonePath, navigate, selectVenue],
   );
 
   // ---- Host bridge wiring ----
@@ -528,19 +598,19 @@ export default function AttendeeApp() {
   // Incoming squad pings for me
   const seenPingsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!state || !mySquad) return;
+    if (!state || !activeSquad) return;
     for (const p of state.pings) {
-      if (p.squadId !== mySquad.squadId || p.targetMemberId !== deviceId) continue;
+      if (p.squadId !== activeSquad.squadId || p.targetMemberId !== deviceId) continue;
       if (seenPingsRef.current.has(p.id)) continue;
       seenPingsRef.current.add(p.id);
-      if (Date.now() - p.sentAtMs > 60_000) continue;
+      if (effectiveNowMs - p.sentAtMs > 60_000) continue;
       const title = `${p.fromName} te caută`;
-      const body = 'Scanează posterul din zona ta ca să vadă unde ești.';
+      const body = 'Deschide Grup sau scanează posterul din zona ta ca să confirmi manual unde ești.';
       if (!postToHost({ type: 'qr:notify-request', payload: { kind: 'squad_ping', title, body } })) {
         showNotice(title, body);
       }
     }
-  }, [state, mySquad, deviceId, showNotice]);
+  }, [state, activeSquad, deviceId, effectiveNowMs, showNotice]);
 
   // ---- Toasts: server voucher push wins over local notices ----
   const toast = activeToast ?? notice;
@@ -572,6 +642,21 @@ export default function AttendeeApp() {
   const tabIndex = TABS.findIndex((t) => t.id === tab);
   const showEdges = Boolean(zonePath) || tab !== 'map' || !state;
 
+  // Deliberate QR check-in gate: show who location is shared with before CheckinLanding sends POST /api/checkins.
+  const checkinVenue = zonePath ? (VENUE_BY_ID[zonePath] ?? null) : null;
+  const checkinPosterId = params.get('p');
+  const checkinSig = params.get('s');
+  const checkinSigPlausible = Boolean(
+    checkinVenue && checkinPosterId && checkinSig && /^[A-Za-z0-9_-]{6,}$/.test(checkinSig),
+  );
+  const checkinKey = zonePath ? `${zonePath}|${checkinPosterId ?? ''}|${checkinSig ?? ''}` : null;
+  const checkinConfirmed = Boolean(checkinKey && confirmedCheckin?.key === checkinKey);
+  const checkinZone = zonePath ? zoneOfVenue(zonePath) : null;
+  const awaitingSquadCheck = Boolean(!state && mySquadId && isOnline);
+  const checkinAudienceMembers = activeSquad
+    ? activeSquad.members.filter((m) => m.memberId !== deviceId)
+    : [];
+
   return (
     <div className="qa-root" data-edge={edgeToEdge ? '1' : '0'}>
       <style>{LAYOUT_CSS}</style>
@@ -588,14 +673,166 @@ export default function AttendeeApp() {
         {/* Content layer: full-bleed, scrolls under the floating glass controls */}
         <main className="qa-main">
           {zonePath ? (
-            <CheckinLanding
-              zoneId={zonePath}
-              posterId={params.get('p')}
-              sig={params.get('s')}
-              squadId={mySquad?.squadId ?? null}
-              onCheckedIn={setZone}
-              onBackToMap={backToMap}
-            />
+            !checkinSigPlausible || checkinConfirmed ? (
+              <CheckinLanding
+                zoneId={zonePath}
+                posterId={checkinPosterId}
+                sig={checkinSig}
+                squadId={checkinConfirmed ? (confirmedCheckin?.shareSquadId ?? null) : null}
+                onCheckedIn={setZone}
+                onBackToMap={backToMap}
+              />
+            ) : (
+              <div
+                className="no-scrollbar"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  overflowY: 'auto',
+                  background: 'transparent',
+                  padding: 'calc(var(--head-h) + 12px) 16px calc(var(--dock-h) + 16px)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                }}
+              >
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => backToMap()}
+                    className="qr-btn qr-btn-quiet"
+                    style={{ height: 36, padding: '0 14px 0 8px', fontSize: 15, color: 'var(--accent-text)' }}
+                  >
+                    <ChevronLeft size={20} strokeWidth={2.4} />
+                    Hartă
+                  </button>
+                </div>
+
+                <div
+                  className="animate-fade-up"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                    padding: '24px 8px 0',
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 84,
+                      height: 84,
+                      borderRadius: '50%',
+                      display: 'grid',
+                      placeItems: 'center',
+                      background: activeSquad ? 'var(--clear-bg)' : 'var(--fill)',
+                      color: activeSquad ? 'var(--clear)' : 'var(--accent-text)',
+                    }}
+                  >
+                    {activeSquad ? <Users size={38} strokeWidth={2.2} /> : <MapPin size={38} strokeWidth={2.2} />}
+                  </span>
+                  <div className="kicker" style={{ marginTop: 18 }}>
+                    Check-in poster QR · {checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}
+                  </div>
+                  <h1
+                    className="text-display"
+                    style={{ margin: '6px 0 0', fontSize: 36, color: 'var(--ink)', textWrap: 'balance' }}
+                  >
+                    {checkinVenue?.shortName ?? zonePath}
+                  </h1>
+                  <p style={{ margin: '10px 0 0', maxWidth: 320, fontSize: 14.5, lineHeight: 1.45, color: 'var(--body)' }}>
+                    {awaitingSquadCheck
+                      ? 'Verificăm dacă ești într-un grup înainte să trimitem check-in-ul.'
+                      : activeSquad
+                        ? 'Confirmă manual dacă vrei să partajezi zona cu grupul tău.'
+                        : 'Confirmă check-in-ul pentru a actualiza poziția ta pe hartă.'}
+                  </p>
+                </div>
+
+                <div className="group" style={{ marginTop: 24, flexShrink: 0 }}>
+                  <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: '50%',
+                        display: 'grid',
+                        placeItems: 'center',
+                        flexShrink: 0,
+                        background: activeSquad ? 'var(--clear-bg)' : 'var(--fill-2)',
+                        color: activeSquad ? 'var(--clear)' : 'var(--muted)',
+                      }}
+                    >
+                      {activeSquad ? <Users size={16} /> : <EyeOff size={16} />}
+                    </span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="kicker">Cine vede locația</div>
+                      <div style={{ marginTop: 3, fontSize: 15.5, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.35 }}>
+                        {awaitingSquadCheck
+                          ? 'Se verifică grupul tău…'
+                          : activeSquad
+                            ? checkinAudienceMembers.length === 0
+                              ? `Grupul tău (0 alți prieteni acum · cod ${activeSquad.joinCode})`
+                              : checkinAudienceMembers.length === 1
+                                ? `1 prieten din grup: ${checkinAudienceMembers[0].displayName}`
+                                : `${checkinAudienceMembers.length} prieteni din grup: ${checkinAudienceMembers.map((m) => m.displayName).join(', ')}`
+                            : 'Nimeni (doar pe acest telefon)'}
+                      </div>
+                      <div className="num" style={{ marginTop: 3, fontSize: 13, color: 'var(--muted)', lineHeight: 1.4 }}>
+                        {activeSquad
+                          ? `Se trimite doar zona „${checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}” (nu barul exact), vizibilă 30 min.`
+                          : 'Nu ești într-un grup activ; check-in-ul rămâne privat.'}
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      padding: '12px 16px 14px',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                      fontSize: 13,
+                      lineHeight: 1.45,
+                      color: 'var(--muted)',
+                    }}
+                  >
+                    <ShieldCheck size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                    <span>
+                      Partajare strict manuală, fără GPS. Revendicarea sau scanarea voucherelor nu publică unde ești. Poți opri partajarea oricând din tab-ul Grup.
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ flex: 1, minHeight: 20 }} />
+
+                <div style={{ display: 'grid', gap: 10, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    disabled={awaitingSquadCheck}
+                    className="qr-btn qr-btn-accent"
+                    onClick={() => {
+                      if (!checkinKey) return;
+                      setConfirmedCheckin({
+                        key: checkinKey,
+                        shareSquadId: activeSquad?.squadId ?? null,
+                      });
+                    }}
+                    style={{ width: '100%', height: 52, fontSize: 16 }}
+                  >
+                    {activeSquad ? 'Confirmă check-in și partajează cu grupul' : 'Confirmă check-in privat'}
+                  </button>
+                  <button
+                    type="button"
+                    className="qr-btn qr-btn-quiet"
+                    onClick={() => backToMap(checkinVenue?.id)}
+                    style={{ width: '100%', height: 48, fontSize: 15 }}
+                  >
+                    {activeSquad ? 'Vezi coada fără să partajezi' : 'Înapoi la hartă'}
+                  </button>
+                </div>
+              </div>
+            )
           ) : !state ? (
             <div style={{ padding: 'calc(var(--head-h) + 20px) 20px 0' }} className="animate-fade-up">
               <div className="text-title">Queue Radar</div>
@@ -699,6 +936,7 @@ export default function AttendeeApp() {
                   hostContext={hostContext}
                   deviceId={deviceId}
                   claiming={claiming}
+                  serverTimeMs={adjustedServerTimeMs}
                   userZoneId={userZoneId}
                   initialJoinCode={initialJoin.current}
                   onAgeAttest={onAgeAttest}
@@ -715,20 +953,27 @@ export default function AttendeeApp() {
                     writeLs(SQUAD_KEY, sq.squadId);
                   }}
                   onLeaveSquad={async (squadId) => {
+                    clearSquadLocalState(squadId);
                     setMySquadId(null);
                     writeLs(SQUAD_KEY, null);
                     await radar.leaveSquad(squadId);
                   }}
                   onPingMember={(squadId, target, from) => radar.pingSquadMember(squadId, target, from)}
                   onClaimSquadRally={(squadId, venueId) => claimRally(squadId, venueId)}
-                  onSelectZoneOnMap={(venueId) => {
-                    // open the Zone, not the friend's exact bar
-                    const z = zoneOfVenue(venueId);
-                    selectVenue(z?.venueIds.find((id) => VENUE_BY_ID[id]?.kind !== 'stage') ?? venueId);
-                  }}
+                  onSelectZoneOnMap={selectSquadZone}
                   onSelfCheckinZone={async (zoneId, squadId) => {
-                    await radar.sendCheckin(zoneId, { squadId, source: 'self_confirm' });
+                    if (!activeSquad || activeSquad.squadId !== squadId) {
+                      throw new Error('no active squad');
+                    }
+                    const res = await radar.sendCheckin(zoneId, { squadId, source: 'self_confirm' });
+                    if (!res.ok) throw new Error(res.error ?? 'checkin failed');
                     setZone(zoneId);
+                    if (res.queuedOffline) {
+                      showNotice(
+                        'Check-in în așteptare',
+                        'Fără semnal — zona se va partaja cu grupul când revine conexiunea.',
+                      );
+                    }
                   }}
                 />
               )}
@@ -880,6 +1125,14 @@ export default function AttendeeApp() {
           </div>
         )}
 
+        {/* Foreground Squad friend check-in alerts across all tabs */}
+        <SquadActivity
+          squad={squadAllowed ? mySquad : null}
+          deviceId={deviceId}
+          serverTimeMs={adjustedServerTimeMs}
+          onSelectZone={selectSquadZone}
+        />
+
         {/* Floating Liquid Glass tab bar with a sliding selection pill */}
         <nav className="qa-dock glass" data-none={zonePath ? '1' : '0'} aria-label="Secțiuni">
           <div className="qa-tabs" role="tablist" style={{ ['--i' as string]: Math.max(0, tabIndex) }}>
@@ -894,7 +1147,10 @@ export default function AttendeeApp() {
                   aria-selected={on}
                   className="qa-tab"
                   onClick={() => {
-                    if (zonePath) navigate('/');
+                    if (zonePath) {
+                      setConfirmedCheckin(null);
+                      navigate('/');
+                    }
                     setTab(id);
                   }}
                 >

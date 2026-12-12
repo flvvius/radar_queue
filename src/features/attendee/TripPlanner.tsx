@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, Clock, MapPin, Music, Navigation } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, Calendar, Check, ChevronDown, Clock, MapPin, Music, Navigation } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import {
   DEFAULT_SONG_DURATION_MIN,
@@ -7,10 +7,21 @@ import {
   addMinutesToClock,
   displayMinutes,
   minutesBetweenClocks,
+  type StageSetSlot,
   type TripOption,
   type TripPlannerPrefs,
   type VenueTripPlan,
 } from '@/engine/trip-planner';
+import {
+  buildSchedulePrefsPatch,
+  findNextFavoriteSlot,
+  getScheduleSlotStatus,
+  readPersonalSchedule,
+  sanitizePersonalSchedule,
+  toggleFavoriteSlot,
+  writePersonalSchedule,
+  type PersonalScheduleState,
+} from '@/engine/personal-schedule';
 import './trip.css';
 
 export interface TripPlannerProps {
@@ -64,6 +75,12 @@ function optionMarginText(opt: TripOption, available: boolean): string {
   return `Lipsesc ${shortBy} min`;
 }
 
+function shortStageLabel(slot: StageSetSlot): string {
+  if (slot.stageId === 'nibiru-arena') return 'Arena';
+  if (slot.stageId === 'center-stage') return 'Center';
+  return slot.stageName;
+}
+
 export function TripPlanner({
   prefs,
   onUpdatePrefs,
@@ -80,6 +97,161 @@ export function TripPlanner({
   const [reminderEndMs, setReminderEndMs] = useState<number | null>(null);
   const [reminderLeftSec, setReminderLeftSec] = useState<number>(0);
   const [reminderDone, setReminderDone] = useState(false);
+
+  // Device-local personal timetable ("Programul meu"), persisted only on this phone.
+  const [schedule, setSchedule] = useState<PersonalScheduleState>(() => readPersonalSchedule());
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+
+  const onUpdatePrefsRef = useRef(onUpdatePrefs);
+  onUpdatePrefsRef.current = onUpdatePrefs;
+
+  const persistSchedule = useCallback(
+    (updater: (prev: PersonalScheduleState) => PersonalScheduleState) => {
+      setSchedule((prev) => {
+        const next = sanitizePersonalSchedule(updater(prev));
+        writePersonalSchedule(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const pauseScheduleFollow = useCallback(() => {
+    persistSchedule((prev) => (prev.followSchedule ? { ...prev, followSchedule: false } : prev));
+  }, [persistSchedule]);
+
+  const favoriteSet = useMemo(() => new Set(schedule.favoriteSlotIds), [schedule.favoriteSlotIds]);
+  const favoriteIdsKey = schedule.favoriteSlotIds.join(',');
+
+  const nextFavorite = useMemo(
+    () => findNextFavoriteSlot(schedule.favoriteSlotIds, simClockLabel),
+    [schedule.favoriteSlotIds, simClockLabel],
+  );
+
+  const nextFavId = nextFavorite?.slot.id ?? null;
+  const nextFavStageId = nextFavorite?.slot.stageId ?? null;
+  const nextFavClock = nextFavorite?.slot.clock ?? null;
+  const hasSimClock = Boolean(simClockLabel);
+
+  const lastSyncedKeyRef = useRef<string | null>(null);
+  const syncGenRef = useRef(0);
+
+  // Automatically follow the nearest upcoming favorite slot as simClockLabel advances (online or offline).
+  // Depends on primitive target fields and checks buildSchedulePrefsPatch so it cannot loop.
+  useEffect(() => {
+    if (!schedule.followSchedule || !nextFavId || !nextFavStageId || !nextFavClock) {
+      lastSyncedKeyRef.current = null;
+      return;
+    }
+
+    // While clock is still unavailable on initial mount, keep an already-selected favorite clock intact.
+    if (
+      !hasSimClock &&
+      prefs.deadlineMode === 'clock' &&
+      prefs.deadlineClock &&
+      STAGE_SET_SLOTS.some(
+        (s) =>
+          favoriteSet.has(s.id) &&
+          s.stageId === prefs.nextStageId &&
+          s.clock === prefs.deadlineClock,
+      )
+    ) {
+      return;
+    }
+
+    const patch = buildSchedulePrefsPatch(
+      {
+        nextStageId: prefs.nextStageId,
+        deadlineMode: prefs.deadlineMode,
+        deadlineClock: prefs.deadlineClock,
+      },
+      {
+        slot: {
+          id: nextFavId,
+          stageId: nextFavStageId,
+          stageName: '',
+          label: '',
+          clock: nextFavClock,
+        },
+        minutesUntil: null,
+      },
+    );
+
+    if (!patch) {
+      lastSyncedKeyRef.current = null;
+      return;
+    }
+
+    const syncKey = `${syncGenRef.current}|${nextFavId}|${nextFavStageId}|${nextFavClock}`;
+    if (lastSyncedKeyRef.current === syncKey) return;
+    lastSyncedKeyRef.current = syncKey;
+
+    onUpdatePrefsRef.current(patch);
+  }, [
+    schedule.followSchedule,
+    nextFavId,
+    nextFavStageId,
+    nextFavClock,
+    hasSimClock,
+    favoriteIdsKey,
+    favoriteSet,
+    prefs.nextStageId,
+    prefs.deadlineMode,
+    prefs.deadlineClock,
+  ]);
+
+  const revertToManual = useCallback(() => {
+    const manualMin = nextSetInMin >= 5 ? Math.min(90, nextSetInMin) : prefs.deadlineMin;
+    persistSchedule((prev) => ({ ...prev, followSchedule: false }));
+    onUpdatePrefsRef.current({
+      deadlineMode: 'minutes',
+      deadlineMin: manualMin,
+      deadlineClock: null,
+    });
+  }, [nextSetInMin, persistSchedule, prefs.deadlineMin]);
+
+  const resumeAutoFollow = useCallback(() => {
+    if (schedule.favoriteSlotIds.length === 0) return;
+    syncGenRef.current += 1;
+    lastSyncedKeyRef.current = null;
+    persistSchedule((prev) =>
+      prev.favoriteSlotIds.length > 0 ? { ...prev, followSchedule: true } : prev,
+    );
+  }, [schedule.favoriteSlotIds.length, persistSchedule]);
+
+  const handleToggleSlot = useCallback(
+    (slotId: string) => {
+      const wasFollowing = schedule.followSchedule;
+      const next = toggleFavoriteSlot(schedule, slotId);
+      if (next.followSchedule) {
+        syncGenRef.current += 1;
+        lastSyncedKeyRef.current = null;
+      }
+      persistSchedule(() => next);
+      if (wasFollowing && next.favoriteSlotIds.length === 0 && prefs.deadlineMode === 'clock') {
+        const manualMin = nextSetInMin >= 5 ? Math.min(90, nextSetInMin) : prefs.deadlineMin;
+        onUpdatePrefsRef.current({
+          deadlineMode: 'minutes',
+          deadlineMin: manualMin,
+          deadlineClock: null,
+        });
+      }
+    },
+    [nextSetInMin, persistSchedule, prefs.deadlineMin, prefs.deadlineMode, schedule],
+  );
+
+  const clearSchedule = useCallback(() => {
+    const wasFollowing = schedule.followSchedule;
+    persistSchedule(() => ({ favoriteSlotIds: [], followSchedule: false }));
+    if (wasFollowing && prefs.deadlineMode === 'clock') {
+      const manualMin = nextSetInMin >= 5 ? Math.min(90, nextSetInMin) : prefs.deadlineMin;
+      onUpdatePrefsRef.current({
+        deadlineMode: 'minutes',
+        deadlineMin: manualMin,
+        deadlineClock: null,
+      });
+    }
+  }, [nextSetInMin, persistSchedule, prefs.deadlineMin, prefs.deadlineMode, schedule.followSchedule]);
 
   useEffect(() => {
     if (reminderEndMs === null) {
@@ -129,6 +301,7 @@ export function TripPlanner({
     : `Auto · ${VENUE_BY_ID[resolvedFromZoneId]?.shortName ?? 'Nibiru Arena'}`;
 
   const stepDeadline = (delta: number) => {
+    pauseScheduleFollow();
     const next = Math.min(90, Math.max(5, nextSetInMin + delta));
     onUpdatePrefs({
       deadlineMode: 'minutes',
@@ -250,8 +423,134 @@ export function TripPlanner({
         </div>
       </div>
 
-      {/* Controls: zone, next stage, deadline countdown, safety buffer, song assumption */}
+      {/* Controls: personal schedule, zone, next stage, deadline countdown, safety buffer, song assumption */}
       <div className="tp-controls">
+        {/* Compact collapsible Romanian personal timetable ("Programul meu") */}
+        <div className="tp-sched" data-open={scheduleOpen ? 'true' : 'false'}>
+          <div className="tp-sched-bar">
+            <button
+              type="button"
+              className="tp-sched-toggle"
+              aria-expanded={scheduleOpen}
+              aria-controls="tp-personal-schedule-panel"
+              onClick={() => setScheduleOpen((open) => !open)}
+            >
+              <Calendar size={13} strokeWidth={2.2} className="tp-sched-ico" aria-hidden="true" />
+              <span className="tp-sched-title">Programul meu</span>
+              {schedule.favoriteSlotIds.length > 0 && (
+                <span className="tp-sched-count num">{schedule.favoriteSlotIds.length}</span>
+              )}
+              <span
+                className="tp-sched-summary num"
+                data-auto={schedule.followSchedule && nextFavorite ? 'true' : 'false'}
+              >
+                {schedule.favoriteSlotIds.length === 0
+                  ? 'Ore demo · alege seturi'
+                  : schedule.followSchedule
+                    ? nextFavorite
+                      ? `Auto · ${shortStageLabel(nextFavorite.slot)} ${nextFavorite.slot.clock}`
+                      : 'Seturi trecute'
+                    : 'Mod manual'}
+              </span>
+              <ChevronDown
+                size={14}
+                strokeWidth={2.3}
+                className="tp-sched-chevron"
+                data-open={scheduleOpen ? 'true' : 'false'}
+                aria-hidden="true"
+              />
+            </button>
+            {schedule.favoriteSlotIds.length > 0 && (
+              <button
+                type="button"
+                className="tp-sched-mode-btn"
+                data-active={schedule.followSchedule ? 'true' : 'false'}
+                onClick={schedule.followSchedule ? revertToManual : resumeAutoFollow}
+                title={
+                  schedule.followSchedule
+                    ? 'Revino la selecția manuală a setului'
+                    : 'Urmărește automat următorul set favorit'
+                }
+              >
+                {schedule.followSchedule ? 'Manual' : 'Auto'}
+              </button>
+            )}
+          </div>
+
+          {scheduleOpen && (
+            <div id="tp-personal-schedule-panel" className="tp-sched-body">
+              <div className="tp-sched-meta">
+                <span className="tp-sched-demo-tag">Ore demo</span>
+                <span>Salvat doar pe acest telefon</span>
+              </div>
+
+              <div className="tp-sched-list" role="group" aria-label="Programul meu — seturi favorite (ore demo)">
+                {STAGE_SET_SLOTS.map((slot) => {
+                  const checked = favoriteSet.has(slot.id);
+                  const isNext = schedule.followSchedule && nextFavorite?.slot.id === slot.id;
+                  const status = getScheduleSlotStatus(slot, simClockLabel);
+                  return (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={checked}
+                      className="tp-sched-slot"
+                      data-checked={checked ? 'true' : 'false'}
+                      data-next={isNext ? 'true' : 'false'}
+                      data-passed={status.status === 'passed' ? 'true' : 'false'}
+                      onClick={() => handleToggleSlot(slot.id)}
+                    >
+                      <span className="tp-sched-check" aria-hidden="true">
+                        {checked && <Check size={11} strokeWidth={3} />}
+                      </span>
+                      <span className="tp-sched-clock num">{slot.clock}</span>
+                      <span className="tp-sched-name">{slot.label}</span>
+                      <span className="tp-sched-tag num" data-next={isNext ? 'true' : 'false'}>
+                        {isNext
+                          ? status.minutesUntil !== null
+                            ? `Următor · ${status.minutesUntil}m`
+                            : 'Următor'
+                          : status.status === 'upcoming' && status.minutesUntil !== null
+                            ? `+${status.minutesUntil}m`
+                            : status.status === 'passed'
+                              ? 'trecut'
+                              : 'demo'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="tp-sched-foot">
+                <span className="tp-sched-note">
+                  {schedule.favoriteSlotIds.length === 0
+                    ? 'Alege unul sau mai multe seturi — termenul trece automat la următorul.'
+                    : schedule.followSchedule
+                      ? nextFavorite
+                        ? 'Avansează automat la următorul set favorit (inclusiv offline).'
+                        : 'Toate seturile favorite au trecut · poți trece pe manual.'
+                      : 'Mod manual activ · selecția rămâne salvată pe acest telefon.'}
+                </span>
+                {schedule.favoriteSlotIds.length > 0 && (
+                  <div className="tp-sched-foot-actions">
+                    <button
+                      type="button"
+                      className="tp-sched-link"
+                      onClick={schedule.followSchedule ? revertToManual : resumeAutoFollow}
+                    >
+                      {schedule.followSchedule ? 'Revino la manual' : 'Urmărește auto'}
+                    </button>
+                    <button type="button" className="tp-sched-link" onClick={clearSchedule}>
+                      Golește
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="tp-route-grid">
           <label className="tp-field-wrap">
             <span className="tp-label">
@@ -282,14 +581,15 @@ export function TripPlanner({
               className="tp-select"
               aria-label="Scena pentru următorul set"
               value={prefs.nextStageId}
-              onChange={(e) =>
+              onChange={(e) => {
+                pauseScheduleFollow();
                 onUpdatePrefs({
                   nextStageId: e.target.value,
                   ...(prefs.deadlineMode === 'clock'
                     ? { deadlineMode: 'minutes', deadlineMin: nextSetInMin, deadlineClock: null }
                     : {}),
-                })
-              }
+                });
+              }}
             >
               {STAGES.map((st) => (
                 <option key={st.id} value={st.id}>
@@ -335,13 +635,14 @@ export function TripPlanner({
                 type="button"
                 className="chip qr-btn tp-chip-sm num"
                 aria-pressed={active}
-                onClick={() =>
+                onClick={() => {
+                  pauseScheduleFollow();
                   onUpdatePrefs({
                     deadlineMode: 'minutes',
                     deadlineMin: m,
                     deadlineClock: null,
-                  })
-                }
+                  });
+                }}
               >
                 {m} min
               </button>
@@ -358,13 +659,16 @@ export function TripPlanner({
                 type="button"
                 className="chip qr-btn tp-chip-sm num"
                 aria-pressed={active}
-                onClick={() =>
+                onClick={() => {
+                  if (schedule.followSchedule && nextFavorite?.slot.id !== slot.id) {
+                    pauseScheduleFollow();
+                  }
                   onUpdatePrefs({
                     nextStageId: slot.stageId,
                     deadlineMode: 'clock',
                     deadlineClock: slot.clock,
-                  })
-                }
+                  });
+                }}
               >
                 {slot.stageName === 'Nibiru Arena' ? 'Arena' : 'Center'} {slot.clock}
               </button>

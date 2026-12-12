@@ -1,12 +1,14 @@
 /**
  * node:sqlite write-through persistence (WAL). The in-memory store stays
  * authoritative; SQLite lets a restart hydrate Vouchers, Campaigns, Squads,
- * check-ins and redemptions (dedupe survives a crash mid-demo).
+ * check-ins, redemptions, the sponsor ledger (cents), venue pauses and Claim
+ * idempotency results. Claim and Redeem write through `transaction()`.
  */
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { IssuedVoucher, SquadGroup, VoucherCampaign } from '../src/engine/types.js';
+import type { EventSource, LedgerEntry, RedeemReview } from './settlement.js';
 
 export interface CheckinRow {
   id: string;
@@ -24,6 +26,20 @@ export interface RedemptionRow {
   offline: boolean;
   redeemedAtMs: number;
   syncedAtMs: number;
+  review?: RedeemReview | null;
+}
+
+export interface VenueStatusRow {
+  venueId: string;
+  opStatus: string;
+  staffOverride: string | null;
+  updatedAtMs: number;
+}
+
+export interface IdempotencyRow {
+  key: string;
+  json: string;
+  atMs: number;
 }
 
 export interface HydratedData {
@@ -32,11 +48,15 @@ export interface HydratedData {
   squads: SquadGroup[];
   checkins: CheckinRow[];
   redemptions: RedemptionRow[];
+  ledger: LedgerEntry[];
+  venueStatuses: VenueStatusRow[];
+  idempotency: IdempotencyRow[];
 }
 
 export class RadarDb {
   readonly db: DatabaseSync;
   readonly file: string;
+  private txDepth = 0;
 
   constructor(
     file = process.env.DB_PATH ||
@@ -96,7 +116,59 @@ export class RadarDb {
         redeemed_at_ms INTEGER NOT NULL,
         synced_at_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS sponsor_ledger (
+        voucher_id TEXT PRIMARY KEY,
+        sponsor_name TEXT NOT NULL,
+        campaign_id TEXT NOT NULL,
+        source TEXT NOT NULL,
+        held_cents INTEGER NOT NULL,
+        settled_cents INTEGER NOT NULL,
+        review TEXT,
+        updated_at_ms INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS venue_status (
+        venue_id TEXT PRIMARY KEY,
+        op_status TEXT NOT NULL,
+        staff_override TEXT,
+        updated_at_ms INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS claim_idempotency (
+        idem_key TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        at_ms INTEGER NOT NULL
+      );
     `);
+    // databases written before the review column existed
+    const cols = this.db.prepare('PRAGMA table_info(redemptions)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'review')) this.db.exec('ALTER TABLE redemptions ADD COLUMN review TEXT');
+  }
+
+  /** Run `fn` in one SQLite transaction (nested calls join the outer one). Throws after rollback. */
+  transaction<T>(fn: () => T): T {
+    if (this.txDepth > 0) {
+      this.txDepth++;
+      try {
+        return fn();
+      } finally {
+        this.txDepth--;
+      }
+    }
+    this.db.exec('BEGIN IMMEDIATE');
+    this.txDepth = 1;
+    try {
+      const out = fn();
+      this.db.exec('COMMIT');
+      return out;
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // already rolled back
+      }
+      throw err;
+    } finally {
+      this.txDepth = 0;
+    }
   }
 
   hydrate(nowMs = Date.now()): HydratedData {
@@ -104,7 +176,7 @@ export class RadarDb {
       this.db.prepare('SELECT json FROM campaigns ORDER BY created_at_ms DESC LIMIT 5').all() as Array<{ json: string }>
     ).map((r) => JSON.parse(r.json) as VoucherCampaign);
     const vouchers = (
-      this.db.prepare('SELECT json FROM vouchers ORDER BY issued_at_ms DESC LIMIT 2000').all() as Array<{ json: string }>
+      this.db.prepare('SELECT json FROM vouchers ORDER BY issued_at_ms DESC').all() as Array<{ json: string }>
     ).map((r) => JSON.parse(r.json) as IssuedVoucher);
     const squads = (
       this.db.prepare('SELECT json FROM squads WHERE expires_at_ms > ?').all(nowMs) as Array<{ json: string }>
@@ -133,9 +205,42 @@ export class RadarDb {
       redeemedAtMs: Number(r.redeemed_at_ms),
       syncedAtMs: Number(r.synced_at_ms),
     }));
+    const ledger = (
+      this.db
+        .prepare(
+          'SELECT voucher_id, sponsor_name, campaign_id, source, held_cents, settled_cents, review, updated_at_ms FROM sponsor_ledger',
+        )
+        .all() as Array<Record<string, unknown>>
+    ).map((r) => ({
+      voucherId: String(r.voucher_id),
+      sponsorName: String(r.sponsor_name),
+      campaignId: String(r.campaign_id),
+      source: String(r.source) as EventSource,
+      heldCents: Number(r.held_cents),
+      settledCents: Number(r.settled_cents),
+      review: r.review == null ? null : (String(r.review) as RedeemReview),
+      updatedAtMs: Number(r.updated_at_ms),
+    }));
+    const venueStatuses = (
+      this.db.prepare('SELECT venue_id, op_status, staff_override, updated_at_ms FROM venue_status').all() as Array<
+        Record<string, unknown>
+      >
+    ).map((r) => ({
+      venueId: String(r.venue_id),
+      opStatus: String(r.op_status),
+      staffOverride: r.staff_override == null ? null : String(r.staff_override),
+      updatedAtMs: Number(r.updated_at_ms),
+    }));
+    const idempotency = (
+      this.db
+        .prepare('SELECT idem_key, json, at_ms FROM claim_idempotency ORDER BY at_ms DESC LIMIT 5000')
+        .all() as Array<Record<string, unknown>>
+    )
+      .map((r) => ({ key: String(r.idem_key), json: String(r.json), atMs: Number(r.at_ms) }))
+      .reverse();
     // drop expired squads on disk too
     this.db.prepare('DELETE FROM squads WHERE expires_at_ms <= ?').run(nowMs);
-    return { campaigns, vouchers, squads, checkins, redemptions };
+    return { campaigns, vouchers, squads, checkins, redemptions, ledger, venueStatuses, idempotency };
   }
 
   /** Server-only secrets (signing key, HMAC secrets). Values are never logged. */
@@ -189,9 +294,40 @@ export class RadarDb {
   insertRedemption(r: RedemptionRow): void {
     this.db
       .prepare(
-        'INSERT OR IGNORE INTO redemptions (voucher_id, venue_id, method, offline, redeemed_at_ms, synced_at_ms) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT OR IGNORE INTO redemptions (voucher_id, venue_id, method, offline, redeemed_at_ms, synced_at_ms, review) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(r.voucherId, r.venueId, r.method, r.offline ? 1 : 0, r.redeemedAtMs, r.syncedAtMs);
+      .run(r.voucherId, r.venueId, r.method, r.offline ? 1 : 0, r.redeemedAtMs, r.syncedAtMs, r.review ?? null);
+  }
+
+  upsertLedger(e: LedgerEntry): void {
+    this.db
+      .prepare(
+        `INSERT INTO sponsor_ledger (voucher_id, sponsor_name, campaign_id, source, held_cents, settled_cents, review, updated_at_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(voucher_id) DO UPDATE SET held_cents = excluded.held_cents, settled_cents = excluded.settled_cents,
+           review = excluded.review, updated_at_ms = excluded.updated_at_ms`,
+      )
+      .run(e.voucherId, e.sponsorName, e.campaignId, e.source, Math.round(e.heldCents), Math.round(e.settledCents), e.review, e.updatedAtMs);
+  }
+
+  upsertVenueStatus(r: VenueStatusRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO venue_status (venue_id, op_status, staff_override, updated_at_ms) VALUES (?, ?, ?, ?)
+         ON CONFLICT(venue_id) DO UPDATE SET op_status = excluded.op_status, staff_override = excluded.staff_override,
+           updated_at_ms = excluded.updated_at_ms`,
+      )
+      .run(r.venueId, r.opStatus, r.staffOverride, r.updatedAtMs);
+  }
+
+  clearVenueStatuses(): void {
+    this.db.exec('DELETE FROM venue_status');
+  }
+
+  putIdempotency(key: string, json: string, atMs: number): void {
+    this.db
+      .prepare('INSERT INTO claim_idempotency (idem_key, json, at_ms) VALUES (?, ?, ?) ON CONFLICT(idem_key) DO NOTHING')
+      .run(key, json, atMs);
   }
 
   saveSnapshot(tick: number, json: string, nowMs = Date.now()): void {
@@ -202,7 +338,9 @@ export class RadarDb {
 
   /** Demo reset: wipe Campaign data, keep Squads and check-ins */
   resetCampaignData(): void {
-    this.db.exec('DELETE FROM campaigns; DELETE FROM vouchers; DELETE FROM redemptions;');
+    this.db.exec(
+      'DELETE FROM campaigns; DELETE FROM vouchers; DELETE FROM redemptions; DELETE FROM sponsor_ledger; DELETE FROM claim_idempotency;',
+    );
   }
 
   close(): void {

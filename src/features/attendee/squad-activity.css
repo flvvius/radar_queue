@@ -1,0 +1,342 @@
+/*
+ * Local styles for SquadActivity foreground check-in toasts and
+ * SquadTab privacy / manual-sharing / mute controls.
+ * Token-driven: works across night/paper themes and glass/beach-please brands.
+ */
+
+/* ---------- Foreground check-in toast (mounted in AttendeeApp across tabs) ---------- */
+
+.sa-toast-layer {
+  position: absolute;
+  top: calc(var(--head-h, 76px) + 6px);
+  left: 12px;
+  right: 12px;
+  z-index: 22;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sa-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  border-radius: 26px;
+  min-height: 66px;
+  overflow: hidden;
+}
+
+.sa-toast-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 6px 11px 14px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.sa-toast-main {
+  cursor: pointer;
+}
+
+.sa-toast-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.sa-toast-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sa-toast-kicker {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-text);
+  line-height: 1.2;
+}
+
+.sa-toast-queue-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  color: var(--body);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sa-toast-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sa-toast-meta {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sa-toast-close {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin-right: 4px;
+  flex-shrink: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+/* ---------- SquadTab privacy & sharing controls ---------- */
+
+.sa-privacy-row {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sa-privacy-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.sa-status-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.sa-status-badge--on {
+  background: var(--clear-bg);
+  color: var(--clear);
+}
+
+.sa-status-badge--off {
+  background: var(--fill);
+  color: var(--muted);
+}
+
+.sa-privacy-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.sa-privacy-title {
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.sa-privacy-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.sa-audience-line {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--fill-2);
+  color: var(--body);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  max-width: 100%;
+}
+
+.sa-audience-line > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sa-privacy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sa-stop-btn {
+  height: 40px;
+  padding: 0 14px;
+  font-size: 14px;
+  flex: 1 1 auto;
+}
+
+.sa-stop-btn--active {
+  background: var(--jam-bg);
+  color: var(--jam);
+}
+
+.sa-share-btn {
+  height: 40px;
+  padding: 0 14px;
+  font-size: 14px;
+  flex: 1 1 auto;
+  color: var(--accent-text);
+}
+
+.sa-feedback-err {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--jam);
+}
+
+.sa-feedback-ok {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+/* ---------- Local alert mute switch row ---------- */
+
+.sa-mute-row {
+  padding: 13px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sa-mute-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--fill-2);
+  color: var(--body);
+}
+
+.sa-mute-icon--muted {
+  color: var(--muted);
+}
+
+.sa-switch {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 200ms var(--ease-out);
+}
+
+.sa-switch[aria-checked="true"] {
+  background: var(--clear);
+}
+
+.sa-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 220ms var(--ease-spring);
+}
+
+.sa-switch[aria-checked="true"] .sa-switch-thumb {
+  transform: translateX(20px);
+}
+
+/* ---------- Manual sharing explanation ---------- */
+
+.sa-explain-row {
+  padding: 12px 16px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.sa-explain-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+/* ---------- Unknown-location member row ---------- */
+
+.sa-unknown-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 10px 12px 10px 16px;
+}
+
+.sa-unknown-info {
+  flex: 1;
+  min-width: 0;
+  opacity: 0.72;
+}
+
+.sa-unknown-name {
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sa-unknown-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

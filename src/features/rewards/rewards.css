@@ -1,0 +1,507 @@
+/*
+ * Scoped styles for FanRewards (VoucherPassTab), StationRewards (StaffPad),
+ * and RewardsSummary (SponsorRoiPanel).
+ * Token-driven: works across night/paper themes and glass/beach-please brands.
+ */
+
+/* ---------- Shared primitives ---------- */
+
+.rw-card {
+  margin-top: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rw-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rw-head-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rw-badge-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-sm);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+}
+
+.rw-title-wrap {
+  min-width: 0;
+}
+
+.rw-title {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.rw-sub {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.rw-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rw-icon-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--r-pill);
+  flex-shrink: 0;
+}
+
+.rw-spin {
+  animation: rwSpin 900ms linear infinite;
+}
+
+@keyframes rwSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rw-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.rw-pill--muted {
+  background: var(--fill-2);
+  color: var(--muted);
+}
+
+.rw-pill--clear {
+  background: var(--clear-bg);
+  color: var(--clear);
+}
+
+.rw-pill--build {
+  background: var(--build-bg);
+  color: var(--build);
+}
+
+.rw-pill--jam {
+  background: var(--jam-bg);
+  color: var(--jam);
+}
+
+/* ---------- FanRewards ---------- */
+
+.rw-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--body);
+}
+
+.rw-code-box {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--fill-2);
+  box-shadow: inset 0 0 0 0.5px var(--rule);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rw-code-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.rw-code-value {
+  margin-top: 3px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1.1;
+  color: var(--ink);
+  user-select: all;
+  -webkit-user-select: all;
+  word-break: break-all;
+}
+
+.rw-code-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+
+.rw-stamps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.rw-stamp {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--fill-2);
+  box-shadow: inset 0 0 0 0.5px var(--rule);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.rw-stamp[data-done="1"] {
+  background: var(--clear-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--clear) 40%, transparent);
+}
+
+.rw-stamp-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--fill);
+  color: var(--muted);
+}
+
+.rw-stamp[data-done="1"] .rw-stamp-ico {
+  background: var(--clear);
+  color: var(--accent-ink);
+}
+
+.rw-stamp-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rw-stamp-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rw-stamp-state {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.rw-stamp[data-done="1"] .rw-stamp-state {
+  color: var(--clear);
+  font-weight: 600;
+}
+
+.rw-enroll-btn {
+  width: 100%;
+  height: 44px;
+  padding: 0 16px;
+  font-size: 15px;
+}
+
+.rw-divider {
+  height: 1px;
+  background: var(--rule);
+  margin: 0;
+  border: 0;
+}
+
+.rw-bonus-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rw-bonus-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--body);
+}
+
+.rw-bonus-ico {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+
+.rw-credits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rw-credit-tile {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--fill-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rw-credit-tile[data-tone="clear"] {
+  background: var(--clear-bg);
+}
+
+.rw-credit-tile[data-tone="build"] {
+  background: var(--build-bg);
+}
+
+.rw-credit-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rw-credit-val {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.rw-credit-tile[data-tone="clear"] .rw-credit-val {
+  color: var(--clear);
+}
+
+.rw-credit-tile[data-tone="build"] .rw-credit-val {
+  color: var(--build);
+}
+
+.rw-notice {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.rw-notice > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.rw-notice--ok {
+  background: var(--clear-bg);
+  color: var(--clear);
+}
+
+.rw-notice--warn {
+  background: var(--build-bg);
+  color: var(--build);
+}
+
+.rw-notice--err {
+  background: var(--jam-bg);
+  color: var(--jam);
+}
+
+.rw-foot {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* ---------- StationRewards (StaffPad) ---------- */
+
+.rw-station {
+  margin-top: 24px;
+}
+
+.sp-col > .rw-station {
+  padding: 0 16px;
+}
+
+.rw-station-card {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rw-station-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rw-station-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+}
+
+.rw-station-seg > button {
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.rw-form {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.rw-input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+}
+
+.rw-submit {
+  height: 48px;
+  padding: 0 18px;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+/* ---------- RewardsSummary (SponsorRoiPanel) ---------- */
+
+.rw-summary {
+  margin-top: 18px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rw-meter {
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--fill-2);
+  overflow: hidden;
+}
+
+.rw-meter-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 240ms var(--ease-out);
+}
+
+.rw-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rw-summary-cell {
+  padding: 7px 9px;
+  border-radius: var(--r-xs);
+  background: var(--fill-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rw-summary-k {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rw-summary-v {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+@media (max-width: 520px) {
+  .rw-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  .rw-stamps {
+    grid-template-columns: 1fr;
+  }
+  .rw-credits {
+    grid-template-columns: 1fr;
+  }
+  .rw-form {
+    flex-direction: column;
+  }
+  .rw-submit {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rw-spin {
+    animation: none;
+  }
+}

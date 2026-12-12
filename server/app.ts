@@ -3,8 +3,7 @@
  * (fallback), REST /api/*, and optionally the built PWA from dist/.
  * Used by server/index.ts (long-running Node) and api/index.ts (Vercel Function).
  */
-import Fastify, { type FastifyInstance } from 'fastify';
-import cors from '@fastify/cors';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import fs from 'node:fs';
@@ -13,7 +12,20 @@ import { fileURLToPath } from 'node:url';
 import type { FrictionCode, StaffOverrideBand, VenueOperationalStatus } from '../src/engine/types.js';
 import { LLM_REFINE_TIMEOUT_MS, runCopilot } from '../src/engine/copilot-engine.js';
 import { llmConfigured, rephraseWithClaude } from './copilot-llm.js';
-import { RadarStore, type ConductorAction, type RedeemRequest, type ServerMessage } from './store.js';
+import { RadarStore, type ConductorAction, type RedeemRequest, type RedeemResult, type ServerMessage, type StoreOptions } from './store.js';
+import { RealtimeTickets } from './realtime-tickets.js';
+import {
+  canStaffVenue,
+  createSessionManager,
+  filterState,
+  filterVouchersForFan,
+  hasStaff,
+  isLoopbackRequest,
+  isOps,
+  isSquadMember,
+  staffVoucher,
+  type Grants,
+} from './session.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.resolve(__dirname, '..', 'dist');
@@ -24,25 +36,133 @@ export interface BuiltApp {
   store: RadarStore;
 }
 
-export async function buildApp(opts: { serveStatic?: boolean } = {}): Promise<BuiltApp> {
-  const store = new RadarStore();
+export async function buildApp(
+  opts: { serveStatic?: boolean; storeOptions?: StoreOptions; env?: NodeJS.ProcessEnv } = {},
+): Promise<BuiltApp> {
+  const store = new RadarStore(opts.storeOptions);
+  const sessions = createSessionManager({ env: opts.env });
+  const tickets = new RealtimeTickets();
+  const allowedOrigins = new Set(((opts.env ?? process.env).RADAR_WEB_ORIGINS ?? 'https://queues.live')
+    .split(',').map((s) => s.trim()).filter(Boolean));
   const startedAt = Date.now();
 
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'warn' }, bodyLimit: 1_048_576 });
 
-  await app.register(cors, { origin: true });
+  // The PWA uses a same-origin API proxy. A separately hosted socket needs a one-use ticket.
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/') && !req.url.startsWith('/ws')) return;
+    reply.header('cache-control', 'private, no-store');
+    const origin = req.headers.origin;
+    if (!origin) return;
+    try {
+      const url = new URL(origin);
+      if (url.host === req.headers.host) return;
+      if (allowedOrigins.has(url.origin) && (!req.url.startsWith('/ws') || req.headers['sec-websocket-protocol'])) return;
+    } catch { /* malformed Origin */ }
+    return reply.code(403).send({ ok: false, error: 'ORIGIN_FORBIDDEN' });
+  });
   await app.register(websocket);
 
   type Body = Record<string, unknown>;
   const body = (req: { body: unknown }): Body => (req.body && typeof req.body === 'object' ? (req.body as Body) : {});
   const str = (x: unknown): string => (typeof x === 'string' ? x : '');
-  const withState = <T extends object>(r: T) => ({ ...r, state: store.snapshot() });
+  // ---------------- sessions ----------------
+  // Every response that carries world state goes through filterState for the caller's grants.
+
+  const grantsOf = (req: FastifyRequest): Grants | null => sessions.read(req.headers);
+  const viewFor = (g: Grants | null, state = store.snapshot()) =>
+    filterState(state, g, g ? store.vouchersForDevice(g.fanId) : [], sessions.peerId);
+  const knownDevice = (id: string) => store.hasDevice(id);
+  const withState = <T extends object>(r: T, g: Grants | null) => ({ ...r, state: viewFor(g) });
+  const deny = (reply: FastifyReply, g: Grants | null, error = 'FORBIDDEN') => {
+    reply.code(g ? 403 : 401);
+    return { ok: false, error: g ? error : 'NO_SESSION' };
+  };
+  const isSecure = (req: FastifyRequest) => req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
+  const loopback = (req: FastifyRequest) => isLoopbackRequest(req.socket.remoteAddress, req.headers);
+  const setSession = (req: FastifyRequest, reply: FastifyReply, g: Grants) => {
+    reply.header('set-cookie', sessions.cookie(g, isSecure(req)));
+    reply.header('cache-control', 'no-store');
+    return { ok: true, session: sessions.view(g) };
+  };
+  const filterMsg = (msg: ServerMessage, g: Grants | null): ServerMessage =>
+    msg.type === 'SNAPSHOT' ? { type: 'SNAPSHOT', state: viewFor(g, msg.state) } : msg;
+
+  app.get('/api/session', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    return {
+      ok: true,
+      session: sessions.view(grantsOf(req)),
+      demoAvailable: sessions.demoLoginEnabled && loopback(req),
+      loginConfigured: sessions.loginConfigured,
+    };
+  });
+
+  /** Fan identity for this browser. Body { deviceId? }: the local ID is kept when the server has never seen it. */
+  app.post('/api/session', async (req, reply) => {
+    const current = grantsOf(req);
+    if (current) return setSession(req, reply, current);
+    const fanId = sessions.newFanId(str(body(req).deviceId), knownDevice, false);
+    return setSession(req, reply, { fanId, ops: false, venues: [], demo: false });
+  });
+
+  /** Zero-config local demo: all roles, loopback only (no proxy, loopback Origin). RADAR_DEMO_LOGIN=off disables it. */
+  app.post('/api/session/demo', async (req, reply) => {
+    if (!sessions.demoLoginEnabled || !loopback(req)) {
+      reply.code(403);
+      return { ok: false, error: 'DEMO_LOOPBACK_ONLY' };
+    }
+    const current = grantsOf(req);
+    const fanId = current?.fanId ?? sessions.newFanId(str(body(req).deviceId), knownDevice, true);
+    return setSession(req, reply, { fanId, ops: true, venues: ['*'], demo: true });
+  });
+
+  /** Operator or bar staff code (RADAR_OPS_CODE / RADAR_STAFF_CODES). Body { code, venueId? } */
+  app.post('/api/session/login', async (req, reply) => {
+    const b = body(req);
+    const r = sessions.checkCode(str(b.code), str(b.venueId), req.socket.remoteAddress ?? '');
+    if (!r.ok) {
+      reply.code(r.error === 'RATE_LIMITED' ? 429 : 401);
+      return r;
+    }
+    const current = grantsOf(req) ?? {
+      fanId: sessions.newFanId(str(b.deviceId), knownDevice, false),
+      ops: false,
+      venues: [],
+      demo: false,
+    };
+    const venues = r.venue && !current.venues.includes(r.venue) ? [...current.venues, r.venue] : current.venues;
+    return setSession(req, reply, { ...current, ops: current.ops || !!r.ops, venues });
+  });
+
+  /** Drops operator, staff and demo grants; the fan identity (and its passes) stays. */
+  app.post('/api/session/logout', async (req, reply) => {
+    const current = grantsOf(req);
+    if (!current) return { ok: true, session: null };
+    return setSession(req, reply, { fanId: current.fanId, ops: false, venues: [], demo: false });
+  });
 
   // ---------------- realtime ----------------
 
-  app.get('/ws', { websocket: true }, (socket) => {
+  app.post('/api/session/socket-ticket', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!g) return deny(reply, g);
+    return { ok: true, ticket: tickets.issue(g) };
+  });
+
+  const socketGrants = new WeakMap<FastifyRequest, Grants | null>();
+  app.get('/ws', {
+    websocket: true,
+    preValidation: async (req, reply) => {
+      const protocol = req.headers['sec-websocket-protocol'];
+      const g = protocol ? tickets.consume(protocol) : grantsOf(req);
+      if (protocol && !g) return reply.code(401).send({ ok: false, error: 'BAD_TICKET' });
+      socketGrants.set(req, g);
+    },
+  }, (socket, req) => {
+    const g = socketGrants.get(req) ?? null;
     const send = (msg: ServerMessage) => {
-      if (socket.readyState === 1) socket.send(JSON.stringify(msg));
+      if (socket.readyState === 1) socket.send(JSON.stringify(filterMsg(msg, g)));
     };
     send({ type: 'SNAPSHOT', state: store.snapshot() });
     const off = store.subscribe(send);
@@ -54,21 +174,28 @@ export async function buildApp(opts: { serveStatic?: boolean } = {}): Promise<Bu
     });
   });
 
+  const streams = new Set<FastifyReply['raw']>();
+  app.addHook('preClose', async () => {
+    for (const stream of streams) stream.end();
+    for (const client of app.websocketServer.clients) client.close(1001, 'Server restarting');
+  });
   app.get('/api/stream', (req, reply) => {
     reply.hijack();
     const res = reply.raw;
+    streams.add(res);
     res.writeHead(200, {
       'content-type': 'text/event-stream',
       'cache-control': 'no-cache, no-transform',
       connection: 'keep-alive',
       'x-accel-buffering': 'no',
-      'access-control-allow-origin': '*',
     });
-    const write = (msg: ServerMessage) => res.write(`data: ${JSON.stringify(msg)}\n\n`);
+    const g = grantsOf(req);
+    const write = (msg: ServerMessage) => res.write(`data: ${JSON.stringify(filterMsg(msg, g))}\n\n`);
     write({ type: 'SNAPSHOT', state: store.snapshot() });
     const off = store.subscribe(write);
     const hb = setInterval(() => res.write(': hb\n\n'), 15_000);
-    req.raw.on('close', () => {
+    res.on('close', () => {
+      streams.delete(res);
       clearInterval(hb);
       off();
     });
@@ -76,47 +203,74 @@ export async function buildApp(opts: { serveStatic?: boolean } = {}): Promise<Bu
 
   // ---------------- read ----------------
 
-  app.get('/api/health', async () => ({
+  app.get('/api/health', async (req) => ({
     ok: true,
     uptimeSec: Math.round((Date.now() - startedAt) / 1000),
     tick: store.snapshot().tick,
-    db: store.db.file,
+    db: isOps(grantsOf(req)) ? store.db.file : undefined,
     llm: llmConfigured() ? 'claude-haiku-5-5 (fallback: deterministic)' : 'deterministic',
   }));
 
   /** Ed25519 public key for offline Voucher checks (also in every snapshot as ed25519PublicKeyHex) */
   app.get('/api/crypto/public-key', async () => ({ ok: true, ed25519PublicKeyHex: store.publicKeyHex }));
 
-  app.get('/api/state', async () => store.snapshot());
+  app.get('/api/state', async (req) => viewFor(grantsOf(req)));
 
   // ---------------- ops ----------------
 
-  app.post('/api/ops/approve', async (req) => {
+  app.post('/api/ops/approve', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
     const b = body(req);
-    const cap = typeof b.cap === 'number' ? b.cap : undefined;
-    const r = store.approveCampaign(cap);
-    return withState({ ok: r.ok, reason: r.reason });
+    const snapshot = store.snapshot();
+    const plan = snapshot.proposedCampaign;
+    if (!plan || plan.status !== 'proposed' || b.campaignId !== plan.campaignId ||
+        b.cap !== plan.totalCap || plan.expiresAtMs <= snapshot.serverTimeMs ||
+        plan.allocations.some((a) => {
+          const v = snapshot.venues[a.venueId];
+          return a.cap > 0 && (!v || v.opStatus !== 'open' || v.severity === 'outage');
+        })) {
+      reply.code(409);
+      return withState({ ok: false, reason: 'STALE_PROPOSAL' }, g);
+    }
+    const r = store.approveCampaign();
+    return withState({ ok: r.ok, reason: r.reason }, g);
   });
 
+  app.post('/api/ops/observations', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    const result = store.observeQueue(req.body);
+    if (!result.ok) reply.code(400);
+    return result;
+  });
+
+  /** Demo conductor: loopback demo run, or ops with RADAR_DEMO_CONTROLS=on */
   app.post('/api/conductor', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!sessions.canDemo(g)) return deny(reply, g, 'DEMO_ONLY');
     const b = body(req);
     const { action, ...extra } = b;
     const r = store.conductor(str(action) as ConductorAction, extra);
     if (!r.ok && r.error === 'UNKNOWN_ACTION') reply.code(400);
-    return withState(r);
+    return withState(r, g);
   });
 
-  app.post('/api/twin/what-if', async (req) => {
+  app.post('/api/twin/what-if', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
     const b = body(req);
     const r = store.whatIf({
       setDelayMin: Number(b.setDelayMin ?? 0),
       ambientTempC: Number(b.ambientTempC ?? 27),
       brokenVenueId: typeof b.brokenVenueId === 'string' && b.brokenVenueId ? b.brokenVenueId : null,
     });
-    return withState({ ok: true, ...r });
+    return { ok: true, ...r };
   });
 
-  app.post('/api/copilot/query', async (req) => {
+  app.post('/api/copilot/query', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
     const b = body(req);
     const locale = b.locale === 'en' ? 'en' : 'ro';
     // no `state` key here: the client reads CopilotResponse directly
@@ -130,42 +284,136 @@ export async function buildApp(opts: { serveStatic?: boolean } = {}): Promise<Bu
 
   // ---------------- fans ----------------
 
-  app.post('/api/vouchers/claim', async (req) => {
+  /** Fan routes act as the session's fan identity; a body deviceId is ignored. */
+  const fanOf = (req: FastifyRequest, reply: FastifyReply): Grants | null => {
+    const g = grantsOf(req);
+    if (!g) reply.code(401);
+    return g;
+  };
+  const noSession = { ok: false, error: 'NO_SESSION', reason: 'NO_SESSION' };
+
+  app.get('/api/rewards', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
+    return { ok: true, ...store.rewards.view(g.fanId, Date.now()) };
+  });
+
+  app.post('/api/challenges/enroll', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
+    return store.rewards.enroll(g.fanId, Date.now());
+  });
+
+  app.post('/api/challenges/stamps', async (req, reply) => {
+    const g = grantsOf(req);
+    const { station, code } = body(req);
+    if (station !== 'refill' && station !== 'photo') {
+      return reply.code(400).send({ ok: false, error: 'BAD_STATION' });
+    }
+    if (!g || !(g.demo || g.venues.includes('*') || g.venues.includes(station))) {
+      return deny(reply, g, 'STATION_FORBIDDEN');
+    }
+    return store.rewards.stamp(station, str(code), Date.now());
+  });
+
+  app.get('/api/ops/rewards', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    return { ok: true, ...store.rewards.totals() };
+  });
+
+  app.get('/api/ops/reports', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    return { ok: true, reports: store.reports.list() };
+  });
+
+  app.get('/api/ops/reports/:campaignId', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    const { campaignId } = req.params as { campaignId: string };
+    const raw = (req.query as { version?: string }).version;
+    if (raw !== undefined && raw !== '1' && raw !== '2') return reply.code(400).send({ ok: false, error: 'BAD_VERSION' });
+    const report = store.reports.get(campaignId, raw ? Number(raw) : undefined);
+    if (!report) return reply.code(404).send({ ok: false, error: 'NOT_FOUND' });
+    return { ok: true, report };
+  });
+
+  app.post('/api/vouchers/claim', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
     const b = body(req);
+    const key = str(b.idempotencyKey).slice(0, 160);
     const r = store.claim({
-      deviceId: str(b.deviceId),
+      deviceId: g.fanId,
       venueId: str(b.venueId) || undefined,
       partySize: typeof b.partySize === 'number' ? b.partySize : undefined,
       squadId: str(b.squadId) || undefined,
-      idempotencyKey: str(b.idempotencyKey) || undefined,
+      // The store binds successful retries to this fan and persists the result.
+      idempotencyKey: key || undefined,
     });
-    return withState(r);
+    if (r.reason === 'STORE_UNAVAILABLE') reply.code(503);
+    return withState(filterVouchersForFan(r, g.fanId), g);
   });
 
-  app.post('/api/squads', async (req) => {
+  app.post('/api/squads', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
     const b = body(req);
-    return withState(store.createSquad(str(b.deviceId), str(b.displayName), str(b.ageBand) || undefined));
+    const r = store.createSquad(g.fanId, str(b.displayName), str(b.ageBand) || undefined);
+    const state = viewFor(g);
+    return { ...r, squad: r.squad && state.squads[r.squad.squadId], state };
   });
 
-  app.post('/api/squads/join', async (req) => {
+  app.post('/api/squads/join', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
     const b = body(req);
-    return withState(store.joinSquad(str(b.deviceId), str(b.joinCode), str(b.displayName), str(b.ageBand) || undefined));
+    const r = store.joinSquad(g.fanId, str(b.joinCode), str(b.displayName), str(b.ageBand) || undefined);
+    const state = viewFor(g);
+    return { ...r, squad: r.squad && state.squads[r.squad.squadId], state };
   });
 
-  app.post('/api/squads/leave', async (req) => {
-    const b = body(req);
-    return withState(store.leaveSquad(str(b.deviceId), str(b.squadId)));
+  app.post('/api/squads/stop-sharing', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
+    const r = store.stopSharing(g.fanId, str(body(req).squadId));
+    if (!r.ok) reply.code(403);
+    return withState(r, g);
   });
 
-  app.post('/api/squads/ping', async (req) => {
+  app.post('/api/squads/leave', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
     const b = body(req);
-    return withState(store.pingMember(str(b.squadId), str(b.targetMemberId), str(b.fromName)));
+    return withState(store.leaveSquad(g.fanId, str(b.squadId)), g);
+  });
+
+  app.post('/api/squads/ping', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
+    const b = body(req);
+    const squadId = str(b.squadId);
+    const state = store.snapshot();
+    if (!isSquadMember(state, squadId, g.fanId)) {
+      reply.code(403);
+      return withState({ ok: false, error: 'NOT_A_MEMBER' }, g);
+    }
+    const squad = state.squads[squadId];
+    const sender = squad.members.find((m) => m.memberId === g.fanId)!;
+    const target = squad.members.find((m) =>
+      (g.demo ? m.memberId : sessions.peerId(squadId, m.memberId)) === str(b.targetMemberId));
+    if (!target) return { ok: false, error: 'NO_TARGET' };
+    const result = store.pingMember(squadId, target.memberId, sender.displayName);
+    return withState({ ok: result.ok, error: result.error }, g);
   });
 
   app.post('/api/checkins', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
     const b = body(req);
     const r = store.checkin({
-      deviceId: str(b.deviceId),
+      deviceId: g.fanId,
       zoneId: str(b.zoneId),
       posterId: str(b.posterId) || undefined,
       sig: str(b.sig) || undefined,
@@ -175,19 +423,24 @@ export async function buildApp(opts: { serveStatic?: boolean } = {}): Promise<Bu
     });
     // 429 keeps the item in the client outbox for a later retry; other rejections are final
     if (r.error === 'RATE_LIMITED') reply.code(429);
-    return withState(r);
+    if (r.error === 'STORE_UNAVAILABLE') reply.code(503);
+    return withState(r, g);
   });
 
-  /** Demo "Scanează QR": a server-signed Zone poster link. Body { zoneId, posterId? } */
+  /** Demo "Scanează QR": a server-signed Zone poster link. Body { zoneId, posterId? }. Demo sessions only. */
   app.post('/api/checkins/poster-link', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!sessions.canDemo(g)) return deny(reply, g, 'DEMO_ONLY');
     const b = body(req);
     const r = store.posterLink(str(b.zoneId), str(b.posterId) || undefined);
     if (!r.ok) reply.code(400);
     return r;
   });
 
-  /** Same, as GET ?zoneId=&posterId= (what the fan app's demo button calls) */
+  /** Same, as GET ?zoneId=&posterId= (what the fan app's demo button calls). Demo sessions only. */
   app.get('/api/demo/poster-link', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!sessions.canDemo(g)) return deny(reply, g, 'DEMO_ONLY');
     const q = (req.query ?? {}) as Record<string, unknown>;
     const r = store.posterLink(str(q.zoneId), str(q.posterId) || undefined);
     if (!r.ok) reply.code(400);
@@ -200,19 +453,20 @@ export async function buildApp(opts: { serveStatic?: boolean } = {}): Promise<Bu
     return { ok: true, valid: store.verifyPoster(str(q.zoneId), str(q.p), str(q.s)) };
   });
 
-  app.post('/api/friction', async (req) => {
+  app.post('/api/friction', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
     const b = body(req);
-    return withState(
-      store.friction({ deviceId: str(b.deviceId), venueId: str(b.venueId), code: str(b.code) as FrictionCode }),
-    );
+    return withState(store.friction({ deviceId: g.fanId, venueId: str(b.venueId), code: str(b.code) as FrictionCode }), g);
   });
 
   // ---------------- staff ----------------
 
+  /** Staff redeem only from a signed QR payload or a rate-limited short code, never a bare voucher ID. */
   function toRedeem(b: Body): RedeemRequest {
     return {
-      voucherId: str(b.voucherId) || undefined,
-      shortCode: str(b.shortCode) || undefined,
+      voucherId: undefined,
+      shortCode: str(b.qrPayload) ? undefined : str(b.shortCode) || undefined,
       qrPayload: str(b.qrPayload) || undefined,
       venueId: str(b.venueId),
       method: b.method === 'short_code' ? 'short_code' : b.method === 'ed25519_qr' ? 'ed25519_qr' : undefined,
@@ -222,32 +476,60 @@ export async function buildApp(opts: { serveStatic?: boolean } = {}): Promise<Bu
     };
   }
 
+  /** Venue scope + credential checks, then a staff-shaped (holder-free) result. */
+  function redeemAs(g: Grants | null, req: RedeemRequest): RedeemResult {
+    if (!g || !(g.demo || g.venues.includes('*') || g.venues.includes(req.venueId))) {
+      return { ok: false, error: 'VENUE_FORBIDDEN' };
+    }
+    if (!req.qrPayload && !req.shortCode) return { ok: false, error: 'QR_OR_CODE_REQUIRED' };
+    const r = store.redeem(req);
+    if (!r.voucher) return r;
+    if (r.error === 'WRONG_VENUE' || !canStaffVenue(g, r.voucher.venueId)) {
+      const { voucher: _drop, ...rest } = r;
+      return rest;
+    }
+    return { ...r, voucher: staffVoucher(r.voucher) };
+  }
+
   app.post('/api/staff/redeem', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!hasStaff(g)) return deny(reply, g);
     const b = body(req);
     if (Array.isArray(b.batch)) {
       const items = (b.batch as unknown[]).slice(0, 500).map((x) => toRedeem((x ?? {}) as Body));
-      return withState(store.redeemBatch(items));
+      return withState({ ok: true, results: items.map((i) => redeemAs(g, i)) }, g);
     }
-    const r = store.redeem(toRedeem(b));
+    const r = redeemAs(g, toRedeem(b));
     if (r.error === 'RATE_LIMITED') reply.code(429);
-    return withState(r);
+    else if (r.outcome === 'retry') reply.code(503);
+    else if (r.error === 'VENUE_FORBIDDEN') reply.code(403);
+    else if (r.error === 'QR_OR_CODE_REQUIRED') reply.code(400);
+    return withState(r, g);
   });
 
-  /** /staff demo panel tokens for one bar: ?venueId=sunset-bar -> { valid, tampered, wrongBar } */
+  /** /staff demo panel tokens for one bar: ?venueId=sunset-bar -> { valid, tampered, wrongBar }. Demo sessions only. */
   app.get('/api/staff/demo-tokens', async (req, reply) => {
+    const g = grantsOf(req);
     const q = (req.query ?? {}) as Record<string, unknown>;
+    if (!sessions.canDemo(g) || !canStaffVenue(g, str(q.venueId))) return deny(reply, g, 'DEMO_ONLY');
     const r = store.demoTokens(str(q.venueId));
     if (!r.ok) reply.code(400);
     return r;
   });
 
-  app.post('/api/staff/status', async (req) => {
+  app.post('/api/staff/status', async (req, reply) => {
+    const g = grantsOf(req);
     const b = body(req);
+    if (!canStaffVenue(g, str(b.venueId))) return deny(reply, g, 'VENUE_FORBIDDEN');
     const allowed: VenueOperationalStatus[] = ['open', 'paused_ice', 'paused_pos', 'paused_manual'];
-    const op = allowed.includes(b.opStatus as VenueOperationalStatus) ? (b.opStatus as VenueOperationalStatus) : 'paused_manual';
+    const op = b.opStatus as VenueOperationalStatus;
     const bands: StaffOverrideBand[] = ['none', 'green', 'amber', 'red'];
+    if (!allowed.includes(op) || (b.staffOverride !== undefined && !bands.includes(b.staffOverride as StaffOverrideBand))) {
+      reply.code(400);
+      return { ok: false, error: 'INVALID_VENUE_STATUS' };
+    }
     const band = bands.includes(b.staffOverride as StaffOverrideBand) ? (b.staffOverride as StaffOverrideBand) : undefined;
-    return withState(store.setVenueStatus(str(b.venueId), op, band));
+    return withState(store.setVenueStatus(str(b.venueId), op, band), g);
   });
 
   // ---------------- static PWA ----------------

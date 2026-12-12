@@ -50,6 +50,7 @@ import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-v
 import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-secrets.js';
 import {
   createEstimatorState,
+  effectiveWait,
   stageOutflowPrior,
   stepEstimator,
   type EstimatorState,
@@ -62,9 +63,22 @@ import {
   waterFill,
   type DiscountStepperState,
 } from '../src/engine/water-filling.js';
-import { mulberry32, runDigitalTwin, TWIN_POLICIES, type TwinRunResult } from '../src/engine/digital-twin.js';
+import { mulberry32, runDigitalTwin, TWIN_POLICIES, type TwinParams, type TwinRunResult } from '../src/engine/digital-twin.js';
+import { buildPreview, PREVIEW_HORIZON_MIN, type PreviewResult } from '../src/engine/preview.js';
+import { ObservationTracker, parseQueueObservation } from './observations.js';
+import { Rewards } from './rewards.js';
+import { CampaignReports } from './campaign-reports.js';
 import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine.js';
 import { RadarDb, type CheckinRow } from './sqlite.js';
+import {
+  SponsorLedger,
+  holdCents,
+  settleCents,
+  sourceOfVoucher,
+  type EventSource,
+  type LedgerEntry,
+  type RedeemReview,
+} from './settlement.js';
 
 // ------------------------------------------------------------------
 // Constants
@@ -83,6 +97,8 @@ const CHECKIN_RATE_PER_MIN = 6;
 const SHORTCODE_LOOKUPS_PER_MIN = 12;
 const FRICTION_COOLDOWN_MS = 60_000;
 const SURGE_DEMO_CAP = 220;
+/** A shared Squad location is dropped after this; older check-ins are rejected */
+const CHECKIN_MAX_AGE_MS = 30 * 60_000;
 
 type Policy = WhatIfParams['policy'];
 
@@ -127,11 +143,20 @@ export interface RedeemRequest {
   clientTsMs?: number;
 }
 
+/**
+ * accepted: counted and settled · duplicate: identical retry, nothing changed ·
+ * review: honoured (the fan was served) but flagged for reconciliation ·
+ * rejected: permanent, keep visible on the scanner · retry: transient, resend later
+ */
+export type RedeemOutcome = 'accepted' | 'duplicate' | 'review' | 'rejected' | 'retry';
+
 export interface RedeemResult {
   ok: boolean;
   error?: string;
   duplicate?: boolean;
   voucher?: IssuedVoucher;
+  outcome?: RedeemOutcome;
+  review?: RedeemReview;
 }
 
 export interface StoreOptions {
@@ -264,6 +289,13 @@ function committed(a: CampaignAllocation): number {
   return a.claimed + a.redeemed;
 }
 
+function severityOf(paused: boolean, outageProb: number, effectiveWaitMin: number): VenueLiveState['severity'] {
+  if (paused) return 'paused';
+  if (outageProb >= 0.5) return 'outage';
+  if (effectiveWaitMin >= 9) return 'jam';
+  return effectiveWaitMin >= 5 ? 'build' : 'clear';
+}
+
 function emptyFriction(): Record<FrictionCode, number> {
   return { queue_surge: 0, stock_out: 0, heat_water: 0, pos_offline: 0 };
 }
@@ -291,6 +323,8 @@ function baselineFactor(kind: string, mode: OperatingMode): number {
 
 export class RadarStore {
   readonly db: RadarDb;
+  readonly rewards: Rewards;
+  readonly reports: CampaignReports;
   private readonly now: () => number;
   private readonly simSpeed: number;
   private readonly tickMs: number;
@@ -327,7 +361,10 @@ export class RadarStore {
   private byShortCode = new Map<string, string>();
   private idempotency = new Map<string, ClaimResult>();
   private redeemedIds = new Set<string>();
-  private spentBySponsor: Record<string, number> = {};
+  /** deviceId -> voucherIds claimed by that device (all statuses), for per-device views */
+  private vouchersByDevice = new Map<string, Set<string>>();
+  /** Holds and settlements in cents, persisted; observed rows drive sponsor balances */
+  private readonly ledger = new SponsorLedger();
 
   // people
   private squads = new Map<string, SquadGroup>();
@@ -337,11 +374,13 @@ export class RadarStore {
   private checkinRate = new Map<string, number[]>();
   private frictionCooldown = new Map<string, number>();
   private shortCodeLookups = new Map<string, number[]>();
+  /** `${squadId}\u001f${deviceId}` -> stop-sharing time; check-ins at or before it never re-share */
+  private shareFloorMs = new Map<string, number>();
+  private readonly observations = new ObservationTracker();
 
   // modelled outputs
-  private observedHistory: Array<{ simMin: number; worst: number }> = [];
+  private observedHistory: Array<{ simMin: number; originWait: number }> = [];
   private twin: TwinRunResult | null = null;
-  private twinPinnedUntilMs = 0;
   private whatIfSummary: Record<Policy, WhatIfBranchSummary>;
   private forecast: ForecastPoint[] = [];
   private pendingTimers = new Set<NodeJS.Timeout>();
@@ -353,6 +392,8 @@ export class RadarStore {
     this.crowdUptake = opts.crowdUptake ?? process.env.SIM_CROWD_UPTAKE !== '0';
     this.rand = mulberry32(opts.seed ?? 7);
     this.db = new RadarDb(opts.dbPath);
+    this.rewards = new Rewards(this.db);
+    this.reports = new CampaignReports(this.db);
     this.crypto = createVoucherCrypto(this.db);
     this.resetVenues();
     this.whatIfSummary = this.emptyWhatIf();
@@ -409,10 +450,22 @@ export class RadarStore {
     const h = this.db.hydrate(this.now());
     for (const v of h.vouchers) {
       normalizeVoucher(v);
+      v.source ??= sourceOfVoucher(v);
       this.vouchers.set(v.voucherId, v);
       this.byShortCode.set(v.shortCode, v.voucherId);
+      this.indexDevice(v);
     }
     for (const r of h.redemptions) this.redeemedIds.add(r.voucherId);
+    this.ledger.load(h.ledger);
+    for (const row of h.venueStatuses) {
+      const v = this.venues.get(row.venueId);
+      if (!v) continue;
+      v.opStatus = row.opStatus as VenueOperationalStatus;
+      v.staffOverride = (row.staffOverride ?? 'none') as StaffOverrideBand;
+      v.live.opStatus = v.opStatus;
+      v.live.staffOverride = v.staffOverride;
+      if (v.opStatus !== 'open') v.live.severity = 'paused';
+    }
     for (const s of h.squads) this.squads.set(s.squadId, s);
     for (const c of h.checkins) {
       this.checkins.push(c);
@@ -431,6 +484,74 @@ export class RadarStore {
       this.activeCampaign = live;
       this.campNumSeq = live.campNum + 1;
     }
+    for (const row of h.idempotency) {
+      try {
+        const saved = JSON.parse(row.json) as { ok: boolean; reason?: string; voucherIds: string[] };
+        const vs = saved.voucherIds.map((id) => this.vouchers.get(id));
+        if (vs.some((v) => !v)) continue;
+        const list = vs as IssuedVoucher[];
+        this.idempotency.set(row.key, {
+          ok: saved.ok,
+          reason: saved.reason,
+          voucher: list[0],
+          vouchers: saved.voucherIds.length > 1 ? list : undefined,
+        });
+      } catch {
+        // unreadable row: the Claim is simply not replayable
+      }
+    }
+    this.reconcileLedger();
+  }
+
+  /** Backfill / repair ledger rows from Voucher states (old databases, or a crash between write-throughs) */
+  private reconcileLedger(): void {
+    const fixes: LedgerEntry[] = [];
+    for (const v of this.vouchers.values()) {
+      const e = this.ledger.get(v.voucherId);
+      if (v.status === 'redeemed' && !e?.review && (!e || e.settledCents === 0 || e.heldCents !== 0)) fixes.push(this.settledEntry(v, null));
+      else if (v.status === 'claimed' && !e) fixes.push(this.heldEntry(v));
+      else if (v.status === 'expired' && e && e.heldCents !== 0) fixes.push({ ...e, heldCents: 0, updatedAtMs: this.now() });
+    }
+    if (!fixes.length) return;
+    try {
+      this.db.transaction(() => fixes.forEach((e) => this.db.upsertLedger(e)));
+    } catch {
+      // memory stays authoritative; the next restart repeats the repair
+    }
+    for (const e of fixes) this.ledger.set(e);
+  }
+
+  private heldEntry(v: IssuedVoucher): LedgerEntry {
+    return {
+      voucherId: v.voucherId,
+      sponsorName: v.sponsorName,
+      campaignId: v.campaignId,
+      source: sourceOfVoucher(v),
+      heldCents: holdCents(v.discountCapEur, this.economicsParams().mediaFee),
+      settledCents: 0,
+      review: null,
+      updatedAtMs: this.now(),
+    };
+  }
+
+  private settledEntry(v: IssuedVoucher, review: RedeemReview | null): LedgerEntry {
+    const econ = this.economicsParams();
+    return {
+      voucherId: v.voucherId,
+      sponsorName: v.sponsorName,
+      campaignId: v.campaignId,
+      source: sourceOfVoucher(v),
+      heldCents: 0,
+      settledCents: settleCents(econ.aov, v.discountPct, v.discountCapEur, econ.mediaFee),
+      review,
+      updatedAtMs: this.now(),
+    };
+  }
+
+  /** Observed Claims need sponsor headroom for every Voucher's maximum liability */
+  private hasHeadroom(a: CampaignAllocation, count: number, source: EventSource): boolean {
+    if (source !== 'observed') return true;
+    return this.ledger.availableCents(a.sponsorName) >= count * holdCents(a.discountCapEur, this.economicsParams().mediaFee);
   }
 
   // ---------------- venues ----------------
@@ -581,15 +702,7 @@ export class RadarStore {
       v.frictionEvents = v.frictionEvents.filter((e) => nowMs - e.atMs < 15 * 60_000);
       for (const e of v.frictionEvents) fr[e.code]++;
 
-      const severity = paused
-        ? 'paused'
-        : out.outageProb >= 0.5
-          ? 'outage'
-          : out.effectiveWaitMin >= 9
-            ? 'jam'
-            : out.effectiveWaitMin >= 5
-              ? 'build'
-              : 'clear';
+      const severity = severityOf(paused, out.outageProb, out.effectiveWaitMin);
 
       v.live = {
         ...v.live,
@@ -614,6 +727,10 @@ export class RadarStore {
     this.departures.clear();
     this.expireVouchers(nowMs);
     this.expireSquads(nowMs);
+    if (this.tick % 10 === 0) {
+      this.rewards.expire(nowMs);
+      this.reports.captureDue(nowMs);
+    }
     this.updatePrewarm(nowMs);
     this.updateCheckinCounts(nowMs);
     this.applyRules(nowMs);
@@ -623,13 +740,13 @@ export class RadarStore {
 
     // history (per sim minute)
     const simMin = Math.floor(this.simSec / 60);
-    const worst = this.worstBarWait();
+    const originWait = this.venues.get(ORIGIN_ID)!.live.effectiveWaitMin;
     const last = this.observedHistory[this.observedHistory.length - 1];
-    if (!last || last.simMin !== simMin) this.observedHistory.push({ simMin, worst });
-    else last.worst = worst;
+    if (!last || last.simMin !== simMin) this.observedHistory.push({ simMin, originWait });
+    else last.originWait = originWait;
     if (this.observedHistory.length > 31) this.observedHistory.shift();
 
-    if (this.tick % 5 === 0 && nowMs > this.twinPinnedUntilMs) this.runTwin();
+    if (this.tick % 5 === 0) this.runTwin();
     else this.rebuildForecast();
     this.refreshCampaignLive(this.proposedCampaign);
     this.refreshCampaignLive(this.activeCampaign);
@@ -676,6 +793,7 @@ export class RadarStore {
   }
 
   private expireVouchers(nowMs: number): void {
+    const expired: IssuedVoucher[] = [];
     for (const v of this.vouchers.values()) {
       if (v.status !== 'claimed' || v.expiresAtSec * 1000 > nowMs) continue;
       setVoucherStatus(v, 'expired');
@@ -684,8 +802,9 @@ export class RadarStore {
         alloc.claimed = Math.max(0, alloc.claimed - 1);
         if (alloc.status === 'exhausted' && committed(alloc) < alloc.cap) alloc.status = 'active';
       }
-      this.db.upsertVoucher(v);
+      expired.push(v);
     }
+    if (expired.length) this.persistExpired(expired, nowMs);
     const c = this.activeCampaign;
     if (c && c.status !== 'expired' && c.expiresAtMs <= nowMs) {
       c.status = 'expired';
@@ -693,13 +812,47 @@ export class RadarStore {
     }
   }
 
+  /** Expiry releases the hold; best-effort write (hydrate's reconcile repairs a lost one) */
+  private persistExpired(vs: IssuedVoucher[], nowMs: number): void {
+    const releases: LedgerEntry[] = [];
+    for (const v of vs) {
+      const e = this.ledger.get(v.voucherId);
+      if (e && e.heldCents !== 0) releases.push({ ...e, heldCents: 0, updatedAtMs: nowMs });
+    }
+    try {
+      this.db.transaction(() => {
+        for (const v of vs) this.db.upsertVoucher(v);
+        for (const e of releases) this.db.upsertLedger(e);
+        if (this.activeCampaign) this.db.upsertCampaign(this.activeCampaign);
+      });
+    } catch {
+      // memory stays authoritative
+    }
+    for (const e of releases) this.ledger.set(e);
+  }
+
   private expireSquads(nowMs: number): void {
     for (const s of this.squads.values()) {
       if (s.expiresAtMs <= nowMs) {
         this.squads.delete(s.squadId);
         this.db.deleteSquad(s.squadId);
-      } else if (s.activeRally && s.activeRally.expiresAtSec * 1000 <= nowMs) {
-        s.activeRally = undefined;
+        continue;
+      }
+      if (s.activeRally && s.activeRally.expiresAtSec * 1000 <= nowMs) s.activeRally = undefined;
+      // a shared location is only meaningful for 30 min
+      let stale = false;
+      for (const m of s.members) {
+        if (m.checkedInAtMs > 0 && nowMs - m.checkedInAtMs > CHECKIN_MAX_AGE_MS) {
+          this.clearMemberZone(m);
+          stale = true;
+        }
+      }
+      if (stale) {
+        try {
+          this.db.upsertSquad(s);
+        } catch {
+          // memory stays authoritative; a restart re-expires it here
+        }
       }
     }
     this.pings = this.pings.filter((p) => nowMs - p.sentAtMs < 10 * 60_000 && this.squads.has(p.squadId)).slice(-50);
@@ -838,7 +991,7 @@ export class RadarStore {
     const plan = this.planPreview(totalFans);
     if (!plan || plan.totalCap === 0) return null;
     const econ = this.economicsParams();
-    const { winnerByVenue } = runSponsorAuction([...TARGET_BAR_IDS], this.spentBySponsor);
+    const { winnerByVenue } = runSponsorAuction([...TARGET_BAR_IDS], this.ledger.committedEurBySponsor());
     const pct = discountPctForTier(this.stepper.tier);
     const allocations: CampaignAllocation[] = plan.allocations.map((a) => {
       const sponsorName = winnerByVenue[a.venueId] ?? 'Ursus';
@@ -992,7 +1145,8 @@ export class RadarStore {
     }
     if (changed) this.rebalanceActiveCampaign();
 
-    // closed-loop discount every 10 ticks
+    // closed-loop discount every 10 ticks. Approved terms are fixed: the stepper only
+    // sets the tier the NEXT proposal starts from (operator approves any change).
     if (this.tick % 10 === 0) {
       const windowMs = 10 * this.tickMs;
       this.claimTimesMs = this.claimTimesMs.filter((t) => nowMs - t < windowMs);
@@ -1004,13 +1158,7 @@ export class RadarStore {
         const next = stepDiscount(this.stepper, claimPace, neededPace);
         if (next.tier !== this.stepper.tier) {
           const pct = discountPctForTier(next.tier);
-          for (const a of c.allocations) {
-            a.discountPct = pct;
-            a.discountTier = next.tier;
-          }
-          c.discountPct = pct;
-          this.lastAlertRo = `Ritm revendicări ${round1(claimPace)}/min vs ${round1(neededPace)}/min necesar · reducere ajustată la −${pct}%`;
-          this.db.upsertCampaign(c);
+          this.lastAlertRo = `Ritm revendicări ${round1(claimPace)}/min vs ${round1(neededPace)}/min necesar · următoarea propunere: −${pct}% (oferta aprobată rămâne −${c.discountPct}%)`;
         }
         this.stepper = next;
       }
@@ -1055,7 +1203,7 @@ export class RadarStore {
     let n = Math.min(room, Math.floor(this.uptakeCarry));
     this.uptakeCarry -= Math.floor(this.uptakeCarry);
     for (; n > 0; n--) {
-      const r = this.claim({ deviceId: `crowd-${this.tick.toString(36)}-${Math.floor(this.rand() * 1e9).toString(36)}` });
+      const r = this.claimAs({ deviceId: `crowd-${this.tick.toString(36)}-${Math.floor(this.rand() * 1e9).toString(36)}` }, 'simulation');
       if (!r.ok || !r.voucher) break;
       if (this.rand() >= CROWD_REDEEM_SHARE) continue; // some never show up: they Expire and give the slot back
       const target = this.venues.get(r.voucher.venueId);
@@ -1083,12 +1231,15 @@ export class RadarStore {
       });
   }
 
-  private issueVoucher(
+  /** Sign and build a Voucher without touching state; `applyIssued` adds it after the write commits */
+  private buildVoucher(
     c: VoucherCampaign,
     a: CampaignAllocation,
     deviceId: string,
     rally: { squadId: string; rallyId: string; rallySize: number } | undefined,
     nowMs: number,
+    source: EventSource,
+    taken: Set<string> = new Set(),
   ): IssuedVoucher {
     const expiresAtSec = Math.floor(nowMs / 1000) + VOUCHER_TTL_SEC;
     const sign = () =>
@@ -1100,9 +1251,13 @@ export class RadarStore {
         isSquadRally: !!rally,
       });
     let signed = sign();
-    for (let i = 0; i < 4 && (this.vouchers.has(signed.voucherId) || this.byShortCode.has(signed.shortCode)); i++) {
+    const clash = () =>
+      this.vouchers.has(signed.voucherId) || this.byShortCode.has(signed.shortCode) || taken.has(signed.voucherId) || taken.has(signed.shortCode);
+    for (let i = 0; i < 4 && clash(); i++) {
       signed = sign();
     }
+    taken.add(signed.voucherId);
+    taken.add(signed.shortCode);
     const v: IssuedVoucher = {
       voucherId: signed.voucherId,
       campaignId: c.campaignId,
@@ -1124,31 +1279,109 @@ export class RadarStore {
       status: 'claimed',
       state: 'active',
       claimedByDeviceId: deviceId,
+      source,
     };
+    return v;
+  }
+
+  private indexDevice(v: IssuedVoucher): void {
+    const id = v.claimedByDeviceId;
+    if (!id) return;
+    let set = this.vouchersByDevice.get(id);
+    if (!set) this.vouchersByDevice.set(id, (set = new Set()));
+    set.add(v.voucherId);
+  }
+
+  /** Every Voucher this device claimed (any status, incl. Squad Rally ones issued to it), newest first */
+  vouchersForDevice(deviceId: string): IssuedVoucher[] {
+    const ids = deviceId ? this.vouchersByDevice.get(deviceId) : undefined;
+    if (!ids) return [];
+    const out: IssuedVoucher[] = [];
+    for (const id of ids) {
+      const v = this.vouchers.get(id);
+      if (v) out.push(v);
+    }
+    return out.sort((a, b) => b.issuedAtMs - a.issuedAtMs);
+  }
+
+  /** True if the store knows this device: it holds Vouchers, is a Squad member or has checked in */
+  hasDevice(deviceId: string): boolean {
+    if (!deviceId) return false;
+    if (this.vouchersByDevice.get(deviceId)?.size) return true;
+    if (this.lastCheckinByDevice.has(deviceId)) return true;
+    for (const s of this.squads.values()) if (s.members.some((m) => m.memberId === deviceId)) return true;
+    return false;
+  }
+
+  private applyIssued(v: IssuedVoucher, nowMs: number): void {
     this.vouchers.set(v.voucherId, v);
     this.byShortCode.set(v.shortCode, v.voucherId);
-    this.db.upsertVoucher(v);
+    this.indexDevice(v);
+    this.ledger.set(this.heldEntry(v));
     // the fan leaves the Origin queue and walks to the Target bar
     const origin = this.venues.get(ORIGIN_ID);
     if (origin && origin.trueQueue >= 1) {
       origin.trueQueue -= 1;
       this.departures.set(ORIGIN_ID, (this.departures.get(ORIGIN_ID) ?? 0) + 1);
     }
-    this.walkers.push({ venueId: a.venueId, arriveSimSec: this.simSec + walkSecBetween(ORIGIN_ID, a.venueId) });
+    this.walkers.push({ venueId: v.venueId, arriveSimSec: this.simSec + walkSecBetween(ORIGIN_ID, v.venueId) });
     this.claimTimesMs.push(nowMs);
-    return v;
   }
 
-  /** Atomic Claim: Cap check and increment happen in one synchronous block */
+  /**
+   * One SQLite transaction for the Vouchers, their ledger holds, the Campaign counters,
+   * the Squad and the idempotency result. Returns false (nothing persisted) on failure.
+   */
+  private commitClaim(
+    c: VoucherCampaign,
+    vouchers: IssuedVoucher[],
+    result: ClaimResult,
+    idemKey: string | null,
+    squad: SquadGroup | null,
+    nowMs: number,
+  ): boolean {
+    try {
+      this.db.transaction(() => {
+        for (const v of vouchers) {
+          this.db.upsertVoucher(v);
+          this.db.upsertLedger(this.heldEntry(v));
+        }
+        if (squad) {
+          this.db.upsertSquad(squad);
+          this.rewards.reserveRally(vouchers, nowMs);
+        }
+        this.db.upsertCampaign(c);
+        if (idemKey) {
+          this.db.putIdempotency(
+            idemKey,
+            JSON.stringify({ ok: result.ok, reason: result.reason, voucherIds: vouchers.map((v) => v.voucherId) }),
+            nowMs,
+          );
+        }
+      });
+    } catch {
+      return false;
+    }
+    for (const v of vouchers) this.applyIssued(v, nowMs);
+    return true;
+  }
+
+  /** Atomic Claim: Cap check, sponsor headroom and increment happen in one synchronous block + one transaction */
   claim(req: ClaimRequest): ClaimResult {
+    return this.claimAs(req, 'observed');
+  }
+
+  private claimAs(req: ClaimRequest, source: EventSource): ClaimResult {
     const nowMs = this.now();
-    if (req.idempotencyKey) {
-      const prev = this.idempotency.get(req.idempotencyKey);
+    // scoped by device so one client's key never replays another client's Voucher
+    const idemKey = req.idempotencyKey ? `${req.deviceId ?? ''}\u001f${req.idempotencyKey}` : null;
+    if (idemKey) {
+      const prev = this.idempotency.get(idemKey);
       if (prev) return prev;
     }
     const remember = (r: ClaimResult) => {
-      if (req.idempotencyKey) {
-        this.idempotency.set(req.idempotencyKey, r);
+      if (idemKey) {
+        this.idempotency.set(idemKey, r);
         if (this.idempotency.size > 5000) {
           const first = this.idempotency.keys().next().value;
           if (first !== undefined) this.idempotency.delete(first);
@@ -1160,7 +1393,10 @@ export class RadarStore {
     const c = this.activeCampaign;
     if (!c || c.status !== 'active' || c.expiresAtMs <= nowMs) return remember({ ok: false, reason: 'NO_ACTIVE_CAMPAIGN' });
 
-    if (req.squadId) return remember(this.claimRally(c, req, nowMs));
+    if (req.squadId) {
+      const r = this.claimRally(c, req, nowMs, source, idemKey);
+      return r.reason === 'STORE_UNAVAILABLE' ? r : remember(r);
+    }
 
     // one live Voucher per device per Campaign
     for (const v of this.vouchers.values()) {
@@ -1169,16 +1405,23 @@ export class RadarStore {
       }
     }
 
-    const eligible = this.eligibleAllocations();
+    const open = this.eligibleAllocations();
+    const eligible = open.filter((x) => this.hasHeadroom(x, 1, source));
     let a = req.venueId ? eligible.find((x) => x.venueId === req.venueId) : undefined;
     if (!a) a = eligible[0];
-    if (!a) return remember({ ok: false, reason: 'SOLD_OUT' });
+    if (!a) return remember({ ok: false, reason: open.length ? 'BUDGET_EXHAUSTED' : 'SOLD_OUT' });
     if (committed(a) + 1 > a.cap) return remember({ ok: false, reason: 'SOLD_OUT' });
+    const prev = { claimed: a.claimed, status: a.status };
     a.claimed += 1;
     if (committed(a) >= a.cap) a.status = 'exhausted';
-    const voucher = this.issueVoucher(c, a, req.deviceId, undefined, nowMs);
-    this.db.upsertCampaign(c);
-    return remember({ ok: true, voucher, reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined });
+    const voucher = this.buildVoucher(c, a, req.deviceId, undefined, nowMs, source);
+    const result: ClaimResult = { ok: true, voucher, reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined };
+    if (!this.commitClaim(c, [voucher], result, idemKey, null, nowMs)) {
+      a.claimed = prev.claimed;
+      a.status = prev.status;
+      return { ok: false, reason: 'STORE_UNAVAILABLE' }; // not remembered: the client may retry
+    }
+    return remember(result);
   }
 
   /**
@@ -1186,7 +1429,13 @@ export class RadarStore {
    * one synchronous block (all-or-nothing). If the preferred bar lacks seats
    * it spills over to the next open bar that has a slot for every member.
    */
-  private claimRally(c: VoucherCampaign, req: ClaimRequest, nowMs: number): ClaimResult {
+  private claimRally(
+    c: VoucherCampaign,
+    req: ClaimRequest,
+    nowMs: number,
+    source: EventSource,
+    idemKey: string | null,
+  ): ClaimResult {
     const squad = this.squads.get(req.squadId!);
     if (!squad) return { ok: false, reason: 'SQUAD_NOT_FOUND' };
     if (!squad.members.some((m) => m.memberId === req.deviceId)) return { ok: false, reason: 'NOT_A_MEMBER' };
@@ -1210,12 +1459,15 @@ export class RadarStore {
       const wy = this.venues.get(y.venueId)?.live.effectiveWaitMin ?? 99;
       return wx - wy;
     });
-    const a = eligible.find((x) => x.cap - committed(x) >= k);
-    if (!a) return { ok: false, reason: 'NOT_ENOUGH_SEATS' };
+    const seated = eligible.filter((x) => x.cap - committed(x) >= k);
+    const a = seated.find((x) => this.hasHeadroom(x, k, source));
+    if (!a) return { ok: false, reason: seated.length ? 'BUDGET_EXHAUSTED' : 'NOT_ENOUGH_SEATS' };
+    const prev = { claimed: a.claimed, status: a.status, rally: squad.activeRally };
     a.claimed += k;
     if (committed(a) >= a.cap) a.status = 'exhausted';
-    const rally = { squadId: squad.squadId, rallyId: `rally-${nowMs.toString(36)}`, rallySize: k };
-    const vouchers = members.map((m) => this.issueVoucher(c, a, m.memberId, rally, nowMs));
+    const rally = { squadId: squad.squadId, rallyId: `rally-${squad.squadId}-${nowMs.toString(36)}`, rallySize: k };
+    const taken = new Set<string>();
+    const vouchers = members.map((m) => this.buildVoucher(c, a, m.memberId, rally, nowMs, source, taken));
     // initiator's Voucher first
     vouchers.sort((x, y) => (x.claimedByDeviceId === req.deviceId ? -1 : y.claimedByDeviceId === req.deviceId ? 1 : 0));
     squad.activeRally = {
@@ -1228,14 +1480,20 @@ export class RadarStore {
       expiresAtSec: vouchers[0].expiresAtSec,
       initiatedBy: squad.members.find((m) => m.memberId === req.deviceId)?.displayName ?? 'Squad',
     };
-    this.db.upsertSquad(squad);
-    this.db.upsertCampaign(c);
-    return {
+    const result: ClaimResult = {
       ok: true,
       voucher: vouchers[0],
       vouchers,
       reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined,
     };
+    // all members' Vouchers, the Squad and the counters commit together or not at all
+    if (!this.commitClaim(c, vouchers, result, idemKey, squad, nowMs)) {
+      a.claimed = prev.claimed;
+      a.status = prev.status;
+      squad.activeRally = prev.rally;
+      return { ok: false, reason: 'STORE_UNAVAILABLE' };
+    }
+    return result;
   }
 
   // ---------------- redemption ----------------
@@ -1253,76 +1511,130 @@ export class RadarStore {
 
   redeem(req: RedeemRequest): RedeemResult {
     const nowMs = this.now();
-    if (!req.venueId) return { ok: false, error: 'MISSING_VENUE' };
+    const reject = (error: string, voucher?: IssuedVoucher): RedeemResult => ({
+      ok: false,
+      error,
+      voucher,
+      outcome: error === 'RATE_LIMITED' ? 'retry' : 'rejected',
+    });
+    if (!req.venueId) return reject('MISSING_VENUE');
     let voucherId = req.voucherId?.toLowerCase();
 
     if (req.qrPayload) {
       const ver = verifyVoucherOffline(req.qrPayload, req.venueId, this.crypto.publicKeyHex, Math.floor(nowMs / 1000) + 86_400);
-      if (!ver.valid && ver.code !== 'EXPIRED') return { ok: false, error: ver.code };
+      if (!ver.valid && ver.code !== 'EXPIRED') return reject(ver.code);
       voucherId = ver.payload?.voucherId ?? voucherId;
     }
     if (!voucherId && req.shortCode) {
-      if (!this.shortCodeAllowed(req.venueId, nowMs)) return { ok: false, error: 'RATE_LIMITED' };
+      if (!this.shortCodeAllowed(req.venueId, nowMs)) return reject('RATE_LIMITED');
       const norm = normalizeShortCode(req.shortCode);
       voucherId = norm ? this.byShortCode.get(norm) : undefined;
-      if (!voucherId) return { ok: false, error: 'NOT_FOUND' };
+      if (!voucherId) return reject('NOT_FOUND');
     }
-    if (!voucherId) return { ok: false, error: 'MISSING_VOUCHER' };
+    if (!voucherId) return reject('MISSING_VOUCHER');
     const v = this.vouchers.get(voucherId);
-    if (!v) return { ok: false, error: 'NOT_FOUND' };
-    if (v.venueId !== req.venueId) return { ok: false, error: 'WRONG_VENUE', voucher: v };
+    if (!v) return reject('NOT_FOUND');
+    if (v.venueId !== req.venueId) return reject('WRONG_VENUE', v);
 
     // dedupe: offline batches may replay the same Redemption
     if (v.status === 'redeemed' || this.redeemedIds.has(v.voucherId)) {
-      return { ok: true, duplicate: true, voucher: v };
+      return { ok: true, duplicate: true, voucher: v, outcome: 'duplicate', review: this.ledger.get(v.voucherId)?.review ?? undefined };
     }
-    const redeemedAtMs = Math.min(nowMs, req.redeemedAtMs ?? req.clientTsMs ?? nowMs);
+    // Staff may reconnect late. Reject implausible clocks instead of accepting arbitrary backdating.
+    const scanned = req.redeemedAtMs ?? req.clientTsMs ?? nowMs;
+    if (!Number.isFinite(scanned) || scanned < v.issuedAtMs - 30_000 || scanned > nowMs + 120_000) {
+      return reject('BAD_SCAN_TIME');
+    }
+    if (nowMs > v.expiresAtSec * 1000 + 45 * 60_000) return reject('SYNC_WINDOW_CLOSED');
+    const redeemedAtMs = Math.max(v.issuedAtMs, Math.min(nowMs, scanned));
     const alloc = this.allocFor(v.campaignId, v.venueId);
     // a Voucher shown before it expired counts even if the till synced later (grace 30 s)
     if (redeemedAtMs > v.expiresAtSec * 1000 + 30_000) {
       if (v.status === 'claimed') {
         setVoucherStatus(v, 'expired');
         if (alloc) alloc.claimed = Math.max(0, alloc.claimed - 1);
-        this.db.upsertVoucher(v);
+        this.persistExpired([v], nowMs);
       }
-      return { ok: false, error: 'EXPIRED', voucher: v };
+      return reject('EXPIRED', v);
     }
 
-    // Claimed -> Redeemed moves the slot from `claimed` to `redeemed`; an Expired Voucher
-    // redeemed offline inside its window takes a slot back (it was given back on expiry)
-    if (alloc && v.status === 'claimed') alloc.claimed = Math.max(0, alloc.claimed - 1);
+    // Capacity. Claimed -> Redeemed moves the slot from `claimed` to `redeemed`. An Expired
+    // Voucher synced late already gave its slot back (it may have been reused): it takes free
+    // headroom at its bar, else borrows one unit of Cap from a sibling bar (total unchanged),
+    // else it is honoured but flagged OVER_CAP and kept out of the Cap counters.
+    const camp = alloc ? this.activeCampaign : null;
+    const capBefore = camp?.allocations.map((x) => ({ x, cap: x.cap, claimed: x.claimed, redeemed: x.redeemed, status: x.status })) ?? [];
+    let review: RedeemReview | null = null;
+    if (alloc && camp) {
+      if (v.status === 'claimed') {
+        alloc.claimed = Math.max(0, alloc.claimed - 1);
+        alloc.redeemed += 1;
+      } else if (committed(alloc) < alloc.cap) {
+        alloc.redeemed += 1;
+      } else {
+        const donor = camp.allocations.find((x) => x !== alloc && committed(x) < x.cap);
+        if (donor) {
+          donor.cap -= 1;
+          if (donor.status === 'active' && committed(donor) >= donor.cap) donor.status = 'exhausted';
+          alloc.cap += 1;
+          alloc.redeemed += 1;
+        } else {
+          review = 'OVER_CAP';
+        }
+      }
+      if (alloc.status === 'active' && committed(alloc) >= alloc.cap) alloc.status = 'exhausted';
+    }
+
+    // Money: release the hold and settle; a late sync without a hold must fit the observed budget
+    const prevEntry = this.ledger.get(v.voucherId);
+    const entry = this.settledEntry(v, null);
+    if (entry.source === 'observed' && entry.settledCents > this.ledger.availableCents(v.sponsorName) + (prevEntry?.heldCents ?? 0)) {
+      review ??= 'OVER_BUDGET';
+    }
+    entry.review = review;
+    // A provisional scan can require review. Never charge the sponsor for it automatically.
+    if (review) entry.settledCents = 0;
+
+    const before = { status: v.status, redeemedVia: v.redeemedVia, state: v.state, redeemedAtMs: v.redeemedAtMs };
     const offline = !!req.offline || (req.redeemedAtMs !== undefined && nowMs - req.redeemedAtMs > 5_000);
     setVoucherStatus(v, 'redeemed', offline ? 'offline' : 'online');
     v.redeemedAtMs = redeemedAtMs;
-    this.redeemedIds.add(v.voucherId);
-    if (alloc) alloc.redeemed += 1;
-    if (v.campaignId !== STAFF_DEMO_CAMPAIGN_ID) {
-      const econ = this.economicsParams();
-      const discountEur = Math.min(econ.aov * (v.discountPct / 100), v.discountCapEur);
-      this.spentBySponsor[v.sponsorName] = (this.spentBySponsor[v.sponsorName] ?? 0) + discountEur + econ.mediaFee;
+    try {
+      this.db.transaction(() => {
+        this.db.upsertVoucher(v);
+        this.db.insertRedemption({
+          voucherId: v.voucherId,
+          venueId: v.venueId,
+          method: req.method ?? (req.shortCode ? 'short_code' : 'ed25519_qr'),
+          offline,
+          redeemedAtMs,
+          syncedAtMs: nowMs,
+          review,
+        });
+        this.db.upsertLedger(entry);
+        if (v.rallyId && !review && entry.source === 'observed') {
+          this.rewards.recordRallyScan(v.voucherId, redeemedAtMs, nowMs);
+        }
+        if (this.activeCampaign) this.db.upsertCampaign(this.activeCampaign);
+      });
+    } catch {
+      Object.assign(v, before);
+      for (const b of capBefore) Object.assign(b.x, { cap: b.cap, claimed: b.claimed, redeemed: b.redeemed, status: b.status });
+      return { ok: false, error: 'STORE_UNAVAILABLE', voucher: v, outcome: 'retry' };
     }
+    this.redeemedIds.add(v.voucherId);
+    this.ledger.set(entry);
 
     // FLIK sample: claim->redeem minus walking time = queue wait at the Target bar
     const venue = this.venues.get(v.venueId);
-    if (venue && v.campaignId !== STAFF_DEMO_CAMPAIGN_ID) {
+    if (venue && entry.source !== 'staff-demo') {
       const sample = (redeemedAtMs - v.issuedAtMs) / 60_000 * this.simSpeed - walkMinBetween(ORIGIN_ID, v.venueId);
       if (sample >= 0 && sample < 45) {
         venue.flikBuffer.push(sample);
         venue.flikTotal += 1;
       }
     }
-
-    this.db.upsertVoucher(v);
-    this.db.insertRedemption({
-      voucherId: v.voucherId,
-      venueId: v.venueId,
-      method: req.method ?? (req.shortCode ? 'short_code' : 'ed25519_qr'),
-      offline,
-      redeemedAtMs,
-      syncedAtMs: nowMs,
-    });
-    if (this.activeCampaign) this.db.upsertCampaign(this.activeCampaign);
-    return { ok: true, voucher: v };
+    return { ok: true, voucher: v, outcome: review ? 'review' : 'accepted', review: review ?? undefined };
   }
 
   redeemBatch(items: RedeemRequest[]): { ok: boolean; results: RedeemResult[] } {
@@ -1349,8 +1661,7 @@ export class RadarStore {
   }
 
   /**
-   * /staff demo panel: a valid token for this bar (an unredeemed live Voucher if one
-   * exists, otherwise a demo Voucher the server registers so it redeems online too),
+   * /staff demo panel: a dedicated test pass for this bar,
    * the same token with a broken signature, and a valid token for another bar.
    * Demo Vouchers use campaignId 'staff-demo' and stay out of the KPIs.
    */
@@ -1371,11 +1682,11 @@ export class RadarStore {
     const alloc = c?.allocations.find((a) => a.venueId === venueId);
     const discountPct = alloc?.discountPct ?? discountPctForTier(this.stepper.tier);
     const live = [...this.vouchers.values()].find(
-      (v) => v.venueId === venueId && v.status === 'claimed' && v.expiresAtSec > nowSec + 60,
+      (v) => v.campaignId === STAFF_DEMO_CAMPAIGN_ID && v.venueId === venueId && v.status === 'claimed' && v.expiresAtSec > nowSec + 60,
     );
     let valid: NonNullable<ReturnType<RadarStore['demoTokens']>['valid']>;
     if (live) {
-      valid = { voucherId: live.voucherId, qrPayload: live.qrPayload, shortCode: live.shortCode, expiresAtSec: live.expiresAtSec, discountPct: live.discountPct, isLiveVoucher: true };
+      valid = { voucherId: live.voucherId, qrPayload: live.qrPayload, shortCode: live.shortCode, expiresAtSec: live.expiresAtSec, discountPct: live.discountPct, isLiveVoucher: false };
     } else {
       const expiresAtSec = nowSec + VOUCHER_TTL_SEC;
       const signed = this.crypto.signVoucher({ venueId, campNum: 0, discountPct, expiresAtSec, isSquadRally: false });
@@ -1398,9 +1709,11 @@ export class RadarStore {
         status: 'claimed',
         state: 'active',
         claimedByDeviceId: 'staff-demo',
+        source: 'staff-demo',
       };
       this.vouchers.set(v.voucherId, v);
       this.byShortCode.set(v.shortCode, v.voucherId);
+      this.indexDevice(v);
       this.db.upsertVoucher(v);
       valid = { voucherId: v.voucherId, qrPayload: v.qrPayload, shortCode: v.shortCode, expiresAtSec, discountPct, isLiveVoucher: false };
     }
@@ -1421,6 +1734,11 @@ export class RadarStore {
   setVenueStatus(venueId: string, opStatus: VenueOperationalStatus, staffOverride?: StaffOverrideBand): { ok: boolean; error?: string } {
     const v = this.venues.get(venueId);
     if (!v) return { ok: false, error: 'UNKNOWN_VENUE' };
+    try {
+      this.db.upsertVenueStatus({ venueId, opStatus, staffOverride: staffOverride ?? v.staffOverride, updatedAtMs: this.now() });
+    } catch {
+      return { ok: false, error: 'STORE_UNAVAILABLE' };
+    }
     v.opStatus = opStatus;
     if (staffOverride) v.staffOverride = staffOverride;
     v.live.opStatus = opStatus;
@@ -1449,17 +1767,46 @@ export class RadarStore {
     }
   }
 
+  /** A new member shares nothing until they check in on purpose */
   private makeMember(deviceId: string, displayName: string, idx: number): SquadMember {
-    const origin = VENUE_BY_ID[ORIGIN_ID];
     return {
       memberId: deviceId,
       displayName: (displayName || 'Prieten').slice(0, 24),
       swatch: SWATCHES[idx % SWATCHES.length],
-      lastZoneId: origin.id,
-      lastZoneName: origin.shortName,
+      lastZoneId: '',
+      lastZoneName: '',
       source: 'self_confirm',
-      checkedInAtMs: this.now(),
+      checkedInAtMs: 0,
     };
+  }
+
+  private clearMemberZone(m: SquadMember): void {
+    m.lastZoneId = '';
+    m.lastZoneName = '';
+    m.source = 'self_confirm';
+    m.checkedInAtMs = 0;
+  }
+
+  /**
+   * Stop sharing my location with this Squad: clears the persisted zone and blocks any
+   * replay of a check-in made before now. A later explicit check-in shares again.
+   */
+  stopSharing(deviceId: string, squadId: string): { ok: boolean; error?: string } {
+    if (!deviceId || !squadId) return { ok: false, error: 'MISSING_FIELDS' };
+    const squad = this.squads.get(squadId);
+    if (!squad) return { ok: false, error: 'SQUAD_NOT_FOUND' };
+    const m = squad.members.find((x) => x.memberId === deviceId);
+    if (!m) return { ok: false, error: 'NOT_A_MEMBER' };
+    const before = { ...m };
+    this.clearMemberZone(m);
+    try {
+      this.db.upsertSquad(squad);
+    } catch {
+      Object.assign(m, before);
+      return { ok: false, error: 'STORE_UNAVAILABLE' };
+    }
+    this.shareFloorMs.set(`${squadId}\u001f${deviceId}`, this.now());
+    return { ok: true };
   }
 
   createSquad(deviceId: string, displayName: string, ageBand?: string): { ok: boolean; error?: string; squad?: SquadGroup } {
@@ -1535,7 +1882,7 @@ export class RadarStore {
     squadId?: string;
     source?: string;
     clientTsMs?: number;
-  }): { ok: boolean; error?: string } {
+  }): { ok: boolean; error?: string; duplicate?: boolean } {
     const nowMs = this.now();
     const { deviceId, zoneId } = body;
     if (!deviceId || !zoneId) return { ok: false, error: 'MISSING_FIELDS' };
@@ -1548,8 +1895,17 @@ export class RadarStore {
     } else if (body.source === 'voucher_claim' || body.source === 'voucher_redeem' || body.source === 'pos_tap') {
       source = body.source;
     }
+    // a Squad may only be named by one of its members
+    if (body.squadId && !this.squads.get(body.squadId)?.members.some((m) => m.memberId === deviceId)) {
+      return { ok: false, error: 'NOT_A_MEMBER' };
+    }
 
-    const atMs = Math.min(nowMs, body.clientTsMs ?? nowMs);
+    const clientTs = typeof body.clientTsMs === 'number' && Number.isFinite(body.clientTsMs) ? body.clientTsMs : nowMs;
+    const atMs = Math.min(nowMs, clientTs);
+    // stale outbox replays and retries never reach the rate counters or the DB
+    if (nowMs - atMs > CHECKIN_MAX_AGE_MS) return { ok: false, error: 'STALE' };
+    const rowId = `ci-${atMs.toString(36)}-${deviceId}`.slice(0, 64);
+    if (this.checkins.some((c) => c.id === rowId)) return { ok: true, duplicate: true };
     // rate limit per device
     const times = (this.checkinRate.get(deviceId) ?? []).filter((t) => nowMs - t < 60_000);
     if (times.length >= CHECKIN_RATE_PER_MIN) return { ok: false, error: 'RATE_LIMITED' };
@@ -1564,27 +1920,38 @@ export class RadarStore {
     }
 
     const row: CheckinRow = {
-      id: `ci-${atMs.toString(36)}-${deviceId}`.slice(0, 64),
+      id: rowId,
       deviceId,
       zoneId,
       squadId: body.squadId ?? null,
       source,
       atMs,
     };
+    try {
+      this.db.insertCheckin(row);
+    } catch {
+      return { ok: false, error: 'STORE_UNAVAILABLE' };
+    }
     this.checkins.push(row);
     if (!last || atMs >= last.atMs) this.lastCheckinByDevice.set(deviceId, row);
-    this.db.insertCheckin(row);
 
-    // squad location = zone of the last check-in (only for members of that squad)
+    // Squad location = the member's own latest EXPLICIT check-in (poster scan or self-confirm).
+    // Voucher / POS events still count for zone crowding but are never shared with friends.
+    if (!body.squadId || (source !== 'qr_poster' && source !== 'self_confirm')) return { ok: true };
     for (const s of this.squads.values()) {
       if (body.squadId && s.squadId !== body.squadId) continue;
       const m = s.members.find((x) => x.memberId === deviceId);
-      if (m && atMs >= m.checkedInAtMs - 1000) {
-        m.lastZoneId = zone.id;
-        m.lastZoneName = zone.shortName;
-        m.source = source;
-        m.checkedInAtMs = atMs;
+      if (!m) continue;
+      const floor = this.shareFloorMs.get(`${s.squadId}\u001f${deviceId}`) ?? 0;
+      if (atMs <= floor || atMs < m.checkedInAtMs) continue; // replay from before stop-sharing / superseded
+      m.lastZoneId = zone.id;
+      m.lastZoneName = zone.shortName;
+      m.source = source;
+      m.checkedInAtMs = atMs;
+      try {
         this.db.upsertSquad(s);
+      } catch {
+        // memory stays authoritative
       }
     }
     return { ok: true };
@@ -1648,27 +2015,47 @@ export class RadarStore {
     };
   }
 
-  runTwin(params?: Partial<Omit<WhatIfParams, 'policy'>>, horizonMin = 20): TwinRunResult {
+  /** Live twin inputs + optional overrides + the active Campaign's remaining slots. Reads state only. */
+  private twinParams(params: Partial<Omit<WhatIfParams, 'policy'>> | undefined, horizonMin: number): TwinParams {
     const base = this.twinInputs();
+    const broken = params?.brokenVenueId !== undefined ? params.brokenVenueId : base.brokenVenueId;
     const capPlan =
       this.activeCampaign && this.activeCampaign.status === 'active'
         ? Object.fromEntries(
             this.activeCampaign.allocations.map((a) => [
               a.venueId,
-              a.status === 'withdrawn' || a.venueId === (params?.brokenVenueId ?? base.brokenVenueId)
-                ? 0
-                : Math.max(0, a.cap - committed(a)),
+              a.status === 'withdrawn' || a.venueId === broken ? 0 : Math.max(0, a.cap - committed(a)),
             ]),
           )
         : undefined;
-    const r = runDigitalTwin({
+    return {
       ...base,
       horizonMin,
       setDelayMin: params?.setDelayMin ?? 0,
       ambientTempC: params?.ambientTempC ?? base.ambientTempC,
-      brokenVenueId: params?.brokenVenueId !== undefined ? params.brokenVenueId : base.brokenVenueId,
+      brokenVenueId: broken,
       capPlan,
-    });
+    };
+  }
+
+  /** Clamp what-if overrides. Omitted fields keep the live value; brokenVenueId null/'' = no outage. */
+  private sanitizeWhatIf(p: Partial<Omit<WhatIfParams, 'policy'>> | null | undefined): Partial<Omit<WhatIfParams, 'policy'>> {
+    const out: Partial<Omit<WhatIfParams, 'policy'>> = {};
+    const delay = Number(p?.setDelayMin);
+    out.setDelayMin = Number.isFinite(delay) ? Math.max(0, Math.min(30, delay)) : 0;
+    const temp = Number(p?.ambientTempC);
+    if (p?.ambientTempC !== undefined && p?.ambientTempC !== null && Number.isFinite(temp)) {
+      out.ambientTempC = Math.max(24, Math.min(38, temp));
+    }
+    const b = p?.brokenVenueId;
+    if (b === null || b === '') out.brokenVenueId = null;
+    else if (typeof b === 'string') out.brokenVenueId = TWIN_BARS.includes(b) ? b : null;
+    return out;
+  }
+
+  /** Live 20-min forecast: the only writer of the public twin, summaries and T+15 venue forecasts */
+  runTwin(horizonMin = 20): TwinRunResult {
+    const r = runDigitalTwin(this.twinParams(undefined, horizonMin));
     this.twin = r;
     this.whatIfSummary = {
       NO_ACTION: r.branches.NO_ACTION.summary,
@@ -1685,39 +2072,76 @@ export class RadarStore {
     return r;
   }
 
-  /** Ops what-if: pinned for 30 s so the auto-refresh does not overwrite it */
-  whatIf(params: Omit<WhatIfParams, 'policy'>): { summary: Record<Policy, WhatIfBranchSummary>; elapsedMs: number } {
-    const r = this.runTwin(
-      {
-        setDelayMin: Math.max(0, Math.min(30, Number(params.setDelayMin) || 0)),
-        ambientTempC: Math.max(24, Math.min(38, Number(params.ambientTempC) || this.ambientTempC)),
-        brokenVenueId: params.brokenVenueId && VENUE_BY_ID[params.brokenVenueId] ? params.brokenVenueId : null,
-      },
-      15,
-    );
-    this.twinPinnedUntilMs = this.now() + 30_000;
-    return { summary: this.whatIfSummary, elapsedMs: r.elapsedMs };
+  /**
+   * Private ops what-if (pure): a 15-min preview from the live inputs + sanitized overrides.
+   * Never touches the public twin, forecast, summaries or venue state.
+   */
+  whatIf(params?: Partial<Omit<WhatIfParams, 'policy'>> | null): PreviewResult {
+    const p = this.twinParams(this.sanitizeWhatIf(params), PREVIEW_HORIZON_MIN);
+    return buildPreview(p, clockLabel(DEMO_CLOCK_START_MIN + Math.floor(this.simSec / 60)));
   }
 
   copilotContext(): CopilotContext {
     return {
       state: this.snapshot(),
-      runWhatIf: (p) => {
-        const r = runDigitalTwin({ ...this.twinInputs(), ...p, horizonMin: 15 });
-        return {
-          NO_ACTION: r.branches.NO_ACTION.summary,
-          MAP_ONLY: r.branches.MAP_ONLY.summary,
-          CAPPED_VOUCHERS: r.branches.CAPPED_VOUCHERS.summary,
-        };
-      },
+      runWhatIf: (p) => this.whatIf(p).summary,
       previewPlan: () => this.planPreview(),
     };
+  }
+
+  /**
+   * Ingest a measured queue count (camera aggregate or manual). The count replaces the
+   * modelled line length (occupancy, not arrivals); wait, severity and the live forecast
+   * refresh immediately. Pause / outage state is kept. Duplicates are no-ops.
+   */
+  observeQueue(input: unknown): { ok: boolean; error?: string; duplicate?: boolean } {
+    const nowMs = this.now();
+    const parsed = parseQueueObservation(input, nowMs, (id) => this.venues.get(id)?.node.kind === 'bar');
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    const obs = parsed.obs;
+    const seen = this.observations.check(obs);
+    if (seen === 'duplicate') return { ok: true, duplicate: true };
+    if (seen === 'out_of_order') return { ok: false, error: 'OUT_OF_ORDER' };
+    this.observations.commit(obs, nowMs);
+
+    const v = this.venues.get(obs.venueId)!;
+    const mu = Math.max(0.1, v.node.serviceRatePerMin);
+    const st = v.est;
+    // same effective service rate the estimator uses to turn a line into a wait
+    const pO = st.outageProb;
+    const effMu = Math.max(0.3, (1 - pO) * mu * Math.max(0.6, Math.min(1.25, st.eta)) + pO * Math.max(st.tapsEma ?? 0, mu * 0.06));
+    const lineMin = Math.min(60, obs.value / effMu);
+    v.trueQueue = obs.value;
+    st.queueLen = obs.value;
+    st.W = lineMin;
+    st.P = [0.25, 0, 0, st.P[3]]; // a direct count is a tight measurement of W
+    const counter = counterMinOf(v.node);
+    const waitMin = round1(lineMin + counter);
+    const effectiveWaitMin = round1(effectiveWait(lineMin, st.dW) + counter);
+    v.live = {
+      ...v.live,
+      lastObservation: { source: obs.source, observedAtMs: obs.observedAtMs, count: obs.value },
+      waitMin,
+      effectiveWaitMin,
+      queueLengthEst: obs.value,
+      severity: severityOf(v.opStatus !== 'open', v.live.outageProb, effectiveWaitMin),
+      atRiskGmvEurPerHr:
+        v.node.avgTicketEur > 0 ? lostGmvPerHourEur(this.baselineDemand(v) * 60, effectiveWaitMin, v.node.avgTicketEur) : 0,
+    };
+    const last = this.observedHistory[this.observedHistory.length - 1];
+    if (last && last.simMin === Math.floor(this.simSec / 60)) last.originWait = this.venues.get(ORIGIN_ID)!.live.effectiveWaitMin;
+    this.runTwin();
+    this.refreshCampaignLive(this.proposedCampaign);
+    this.refreshCampaignLive(this.activeCampaign);
+    this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
+    return { ok: true };
   }
 
   private rebuildForecast(): void {
     const nowSimMin = this.simSec / 60;
     const pts: ForecastPoint[] = [];
     const hist = this.observedHistory;
+    const originWait = this.venues.get(ORIGIN_ID)!.live.effectiveWaitMin;
     const currentMin = Math.floor(nowSimMin);
     for (let off = -30; off <= 0; off++) {
       const h = hist.find((x) => x.simMin === currentMin + off);
@@ -1725,10 +2149,10 @@ export class RadarStore {
       pts.push({
         minuteOffset: off,
         label: clockLabel(DEMO_CLOCK_START_MIN + currentMin + off),
-        observedMin: h ? h.worst : this.worstBarWait(),
-        noActionMin: off === 0 ? this.worstBarWait() : null,
-        mapOnlyMin: off === 0 ? this.worstBarWait() : null,
-        cappedVouchersMin: off === 0 ? this.worstBarWait() : null,
+        observedMin: h?.originWait ?? originWait,
+        noActionMin: off === 0 ? originWait : null,
+        mapOnlyMin: off === 0 ? originWait : null,
+        cappedVouchersMin: off === 0 ? originWait : null,
       });
     }
     const t = this.twin;
@@ -1737,9 +2161,9 @@ export class RadarStore {
         minuteOffset: off,
         label: clockLabel(DEMO_CLOCK_START_MIN + currentMin + off),
         observedMin: null,
-        noActionMin: t?.branches.NO_ACTION.worstSeries[off] ?? null,
-        mapOnlyMin: t?.branches.MAP_ONLY.worstSeries[off] ?? null,
-        cappedVouchersMin: t?.branches.CAPPED_VOUCHERS.worstSeries[off] ?? null,
+        noActionMin: t?.branches.NO_ACTION.waitSeries[ORIGIN_ID]?.[off] ?? null,
+        mapOnlyMin: t?.branches.MAP_ONLY.waitSeries[ORIGIN_ID]?.[off] ?? null,
+        cappedVouchersMin: t?.branches.CAPPED_VOUCHERS.waitSeries[ORIGIN_ID]?.[off] ?? null,
       });
     }
     this.forecast = pts;
@@ -1757,7 +2181,9 @@ export class RadarStore {
     const all = [...this.vouchers.values()];
     // staff demo tokens are not fan Vouchers: keep them out of Live figures
     const real = all.filter((v) => v.campaignId !== STAFF_DEMO_CAMPAIGN_ID);
-    const redeemed = real.filter((v) => v.status === 'redeemed');
+    // observed money and counts exclude the store's own synthetic crowd / conductor / demo squad
+    const redeemed = real.filter((v) => v.status === 'redeemed' && sourceOfVoucher(v) === 'observed' && !this.ledger.get(v.voucherId)?.review);
+    const simulatedRedeemed = real.filter((v) => v.status === 'redeemed' && sourceOfVoucher(v) === 'simulation').length;
     const offlineRedeemed = redeemed.filter((v) => v.redeemedVia === 'offline').length;
     const econ = this.economicsParams();
     const c = this.activeCampaign;
@@ -1779,8 +2205,10 @@ export class RadarStore {
     });
     // Revenue at risk (Modelled): lost orders/h × AOV, only at jammed bars
     const atRisk = Object.values(venues).reduce((s, v) => s + (v.severity === 'jam' ? v.atRiskGmvEurPerHr : 0), 0);
-    const fansShifted = real.filter((v) => v.status !== 'expired').length;
-    const { bids } = runSponsorAuction([...TARGET_BAR_IDS], this.spentBySponsor);
+    const fansShifted = redeemed.length + simulatedRedeemed;
+    const settled = redeemed.reduce((sum, v) => sum + (this.ledger.get(v.voucherId)?.settledCents ?? 0), 0) / 100;
+    const mediaFees = Math.min(settled, e.mediaFeeRevenueEur);
+    const { bids } = runSponsorAuction([...TARGET_BAR_IDS], this.ledger.committedEurBySponsor());
 
     const visibleVouchers = all
       .filter((v) => v.status !== 'expired' || nowMs - v.expiresAtSec * 1000 < 30 * 60_000)
@@ -1791,6 +2219,9 @@ export class RadarStore {
       tick: this.tick,
       serverTimeMs: nowMs,
       simClockLabel: clockLabel(DEMO_CLOCK_START_MIN + this.simSec / 60),
+      simSec: this.simSec,
+      setEndSimSec: this.setEndSimSec,
+      simSpeed: this.simSpeed,
       mode: this.mode,
       surgeActive: this.surgeActive,
       ambientTempC: this.ambientTempC,
@@ -1811,16 +2242,19 @@ export class RadarStore {
         atRiskGmvEurPerHr: Math.round(atRisk),
         directVerifiedGmvEur: e.directVerifiedGmvEur,
         netIncrementalGmvEur: e.netIncrementalDirectGmvEur,
-        sponsorDiscountSpendEur: e.sponsorDiscountSpendEur,
-        mediaFeeRevenueEur: e.mediaFeeRevenueEur,
-        totalSponsorSpendEur: e.totalSponsorSpendEur,
-        directRoasAllIn: e.directRoasAllIn,
-        netRoasAllIn: e.netIncrementalRoasAllIn,
-        allInCpaEur: e.allInCpaEur,
+        sponsorDiscountSpendEur: round2(settled - mediaFees),
+        mediaFeeRevenueEur: mediaFees,
+        totalSponsorSpendEur: settled,
+        directRoasAllIn: settled ? round2(e.directVerifiedGmvEur / settled) : 0,
+        netRoasAllIn: settled ? round2(e.netIncrementalDirectGmvEur / settled) : 0,
+        allInCpaEur: redeemed.length ? round2(settled / redeemed.length) : 0,
         verifiedRedemptions: redeemed.length,
         offlineVerifiedRedemptions: offlineRedeemed,
         fansShifted,
         modeled: true,
+        // simulated totals, labelled separately; GMV is the assumed basket × count (estimate)
+        simulatedRedemptions: simulatedRedeemed,
+        simulatedGmvEur: round2(simulatedRedeemed * econ.aov),
       },
       lastAlertRo: this.lastAlertRo,
     };
@@ -1898,13 +2332,19 @@ export class RadarStore {
     this.claimTimesMs = [];
     this.vouchers.clear();
     this.byShortCode.clear();
+    this.vouchersByDevice.clear();
     this.idempotency.clear();
     this.redeemedIds.clear();
-    this.spentBySponsor = {};
+    this.ledger.clear();
+    this.observations.clear();
     this.observedHistory = [];
-    this.twinPinnedUntilMs = 0;
     for (const s of this.squads.values()) s.activeRally = undefined;
-    this.db.resetCampaignData();
+    this.db.transaction(() => {
+      this.db.resetCampaignData();
+      this.rewards.reset();
+      this.reports.reset();
+    });
+    this.db.clearVenueStatuses();
     this.resetVenues();
     this.runTwin();
   }
@@ -1941,7 +2381,7 @@ export class RadarStore {
     for (let i = 0; i < n; i++) {
       this.later(i * gap, () => {
         const deviceId = `sim-${Math.floor(this.rand() * 1e9).toString(36)}`;
-        const r = this.claim({ deviceId, idempotencyKey: `${deviceId}-${i}` });
+        const r = this.claimAs({ deviceId, idempotencyKey: `${deviceId}-${i}` }, 'simulation');
         if (!r.ok || !r.voucher) return;
         const voucher = r.voucher;
         // ~70% redeem within a few seconds; a third of those through an offline till
@@ -1977,7 +2417,7 @@ export class RadarStore {
       }
     }
     squad.activeRally = undefined;
-    const r = this.claim({ deviceId: squad.members[0].memberId, squadId: squad.squadId, venueId: 'sunset-bar' });
+    const r = this.claimAs({ deviceId: squad.members[0].memberId, squadId: squad.squadId, venueId: 'sunset-bar' }, 'simulation');
     return { ok: r.ok, error: r.reason && !r.ok ? r.reason : undefined };
   }
 }
