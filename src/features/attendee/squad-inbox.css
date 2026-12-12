@@ -1,0 +1,170 @@
+/* SquadInbox: plain flat styling, local to the component. Tokens from src/styles/tokens.css. */
+.sqi {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  color: var(--ink);
+}
+.sqi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sqi-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+.sqi-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: var(--raised);
+}
+.sqi-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sqi-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.sqi-sub {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.sqi-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.sqi-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--jam);
+}
+.sqi-pill {
+  padding: 2px 10px;
+  border-radius: var(--r-pill);
+  background: var(--build-bg);
+  color: var(--build);
+  font-size: 12px;
+  font-weight: 600;
+}
+.sqi-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.sqi-toggle input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.sqi-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 16px;
+}
+.sqi-code,
+.sqi-codeout {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.12em;
+}
+.sqi-codeout {
+  font-size: 20px;
+  font-weight: 600;
+}
+.sqi-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  color: var(--accent-text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sqi-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sqi-btn-primary {
+  flex: 1;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.sqi-btn-danger {
+  color: var(--jam);
+}
+.sqi-zones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sqi-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--r-lg);
+  background: var(--raised);
+}
+.sqi-list > li {
+  padding: 12px 16px;
+}
+.sqi-list > li + li {
+  border-top: 0.5px solid var(--rule);
+}
+.sqi-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+.sqi-toasts {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  z-index: 60;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+.sqi-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--raised-2);
+  color: var(--ink);
+  font-size: 15px;
+  box-shadow: var(--card-shadow);
+}
+.sqi-toast-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sqi-age {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
