@@ -1,0 +1,1451 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Queue Radar — Prezentare</title>
+<meta name="description" content="Queue Radar: observă aglomerația, decide cea mai ieftină soluție, acționează întâi gratuit și dovedește fiecare euro.">
+<style>
+  /* Queue Radar „Board” — opac, contrast ridicat, ritm de prezentare */
+  :root {
+    color-scheme: light;
+    --bg: #FFFFFF;
+    --raised: #F4F4F2;
+    --raised-2: #E9E9E5;
+    --ink: #0B0B0C;
+    --body: #2E2E30;
+    --muted: #5A5A5E;
+    --rule: #E2E2DE;
+    --rule-strong: #C8C8C2;
+    --accent: #1F5BFF;
+    --accent-ink: #FFFFFF;
+    --accent-soft: #EAF0FF;
+    --accent-text: #1749D1;
+    --clear: #0F7A3D;
+    --clear-bg: #E3F6EA;
+    --build: #9A5800;
+    --build-bg: #FFF2D9;
+    --sim: #5B3FD9;
+    --sim-bg: #EFEBFF;
+    --hot: #C2261A;
+    --float-shadow: 0 2px 0 rgba(11, 11, 12, 0.06), 0 8px 24px rgba(11, 11, 12, 0.10);
+  }
+
+  :root {
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    --code: ui-monospace, "SF Mono", "IBM Plex Mono", Menlo, Consolas, monospace;
+    --r-xs: 6px;
+    --r-sm: 10px;
+    --r-md: 14px;
+    --max-w: 1200px;
+    --nav-h: 64px;
+    --slide-h: 100vh;
+    /* Totul e desenat pentru un ecran de referință 1440×900 (16:10)
+       și mărit/micșorat uniform ca să umple ecranul. */
+    --z: 1;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    scroll-snap-type: y proximity;
+  }
+
+  /* Mod prezentare: fiecare slide = exact un ecran, snapping ferm */
+  html.deck { scroll-snap-type: y mandatory; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 15.5px;
+    line-height: 1.5;
+  }
+
+  button { font-family: var(--sans); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- Meniu plutitor fix ---------- */
+  .float-nav-wrap {
+    position: fixed;
+    top: 12px;
+    left: 0;
+    right: 0;
+    z-index: 60;
+    padding: 0 20px;
+    pointer-events: none;
+  }
+
+  .float-nav {
+    pointer-events: auto;
+    max-width: var(--max-w);
+    margin: 0 auto;
+    background: var(--bg);
+    border: 1px solid var(--rule-strong);
+    border-radius: 12px;
+    box-shadow: var(--float-shadow);
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 800;
+    font-size: 14px;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    background: none;
+    border: none;
+    padding: 4px 6px;
+    border-radius: var(--r-xs);
+    cursor: pointer;
+  }
+  .brand:hover { background: var(--raised); }
+
+  .brand-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    background: var(--ink);
+    color: var(--bg);
+    display: inline-grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 900;
+  }
+
+  .nav-pills { display: flex; align-items: center; gap: 2px; }
+
+  .nav-pill {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 5px 8px;
+    border-radius: var(--r-xs);
+    font-size: 12.5px;
+    font-weight: 650;
+    color: var(--muted);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .nav-pill:hover { background: var(--raised); color: var(--ink); }
+  .nav-pill[aria-current="true"] { background: var(--ink); color: var(--bg); }
+  .nav-pill .n { font-variant-numeric: tabular-nums; opacity: 0.7; margin-right: 3px; }
+
+  .nav-controls { display: flex; align-items: center; gap: 6px; }
+
+  .slide-counter {
+    font-family: var(--code);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    padding: 0 2px;
+    font-variant-numeric: tabular-nums;
+    min-width: 40px;
+    text-align: center;
+  }
+
+  .btn-ctrl {
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 650;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 120ms ease, transform 120ms ease;
+  }
+  .btn-ctrl:hover { background: var(--raised); }
+  .btn-ctrl:active { transform: scale(0.97); }
+  .btn-ctrl:disabled { opacity: 0.4; cursor: default; transform: none; }
+  .btn-ctrl.icon { padding: 5px 8px; }
+
+  .float-nav, main { zoom: var(--z); }
+
+  /* ---------- Slide-uri ---------- */
+  main {
+    max-width: var(--max-w);
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  .slide {
+    scroll-snap-align: start;
+    min-height: var(--slide-h);
+    padding: calc(var(--nav-h) + 28px) 0 32px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border-bottom: 1px solid var(--rule);
+  }
+  .slide:last-of-type { border-bottom: none; }
+
+  .slide-inner { width: 100%; }
+
+  /* În modul prezentare conținutul nu poate ieși din ecran:
+     listele extinse se micșorează și derulează în interiorul slide-ului. */
+  html.deck .slide {
+    height: var(--slide-h);
+    overflow: hidden;
+  }
+  html.deck .slide-inner {
+    max-height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  html.deck .expand-wrap {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  html.deck .extra-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+  @keyframes slideReveal {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .slide.just-entered .slide-inner > * {
+    animation: slideReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .slide.just-entered .slide-inner > *:nth-child(2) { animation-delay: 50ms; }
+  .slide.just-entered .slide-inner > *:nth-child(3) { animation-delay: 100ms; }
+  .slide.just-entered .slide-inner > *:nth-child(4) { animation-delay: 150ms; }
+  .slide.just-entered .slide-inner > *:nth-child(n+5) { animation-delay: 200ms; }
+
+  @keyframes panelFade {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .fade-swap { animation: panelFade 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+  /* ---------- Tipografie comună ---------- */
+  .kicker {
+    font-size: 12px;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent-text);
+    margin: 0 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .step-badge {
+    display: inline-grid;
+    place-items: center;
+    min-width: 26px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: var(--bg);
+    font-size: 12px;
+    font-weight: 850;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .slide-title {
+    font-size: clamp(26px, 3.4vw, 36px);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    font-weight: 850;
+    margin: 0 0 8px;
+  }
+
+  .slide-sub {
+    font-size: 16px;
+    color: var(--body);
+    margin: 0 0 22px;
+    max-width: 80ch;
+  }
+
+  /* ---------- 01 Intro ---------- */
+  .hero h1 {
+    font-size: clamp(34px, 5vw, 56px);
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+    font-weight: 850;
+    margin: 0 0 12px;
+  }
+
+  .hero-points {
+    list-style: none;
+    margin: 0 0 28px;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    max-width: 900px;
+  }
+
+  .hero-points li {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 12px;
+    align-items: start;
+    padding: 14px 16px;
+    background: var(--raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--body);
+  }
+
+  .hero-points li strong { display: block; color: var(--ink); font-weight: 780; font-size: 16px; margin-bottom: 2px; }
+
+  .hero-sub { font-size: 17px; color: var(--body); margin: 0 0 18px; max-width: 72ch; }
+
+  .vendors {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .vendor {
+    background: var(--raised);
+    border: 1.5px solid var(--rule);
+    border-radius: var(--r-md);
+    padding: 12px 16px;
+  }
+  .vendor.is-hot { border-color: var(--hot); }
+  .vendor-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  .vendor-top strong { font-size: 16px; font-weight: 800; }
+  .vendor-top span { font-size: 13px; color: var(--muted); text-align: right; }
+  .meter { height: 10px; border-radius: 5px; background: var(--raised-2); overflow: hidden; margin-bottom: 8px; }
+  .meter span { display: block; height: 100%; border-radius: 5px; }
+  .is-hot .meter span { background: var(--hot); }
+  .is-idle .meter span { background: var(--clear); }
+  .vendor-foot { font-size: 14px; color: var(--body); }
+  .is-hot .vendor-foot b { color: var(--hot); }
+  .is-idle .vendor-foot b { color: var(--clear); }
+
+  .leaks {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .leak {
+    border-left: 3px solid var(--hot);
+    padding: 2px 0 2px 10px;
+  }
+  .leak strong { display: block; font-size: 14.5px; font-weight: 780; }
+  .leak span { font-size: 13.5px; line-height: 1.4; color: var(--body); }
+
+  .answer {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: var(--accent-soft);
+    border: 1.5px solid var(--accent);
+    border-radius: var(--r-md);
+    padding: 12px 16px;
+  }
+  .answer p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--body); }
+  .answer strong { color: var(--ink); }
+  .answer .btn-ink { flex-shrink: 0; }
+  .evidence {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .evidence > div {
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--body);
+    padding: 8px 12px;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-sm);
+  }
+  .evidence b { color: var(--ink); }
+  .evidence cite { display: block; font-style: normal; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .hero-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+
+  .cta-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+  .btn-ink, .btn-ghost {
+    appearance: none;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 10px 18px;
+    border-radius: var(--r-sm);
+    cursor: pointer;
+    transition: opacity 120ms ease, transform 120ms ease, background-color 120ms ease;
+  }
+  .btn-ink { border: 1px solid var(--ink); background: var(--ink); color: var(--bg); }
+  .btn-ink:hover { opacity: 0.9; }
+  .btn-ghost { border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink); }
+  .btn-ghost:hover { background: var(--raised); }
+  .btn-ink:active, .btn-ghost:active { transform: scale(0.98); }
+
+  /* ---------- 02 Cine câștigă ---------- */
+  .audience-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .audience-card {
+    background: var(--raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .audience-who {
+    font-size: 12px;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+
+  .audience-card h3 { margin: 0; font-size: 17px; line-height: 1.25; letter-spacing: -0.02em; font-weight: 800; }
+  .audience-card p { margin: 0; font-size: 14px; color: var(--body); line-height: 1.5; }
+
+  /* ---------- 03 Bucla ---------- */
+  .loop-shell {
+    background: var(--raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    padding: 16px;
+  }
+
+  .loop-row {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .loop-arrow {
+    align-self: center;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+
+  .loop-node {
+    appearance: none;
+    text-align: left;
+    background: var(--bg);
+    border: 1.5px solid var(--rule-strong);
+    border-radius: var(--r-sm);
+    padding: 12px;
+    color: var(--ink);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
+  }
+  .loop-node:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .loop-node[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .loop-node[aria-pressed="true"] .step-badge { background: var(--accent); color: var(--accent-ink); }
+  .loop-node .step-badge { align-self: flex-start; }
+  .loop-node strong { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+  .loop-node span.sub { font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+  .loop-node[aria-pressed="true"] span.sub { color: var(--body); }
+
+
+  .inspector {
+    margin-top: 12px;
+    background: var(--bg);
+    border: 1.5px solid var(--accent);
+    border-radius: var(--r-sm);
+    padding: 14px 16px;
+  }
+
+  .inspector-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .inspector-head h3 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+  .inspector-head p { margin: 3px 0 0; font-size: 14px; color: var(--muted); }
+  .inspector-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+  .inspector-points {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .inspector-point {
+    background: var(--raised);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .inspector-point strong { display: block; font-size: 13.5px; font-weight: 750; margin-bottom: 2px; }
+  .inspector-point span { font-size: 13px; line-height: 1.4; color: var(--body); }
+
+
+  /* ---------- Slide-uri pe straturi ---------- */
+  .layer-question { font-size: 16px; color: var(--body); margin: 0 0 18px; max-width: 80ch; }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #s-sense .cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+
+  .card {
+    background: var(--raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .card h3 { font-size: 16px; line-height: 1.3; font-weight: 780; letter-spacing: -0.015em; margin: 0 0 6px; }
+  .card p { font-size: 14px; line-height: 1.5; color: var(--body); margin: 0; }
+  .card p b { color: var(--ink); }
+
+  .card-route { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-text); margin-bottom: 4px; }
+
+  .status {
+    align-self: flex-start;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: var(--r-xs);
+    white-space: nowrap;
+  }
+  .status.ok { background: var(--clear-bg); color: var(--clear); }
+  .status.part { background: var(--build-bg); color: var(--build); }
+  .status.sim { background: var(--sim-bg); color: var(--sim); }
+
+  .forecast-strip {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    border-radius: var(--r-md);
+    padding: 12px 16px;
+    margin-bottom: 12px;
+    font-size: 14.5px;
+    color: var(--body);
+  }
+  .forecast-strip strong { color: var(--ink); }
+  .forecast-strip .status { margin-left: auto; }
+
+  /* Scara de acțiuni */
+  .ladder {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .rung {
+    border: 1.5px solid var(--rule-strong);
+    border-radius: var(--r-sm);
+    padding: 10px 12px;
+    background: var(--bg);
+  }
+  .rung:nth-child(1) { border-color: var(--clear); }
+  .rung-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+  .rung-step { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .rung-cost { font-size: 12px; font-weight: 800; padding: 1px 7px; border-radius: 5px; background: var(--raised-2); }
+  .rung:nth-child(1) .rung-cost { background: var(--clear-bg); color: var(--clear); }
+  .rung strong { display: block; font-size: 15px; font-weight: 780; }
+  .rung span.sub { font-size: 13px; color: var(--muted); }
+
+  /* Listă extensibilă */
+  .expand-wrap { margin-top: 12px; }
+
+  .expand-btn {
+    width: 100%;
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 13.5px;
+    font-weight: 700;
+    padding: 10px 14px;
+    border-radius: var(--r-sm);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    text-align: left;
+    flex-shrink: 0;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  .expand-btn:hover { background: var(--raised); border-color: var(--ink); }
+  .expand-btn[aria-expanded="true"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; background: var(--raised); }
+
+  .count-chip {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: var(--r-xs);
+    background: var(--raised-2);
+    color: var(--body);
+    margin-left: 8px;
+  }
+
+  .chevron { font-size: 14px; color: var(--muted); transition: transform 160ms ease; }
+  .expand-btn[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+
+  .extra-list {
+    border: 1px solid var(--rule-strong);
+    border-top: none;
+    border-bottom-left-radius: var(--r-sm);
+    border-bottom-right-radius: var(--r-sm);
+    background: var(--bg);
+  }
+  .extra-list[hidden] { display: none; }
+
+  /* Estompare jos când lista mai are conținut de derulat */
+  .extra-list.has-more {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+  }
+
+  .extra-row {
+    display: grid;
+    grid-template-columns: minmax(180px, 230px) 1fr auto;
+    gap: 14px;
+    align-items: baseline;
+    padding: 10px 14px;
+    border-top: 1px solid var(--rule);
+  }
+  .extra-row:first-child { border-top: none; }
+  .extra-name { font-size: 13.5px; font-weight: 750; }
+  .extra-desc { font-size: 13.5px; line-height: 1.45; color: var(--body); }
+
+  /* Inventar */
+  .catalog-head, .key {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .catalog-head {justify-content:space-between;margin-bottom:20px}
+  .catalog-head .slide-title {margin:0;font-size:32px}
+  .catalog-head strong {font-size:52px;color:var(--accent);vertical-align:-4px}
+  .key {font-size:13px;color:var(--body)}
+  .catalog {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px}
+  .catalog h3 {font-size:18px;letter-spacing:-.02em;color:var(--accent-text);padding-bottom:8px;margin:0;border-bottom:2px solid var(--accent)}
+  .catalog ul {list-style:none;padding:0;margin:0}
+  .catalog li {padding:8px 0 8px 15px;line-height:1.26;border-bottom:1px solid var(--rule)}
+  .catalog li,.key span {position:relative;padding-left:15px}
+  .catalog b {font-size:15px;display:block;letter-spacing:-.015em}
+  .catalog li span {display:block;font-size:13px;color:var(--muted);margin-top:2px}
+  #s-features .done::before,#s-features .partial::before {content:"";position:absolute;left:0;top:.45em;width:8px;height:8px;background:var(--clear);border-radius:50%}
+  #s-features .partial::before {background:var(--build);border-radius:1px;transform:rotate(45deg)}
+  #s-features .catalog li::before {top:14px}
+  #s-features .simulated::after {content:"";display:inline-block;width:8px;height:8px;background:var(--sim);position:absolute;left:0;top:.45em}
+  #s-features .catalog .simulated::after {top:14px}
+  #s-features .simulated.done::before {display:none}
+  #s-features .partial.simulated::after {top:34px}
+  #s-features .hero-note {margin-top:14px}
+  @media(max-width:980px){.catalog {grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:540px){.catalog {grid-template-columns:1fr}}
+
+  .brand-text { white-space: nowrap; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+
+  @media print {
+    html, html.deck { scroll-snap-type: none; }
+    .float-nav-wrap, .expand-btn { display: none !important; }
+    .extra-list[hidden] { display: block !important; }
+    .extra-list { -webkit-mask-image: none !important; mask-image: none !important; }
+    .slide, html.deck .slide { height: auto; min-height: auto; overflow: visible; padding: 20px 0; break-inside: avoid; }
+  }
+  .slide a {color:var(--accent);text-underline-offset:3px}
+  .hero .evidence {margin:0;gap:24px}
+  .hero .evidence > div {display:flex;align-items:center;gap:14px;font-size:16px;color:var(--body)}
+  .hero .evidence b {font-size:clamp(34px,4vw,48px);line-height:1;color:var(--accent);letter-spacing:-.04em}
+  .hero .vendors {margin-top:20px}
+  .hero-note {font-size:13px}
+  .spend,.scenario {display:grid;align-items:center;gap:32px}
+  .spend {grid-template-columns:auto 1fr;font-size:19px}
+  .spend strong {font-size:clamp(64px,9vw,112px);letter-spacing:-.065em;line-height:1;color:var(--accent)}
+  .mix {display:grid;grid-template-columns:63fr 29fr 8fr;margin:10px 0 3px;border-radius:var(--r-xs);overflow:hidden;font-size:15px;font-weight:700;text-align:center}
+  .mix span {background:var(--accent);color:white;padding:10px 0}
+  .mix span:nth-child(2){background:var(--ink)}
+  .mix span:last-child{background:var(--raised);color:var(--ink)}
+  .spend small {font-size:13px;color:var(--muted)}
+  .scenario {margin-top:28px;padding:24px;background:var(--accent-soft);border-radius:var(--r-md);grid-template-columns:1.55fr 1fr}
+  .scenario h3,.scenario p {margin:0 0 10px}
+  .scenario label {display:flex;justify-content:space-between;font-weight:700}
+  .scenario input {width:100%;margin:12px 0 0;accent-color:var(--accent);cursor:pointer}
+  .scenario > div:last-child {text-align:center}
+  #extra {display:block;font-weight:850;font-size:clamp(32px,4vw,54px);color:var(--accent);letter-spacing:-.04em}
+  .fan-research {display:grid;grid-template-columns:1fr 1fr;gap:5%;margin:12px 0 26px}
+  .fan-research h3 {font-size:20px;margin:0 0 14px}
+  .fan-research ol {list-style:none;padding:0;margin:0;counter-reset:rank}
+  .fan-research li {counter-increment:rank;display:flex;align-items:center;gap:16px;border-top:1px solid var(--rule);min-height:60px;font-size:17px}
+  .fan-research li::before {content:counter(rank);font-size:26px;font-weight:800;color:var(--muted)}
+  .fan-research li:nth-child(2),.fan-research li:nth-child(2)::before {color:var(--accent);font-weight:800}
+  .fan-research .finding {margin:0 0 14px;display:flex;align-items:center;gap:16px;font-size:16px}
+  .finding b {font-size:44px;letter-spacing:-.04em;line-height:1.2}
+  .finding:first-of-type b {color:var(--accent)}
+  .fan-research .hero-note {line-height:1.5}
+  @media(max-width:760px){
+    .fan-research {grid-template-columns:1fr;gap:24px}
+    .hero .evidence,.vendors,.scenario,.spend,.audience-grid {grid-template-columns:1fr;gap:12px}
+    .mix {font-size:12px}
+  }
+</style>
+</head>
+<body>
+
+<div class="float-nav-wrap">
+  <header class="float-nav">
+    <button type="button" class="brand" data-jump="s-intro" title="Înapoi la început">
+      <span class="brand-mark">QR</span>
+      <span class="brand-text">Queue Radar</span>
+    </button>
+
+    <nav class="nav-pills" aria-label="Slide-uri">
+      <button type="button" class="nav-pill" data-jump="s-intro">Problema</button>
+      <button type="button" class="nav-pill" data-jump="s-who">Cine câștigă</button>
+      <button type="button" class="nav-pill" data-jump="s-fans">Fanii</button>
+      <button type="button" class="nav-pill" data-jump="s-loop">Bucla</button>
+      <button type="button" class="nav-pill" data-jump="s-sense" title="Observă"><span class="n">1</span><span class="lbl">Observă</span></button>
+      <button type="button" class="nav-pill" data-jump="s-decide" title="Decide"><span class="n">2</span><span class="lbl">Decide</span></button>
+      <button type="button" class="nav-pill" data-jump="s-act" title="Acționează"><span class="n">3</span><span class="lbl">Acționează</span></button>
+      <button type="button" class="nav-pill" data-jump="s-prove" title="Dovedește"><span class="n">4</span><span class="lbl">Dovedește</span></button>
+      <button type="button" class="nav-pill" data-jump="s-features">Toate (37)</button>
+    </nav>
+
+    <div class="nav-controls">
+      <button type="button" class="btn-ctrl icon" id="prevSlide" aria-label="Slide anterior">↑</button>
+      <span class="slide-counter" id="slideCounter" aria-live="polite">01/09</span>
+      <button type="button" class="btn-ctrl icon" id="nextSlide" aria-label="Slide următor">↓</button>
+      <button type="button" class="btn-ctrl" id="toggleAll" aria-pressed="false">Extinde tot</button>
+    </div>
+  </header>
+</div>
+
+<main>
+
+  <!-- 01 INTRO -->
+  <section class="slide" id="s-intro" aria-label="Problema">
+    <div class="slide-inner hero">
+      <p class="kicker">Problema</p>
+      <h1>Cum se pierd banii,<br>stând la coadă?</h1>
+      <p class="hero-sub">E 22:45. Concertul începe la 23:00. Dacă renunți la burger, standul pierde o vânzare. Dacă aștepți, riști să ratezi începutul concertului.</p>
+      <div class="evidence">
+        <div><b>85%</b> au spus că au renunțat cel puțin o dată la o cumpărătură din cauza cozii.</div>
+        <div><b>77%</b> au spus că au ratat o fază importantă din meci în timp ce așteptau la stand.</div>
+      </div>
+      <p class="hero-note"><a href="https://blog.mashgin.com/hubfs/Mashgin%202025%20NCAA%20Fan%20Concessions%20Report.pdf#page=5" target="_blank" rel="noopener">Sondaj Mashgin, 2025</a> pe 553 de spectatori ai meciurilor universitare din SUA (NCAA).</p>
+
+      <div class="vendors" aria-label="Exemplu ipotetic cu două standuri de mâncare">
+        <div class="vendor is-hot">
+          <div class="vendor-top"><strong>Fry-Day</strong><span>servește 10 oameni pe minut</span></div>
+          <div class="meter" aria-hidden="true"><span style="width:100%"></span></div>
+          <div class="vendor-foot"><b>Vin 14 oameni pe minut.</b> În 15 minute, coada crește de la 80 la 140 de persoane.</div>
+        </div>
+        <div class="vendor is-idle">
+          <div class="vendor-top"><strong>Standul vecin</strong><span>poate servi tot 10 pe minut</span></div>
+          <div class="meter" aria-hidden="true"><span style="width:40%"></span></div>
+          <div class="vendor-foot"><b>Vin doar 4 oameni pe minut.</b> Standul mai poate servi încă 6 în fiecare minut.</div>
+        </div>
+      </div>
+      <div class="answer">
+        <p><strong>Queue Radar le arată fanilor unde pot lua masa mai repede.</strong> Dacă 4 dintre cei 14 aleg în fiecare minut standul vecin, coada de la Fry-Day rămâne la 80 de persoane, iar vecinul servește 8 pe minut.</p>
+        <button type="button" class="btn-ink" data-jump="s-who">Cine câștigă ↓</button>
+      </div>
+      <p class="hero-note">Exemplul Fry-Day presupune un ritm constant de sosire și servire, fără abandon.</p>
+    </div>
+  </section>
+
+  <!-- 02 PENTRU CINE -->
+  <section class="slide" id="s-who" aria-label="Cine câștigă">
+    <div class="slide-inner">
+      <p class="kicker">Cine câștigă</p>
+      <h2 class="slide-title">Cine câștigă când scade timpul de așteptare?</h2>
+      <p class="slide-sub">Exemple ilustrative pentru 15 minute de festival, cu două standuri de mâncare.</p>
+
+      <div class="audience-grid">
+        <div class="audience-card">
+          <span class="audience-who">Vendorul plin</span>
+          <h3>Coada rămâne la 80 de persoane</h3>
+          <p>Fry-Day servește tot 150 de clienți în 15 minute. La final, așteaptă 80 de oameni în loc de 140.</p>
+        </div>
+        <div class="audience-card">
+          <span class="audience-who">Vendorul liber</span>
+          <h3>De două ori mai mulți clienți</h3>
+          <p>Standul vecin servește 120 de clienți în loc de 60, cu aceeași echipă.</p>
+        </div>
+        <div class="audience-card">
+          <span class="audience-who">Organizatorul</span>
+          <h3>33 de lei în plus din comision</h3>
+          <p>La un comision de 10%, organizatorul încasează 33 de lei dacă recuperează 6 comenzi de câte 55 de lei.</p>
+        </div>
+        <div class="audience-card">
+          <span class="audience-who">Sponsorul</span>
+          <h3>60 de fani folosesc oferta mărcii</h3>
+          <p>Fanii văd numele sponsorului în aplicație și pe voucher. Pentru 60 € în reduceri de câte 1 €, sponsorul poate verifica în raport cele 60 de utilizări la stand.</p>
+        </div>
+        <div class="audience-card">
+          <span class="audience-who">Fanul</span>
+          <h3>Prinde prima piesă</h3>
+          <p>Pleacă la 22:45. Cu 6 minute de mers dus-întors și 4 minute la stand, revine la scenă cu 5 minute înainte de concert.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-fans" aria-label="Cine câștigă mai mare?">
+    <div class="slide-inner">
+      <p class="kicker">Experiența fanilor</p>
+      <h2 class="slide-title">Cine câștigă mai mare?</h2>
+      <p class="slide-sub"><strong>Fanii.</strong> La festivalurile din Marea Britanie, cozile au fost a doua mare nemulțumire, imediat după prețurile mâncării și băuturilor.</p>
+      <div class="fan-research">
+        <div>
+          <h3>Ce i-a deranjat cel mai mult la festival?</h3>
+          <ol>
+            <li>Prețurile mâncării și băuturilor</li>
+            <li>Cozile</li>
+            <li>Concertele care se suprapun</li>
+          </ol>
+          <p class="hero-note"><a href="https://www.festivalinsights.com/wp-content/uploads/UKFA_MarketReport_2022.pdf#page=5" target="_blank" rel="noopener">UK Festival Market Report 2022, p. 5</a></p>
+        </div>
+        <div>
+          <h3>Unde îi frustrează așteptarea?</h3>
+          <p class="finding"><b>19%</b> au indicat timpul lung de așteptare la standurile de mâncare și băuturi.</p>
+          <p class="finding"><b>24%</b> au indicat dificultatea de a găsi o toaletă și timpul petrecut la coadă.</p>
+          <p class="hero-note"><a href="https://thegembagroup.com/wp-content/uploads/2024/07/GEM_2024-Fan-Venue-Experience-Research-Report_Europe.pdf#page=17" target="_blank" rel="noopener">Gemba, Fan Venue Experience Study 2024, p. 17</a><br>1.851 de adulți din Marea Britanie care au participat la evenimente sportive, muzicale sau de divertisment.</p>
+        </div>
+      </div>
+      <div class="answer">
+        <p><strong>Cum ajută Queue Radar?</strong> Fanul vede la ce stand poate ajunge mai repede, cu tot cu drumul până acolo. Dacă primește și un voucher, plătește mai puțin.</p>
+        <button type="button" class="btn-ink" data-jump="s-loop">Cum funcționează ↓</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- BUCLA -->
+  <section class="slide" id="s-loop" aria-label="Bucla">
+    <div class="slide-inner">
+      <p class="kicker">Cum funcționează</p>
+      <h2 class="slide-title">Patru pași care se repetă în buclă</h2>
+      <p class="slide-sub">Alege un pas ca să vezi ce face. Detaliile se schimbă chiar aici, pe același ecran.</p>
+
+      <div class="loop-shell">
+        <div class="loop-row">
+          <button type="button" class="loop-node" data-inspect="sense" aria-pressed="true">
+            <span class="step-badge">1</span>
+            <strong>Observă</strong>
+            <span class="sub">Ce se întâmplă acum la vendori și scene</span>
+          </button>
+          <span class="loop-arrow" aria-hidden="true">→</span>
+          <button type="button" class="loop-node" data-inspect="decide" aria-pressed="false">
+            <span class="step-badge">2</span>
+            <strong>Decide</strong>
+            <span class="sub">Ce face echipa și când merge fanul la vendor</span>
+          </button>
+          <span class="loop-arrow" aria-hidden="true">→</span>
+          <button type="button" class="loop-node" data-inspect="act" aria-pressed="false">
+            <span class="step-badge">3</span>
+            <strong>Acționează</strong>
+            <span class="sub">Întâi gratuit, plătit doar la nevoie</span>
+          </button>
+          <span class="loop-arrow" aria-hidden="true">→</span>
+          <button type="button" class="loop-node" data-inspect="prove" aria-pressed="false">
+            <span class="step-badge">4</span>
+            <strong>Dovedește</strong>
+            <span class="sub">A funcționat? Ce a plătit sponsorul?</span>
+          </button>
+        </div>
+
+
+        <div class="inspector" id="inspector" aria-live="polite">
+          <div class="inspector-head">
+            <div>
+              <h3><span class="step-badge" id="insBadge">1</span><span id="insTitle">Observă</span></h3>
+              <p id="insQuestion"></p>
+            </div>
+            <div class="inspector-actions">
+              <button type="button" class="btn-ctrl icon" id="insPrev" aria-label="Pasul anterior">←</button>
+              <button type="button" class="btn-ctrl icon" id="insNext" aria-label="Pasul următor">→</button>
+              <button type="button" class="btn-ctrl" id="insOpen">Detalii ↓</button>
+            </div>
+          </div>
+          <div class="inspector-points" id="insPoints"></div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- 04 OBSERVĂ -->
+  <section class="slide" id="s-sense" aria-label="Pasul 1 Observă">
+    <div class="slide-inner">
+      <p class="kicker"><span class="step-badge">1</span> Pasul 1 din 4</p>
+      <h2 class="slide-title">Observă</h2>
+      <p class="layer-question">Ce se întâmplă chiar acum la fiecare vendor și scenă?</p>
+
+      <div class="cards">
+        <article class="card">
+          <div>
+            <h3>Ritmul de servire și vendorii blocați</h3>
+            <p>Vede câte comenzi se servesc. Dacă e lume multă dar nu se vinde nimic, bănuiește o casă de marcat blocată, nu un vendor gol.</p>
+          </div>
+          <span class="status ok">Funcționează</span>
+        </article>
+        <article class="card">
+          <div>
+            <h3>Finalul concertelor</h3>
+            <p>Când se termină un set, știm că urmează un val spre vendori. Dacă artistul întârzie, valul estimat se mută odată cu el.</p>
+          </div>
+          <span class="status ok">Funcționează</span>
+        </article>
+        <article class="card">
+          <div>
+            <h3>Camere fixe deasupra cozii</h3>
+              <p>O cameră deasupra cozii numără oamenii la câteva secunde. Sistemul primește doar numărul de persoane.</p>
+          </div>
+          <span class="status sim">Simulat · nicio cameră reală conectată încă</span>
+        </article>
+          <article class="card">
+            <div>
+              <h3>Senzorii de localizare din telefoane</h3>
+              <p>În demo, simulăm că 30% dintre fani aleg să trimită locația la fiecare 30 de secunde. Așa estimăm aglomerația și în zonele fără camere.</p>
+            </div>
+            <span class="status sim">Simulat · fără date de pe telefoane reale</span>
+          </article>
+      </div>
+
+      <div class="expand-wrap">
+        <button type="button" class="expand-btn" aria-expanded="false" aria-controls="x-sense">
+          <span><span class="lbl">Vezi tot ce observă</span><span class="count-chip">+4</span></span>
+          <span class="chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="extra-list" id="x-sense" hidden>
+          <div class="extra-row"><div class="extra-name">Starea fiecărui vendor</div><div class="extra-desc">Deschis, necunoscut, posibilă avarie, pe pauză sau închis. Doar vendorii deschiși primesc fani noi.</div><span class="status ok">Funcționează</span></div>
+          <div class="extra-row"><div class="extra-name">Pauză de la vendor</div><div class="extra-desc">Personalul vendorului trimite numărători rapide sau pune vendorul pe pauză. Pauza rămâne până o anulează ei, chiar și după o repornire.</div><span class="status ok">Funcționează</span></div>
+          <div class="extra-row"><div class="extra-name">Harta aglomerației</div><div class="extra-desc">Organizatorii văd unde e lume multă pe tot terenul, pe harta 2D și 3D.</div><span class="status sim">Date simulate</span></div>
+          <div class="extra-row"><div class="extra-name">Senzori pentru demo</div><div class="extra-desc">Un simulator imită case de marcat, camere și contoare, cu întârzieri și căderi reale, până conectăm datele unui festival.</div><span class="status sim">Simulat</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 DECIDE -->
+  <section class="slide" id="s-decide" aria-label="Pasul 2 Decide">
+    <div class="slide-inner">
+      <p class="kicker"><span class="step-badge">2</span> Pasul 2 din 4</p>
+      <h2 class="slide-title">Decide</h2>
+      <p class="layer-question">Unde se formează coada în 15 minute și care e cea mai ieftină soluție?</p>
+
+      <div class="forecast-strip">
+        <span><strong>Sistemul estimează coada de la fiecare vendor pentru următoarele 15 minute.</strong> Estimarea e folosită în două locuri:</span>
+        <span class="status ok">Funcționează</span>
+      </div>
+
+      <div class="cards two">
+        <article class="card">
+          <div>
+            <div class="card-route">Pentru echipa festivalului</div>
+            <h3>„Ce facem cu coada care vine?”</h3>
+            <p><b>Exemplu:</b> peste 10 minute, un vendor de lângă scena principală va avea 15 minute de coadă. Sistemul pune variantele una lângă alta: nu faci nimic, trimiți gratuit fanii spre un vendor liber sau dai o reducere de 1–3 €. O recomandă pe cea mai ieftină care rezolvă coada. Un om din echipă apasă „Aprobă”; fără el nu pleacă nimic către fani.</p>
+          </div>
+          <span class="status ok">Funcționează</span>
+        </article>
+        <article class="card">
+          <div>
+            <div class="card-route">Pentru fiecare fan, în aplicație</div>
+            <h3>„Când merg să-mi iau ceva?”</h3>
+            <p><b>Exemplu:</b> e 22:45, fanul vrea ceva de mâncare sau de băut, iar artistul lui începe la 23:00. Aplicația adună drumul până la vendor, coada pe care o va găsi acolo și drumul înapoi, apoi îi spune: „Mergi acum, ajungi la timp”, „Mai stai o piesă, coada scade” sau „Sari peste, ai rata începutul”. Nu e nevoie de aprobare.</p>
+          </div>
+          <span class="status ok">Funcționează</span>
+        </article>
+      </div>
+
+      <div class="expand-wrap">
+        <button type="button" class="expand-btn" aria-expanded="false" aria-controls="x-decide">
+          <span><span class="lbl">Vezi tot ce ajută la decizie</span><span class="count-chip">+5</span></span>
+          <span class="chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="extra-list" id="x-decide" hidden>
+          <div class="extra-row"><div class="extra-name">Scenarii „ce-ar fi dacă”</div><div class="extra-desc">Organizatorul testează o întârziere, caniculă sau un vendor cu probleme. Fanii nu văd nimic până nu aprobă.</div><span class="status ok">Funcționează</span></div>
+          <div class="extra-row"><div class="extra-name">Împărțire echilibrată</div><div class="extra-desc">Fanii redirecționați sunt împărțiți între mai mulți vendori liberi, ca să nu se mute coada dintr-un loc în altul.</div><span class="status ok">Funcționează</span></div>
+          <div class="extra-row"><div class="extra-name">Cât de sigură e decizia</div><div class="extra-desc">Arată ce decizii s-ar schimba dacă cererea sau servirea ar fi cu 30% mai mare sau mai mică și cât de bune au fost prognozele trecute.</div><span class="status ok">Funcționează</span></div>
+          <div class="extra-row"><div class="extra-name">Asistent pentru organizatori</div><div class="extra-desc">Răspunde în română sau engleză din cifrele live. Nu poate inventa cifre și nu poate aproba cheltuieli.</div><span class="status ok">Funcționează</span></div>
+          <div class="extra-row"><div class="extra-name">Hartă 3D a festivalului</div><div class="extra-desc">Redă scenariul ales minut cu minut, la fel ca graficul. Oamenii animați sunt doar ilustrativi.</div><span class="status part">Parțial</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 06 ACȚIONEAZĂ -->
+  <section class="slide" id="s-act" aria-label="Pasul 3 Acționează">
+    <div class="slide-inner">
+      <p class="kicker"><span class="step-badge">3</span> Pasul 3 din 4</p>
+      <h2 class="slide-title">Acționează</h2>
+      <p class="layer-question">În <a href="https://blog.mashgin.com/hubfs/Mashgin%202025%20NCAA%20Fan%20Concessions%20Report.pdf#page=7" target="_blank" rel="noopener">sondajul Mashgin din 2025</a>, <strong>81% dintre spectatorii NCAA</strong> au spus că ar cumpăra mai mult dacă ar aștepta mai puțin. Când merită să oferim o reducere?</p>
+
+      <div class="ladder" aria-label="Ordinea măsurilor, de la cea mai ieftină">
+        <div class="rung">
+          <div class="rung-top"><span class="rung-step">Întâi</span><span class="rung-cost">Gratuit</span></div>
+          <strong>Direcții spre un vendor liber</strong>
+          <span class="sub">Nu costă nimic</span>
+        </div>
+        <div class="rung">
+          <div class="rung-top"><span class="rung-step">La nevoie</span><span class="rung-cost">Plătit de sponsor</span></div>
+          <strong>Voucher cu reducere</strong>
+          <span class="sub">Doar dacă direcțiile gratuite nu ajung</span>
+        </div>
+      </div>
+
+      <div class="cards two">
+        <article class="card">
+          <div>
+            <h3>Vouchere cu număr limitat</h3>
+            <p>Fanul de la un vendor aglomerat primește o reducere la un vendor liber de același fel, valabilă 15 minute, cu cod QR și cod scurt. Fiecare vendor primește doar câți fani poate servi.</p>
+          </div>
+          <span class="status ok">Funcționează</span>
+        </article>
+        <article class="card">
+          <div>
+            <h3>Squad Rally</h3>
+            <p>Un grup de prieteni confirmă același vendor și primește permise pentru toți, calculate după cel mai lent dintre ei. Toți sau nimeni.</p>
+          </div>
+          <span class="status ok">Funcționează</span>
+        </article>
+      </div>
+
+      <div class="expand-wrap">
+        <button type="button" class="expand-btn" aria-expanded="false" aria-controls="x-act">
+          <span><span class="lbl">Vezi toate acțiunile</span><span class="count-chip">+4</span></span>
+          <span class="chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="extra-list" id="x-act" hidden>
+          <div class="extra-row"><div class="extra-name">Același fel de produs</div><div class="extra-desc">Cine stă la mâncare e trimis doar spre mâncare, cine stă la bar doar spre alt bar. Și sfaturile din aplicație respectă regula.</div><span class="status part">Parțial · demo-ul are un singur stand de mâncare</span></div>
+          <div class="extra-row"><div class="extra-name">Expiră singur după 15 minute</div><div class="extra-desc">Un voucher nefolosit eliberează locul la vendor și banii rezervați din bugetul sponsorului.</div><span class="status ok">Funcționează</span></div>
+          <div class="extra-row"><div class="extra-name">Bonus de grup</div><div class="extra-desc">În grupurile de 3+, fiecare primește 0,50 € în plus când toți își folosesc voucherul.</div><span class="status ok">Funcționează</span></div>
+          <div class="extra-row"><div class="extra-name">Provocări sponsorizate</div><div class="extra-desc">Treci pe la punctul de apă și pe la photo booth și primești 1 €. Fiecare punct contează o singură dată.</div><span class="status ok">Funcționează</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 07 DOVEDEȘTE -->
+  <section class="slide" id="s-prove" aria-label="Pasul 4 Dovedește">
+    <div class="slide-inner">
+      <p class="kicker"><span class="step-badge">4</span> Pasul 4 din 4 · închide bucla</p>
+      <h2 class="slide-title">Dovedește</h2>
+      <p class="layer-question">Câte grupuri au ajuns în plus la stand datorită voucherului?</p>
+
+      <div class="cards">
+        <article class="card">
+          <div>
+            <h3>Bugetul sponsorului nu se depășește</h3>
+            <p>Locul la vendor și banii se rezervă în aceeași clipă în care fanul ia voucherul. Soldul rămâne corect și după reîncercări sau o repornire a serverului.</p>
+          </div>
+          <span class="status ok">Funcționează</span>
+        </article>
+        <article class="card">
+          <div>
+            <h3>Scanare la vendor fără semnal</h3>
+            <p>Personalul vendorului validează voucherul în mod avion. Scanarea se salvează pe telefon și se trimite când revine semnalul. Fiecare rezultat rămâne vizibil până atunci.</p>
+          </div>
+          <span class="status part">Parțial</span>
+        </article>
+        <article class="card">
+          <div>
+            <h3>Efectul voucherului</h3>
+            <p>Comparăm proporția grupurilor care ajung la stand când primesc doar direcții cu cea a grupurilor care primesc și un voucher.</p>
+          </div>
+          <span class="status ok">Funcționează</span>
+        </article>
+      </div>
+
+      <div class="expand-wrap">
+        <button type="button" class="expand-btn" aria-expanded="false" aria-controls="x-prove">
+          <span><span class="lbl">Cum verificăm rezultatele</span><span class="count-chip">+2</span></span>
+          <span class="chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="extra-list" id="x-prove" hidden>
+          <div class="extra-row"><div class="extra-name">Real, test și simulat, separat</div><div class="extra-desc">Fiecare scanare e marcată ca reală, test de staff sau simulare. Valoarea coșului e numită „estimare”, nu vânzare.</div><span class="status ok">Funcționează</span></div>
+          <div class="extra-row"><div class="extra-name">Raport provizoriu și final</div><div class="extra-desc">Unul la finalul campaniei, altul după scanările întârziate. Aceleași cifre pe ecran, la print și în CSV.</div><span class="status ok">Funcționează</span></div>
+        </div>
+      </div>
+      <div class="answer" style="margin-top:16px">
+        <p><strong>Pilot propus. Cresc vânzările totale sau clienții doar schimbă standul?</strong><br>
+        Vom compara încasările tuturor standurilor de mâncare și băuturi la 1.000 de participanți, în intervale similare cu și fără Queue Radar. Vom verifica și câți fani ajung la timp la concert.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 09 INVENTAR -->
+  <section class="slide" id="s-features" aria-label="Toate funcționalitățile">
+    <div class="slide-inner">
+      <div class="catalog-head">
+        <h2 class="slide-title"><strong>37</strong> de funcționalități în Queue Radar</h2>
+        <div class="key"><span class="done">Funcțional în prototip</span><span class="partial">Parțial</span><span class="simulated">Simulare</span></div>
+      </div>
+      <div class="catalog">
+        <div>
+          <h3>Aplicația fanului</h3>
+          <ul>
+            <li data-feature="live-waits" class="done"><b>Hartă 2D și timpi de așteptare</b><span>Trasee, filtre și puncte de interes</span></li>
+            <li data-feature="voucher-claims" class="done"><b>Vouchere digitale</b><span>Cod QR și cod scurt, valabile 15 min</span></li>
+            <li data-feature="one-more-song" class="done"><b>Mai stau o piesă?</b><span>Compară plecarea acum și după piesă</span></li>
+            <li data-feature="dont-miss-show" class="done"><b>Nu rata concertul</b><span>Ora întoarcerii și timpul de rezervă</span></li>
+            <li data-feature="my-schedule" class="done"><b>Program personal</b><span>Concerte favorite și ora-limită</span></li>
+            <li data-feature="fan-offline" class="done"><b>Acces fără internet</b><span>Hartă, vouchere și estimări locale</span></li>
+            <li data-feature="fan-chat" class="partial"><b>Asistent în română</b><span>Indicații pe hartă și distanțe pe jos</span></li>
+            <li data-feature="festival-app-bridge" class="done"><b>Integrare în aplicația gazdă</b><span>Schimb de date prin WebView</span></li>
+            <li data-feature="private-data" class="done"><b>Acces privat</b><span>Vouchere personale și grupuri închise</span></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Grupuri și personal</h3>
+          <ul>
+            <li data-feature="squad-rally" class="done"><b>Squad Rally</b><span>Rezervare comună pentru tot grupul</span></li>
+            <li data-feature="group-bonus" class="done"><b>Bonus de grup</b><span>0,50 € de persoană dacă ajung toți</span></li>
+            <li data-feature="zone-finder" class="done"><b>Găsește-ți prietenii</b><span>Partajarea zonei expiră în 30 min</span></li>
+            <li data-feature="checkin-alerts" class="done"><b>Notificări de sosire</b><span>Istoric și alerte pentru prieteni</span></li>
+            <li data-feature="bluetooth-messaging" class="partial"><b>Mesaje prin Bluetooth</b><span>Aplicație Android separată, fără net</span></li>
+            <li data-feature="offline-scanner" class="partial"><b>Scanare offline</b><span>Control local și sincronizare ulterioară</span></li>
+            <li data-feature="staff-pause" class="done"><b>Pauză la stand</b><span>Personalul oprește și reia servirea</span></li>
+            <li data-feature="protected-controls" class="done"><b>Acces pe roluri</b><span>Scanare doar la standul alocat</span></li>
+            <li data-feature="camera-counting" class="partial"><b>Numărare cu camera</b><span>Pe telefon, în zona trasată de personal</span></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Operațiuni</h3>
+          <ul>
+            <li data-feature="live-feeds" class="done"><b>Date de la standuri</b><span>Comenzi pe minut și numărători</span></li>
+            <li data-feature="venue-status" class="done"><b>Alerte de avarie</b><span>Cinci stări și oprirea redirecționării</span></li>
+            <li data-feature="crowd-feed" class="done simulated"><b>Densitatea mulțimii</b><span>Semnale de la telefoane și 7 camere</span></li>
+            <li data-feature="ops-crowd-heatmap" class="partial simulated"><b>Hartă de aglomerație</b><span>Oameni pe m², pe surse sau combinat</span></li>
+            <li data-feature="twin-3d" class="partial"><b>Festivalul în 3D</b><span>Evoluția cozilor minut cu minut</span></li>
+            <li data-feature="what-if" class="done"><b>Scenarii pe 15 minute</b><span>Întârzieri, caniculă și avarii</span></li>
+            <li data-feature="best-action" class="done"><b>Compararea intervențiilor</b><span>Direcții, reduceri sau personal în plus</span></li>
+            <li data-feature="dynamic-pricing" class="done"><b>Alegerea reducerii</b><span>Compară oferte de 0, 1, 2 și 3 €</span></li>
+            <li data-feature="confidence-check" class="done"><b>Precizia prognozelor</b><span>Erori și variații ale cererii de ±30%</span></li>
+            <li data-feature="copilot" class="done"><b>Asistent pentru organizatori</b><span>Răspunsuri în română și engleză</span></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Campanii și rezultate</h3>
+          <ul>
+            <li data-feature="campaign-approval" class="done"><b>Aprobarea campaniilor</b><span>Verifică oferta și limita de locuri</span></li>
+            <li data-feature="flash-activations" class="partial"><b>Activări rapide</b><span>Oferte în zone mai puțin aglomerate</span></li>
+            <li data-feature="challenges" class="done"><b>Provocări sponsorizate</b><span>Recompensă la două puncte vizitate</span></li>
+            <li data-feature="budget-safety" class="done"><b>Controlul bugetului</b><span>Rezervă fonduri la emiterea voucherului</span></li>
+            <li data-feature="incrementality" class="done"><b>Teste A/B pe grupuri</b><span>Compară sosirile cu și fără ofertă</span></li>
+            <li data-feature="sponsor-report" class="done"><b>Rapoarte pentru sponsori</b><span>Raport inițial și final, export CSV</span></li>
+            <li data-feature="honest-numbers" class="done"><b>Separarea datelor</b><span>Scanări reale, teste și simulări</span></li>
+            <li data-feature="sim-timeline" class="done simulated"><b>Simulare accelerată</b><span>Pauză și redare de până la 60×</span></li>
+            <li data-feature="demo-conductor" class="done simulated"><b>Controlul demonstrației</b><span>Declanșează valuri de fani și avarii</span></li>
+          </ul>
+        </div>
+      </div>
+      <p class="hero-note">În demonstrație, simulăm mulțimea și fluxurile de la camerele fixe și telefoane. Impactul asupra vânzărilor rămâne de măsurat la festival.</p>
+    </div>
+  </section>
+
+</main>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var pills = Array.prototype.slice.call(document.querySelectorAll('.nav-pill'));
+  var counter = document.getElementById('slideCounter');
+  var prevBtn = document.getElementById('prevSlide');
+  var nextBtn = document.getElementById('nextSlide');
+  var expandBtns = Array.prototype.slice.call(document.querySelectorAll('.expand-btn'));
+  var toggleAllBtn = document.getElementById('toggleAll');
+  var inIframe = window.self !== window.top;
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---- 1. Mod prezentare: un slide = un ecran ----
+     Pagina e desenată pentru 1440×900 și scalată uniform (zoom) ca să umple
+     ecranul, indiferent de scalarea din Windows (2560×1600 la 150% = 1707×1067).
+     Înălțimea slide-ului e exprimată în pixeli „de referință”, deci după zoom
+     fiecare slide are exact înălțimea ferestrei.
+     În iframe-uri (preview) fereastra poate avea înălțimea întregii pagini,
+     așa că acolo rămâne o înălțime fixă, fără zoom și fără snapping ferm. */
+  var REF_W = 1440, REF_H = 900;
+  function applyMode() {
+    if (inIframe) {
+      root.style.setProperty('--z', '1');
+      root.style.setProperty('--slide-h', '820px');
+      root.classList.remove('deck');
+    } else {
+      var z = Math.min(window.innerWidth / REF_W, window.innerHeight / REF_H);
+      root.style.setProperty('--z', String(z));
+      root.style.setProperty('--slide-h', (window.innerHeight / z) + 'px');
+      root.classList.add('deck');
+    }
+    expandBtns.forEach(function (b) { updateFade(document.getElementById(b.getAttribute('aria-controls'))); });
+  }
+  window.addEventListener('resize', function () {
+    applyMode();
+    // păstrează slide-ul curent aliniat după redimensionare
+    window.scrollTo({ top: slides[current].getBoundingClientRect().top + window.scrollY });
+  });
+
+  /* ---- 2. Slide activ: cel care ocupă mijlocul ecranului ---- */
+  var current = 0;
+  function computeCurrent() {
+    var mid = window.innerHeight * 0.45;
+    var idx = 0;
+    for (var i = 0; i < slides.length; i++) {
+      if (slides[i].getBoundingClientRect().top <= mid) idx = i;
+    }
+    return idx;
+  }
+  function renderCurrent() {
+    var id = slides[current].id;
+    counter.textContent = String(current + 1).padStart(2, '0') + '/' + String(slides.length).padStart(2, '0');
+    pills.forEach(function (p) {
+      if (p.getAttribute('data-jump') === id) p.setAttribute('aria-current', 'true');
+      else p.removeAttribute('aria-current');
+    });
+    prevBtn.disabled = current === 0;
+    nextBtn.disabled = current === slides.length - 1;
+  }
+  /* În timpul unei derulări pornite de noi, ținta e deja cunoscută:
+     nu lăsăm pozițiile intermediare să mute contorul înapoi,
+     iar apăsările rapide (↓ ↓) se adună corect. */
+  var lockUntil = 0;
+  var ticking = false;
+  function syncFromScroll() {
+    if (Date.now() < lockUntil) return;
+    var idx = computeCurrent();
+    if (idx !== current) { current = idx; renderCurrent(); }
+  }
+  window.addEventListener('scroll', function () {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(function () { ticking = false; syncFromScroll(); });
+  }, { passive: true });
+  window.addEventListener('scrollend', function () { lockUntil = 0; syncFromScroll(); });
+
+  function jumpTo(id) {
+    var target = document.getElementById(id);
+    if (!target) return;
+    var idx = slides.indexOf(target);
+    if (idx >= 0) { current = idx; renderCurrent(); }
+    lockUntil = Date.now() + 900;
+    var top = target.getBoundingClientRect().top + window.scrollY;
+    window.scrollTo({ top: top, behavior: reduceMotion ? 'auto' : 'smooth' });
+  }
+  function go(delta) {
+    var idx = Math.max(0, Math.min(slides.length - 1, current + delta));
+    if (idx !== current) jumpTo(slides[idx].id);
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest ? e.target.closest('[data-jump]') : null;
+    if (el) jumpTo(el.getAttribute('data-jump'));
+  });
+  prevBtn.addEventListener('click', function () { go(-1); });
+  nextBtn.addEventListener('click', function () { go(1); });
+
+  /* ---- 3. Fade-in la intrarea fiecărui slide ---- */
+  if ('IntersectionObserver' in window && !reduceMotion) {
+    var seen = new WeakSet();
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var s = entry.target;
+        if (entry.isIntersecting) {
+          if (!seen.has(s)) {
+            seen.add(s);
+            s.classList.remove('just-entered');
+            void s.offsetWidth;
+            s.classList.add('just-entered');
+          }
+        } else if (entry.intersectionRatio === 0) {
+          seen.delete(s); // repornește animația data viitoare
+        }
+      });
+    }, { threshold: [0, 0.3] });
+    slides.forEach(function (s, i) { if (i > 0) io.observe(s); });
+  }
+
+  /* ---- 4. Inspectorul buclei (rămâne în același ecran) ---- */
+  var LOOP = {
+    sense: {
+      n: '1', title: 'Observă', slide: 's-sense',
+      q: 'Ce se întâmplă chiar acum la fiecare vendor și scenă?',
+      points: [
+        ['Ritmul de servire', 'Câte comenzi ies și dacă o casă de marcat s-a blocat.'],
+        ['Finalul concertelor', 'Știm când pleacă valul de oameni spre vendori.'],
+        ['Camere și telefoane', 'Simulăm numărarea la cozi și folosim locații simulate pentru a estima aglomerația dintre standuri.']
+      ]
+    },
+    decide: {
+      n: '2', title: 'Decide', slide: 's-decide',
+      q: 'Unde va fi coadă în 15 minute și ce facem cu ea?',
+      points: [
+        ['Estimarea cozilor', 'Pentru fiecare vendor, pe următoarele 15 minute.'],
+        ['Pentru echipa festivalului', 'Recomandă cea mai ieftină soluție pentru coada care vine. Un om o aprobă.'],
+        ['Pentru fiecare fan', 'Îi spune când să meargă la vendor ca să nu rateze concertul.']
+      ]
+    },
+    act: {
+      n: '3', title: 'Acționează', slide: 's-act',
+      q: 'Cum mutăm surplusul spre vendori de același fel, cheltuind cât mai puțin?',
+      points: [
+        ['Întâi gratuit', 'Direcții spre un vendor liber de același fel.'],
+        ['La nevoie, voucher', 'Reducere plătită de sponsor, doar dacă direcțiile nu ajung.'],
+        ['Număr limitat', 'Fiecare vendor primește doar câți fani poate servi.']
+      ]
+    },
+    prove: {
+      n: '4', title: 'Dovedește', slide: 's-prove',
+      q: 'Câte grupuri au ajuns în plus la stand datorită voucherului?',
+      points: [
+        ['Buget sigur', 'Nu se poate cheltui peste suma sponsorului.'],
+        ['Scanare fără semnal', 'Se salvează pe telefon și se trimite mai târziu.'],
+        ['Efect real', 'Grupuri cu și fără ofertă, real separat de simulat.']
+      ]
+    }
+  };
+  var ORDER = ['sense', 'decide', 'act', 'prove'];
+  var nodes = Array.prototype.slice.call(document.querySelectorAll('[data-inspect]'));
+  var inspector = document.getElementById('inspector');
+  var insBadge = document.getElementById('insBadge');
+  var insTitle = document.getElementById('insTitle');
+  var insQuestion = document.getElementById('insQuestion');
+  var insPoints = document.getElementById('insPoints');
+  var insPrev = document.getElementById('insPrev');
+  var insNext = document.getElementById('insNext');
+  var insOpen = document.getElementById('insOpen');
+  var inspected = 'sense';
+
+  function inspect(key, animate) {
+    var d = LOOP[key];
+    if (!d) return;
+    inspected = key;
+    nodes.forEach(function (n) { n.setAttribute('aria-pressed', String(n.getAttribute('data-inspect') === key)); });
+    insBadge.textContent = d.n;
+    insTitle.textContent = d.title;
+    insQuestion.textContent = d.q;
+    insPoints.textContent = '';
+    d.points.forEach(function (p) {
+      var box = document.createElement('div');
+      box.className = 'inspector-point';
+      var s = document.createElement('strong'); s.textContent = p[0];
+      var t = document.createElement('span'); t.textContent = p[1];
+      box.appendChild(s); box.appendChild(t);
+      insPoints.appendChild(box);
+    });
+    var i = ORDER.indexOf(key);
+    insPrev.disabled = i === 0;
+    insNext.disabled = i === ORDER.length - 1;
+    if (animate) { inspector.classList.remove('fade-swap'); void inspector.offsetWidth; inspector.classList.add('fade-swap'); }
+  }
+  nodes.forEach(function (n) { n.addEventListener('click', function () { inspect(n.getAttribute('data-inspect'), true); }); });
+  insPrev.addEventListener('click', function () { var i = ORDER.indexOf(inspected); if (i > 0) inspect(ORDER[i - 1], true); });
+  insNext.addEventListener('click', function () { var i = ORDER.indexOf(inspected); if (i < ORDER.length - 1) inspect(ORDER[i + 1], true); });
+  insOpen.addEventListener('click', function () { jumpTo(LOOP[inspected].slide); });
+
+  /* ---- 5. Liste extensibile: în modul prezentare derulează în slide ---- */
+  function updateFade(list) {
+    if (!list || list.hidden) return;
+    var more = list.scrollHeight - list.clientHeight - list.scrollTop > 4;
+    list.classList.toggle('has-more', more);
+  }
+  function setExpanded(btn, open) {
+    var list = document.getElementById(btn.getAttribute('aria-controls'));
+    if (!list) return;
+    btn.setAttribute('aria-expanded', String(open));
+    list.hidden = !open;
+    var slide = btn.closest('.slide');
+    if (slide) slide.classList.toggle('list-open', open);
+    var lbl = btn.querySelector('.lbl');
+    if (lbl) {
+      if (!btn.dataset.closed) btn.dataset.closed = lbl.textContent;
+      lbl.textContent = open ? 'Ascunde lista' : btn.dataset.closed;
+    }
+    if (open) {
+      list.scrollTop = 0;
+      list.classList.remove('fade-swap'); void list.offsetWidth; list.classList.add('fade-swap');
+      requestAnimationFrame(function () { updateFade(list); });
+    }
+  }
+  function syncToggleAll() {
+    var allOpen = expandBtns.every(function (b) { return b.getAttribute('aria-expanded') === 'true'; });
+    toggleAllBtn.setAttribute('aria-pressed', String(allOpen));
+    toggleAllBtn.textContent = allOpen ? 'Doar esențialul' : 'Extinde tot';
+  }
+  expandBtns.forEach(function (btn) {
+    var list = document.getElementById(btn.getAttribute('aria-controls'));
+    if (list) list.addEventListener('scroll', function () { updateFade(list); }, { passive: true });
+    btn.addEventListener('click', function () {
+      setExpanded(btn, btn.getAttribute('aria-expanded') !== 'true');
+      syncToggleAll();
+    });
+  });
+  function toggleAll() {
+    var allOpen = expandBtns.every(function (b) { return b.getAttribute('aria-expanded') === 'true'; });
+    expandBtns.forEach(function (b) { setExpanded(b, !allOpen); });
+    syncToggleAll();
+  }
+  toggleAllBtn.addEventListener('click', toggleAll);
+
+  /* ---- 6. Taste ca în PowerPoint ----
+     Săgețile și PageUp/PageDown schimbă slide-ul. În preview (fără mod prezentare),
+     un slide poate fi mai înalt decât fereastra: atunci derulăm întâi normal până la capătul lui. */
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    var k = e.key;
+    if (k === 'e' || k === 'E') { toggleAll(); return; }
+
+    var down = k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && !e.shiftKey);
+    var up = k === 'ArrowUp' || k === 'PageUp' || (k === ' ' && e.shiftKey);
+    if (!down && !up) return;
+    if (tag === 'BUTTON' && k === ' ') return; // spațiul apasă butonul
+
+    if (!root.classList.contains('deck')) {
+      var r = slides[current].getBoundingClientRect();
+      if (down && r.bottom > window.innerHeight + 8) return;
+      if (up && r.top < -8) return;
+    }
+    e.preventDefault();
+    go(down ? 1 : -1);
+  });
+
+  applyMode();
+  inspect('sense', false);
+  current = computeCurrent();
+  renderCurrent();
+})();
+</script>
+</body>
+</html>
