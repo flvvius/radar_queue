@@ -397,8 +397,8 @@ export const FEATURES: Feature[] = [
     title: 'Demo conductor',
     what: 'One panel to stage the pitch: calm, surge, approve, claims, heatwave, broken POS, rally, offline.',
     status: 'done',
-    have: ['Shift+D on /ops', 'Every fan starts with demo data: a squad with Ana, Radu and Ioana checked in around the site, a ping, and one simulated pass whenever a campaign runs (RADAR_FAN_DEMO=off turns it off)'],
-    where: ['server/fan-demo.ts'],
+    have: ['Shift+D on /ops', 'Every fan starts with demo data: a squad with Ana, Radu and Ioana checked in around the site, a ping, and one simulated pass whenever a campaign runs (RADAR_FAN_DEMO=off turns it off)', 'Demo autopilot keeps the hosted demo live: a new bar rush when the night goes calm, unapproved proposals approved after 90 s, simulated claims and scans while a campaign runs, a flash offer from the copilot suggestion, the demo A/B sample, demo friends moving zones and pinging, and a scanner conflict to review; a conductor action or ops approval pauses it 15 min (RADAR_DEMO_LIFE=off turns it off)'],
+    where: ['server/fan-demo.ts', 'server/demo-life.ts'],
     missing: [],
     updated: '2026-12-12',
   },
@@ -547,6 +547,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['demo-conductor', 'flash-activations', 'zone-finder'],
+    text: 'The hosted demo now runs on its own: bars fill up again, campaigns run with simulated claims and scans, a flash offer is live, friends move around and ping, and ops always has a scan conflict to review.',
+  },
   {
     date: '2026-12-12',
     features: ['demo-conductor', 'squad-rally'],

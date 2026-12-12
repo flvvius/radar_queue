@@ -21,6 +21,7 @@ import { registerFanChatRoutes } from './fan-chat.js';
 import { registerIncrementalityRoutes } from './incrementality.js';
 import { FlashActivations, registerFlashRoutes } from './flash-activations.js';
 import { createFanDemoSeeder } from './fan-demo.js';
+import { createDemoLife } from './demo-life.js';
 import {
   canStaffVenue,
   createSessionManager,
@@ -88,6 +89,7 @@ export async function buildApp(
     if (seedFan && g && !g.ops && !g.demo && g.venues.length === 0) seedFan(g.fanId);
     return filterState(state ?? store.snapshot(), g, g ? store.vouchersForDevice(g.fanId) : [], sessions.peerId);
   };
+  let demoLife: ReturnType<typeof createDemoLife> | null = null;
   const knownDevice = (id: string) => store.hasDevice(id);
   const withState = <T extends object>(r: T, g: Grants | null) => ({ ...r, state: viewFor(g) });
   const deny = (reply: FastifyReply, g: Grants | null, error = 'FORBIDDEN') => {
@@ -255,6 +257,7 @@ export async function buildApp(
     const fixedEurTier =
       tierRaw === 0 || tierRaw === 1 || tierRaw === 2 || tierRaw === 3 ? (tierRaw as 0 | 1 | 2 | 3) : undefined;
     const r = store.approveCampaign(undefined, fixedEurTier);
+    demoLife?.hold();
     return withState({ ok: r.ok, reason: r.reason }, g);
   });
 
@@ -360,6 +363,7 @@ export async function buildApp(
     if (!sessions.canDemo(g)) return deny(reply, g, 'DEMO_ONLY');
     const b = body(req);
     const { action, ...extra } = b;
+    demoLife?.hold();
     const r = store.conductor(str(action) as ConductorAction, extra);
     if (!r.ok && r.error === 'UNKNOWN_ACTION') reply.code(400);
     return withState(r, g);
@@ -714,7 +718,7 @@ export async function buildApp(
   registerSocialRoutes(app, { db: store.db.db, now: () => Date.now(), getSession: getFanSession });
   registerFanChatRoutes(app, { snapshot: () => store.snapshot() });
   // incrementality: deterministic squad A/B split + independent arrivals + honest "insufficient evidence" guard
-  registerIncrementalityRoutes(app, {
+  const incrementality = registerIncrementalityRoutes(app, {
     db: store.db.db,
     now: () => Date.now(),
     canReadOps: (req) => isOps(grantsOf(req)),
@@ -742,6 +746,14 @@ export async function buildApp(
 
   // flash activations: short-lived sponsor activations near a jam (own module)
   registerFlashRoutes(app, { flash, store, grantsOf });
+
+  // demo autopilot: campaigns, claims, flash offers, A/B sample and moving demo friends. RADAR_DEMO_LIFE=off disables it.
+  const demoLifeOn = envFlags.RADAR_DEMO_LIFE === 'on' || (envFlags.RADAR_DEMO_LIFE !== 'off' && !process.env.VITEST);
+  if (demoLifeOn) {
+    demoLife = createDemoLife({ store, flash, incrementality });
+    demoLife.start();
+    app.addHook('onClose', async () => demoLife?.stop());
+  }
 
   // ---------------- static PWA ----------------
 
