@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, WifiOff } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
+import { severityColor, severityGlyph } from '@/components/WaitBadge';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -54,20 +55,6 @@ function clampCam(c: CamState): CamState {
   const tx = Math.max(0, Math.min(VB_W - vw, c.tx));
   const ty = Math.max(0, Math.min(VB_H - vh, c.ty));
   return { scale, tx, ty };
-}
-
-function getSeverityColor(sev?: VenueLiveState['severity']): string {
-  if (!sev || sev === 'paused' || sev === 'outage') return 'var(--muted)';
-  if (sev === 'jam') return 'var(--jam)';
-  if (sev === 'build') return 'var(--build)';
-  return 'var(--clear)';
-}
-
-function getSeverityGlyph(sev?: VenueLiveState['severity']): string {
-  if (!sev || sev === 'paused' || sev === 'outage') return '✕';
-  if (sev === 'jam') return '◆';
-  if (sev === 'build') return '▲';
-  return '●';
 }
 
 export function NibiruMap2D({
@@ -307,6 +294,14 @@ export function NibiruMap2D({
 
   const invScale = 1 / Math.sqrt(cam.scale);
 
+  const zoneLabelStyle: React.CSSProperties = {
+    fontFamily: 'var(--sans)',
+    fontSize: 8.6,
+    fontWeight: 600,
+    letterSpacing: '-0.01em',
+    pointerEvents: 'none',
+  };
+
   return (
     <div
       ref={containerRef}
@@ -338,14 +333,18 @@ export function NibiruMap2D({
         }}
       >
         <defs>
-          <pattern id="qr-topo-dots" width="10" height="10" patternUnits="userSpaceOnUse">
-            <circle cx="1" cy="1" r="0.7" fill="var(--ink)" opacity="0.06" />
-          </pattern>
+          {/* Soft lift under pins and pills (Apple Maps / Find My) */}
+          <filter id="qr-pin-shadow" x="-40%" y="-60%" width="180%" height="240%">
+            <feDropShadow dx="0" dy="1.5" stdDeviation="1.8" floodColor="#000" floodOpacity="0.28" />
+          </filter>
+          <linearGradient id="qr-sea-fade" x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0" stopColor="var(--sea)" stopOpacity="0.7" />
+            <stop offset="0.35" stopColor="var(--sea)" />
+          </linearGradient>
         </defs>
 
-        {/* Base ground + editorial dot grid */}
+        {/* Ground */}
         <rect width={VB_W} height={VB_H} fill="var(--bg)" />
-        <rect width={VB_W} height={VB_H} fill="url(#qr-topo-dots)" />
 
         {/* Costinești sand strip & Marea Neagră coastline (east) */}
         <path
@@ -354,9 +353,9 @@ export function NibiruMap2D({
         />
         <path
           d="M294 0 C302 80 286 168 298 258 C308 338 290 418 302 516 L302 560 L344 560 L344 0 Z"
-          fill="var(--sea)"
+          fill="url(#qr-sea-fade)"
         />
-        <g stroke="var(--sea-wave)" strokeWidth="1" fill="none" opacity="0.82">
+        <g stroke="var(--sea-wave)" strokeWidth="1.2" strokeLinecap="round" fill="none" opacity="0.7">
           <path d="M307 104 q6 -4 12 0 t12 0" />
           <path d="M314 186 q6 -4 12 0 t12 0" />
           <path d="M306 286 q6 -4 12 0 t12 0" />
@@ -369,24 +368,28 @@ export function NibiruMap2D({
           transform="rotate(90 324 306)"
           textAnchor="middle"
           fill="var(--sea-label)"
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 9,
-            letterSpacing: '2.4px',
-          }}
+          style={{ fontFamily: 'var(--sans)', fontSize: 9.5, fontWeight: 600, fontStyle: 'italic', letterSpacing: '0.02em' }}
         >
-          MAREA NEAGRĂ
+          Marea Neagră
         </text>
 
-        {/* Promenade walkways */}
-        <g stroke="var(--rule)" fill="none" strokeLinecap="round">
-          <path d="M28 456 C90 436 162 410 246 372" strokeWidth="10" />
-          <path d="M98 158 L122 456" strokeWidth="8" />
-          <path d="M114 282 L248 238" strokeWidth="8" />
-          <path d="M120 356 L242 326" strokeWidth="7" />
+        {/* Promenade walkways: road casing + surface, like Apple Maps streets */}
+        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <g stroke="var(--rule-strong)">
+            <path d="M28 456 C90 436 162 410 246 372" strokeWidth="12" />
+            <path d="M98 158 L122 456" strokeWidth="10" />
+            <path d="M114 282 L248 238" strokeWidth="10" />
+            <path d="M120 356 L242 326" strokeWidth="9" />
+          </g>
+          <g stroke="var(--raised)">
+            <path d="M28 456 C90 436 162 410 246 372" strokeWidth="10.5" />
+            <path d="M98 158 L122 456" strokeWidth="8.5" />
+            <path d="M114 282 L248 238" strokeWidth="8.5" />
+            <path d="M120 356 L242 326" strokeWidth="7.5" />
+          </g>
         </g>
 
-        {/* Crowd density halos: flat tint, data-encoding only (no gradient glow) */}
+        {/* Crowd density halos: flat tint, data-encoding only */}
         {NIBIRU_VENUES.map((v) => {
           const st = live[v.id];
           if (!st || v.kind === 'stage' || isDimmed(v)) return null;
@@ -405,27 +408,37 @@ export function NibiruMap2D({
           );
         })}
 
-        {/* Architectural zone outlines (Stages & Food Court) */}
-        <g fill="none" stroke="var(--rule-strong)" strokeWidth="1">
+        {/* Venue areas (stages & food court): tinted rounded footprints */}
+        <g strokeWidth="1">
           {/* Nibiru Arena */}
+          <path
+            d="M34 188 C46 218 118 218 130 188"
+            fill="none"
+            stroke="color-mix(in srgb, var(--accent) 40%, transparent)"
+            strokeDasharray="2 3"
+            opacity={isDimmed(VENUE_BY_ID['nibiru-arena']) ? 0.35 : 1}
+          />
           <rect
             x="30"
             y="138"
             width="104"
             height="50"
-            rx="3"
+            rx="12"
+            fill="color-mix(in srgb, var(--accent) 12%, transparent)"
+            stroke="color-mix(in srgb, var(--accent) 32%, transparent)"
             opacity={isDimmed(VENUE_BY_ID['nibiru-arena']) ? 0.35 : 1}
             style={{ cursor: 'pointer' }}
             onClick={() => handleVenueTap('nibiru-arena')}
           />
-          <path d="M34 188 C46 218 118 218 130 188" strokeDasharray="2 3" opacity="0.85" />
           {/* Center Stage */}
           <rect
             x="196"
             y="132"
             width="56"
             height="38"
-            rx="3"
+            rx="11"
+            fill="color-mix(in srgb, var(--accent) 12%, transparent)"
+            stroke="color-mix(in srgb, var(--accent) 32%, transparent)"
             opacity={isDimmed(VENUE_BY_ID['center-stage']) ? 0.35 : 1}
             style={{ cursor: 'pointer' }}
             onClick={() => handleVenueTap('center-stage')}
@@ -436,44 +449,42 @@ export function NibiruMap2D({
             y="324"
             width="62"
             height="38"
-            rx="3"
+            rx="11"
+            fill="var(--fill-2)"
+            stroke="var(--rule-strong)"
             opacity={isDimmed(VENUE_BY_ID['food-court']) ? 0.35 : 1}
             style={{ cursor: 'pointer' }}
             onClick={() => handleVenueTap('food-court')}
           />
         </g>
 
-        {/* Architectural monochrome zone labels */}
-        <g
-          fill="var(--muted)"
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 8.2,
-            letterSpacing: '1.3px',
-            pointerEvents: 'none',
-          }}
-        >
-          <text x="82" y="160" textAnchor="middle">
-            NIBIRU
-          </text>
-          <text x="82" y="171" textAnchor="middle">
-            ARENA
-          </text>
-          <text x="224" y="149" textAnchor="middle">
-            CENTER
-          </text>
-          <text x="224" y="160" textAnchor="middle">
-            STAGE
-          </text>
-          <text x="72" y="341" textAnchor="middle">
-            FOOD
-          </text>
-          <text x="72" y="352" textAnchor="middle">
-            COURT
-          </text>
-          <text x="34" y="478">
-            INTRARE SUD · COSTINEȘTI
-          </text>
+        {/* Area labels: sentence case, sans 600 */}
+        <g style={zoneLabelStyle}>
+          <g fill="var(--accent)">
+            <text x="82" y="161" textAnchor="middle">
+              Nibiru
+            </text>
+            <text x="82" y="172" textAnchor="middle">
+              Arena
+            </text>
+            <text x="224" y="149" textAnchor="middle">
+              Center
+            </text>
+            <text x="224" y="160" textAnchor="middle">
+              Stage
+            </text>
+          </g>
+          <g fill="var(--muted)">
+            <text x="72" y="341" textAnchor="middle">
+              Food
+            </text>
+            <text x="72" y="352" textAnchor="middle">
+              Court
+            </text>
+            <text x="34" y="480">
+              Intrare sud · Costinești
+            </text>
+          </g>
         </g>
 
         {/* Heatwave hydration highlight rings (>30C) */}
@@ -485,23 +496,26 @@ export function NibiruMap2D({
               cx={v.svgX}
               cy={v.svgY}
               r="24"
-              fill="none"
-              stroke="var(--clear)"
+              fill="color-mix(in srgb, var(--accent) 10%, transparent)"
+              stroke="var(--accent)"
               strokeWidth="1.5"
               strokeDasharray="3 3"
-              opacity="0.8"
+              opacity="0.85"
             />
           ))}
 
-        {/* 16+ Squad zone polygon badges with 4-tier staleness opacity */}
+        {/* 16+ Squad zones: Find My-style avatar stack, 4-tier staleness opacity */}
         {squadZoneBadges.map((badge) => {
           const venue = VENUE_BY_ID[badge.zoneId];
           if (!venue) return null;
           // <15m full (1.0), 15-60m faded (0.5), 1-3h drawer-only (hidden on map), >3h hidden
           if (badge.freshestSecAgo >= 3600) return null;
           const tierOpacity = badge.freshestSecAgo < 900 ? 1 : 0.48;
-          const bx = venue.svgX + 26;
+          const bx = venue.svgX + 30;
           const by = venue.svgY - 8;
+          const shown = badge.memberInitials.slice(0, 3);
+          const extra = badge.memberCount - shown.length;
+          const stackW = 18 + (shown.length - 1) * 11 + (extra > 0 ? 16 : 0);
           return (
             <g
               key={`sq-${badge.zoneId}`}
@@ -512,101 +526,129 @@ export function NibiruMap2D({
                 onSquadZoneBadgeClick(badge.zoneId);
               }}
             >
-              <polygon
-                points={`${venue.svgX - 24},${venue.svgY - 14} ${venue.svgX + 24},${venue.svgY - 14} ${venue.svgX + 28},${venue.svgY + 14} ${venue.svgX - 20},${venue.svgY + 14}`}
-                fill="none"
-                stroke="var(--ink)"
+              <rect
+                x={venue.svgX - 26}
+                y={venue.svgY - 16}
+                width="54"
+                height="32"
+                rx="14"
+                fill="color-mix(in srgb, var(--accent) 8%, transparent)"
+                stroke="var(--accent)"
                 strokeWidth="1"
                 strokeDasharray="3 3"
-                opacity="0.45"
+                opacity="0.6"
               />
-              <g transform={`translate(${bx} ${by}) scale(${invScale})`}>
+              <g transform={`translate(${bx} ${by}) scale(${invScale})`} filter="url(#qr-pin-shadow)">
                 <rect
-                  x="-15"
-                  y="-9"
-                  width="30"
-                  height="18"
-                  rx="4"
-                  fill="var(--bg)"
-                  stroke="var(--ink)"
-                  strokeWidth="1"
+                  x={-stackW / 2 - 3}
+                  y="-12"
+                  width={stackW + 6}
+                  height="24"
+                  rx="12"
+                  fill="var(--raised)"
                 />
-                <text
-                  x="0"
-                  y="3.5"
-                  textAnchor="middle"
-                  fill="var(--ink)"
-                  style={{ fontFamily: 'var(--mono)', fontSize: 9, fontWeight: 600 }}
-                >
-                  G·{badge.memberCount}
-                </text>
+                {shown.map((initial, i) => (
+                  <g key={i} transform={`translate(${-stackW / 2 + 9 + i * 11} 0)`}>
+                    <circle r="9" fill="var(--accent)" stroke="var(--raised)" strokeWidth="1.5" />
+                    <text
+                      y="3.3"
+                      textAnchor="middle"
+                      fill="var(--accent-ink)"
+                      style={{ fontFamily: 'var(--sans)', fontSize: 9, fontWeight: 700 }}
+                    >
+                      {initial}
+                    </text>
+                  </g>
+                ))}
+                {extra > 0 && (
+                  <text
+                    x={stackW / 2 - 7}
+                    y="3.3"
+                    textAnchor="middle"
+                    fill="var(--ink)"
+                    style={{ fontFamily: 'var(--sans)', fontSize: 9, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    +{extra}
+                  </text>
+                )}
+                <title>{`Grup · ${badge.memberCount} în ${badge.zoneName}`}</title>
               </g>
             </g>
           );
         })}
 
-        {/* Dashed walking route + distance/time pill */}
+        {/* Walking route: Apple Maps blue dots + distance/time pill */}
         {routeMeta && (
           <g style={{ pointerEvents: 'none' }}>
             <path
               d={routeMeta.path}
-              stroke="var(--ink)"
-              strokeWidth="2"
-              strokeDasharray="1 5"
+              stroke="var(--raised)"
+              strokeWidth="7"
+              strokeDasharray="0.01 8"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <path
+              d={routeMeta.path}
+              stroke="var(--accent)"
+              strokeWidth="4.5"
+              strokeDasharray="0.01 8"
               strokeLinecap="round"
               fill="none"
             />
             <g transform={`translate(${routeMeta.pillX} ${routeMeta.pillY}) scale(${invScale})`}>
               <rect
-                x="-37"
-                y="-10"
-                width="74"
-                height="20"
-                rx="5"
-                fill="var(--bg)"
-                stroke="var(--rule-strong)"
-                strokeWidth="1"
+                x="-38"
+                y="-11"
+                width="76"
+                height="22"
+                rx="11"
+                fill="var(--accent)"
+                filter="url(#qr-pin-shadow)"
               />
               <text
                 x="0"
-                y="3.5"
+                y="3.6"
                 textAnchor="middle"
-                fill="var(--ink)"
-                style={{ fontFamily: 'var(--mono)', fontSize: 9.5, fontWeight: 500 }}
+                fill="var(--accent-ink)"
+                style={{ fontFamily: 'var(--sans)', fontSize: 10, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
               >
-                {routeMeta.meters} m · {routeMeta.mins}′
+                {routeMeta.meters} m · {routeMeta.mins} min
               </text>
             </g>
           </g>
         )}
 
-        {/* User location dot */}
+        {/* User location: iOS blue dot with white ring and accuracy halo */}
         <g transform={`translate(${userLocation.svgX} ${userLocation.svgY}) scale(${invScale})`}>
-          <circle cx="0" cy="0" r="13" fill="var(--ink)" opacity="0.14" />
-          <circle cx="0" cy="0" r="5.5" fill="var(--ink)" stroke="var(--bg)" strokeWidth="2" />
+          <circle cx="0" cy="0" r="15" fill="var(--accent)" opacity="0.16" />
+          <circle cx="0" cy="0" r="7.5" fill="var(--paper)" filter="url(#qr-pin-shadow)" />
+          <circle cx="0" cy="0" r="5.4" fill="var(--accent)" />
         </g>
 
-        {/* Interactive venue wait markers (all 10 Nibiru venues) */}
+        {/* Interactive venue wait pins (all 10 Nibiru venues) */}
         {orderedVenues.map((v) => {
           if (v.kind === 'stage') return null;
           const st = live[v.id];
           const dim = isDimmed(v);
           const selected = selectedVenueId === v.id;
           const sev = st?.severity ?? 'clear';
-          const bgFill = getSeverityColor(sev);
-          const glyph = getSeverityGlyph(sev);
+          const sevColor = severityColor(sev);
+          const glyph = severityGlyph(sev);
           const isBarOrFood = v.kind === 'bar' || v.kind === 'food';
           const hasVoucher = activeVoucherVenueIds.includes(v.id);
           const waitLabel =
             sev === 'paused'
-              ? 'PAUZĂ'
+              ? 'Pauză'
               : sev === 'outage'
                 ? 'POS'
-                : isBarOrFood
-                  ? `${Math.round(st?.effectiveWaitMin ?? 0)} min`
-                  : `${Math.round(st?.effectiveWaitMin ?? 0)}′`;
+                : `${Math.round(st?.effectiveWaitMin ?? 0)} min`;
 
-          const pillW = isBarOrFood ? Math.max(54, waitLabel.length * 6.4 + 22) : 44;
+          const pillW = Math.max(isBarOrFood ? 58 : 50, waitLabel.length * 6.2 + 30);
+          const pillH = 22;
+          // Bars & food: callout pin whose tail points at the venue. Water & toilets: pill centred on it.
+          const pillY = isBarOrFood ? -31 : -pillH / 2;
+          const nameY = isBarOrFood ? 11 : 22;
 
           return (
             <g
@@ -625,151 +667,151 @@ export function NibiruMap2D({
                 }
               }}
             >
-              {/* Selection outline ring */}
-              {selected && (
-                <rect
-                  x={-pillW / 2 - 3}
-                  y={isBarOrFood ? -29 : -13}
-                  width={pillW + 6}
-                  height={26}
-                  rx="7"
-                  fill="none"
-                  stroke="var(--ink)"
-                  strokeWidth="1.5"
-                />
-              )}
-
-              {isBarOrFood ? (
-                <>
-                  {/* Pointer callout bubble matching mockup */}
-                  <path
-                    d={`M ${-pillW / 2 + 5} -26 h ${pillW - 10} a 5 5 0 0 1 5 5 v 10 a 5 5 0 0 1 -5 5 h ${-(pillW / 2 - 9)} l -4 5 l -4 -5 h ${-(pillW / 2 - 9)} a 5 5 0 0 1 -5 -5 v -10 a 5 5 0 0 1 5 -5 z`}
-                    fill={bgFill}
-                  />
-                  <text
-                    x="0"
-                    y="-12.5"
-                    textAnchor="middle"
-                    fill="var(--bg)"
-                    style={{
-                      fontFamily: 'var(--mono)',
-                      fontSize: 10.5,
-                      fontWeight: 600,
-                      letterSpacing: '-0.02em',
-                    }}
-                  >
-                    {glyph} {waitLabel}
-                  </text>
-                  {hasVoucher && (
-                    <circle
-                      cx={pillW / 2 - 1}
-                      cy="-25"
-                      r="4"
-                      fill="var(--paper)"
-                      stroke="var(--bg)"
-                      strokeWidth="1.5"
-                    />
-                  )}
-                  <text
-                    x="0"
-                    y="9"
-                    textAnchor="middle"
-                    fill="var(--ink)"
-                    style={{
-                      fontFamily: 'var(--sans)',
-                      fontSize: 10,
-                      fontWeight: selected ? 700 : 600,
-                      paintOrder: 'stroke',
-                      stroke: 'var(--bg)',
-                      strokeWidth: 3,
-                      strokeLinejoin: 'round',
-                    }}
-                  >
-                    {v.shortName}
-                  </text>
-                </>
-              ) : (
-                <>
-                  {/* Compact rectangular badge for water & toilets */}
+              <g
+                style={{
+                  transform: selected ? 'scale(1.16)' : 'scale(1)',
+                  transition: 'transform 320ms var(--ease-spring)',
+                }}
+              >
+                {/* Pin body */}
+                <g filter="url(#qr-pin-shadow)">
                   <rect
                     x={-pillW / 2}
-                    y="-10"
+                    y={pillY}
                     width={pillW}
-                    height="20"
-                    rx="5"
-                    fill={bgFill}
+                    height={pillH}
+                    rx={pillH / 2}
+                    fill="var(--raised)"
                   />
-                  <text
-                    x="0"
-                    y="3.5"
-                    textAnchor="middle"
-                    fill="var(--bg)"
-                    style={{
-                      fontFamily: 'var(--mono)',
-                      fontSize: 10,
-                      fontWeight: 600,
-                    }}
-                  >
-                    {glyph} {waitLabel}
-                  </text>
-                  <text
-                    x="0"
-                    y="21"
-                    textAnchor="middle"
-                    fill="var(--body)"
-                    style={{
-                      fontFamily: 'var(--sans)',
-                      fontSize: 9.5,
-                      fontWeight: 500,
-                      paintOrder: 'stroke',
-                      stroke: 'var(--bg)',
-                      strokeWidth: 3,
-                      strokeLinejoin: 'round',
-                    }}
-                  >
-                    {v.shortName}
-                  </text>
-                </>
-              )}
+                  {isBarOrFood && <path d={`M -5 ${pillY + pillH - 0.5} L 0 -3 L 5 ${pillY + pillH - 0.5} Z`} fill="var(--raised)" />}
+                </g>
+
+                {/* Selection: accent ring around the pill */}
+                {selected && (
+                  <rect
+                    x={-pillW / 2 - 2.5}
+                    y={pillY - 2.5}
+                    width={pillW + 5}
+                    height={pillH + 5}
+                    rx={(pillH + 5) / 2}
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth="2"
+                  />
+                )}
+
+                {/* State dot with glyph + minutes */}
+                <circle cx={-pillW / 2 + 11} cy={pillY + pillH / 2} r="7" fill={sevColor} />
+                <text
+                  x={-pillW / 2 + 11}
+                  y={pillY + pillH / 2 + 2.6}
+                  textAnchor="middle"
+                  fill="var(--raised)"
+                  aria-hidden="true"
+                  style={{ fontFamily: 'var(--sans)', fontSize: 7, fontWeight: 700 }}
+                >
+                  {glyph}
+                </text>
+                <text
+                  x={-pillW / 2 + 21 + (pillW - 25) / 2}
+                  y={pillY + pillH / 2 + 3.6}
+                  textAnchor="middle"
+                  fill={sev === 'paused' || sev === 'outage' ? 'var(--muted)' : 'var(--ink)'}
+                  style={{
+                    fontFamily: 'var(--sans)',
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    letterSpacing: '-0.02em',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {waitLabel}
+                </text>
+
+                {hasVoucher && (
+                  <circle
+                    cx={pillW / 2 - 2}
+                    cy={pillY + 1}
+                    r="4.5"
+                    fill="var(--accent)"
+                    stroke="var(--raised)"
+                    strokeWidth="1.5"
+                  />
+                )}
+
+                {/* Venue name under the pin */}
+                <text
+                  x="0"
+                  y={nameY}
+                  textAnchor="middle"
+                  fill={selected ? 'var(--ink)' : isBarOrFood ? 'var(--ink)' : 'var(--body)'}
+                  style={{
+                    fontFamily: 'var(--sans)',
+                    fontSize: isBarOrFood ? 10 : 9.5,
+                    fontWeight: selected ? 700 : 600,
+                    letterSpacing: '-0.01em',
+                    paintOrder: 'stroke',
+                    stroke: 'var(--bg)',
+                    strokeWidth: 3,
+                    strokeLinejoin: 'round',
+                  }}
+                >
+                  {v.shortName}
+                </text>
+              </g>
             </g>
           );
         })}
-
-        {/* Subtle offline watermark inside canvas when offline */}
-        {!isOnline && (
-          <text
-            x="14"
-            y={VB_H - 12}
-            fill="var(--muted)"
-            style={{ fontFamily: 'var(--mono)', fontSize: 8.5, letterSpacing: '1.1px' }}
-          >
-            ESTIMARE ORAR · ACUM {offlineAgeSec < 60 ? `${offlineAgeSec}s` : `${Math.floor(offlineAgeSec / 60)}m`}
-          </text>
-        )}
       </svg>
 
-      {/* Subtle zoom reset button */}
+      {/* Offline: honest estimate pill under the legend (HUD clears the floating header) */}
+      {!isOnline && (
+        <div
+          className="map-glass num"
+          role="status"
+          style={{
+            position: 'absolute',
+            left: 12,
+            top: 'calc(var(--head-h) + 40px)',
+            zIndex: 5,
+            height: 30,
+            padding: '0 12px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            borderRadius: 'var(--r-pill)',
+            fontSize: 12,
+            fontWeight: 600,
+            color: 'var(--build)',
+            pointerEvents: 'none',
+          }}
+        >
+          <WifiOff size={13} strokeWidth={2.4} />
+          Estimare din orar · acum{' '}
+          {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
+        </div>
+      )}
+
+      {/* Zoom reset: glass capsule top-right, level with the legend */}
       {isZoomed && (
         <button
           type="button"
           onClick={handleResetZoom}
-          className="qr-btn map-glass"
+          className="qr-btn qr-btn-glass"
           aria-label="Resetează zoom-ul hărții"
           style={{
             position: 'absolute',
             right: 12,
-            top: 12,
-            height: 44,
-            padding: '0 12px',
-            borderRadius: 10,
-            color: 'var(--ink)',
-            fontSize: 12,
-            fontWeight: 500,
+            top: 'calc(var(--head-h))',
+            height: 36,
+            padding: '0 14px 0 12px',
+            fontSize: 13,
+            fontWeight: 600,
             zIndex: 6,
           }}
         >
-          <RotateCcw size={13} strokeWidth={2} />
-          <span className="font-mono-tabular">{cam.scale.toFixed(1)}×</span>
+          <RotateCcw size={14} strokeWidth={2.4} />
+          <span className="num">{cam.scale.toFixed(1)}×</span>
         </button>
       )}
     </div>

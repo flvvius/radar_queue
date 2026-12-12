@@ -1,7 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Navigation, Users, Check, Droplets } from 'lucide-react';
+import { Beer, Check, ChevronDown, ChevronUp, Droplets, Navigation, Ticket, Users } from 'lucide-react';
 import type {
   FrictionCode,
+  QueueSeverity,
   SquadGroup,
   VenueLiveState,
   VoucherCampaign,
@@ -12,7 +13,12 @@ import {
   walkMetersBetween,
   walkMinBetween,
 } from '@/engine/nibiru-venues';
-import { WaitBadge } from '@/components/WaitBadge';
+import {
+  WaitBadge,
+  severityColor as sevColor,
+  severityGlyph as sevGlyph,
+  waitTrend as trendLabel,
+} from '@/components/WaitBadge';
 
 export interface VenueBottomSheetProps {
   selectedVenueId: string | null;
@@ -37,6 +43,9 @@ const FRICTION_CHIPS: Array<{ code: FrictionCode; label: string }> = [
   { code: 'heat_water', label: 'Cald / Apă' },
   { code: 'pos_offline', label: 'POS picat' },
 ];
+
+/** Tiles sit 14px inside the sheet, so their radius stays concentric with it. */
+const TILE_R = 'calc(var(--r-sheet) - 14px)';
 
 const KIND_KICKER: Record<string, string> = {
   stage: 'Scenă',
@@ -215,24 +224,32 @@ export function VenueBottomSheet({
 
   const savedMin = Math.max(0, decision.fromWait - decision.toWait - decision.walkMin);
 
+  const kicker =
+    decision.mode === 'redirect'
+      ? `Lângă tine · ${KIND_KICKER[focusVenue.kind]}`
+      : `${KIND_KICKER[focusVenue.kind]} · ${focusVenue.zoneLabel}`;
+
+  const squadSeats = squad ? Math.min(8, squad.members.length) : 0;
+  const frictionVenueName = (selectedVenueId ? VENUE_BY_ID[selectedVenueId] : focusVenue)?.shortName;
+
   return (
     <section
       aria-label="Detalii punct selectat"
-      className="animate-sheet-in"
+      className="glass-thick animate-sheet-in no-scrollbar"
       style={{
         position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: 0,
+        left: 8,
+        right: 8,
+        bottom: 'calc(var(--dock-h) + 4px)',
         zIndex: 7,
-        backgroundColor: 'var(--raised)',
-        borderRadius: '20px 20px 0 0',
-        boxShadow: '0 -1px 0 var(--glass-border), 0 -20px 44px -20px rgba(0, 0, 0, 0.5)',
-        padding: '0 18px 14px',
-        transform: dragY ? `translateY(${dragY}px)` : undefined,
-        transition: dragRef.current ? 'none' : 'transform 220ms var(--ease-drawer)',
-        maxHeight: '78%',
+        borderRadius: 'var(--r-sheet)',
+        padding: '0 14px 14px',
+        // `translate` composes with the entry animation's `transform`, so the drag stays visible.
+        translate: dragY ? `0 ${dragY}px` : undefined,
+        transition: dragRef.current ? 'none' : 'translate 260ms var(--ease-drawer)',
+        maxHeight: 'calc(100% - var(--head-h) - var(--dock-h) - 12px)',
         overflowY: 'auto',
+        overscrollBehavior: 'contain',
       }}
     >
       {/* Grabber: drag or tap to snap between peek and expanded */}
@@ -255,8 +272,8 @@ export function VenueBottomSheet({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          width: '100%',
-          height: 24,
+          height: 22,
+          margin: '0 -14px',
           cursor: 'grab',
           touchAction: 'none',
         }}
@@ -264,21 +281,22 @@ export function VenueBottomSheet({
         <span
           style={{
             width: 36,
-            height: 4,
-            borderRadius: 2,
+            height: 5,
+            borderRadius: 'var(--r-pill)',
             backgroundColor: 'var(--rule-strong)',
           }}
         />
       </div>
 
-      {/* Collapsed compact peek */}
       {collapsed ? (
+        /* Collapsed peek */
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
+            padding: '0 0 0 6px',
           }}
         >
           <div style={{ minWidth: 0 }}>
@@ -289,19 +307,24 @@ export function VenueBottomSheet({
             </div>
             <div
               style={{
-                fontSize: 16,
-                fontWeight: 600,
-                letterSpacing: '-0.015em',
+                marginTop: 2,
+                fontSize: 17,
+                fontWeight: 650,
+                letterSpacing: '-0.02em',
                 color: 'var(--ink)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               }}
             >
-              {focusVenue.shortName} · {decision.walkM} m
+              {focusVenue.shortName}
+              <span className="num" style={{ color: 'var(--muted)', fontWeight: 500 }}>
+                {' '}
+                · {decision.walkM} m
+              </span>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             {focusLive && focusVenue.kind !== 'stage' && (
               <WaitBadge
                 waitMin={focusLive.effectiveWaitMin}
@@ -310,187 +333,211 @@ export function VenueBottomSheet({
                 isOfflineEstimate={focusLive.isOfflineEstimate}
               />
             )}
-            <button
-              type="button"
-              onClick={() => setCollapsed(false)}
-              className="qr-btn qr-btn-quiet"
-              style={{ height: 44, width: 44, borderRadius: 12, padding: 0 }}
-              aria-label="Deschide detalii"
-            >
-              <ChevronUp size={16} />
-            </button>
+            <RoundIconButton label="Deschide detalii" onClick={() => setCollapsed(false)}>
+              <ChevronUp size={18} strokeWidth={2.4} />
+            </RoundIconButton>
           </div>
         </div>
       ) : (
         <div>
-          {/* Top header row */}
+          {/* Header: Apple Maps place card */}
           <div
             style={{
               display: 'flex',
               alignItems: 'flex-start',
               justifyContent: 'space-between',
-              gap: 10,
+              gap: 8,
+              padding: '0 0 0 6px',
             }}
           >
-            <div style={{ minWidth: 0 }}>
-              <div className="kicker">
-                {decision.mode === 'redirect'
-                  ? `Lângă tine · ${KIND_KICKER[focusVenue.kind]}`
-                  : `${KIND_KICKER[focusVenue.kind]} · ${focusVenue.zoneLabel}`}
-              </div>
-              <h2
-                style={{
-                  margin: '4px 0 0',
-                  fontSize: 19,
-                  lineHeight: 1.2,
-                  fontWeight: 600,
-                  letterSpacing: '-0.02em',
-                  color: 'var(--ink)',
-                }}
-              >
-                {decision.mode === 'redirect'
-                  ? `${decision.toVenue.shortName}: ${decision.toWait} min, la ${decision.walkMin} min de tine.`
-                  : focusVenue.name}
+            <div style={{ minWidth: 0, paddingTop: 2 }}>
+              <h2 className="text-title" style={{ margin: 0, fontSize: 24, color: 'var(--ink)', textWrap: 'balance' }}>
+                {decision.mode === 'redirect' ? focusVenue.shortName : focusVenue.name}
               </h2>
+              <div className="num" style={{ marginTop: 3, fontSize: 14, fontWeight: 500, color: 'var(--muted)' }}>
+                {decision.mode === 'redirect'
+                  ? `${kicker} · ${decision.walkM} m · ${decision.walkMin} min pe jos`
+                  : kicker}
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              className="qr-btn"
-              style={{
-                background: 'transparent',
-                color: 'var(--muted)',
-                width: 44,
-                height: 44,
-                margin: '-10px -12px 0 0',
-                padding: 0,
-                flexShrink: 0,
-              }}
-              aria-label="Restrânge panoul"
-            >
-              <ChevronDown size={18} />
-            </button>
+            <RoundIconButton label="Restrânge panoul" onClick={() => setCollapsed(true)}>
+              <ChevronDown size={18} strokeWidth={2.4} />
+            </RoundIconButton>
           </div>
 
-          {/* Decision comparison block (strict hairline dividers, no nested card) */}
-          {decision.mode === 'redirect' ? (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr auto 1fr',
-                alignItems: 'end',
-                margin: '10px 0',
-                padding: '9px 0',
-                borderTop: '1px solid var(--rule)',
-                borderBottom: '1px solid var(--rule)',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 2 }}>
-                  {decision.fromVenue.shortName}
-                </div>
-                <div
-                  className="font-mono-tabular"
-                  style={{
-                    fontSize: 25,
-                    fontWeight: 500,
-                    letterSpacing: '-0.02em',
-                    lineHeight: 1,
-                    color:
-                      decision.fromSeverity === 'jam'
-                        ? 'var(--jam)'
-                        : decision.fromSeverity === 'build'
-                          ? 'var(--build)'
-                          : 'var(--ink)',
-                  }}
-                >
-                  {decision.fromWait}
-                  <small style={{ fontSize: 12.5, marginLeft: 3, color: 'var(--muted)', fontWeight: 400 }}>
-                    min
-                  </small>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  color: 'var(--muted)',
-                  padding: '0 10px 3px',
-                  fontSize: 15,
-                  textAlign: 'center',
-                }}
-              >
-                →
-                {savedMin > 0 && (
-                  <div
-                    className="font-mono-tabular"
-                    style={{ fontSize: 10, color: 'var(--clear)', marginTop: 2 }}
-                  >
-                    −{savedMin}m
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 2 }}>
-                  {decision.toVenue.shortName} · {decision.walkM} m
-                </div>
-                <div
-                  className="font-mono-tabular"
-                  style={{
-                    fontSize: 25,
-                    fontWeight: 500,
-                    letterSpacing: '-0.02em',
-                    lineHeight: 1,
-                    color:
-                      decision.toSeverity === 'paused' || decision.toSeverity === 'outage'
-                        ? 'var(--muted)'
-                        : decision.toSeverity === 'clear'
-                          ? 'var(--clear)'
-                          : 'var(--build)',
-                  }}
-                >
-                  {decision.toSeverity === 'paused' ? (
-                    <span>PAUZĂ</span>
-                  ) : (
-                    <>
-                      {decision.toWait}
-                      <small style={{ fontSize: 12.5, marginLeft: 3, color: 'var(--muted)', fontWeight: 400 }}>
-                        min
-                      </small>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
+          {/* Active sponsor discount */}
+          {canSponsorDiscount && !isAlcoholRestricted && (
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                margin: '10px 0',
-                padding: '9px 0',
-                borderTop: '1px solid var(--rule)',
-                borderBottom: '1px solid var(--rule)',
+                gap: 8,
+                marginTop: 10,
+                padding: '0 6px',
+                fontSize: 13.5,
+                color: 'var(--body)',
               }}
             >
-              <div style={{ fontSize: 13, color: 'var(--body)', lineHeight: 1.4 }}>
-                {focusVenue.kind === 'water'
-                  ? `Apă potabilă gratuită · ${decision.walkM} m (${decision.walkMin} min pe jos)`
-                  : focusVenue.kind === 'stage'
-                    ? `Capacitate ${focusVenue.capacityPersons.toLocaleString('ro-RO')} pers · ${decision.walkM} m`
-                    : `${focusVenue.zoneLabel} · ${decision.walkM} m (${decision.walkMin} min)`}
-              </div>
-              {focusLive && focusVenue.kind !== 'stage' && (
-                <WaitBadge
-                  waitMin={focusLive.effectiveWaitMin}
-                  severity={focusLive.severity}
-                  velocity={focusLive.waitVelocityPerMin}
-                  isOfflineEstimate={focusLive.isOfflineEstimate}
-                />
-              )}
+              <span
+                className="num"
+                style={{
+                  fontWeight: 700,
+                  fontSize: 13,
+                  color: 'var(--accent)',
+                  background: 'color-mix(in srgb, var(--accent) 15%, transparent)',
+                  height: 24,
+                  padding: '0 9px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  borderRadius: 'var(--r-pill)',
+                  flexShrink: 0,
+                }}
+              >
+                −{discountPct}%
+              </span>
+              <span className="num" style={{ lineHeight: 1.35, minWidth: 0 }}>
+                plafonat la {discountCapRon} RON · {sponsorName}
+                {slotsLeft !== null ? ` · ${slotsLeft} locuri` : ' · 15 min'}
+              </span>
             </div>
           )}
+
+          {isAlcoholRestricted && (
+            <p
+              style={{
+                margin: '10px 0 0',
+                padding: '0 6px',
+                fontSize: 13,
+                color: 'var(--muted)',
+                lineHeight: 1.45,
+              }}
+            >
+              Profil sub 16 ani: promoțiile alcoolice sunt dezactivate. Poți folosi ruta rapidă sau punctele de Apă
+              Gratuită.
+            </p>
+          )}
+
+          {/* Action tiles: equal width, one blue primary */}
+          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+            {decision.mode === 'redirect' && !isAlcoholRestricted ? (
+              <>
+                <ActionTile
+                  primary
+                  icon={<Ticket size={20} strokeWidth={2.2} />}
+                  label={claiming ? 'Se emite…' : 'Vreau voucherul'}
+                  disabled={claiming || focusLive?.opStatus !== 'open'}
+                  onClick={() => onClaimVoucher(focusVenue.id)}
+                />
+                <ActionTile
+                  icon={<Navigation size={19} strokeWidth={2.2} />}
+                  label="Doar traseul"
+                  onClick={() => onRouteOnly(focusVenue.id)}
+                />
+                {/* Squad Rally when in a 16+ squad */}
+                {canSquadRally && squad && (
+                  <ActionTile
+                    icon={<Users size={20} strokeWidth={2.2} />}
+                    label={`Grupul · ${squadSeats}`}
+                    ariaLabel={`Strânge grupul · ${focusVenue.shortName} · ${squadSeats} locuri`}
+                    disabled={claiming}
+                    onClick={() => onClaimSquadRally(squad.squadId, focusVenue.id)}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                <ActionTile
+                  primary
+                  icon={<Navigation size={19} strokeWidth={2.2} />}
+                  label={`Arată traseul · ${decision.walkM} m`}
+                  ariaLabel={`Arată traseul (${decision.walkM} m)`}
+                  onClick={() => onRouteOnly(focusVenue.id)}
+                />
+                {focusVenue.kind !== 'bar' && (
+                  <ActionTile
+                    icon={<Beer size={20} strokeWidth={2.2} />}
+                    label="Cel mai liber bar"
+                    onClick={() => onSelectVenue(decision.toVenue.id)}
+                  />
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Info grid: rounded stat tiles */}
+          <div
+            style={{ display: 'flex', gap: 8, marginTop: 8 }}
+          >
+            {decision.mode === 'redirect' ? (
+              <>
+                <StatTile
+                  label="Coadă"
+                  value={<WaitValue sev={decision.toSeverity} min={decision.toWait} />}
+                  foot={decision.toVenue.shortName}
+                />
+                <StatTile
+                  label="Pe jos"
+                  value={<Figure n={decision.walkMin} unit="min" />}
+                  foot={`${decision.walkM} m`}
+                />
+                <StatTile
+                  label="Câștigi"
+                  value={
+                    <Figure
+                      n={savedMin > 0 ? `−${savedMin}` : '0'}
+                      unit="min"
+                      color={savedMin > 0 ? 'var(--clear)' : 'var(--ink)'}
+                    />
+                  }
+                  foot={
+                    <>
+                      {decision.fromVenue.shortName}{' '}
+                      <span style={{ color: sevColor(decision.fromSeverity), whiteSpace: 'nowrap' }}>
+                        {sevGlyph(decision.fromSeverity)} {decision.fromWait} min
+                      </span>
+                    </>
+                  }
+                />
+              </>
+            ) : (
+              <>
+                {focusVenue.kind !== 'stage' && (
+                  <StatTile
+                    label="Coadă"
+                    value={
+                      focusLive ? (
+                        <WaitValue sev={focusLive.severity} min={Math.round(focusLive.effectiveWaitMin)} />
+                      ) : (
+                        <Figure n="—" />
+                      )
+                    }
+                    foot={
+                      !focusLive
+                        ? 'fără date'
+                        : focusLive.isOfflineEstimate
+                          ? 'estimat orar'
+                          : trendLabel(focusLive.severity, focusLive.waitVelocityPerMin)
+                    }
+                  />
+                )}
+                <StatTile
+                  label="Pe jos"
+                  value={<Figure n={decision.walkMin} unit="min" />}
+                  foot={`${decision.walkM} m`}
+                />
+                {focusVenue.kind === 'stage' && (
+                  <StatTile
+                    label="Capacitate"
+                    value={<Figure n={focusVenue.capacityPersons.toLocaleString('ro-RO')} />}
+                    foot="persoane"
+                  />
+                )}
+                {focusVenue.kind === 'water' && (
+                  <StatTile label="Apă potabilă" value={<Figure n="Gratuit" small />} foot="Lidl CSR" />
+                )}
+              </>
+            )}
+          </div>
 
           {heatFirst && focusVenue.kind !== 'water' && (
             <button
@@ -500,173 +547,53 @@ export function VenueBottomSheet({
               style={{
                 width: '100%',
                 justifyContent: 'flex-start',
-                minHeight: 44,
-                padding: 0,
-                marginBottom: 6,
-                background: 'transparent',
-                color: 'var(--body)',
-                fontSize: 13,
-                fontWeight: 500,
+                gap: 10,
+                minHeight: 52,
+                marginTop: 8,
+                padding: '0 14px 0 12px',
+                borderRadius: TILE_R,
+                background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
+                color: 'var(--ink)',
+                fontSize: 14,
+                fontWeight: 600,
                 textAlign: 'left',
               }}
             >
-              <Droplets size={15} style={{ color: 'var(--clear)', flexShrink: 0 }} />
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: '50%',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                  color: 'var(--accent-ink)',
+                  background: 'var(--accent)',
+                }}
+              >
+                <Droplets size={16} strokeWidth={2.2} />
+              </span>
               <span>
-                {Math.round(ambientTempC)} °C · întâi apă gratuită la{' '}
+                <span className="num">{Math.round(ambientTempC)} °C</span> · întâi apă gratuită la{' '}
                 {VENUE_BY_ID[nearestWaterId(userZoneId)].shortName}
               </span>
             </button>
           )}
 
-          {/* Active sponsor discount tag (paper micro-stamp matching mockup) */}
-          {canSponsorDiscount && !isAlcoholRestricted && (
+          {/* 1-tap Zone Friction Pulse chips */}
+          <div style={{ marginTop: 18 }}>
+            <div className="kicker" style={{ padding: '0 6px', marginBottom: 8 }}>
+              Semnalează rapid · {frictionVenueName}
+            </div>
             <div
+              className="no-scrollbar"
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                gap: 9,
-                fontSize: 12.5,
-                color: 'var(--body)',
-                marginBottom: 11,
-              }}
-            >
-              <span
-                className="font-mono-tabular"
-                style={{
-                  fontWeight: 600,
-                  fontSize: 11.5,
-                  color: 'var(--paper-ink)',
-                  backgroundColor: 'var(--paper)',
-                  padding: '3px 6px',
-                  borderRadius: 4,
-                  flexShrink: 0,
-                }}
-              >
-                −{discountPct}%
-              </span>
-              <span style={{ lineHeight: 1.35 }}>
-                plafonat la {discountCapRon} RON · {sponsorName}
-                {slotsLeft !== null ? ` · ${slotsLeft} locuri` : ' · 15 min'}
-              </span>
-            </div>
-          )}
-
-          {isAlcoholRestricted && (
-            <div
-              style={{
-                fontSize: 12,
-                color: 'var(--muted)',
-                marginBottom: 10,
-                lineHeight: 1.4,
-              }}
-            >
-              Profil sub 16 ani: promoțiile alcoolice sunt dezactivate. Poți folosi ruta rapidă sau punctele de Apă Gratuită.
-            </div>
-          )}
-
-          {/* Primary + Quiet action row */}
-          {decision.mode === 'redirect' && !isAlcoholRestricted ? (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr auto',
                 gap: 8,
-              }}
-            >
-              <button
-                type="button"
-                className="qr-btn qr-btn-primary"
-                disabled={claiming || focusLive?.opStatus !== 'open'}
-                onClick={() => onClaimVoucher(focusVenue.id)}
-                style={{ height: 46, fontSize: 15, padding: '0 14px' }}
-              >
-                {claiming ? 'Se emite…' : 'Vreau voucherul'}
-              </button>
-              <button
-                type="button"
-                className="qr-btn qr-btn-quiet"
-                onClick={() => onRouteOnly(focusVenue.id)}
-                style={{ height: 46, fontSize: 14, fontWeight: 500, padding: '0 14px' }}
-              >
-                <Navigation size={14} />
-                Doar traseul
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
-              <button
-                type="button"
-                className="qr-btn qr-btn-primary"
-                onClick={() => onRouteOnly(focusVenue.id)}
-                style={{ height: 44, fontSize: 14.5, padding: '0 14px' }}
-              >
-                <Navigation size={15} />
-                Arată traseul ({decision.walkM} m)
-              </button>
-              {focusVenue.kind !== 'bar' && (
-                <button
-                  type="button"
-                  className="qr-btn qr-btn-quiet"
-                  onClick={() => onSelectVenue(decision.toVenue.id)}
-                  style={{ height: 44, fontSize: 13.5, fontWeight: 500, padding: '0 12px' }}
-                >
-                  Cel mai liber bar
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Squad Rally CTA when in a 16+ squad */}
-          {canSquadRally && squad && (
-            <button
-              type="button"
-              className="qr-btn qr-btn-quiet"
-              disabled={claiming}
-              onClick={() => onClaimSquadRally(squad.squadId, focusVenue.id)}
-              style={{
-                marginTop: 8,
-                width: '100%',
-                height: 44,
-                fontSize: 13,
-                fontWeight: 500,
-                padding: '0 12px',
-              }}
-            >
-              <Users size={14} />
-              <span>
-                Strânge grupul · {focusVenue.shortName} · {Math.min(8, squad.members.length)} locuri
-              </span>
-            </button>
-          )}
-
-          {/* Compact 1-tap Zone Friction Pulse chips */}
-          <div
-            style={{
-              marginTop: 11,
-              paddingTop: 9,
-              borderTop: '1px solid var(--rule)',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: 6,
-              }}
-            >
-              <span className="kicker" style={{ fontSize: 9.5 }}>
-                Semnalează rapid · {(selectedVenueId ? VENUE_BY_ID[selectedVenueId] : focusVenue)?.shortName}
-              </span>
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                gap: 6,
                 overflowX: 'auto',
-                scrollbarWidth: 'none',
-                margin: '0 -18px',
-                padding: '0 18px',
+                margin: '0 -14px',
+                padding: '0 14px',
               }}
             >
               {FRICTION_CHIPS.map((chip) => {
@@ -678,21 +605,18 @@ export function VenueBottomSheet({
                     key={chip.code}
                     type="button"
                     onClick={() => handleFriction(chip.code)}
-                    className="qr-btn"
+                    className="chip qr-btn"
                     aria-pressed={wasSent}
                     style={{
                       flex: 'none',
-                      height: 44,
-                      padding: '0 12px',
-                      borderRadius: 10,
-                      fontSize: 13,
-                      fontWeight: 500,
-                      backgroundColor: wasSent ? 'var(--raised-2)' : 'transparent',
-                      color: wasSent ? 'var(--clear)' : 'var(--body)',
-                      boxShadow: `inset 0 0 0 1px ${wasSent ? 'var(--clear)' : 'var(--rule-strong)'}`,
+                      height: 40,
+                      padding: '0 16px',
+                      fontSize: 14,
+                      background: wasSent ? 'var(--clear-bg)' : 'var(--fill)',
+                      color: wasSent ? 'var(--clear)' : 'var(--ink)',
                     }}
                   >
-                    {wasSent && <Check size={11} />}
+                    {wasSent && <Check size={14} strokeWidth={2.6} />}
                     {wasSent ? 'Trimis' : chip.label}
                   </button>
                 );
@@ -702,6 +626,191 @@ export function VenueBottomSheet({
         </div>
       )}
     </section>
+  );
+}
+
+/** 30 px round quiet button (iOS sheet control) inside a 44 px hit target. */
+function RoundIconButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className="qr-btn"
+      style={{
+        width: 44,
+        height: 44,
+        margin: '0 -4px 0 0',
+        padding: 0,
+        flexShrink: 0,
+        background: 'transparent',
+        color: 'var(--muted)',
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: '50%',
+          display: 'grid',
+          placeItems: 'center',
+          background: 'var(--fill)',
+        }}
+      >
+        {children}
+      </span>
+    </button>
+  );
+}
+
+/** Equal-width action tile (Apple Maps place card): icon over label, blue when primary. */
+function ActionTile({
+  icon,
+  label,
+  ariaLabel,
+  primary = false,
+  disabled = false,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  ariaLabel?: string;
+  primary?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`qr-btn ${primary ? 'qr-btn-accent' : 'qr-btn-quiet'}`}
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={ariaLabel}
+      style={{
+        flex: '1 1 0',
+        minWidth: 0,
+        height: 60,
+        flexDirection: 'column',
+        gap: 4,
+        padding: '0 8px',
+        borderRadius: TILE_R,
+        fontSize: 13,
+        fontWeight: 600,
+        color: primary ? undefined : 'var(--accent)',
+      }}
+    >
+      {icon}
+      <span
+        className="num"
+        style={{
+          maxWidth: '100%',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          color: primary ? 'var(--accent-ink)' : 'var(--ink)',
+        }}
+      >
+        {label}
+      </span>
+    </button>
+  );
+}
+
+/** Rounded stat tile: small label, big tabular figure, quiet footnote. */
+function StatTile({ label, value, foot }: { label: string; value: React.ReactNode; foot?: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        flex: '1 1 0',
+        minWidth: 0,
+        padding: '11px 12px 12px 14px',
+        borderRadius: TILE_R,
+        background: 'var(--fill-2)',
+      }}
+    >
+      <div className="kicker">{label}</div>
+      <div style={{ marginTop: 4 }}>{value}</div>
+      {foot && (
+        <div
+          className="num"
+          style={{
+            marginTop: 5,
+            fontSize: 12,
+            fontWeight: 500,
+            lineHeight: 1.3,
+            color: 'var(--muted)',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {foot}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Figure({
+  n,
+  unit,
+  color = 'var(--ink)',
+  small = false,
+}: {
+  n: React.ReactNode;
+  unit?: string;
+  color?: string;
+  small?: boolean;
+}) {
+  return (
+    <span
+      className="num"
+      style={{
+        fontFamily: 'var(--display)',
+        fontSize: small ? 19 : 24,
+        fontWeight: 700,
+        letterSpacing: '-0.03em',
+        lineHeight: 1,
+        color,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {n}
+      {unit && (
+        <small style={{ fontSize: 13, marginLeft: 3, fontWeight: 600, letterSpacing: 0, color: 'var(--muted)' }}>
+          {unit}
+        </small>
+      )}
+    </span>
+  );
+}
+
+/** Wait figure in its state colour with the shape glyph. */
+function WaitValue({ sev, min }: { sev: QueueSeverity; min: number }) {
+  const color = sevColor(sev);
+  if (sev === 'paused' || sev === 'outage') {
+    return <Figure n={`✕ ${sev === 'paused' ? 'Pauză' : 'Defect'}`} color={color} small />;
+  }
+  return (
+    <Figure
+      n={
+        <>
+          <span style={{ fontSize: 12, marginRight: 4, verticalAlign: 3 }} aria-hidden="true">
+            {sevGlyph(sev)}
+          </span>
+          {min}
+        </>
+      }
+      unit="min"
+      color={color}
+    />
   );
 }
 

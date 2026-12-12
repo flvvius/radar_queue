@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { QrCode, WifiOff, RefreshCw } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import {
@@ -6,7 +6,7 @@ import {
   STAGE_SCHEDULE,
   walkMetersBetween,
 } from '@/engine/nibiru-venues';
-import { WaitBadge } from '@/components/WaitBadge';
+import { severityColor, severityGlyph, waitTrend } from '@/components/WaitBadge';
 
 export interface QueueListTabProps {
   live: Record<string, VenueLiveState>;
@@ -105,354 +105,332 @@ export function QueueListTab({
 
   return (
     <div
+      className="no-scrollbar"
       style={{
         position: 'absolute',
         inset: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        backgroundColor: 'var(--bg)',
+        overflowY: 'auto',
+        background: 'transparent',
+        padding: 'calc(var(--head-h) + 12px) 16px calc(var(--dock-h) + 16px)',
+        WebkitOverflowScrolling: 'touch',
       }}
     >
-      {/* Scrollable editorial list */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '18px 20px 16px',
-          WebkitOverflowScrolling: 'touch',
-        }}
-      >
-        <div className="kicker">
-          {serviceVenues.length} puncte · {isOnline ? `actualizat acum ${age}` : `date de acum ${age}`}
-        </div>
-        <h1
-          style={{
-            margin: '4px 0 0',
-            fontSize: 30,
-            lineHeight: 1.08,
-            fontWeight: 600,
-            letterSpacing: '-0.025em',
-            color: 'var(--ink)',
-          }}
-        >
-          Cozi acum
-        </h1>
-
-        {/* Hairline category segment filters */}
-        <div
-          role="tablist"
-          aria-label="Filtrează după categorie"
-          style={{
-            display: 'flex',
-            gap: 6,
-            margin: '16px -20px 6px',
-            padding: '0 20px',
-            overflowX: 'auto',
-            scrollbarWidth: 'none',
-          }}
-        >
-          {CATEGORIES.map((cat) => {
-            const active = category === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onCategoryChange(cat.id)}
-                className="qr-btn"
-                style={{
-                  flex: 'none',
-                  height: 44,
-                  padding: '0 14px',
-                  borderRadius: 10,
-                  fontSize: 13,
-                  fontWeight: active ? 600 : 500,
-                  backgroundColor: active ? 'var(--ink)' : 'transparent',
-                  color: active ? 'var(--bg)' : 'var(--body)',
-                  boxShadow: active ? 'none' : 'inset 0 0 0 1px var(--rule-strong)',
-                }}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Section 1: Cele mai scurte lângă tine */}
-        <div
-          style={{
-            margin: '18px 0 2px',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'baseline',
-          }}
-        >
-          <h3
-            style={{
-              margin: 0,
-              fontSize: 15,
-              fontWeight: 600,
-              letterSpacing: '-0.01em',
-              color: 'var(--ink)',
-            }}
-          >
-            Cele mai scurte lângă tine
-          </h3>
-          <span className="kicker" style={{ fontSize: 10 }}>
-            {shortest.length}
-          </span>
-        </div>
-
-        {shortest.length === 0 ? (
-          <div
-            style={{
-              padding: '14px 0',
-              fontSize: 13.5,
-              color: 'var(--muted)',
-              borderBottom: '1px solid var(--rule)',
-            }}
-          >
-            Niciun punct liber în categoria selectată acum.
+      {/* Large title + scan action */}
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, padding: '0 4px' }}>
+        <div style={{ minWidth: 0 }}>
+          <div className="kicker num">
+            {serviceVenues.length} puncte
           </div>
-        ) : (
-          <div>
-            {shortest.map(({ v, st, walkM, alloc }) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => onSelectVenueOnMap(v.id)}
-                style={{
-                  width: '100%',
-                  textAlign: 'left',
-                  background: 'transparent',
-                  border: 0,
-                  borderBottom: '1px solid var(--rule)',
-                  padding: '12px 0',
-                  display: 'grid',
-                  gridTemplateColumns: '1fr auto',
-                  alignItems: 'center',
-                  gap: 12,
-                  cursor: 'pointer',
-                  color: 'inherit',
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: 15.5,
-                      fontWeight: 500,
-                      letterSpacing: '-0.01em',
-                      color: 'var(--ink)',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {v.name}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 12.5,
-                      color: 'var(--muted)',
-                      marginTop: 2,
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '0 6px',
-                    }}
-                  >
-                    <span>{walkM} m</span>
-                    {alloc && (
-                      <span style={{ color: 'var(--clear)', fontWeight: 500 }}>
-                        · −{alloc.discountPct}% activ ({alloc.sponsorName})
-                      </span>
-                    )}
-                    {!alloc && v.kind === 'water' && (
-                      <span style={{ color: 'var(--body)' }}>· gratuit Lidl CSR</span>
-                    )}
-                  </div>
-                </div>
-                {st && (
-                  <WaitBadge
-                    waitMin={st.effectiveWaitMin}
-                    severity={st.severity}
-                    velocity={st.waitVelocityPerMin}
-                    isOfflineEstimate={st.isOfflineEstimate}
-                  />
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Section 2: De evitat în următoarele 15 min */}
-        {avoidNext15.length > 0 && (
-          <>
-            <div
-              style={{
-                margin: '22px 0 2px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'baseline',
-              }}
-            >
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: 15,
-                  fontWeight: 600,
-                  letterSpacing: '-0.01em',
-                  color: 'var(--ink)',
-                }}
-              >
-                De evitat în următoarele 15 min
-              </h3>
-              <span className="kicker" style={{ fontSize: 10 }}>
-                final set {nextStageEnd.endClock}
-              </span>
-            </div>
-
-            <div>
-              {avoidNext15.map(({ v, st, walkM }) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => onSelectVenueOnMap(v.id)}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    background: 'transparent',
-                    border: 0,
-                    borderBottom: '1px solid var(--rule)',
-                    padding: '12px 0',
-                    display: 'grid',
-                    gridTemplateColumns: '1fr auto',
-                    alignItems: 'center',
-                    gap: 12,
-                    cursor: 'pointer',
-                    color: 'inherit',
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: 15.5,
-                        fontWeight: 500,
-                        letterSpacing: '-0.01em',
-                        color: 'var(--ink)',
-                      }}
-                    >
-                      {v.name}
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                      {v.id === 'bar-nord'
-                        ? `Scena principală · ${walkM} m · val la ${nextStageEnd.endClock}`
-                        : st?.opStatus === 'paused_ice'
-                          ? `${walkM} m · pauză reîncărcare gheață`
-                          : st?.opStatus === 'paused_pos'
-                            ? `${walkM} m · POS în revenire`
-                            : `${walkM} m · T+15 estimat ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
-                    </div>
-                  </div>
-                  {st && (
-                    <WaitBadge
-                      waitMin={st.effectiveWaitMin}
-                      severity={st.severity}
-                      velocity={st.waitVelocityPerMin}
-                      isOfflineEstimate={st.isOfflineEstimate}
-                    />
-                  )}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* Honest offline / freshness footer bar with outbox badge + 1-tap Demo QR check-in */}
-      <div
-        style={{
-          flexShrink: 0,
-          padding: '0 20px',
-          minHeight: 48,
-          borderTop: '1px solid var(--rule)',
-          backgroundColor: 'var(--bg)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          fontSize: 12.5,
-          color: 'var(--body)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          {!isOnline ? (
-            <WifiOff size={15} style={{ color: 'var(--build)', flexShrink: 0 }} />
-          ) : (
-            <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                backgroundColor: 'var(--clear)',
-                flexShrink: 0,
-              }}
-            />
-          )}
-          <span
-            style={{
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {freshnessText}
-          </span>
-          {pendingOutboxCount > 0 && (
-            <button
-              type="button"
-              onClick={onFlushOutbox}
-              className="font-mono-tabular"
-              title="Evenimente salvate local în outbox"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                height: 44,
-                fontSize: 11.5,
-                padding: '0 4px',
-                border: 0,
-                backgroundColor: 'transparent',
-                color: 'var(--build)',
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              <RefreshCw size={10} />
-              {pendingOutboxCount} în coadă
-            </button>
-          )}
+          <h1 className="text-title" style={{ margin: '4px 0 0', fontSize: 34, color: 'var(--ink)' }}>
+            Cozi acum
+          </h1>
         </div>
-
         <button
           type="button"
           onClick={onOpenDemoQrCheckin}
-          className="qr-btn"
-          style={{
-            height: 44,
-            padding: '0 2px',
-            backgroundColor: 'transparent',
-            color: 'var(--ink)',
-            fontSize: 13,
-            fontWeight: 600,
-            flexShrink: 0,
-          }}
+          className="qr-btn qr-btn-quiet"
+          style={{ height: 36, padding: '0 14px 0 12px', fontSize: 14, flexShrink: 0, color: 'var(--accent)' }}
         >
-          <QrCode size={14} />
+          <QrCode size={16} strokeWidth={2.2} />
           Scanează QR
         </button>
       </div>
+
+      {/* Honest freshness line + offline outbox */}
+      <div
+        className="num"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          minHeight: 28,
+          margin: '8px 0 0',
+          padding: '0 4px',
+          fontSize: 13,
+          fontWeight: 500,
+          color: isOnline ? 'var(--muted)' : 'var(--build)',
+        }}
+      >
+        {!isOnline ? (
+          <WifiOff size={14} strokeWidth={2.2} style={{ flexShrink: 0 }} />
+        ) : (
+          <span className="live-dot" aria-hidden="true" style={{ width: 7, height: 7 }} />
+        )}
+        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+          {freshnessText}
+        </span>
+        {pendingOutboxCount > 0 && (
+          <button
+            type="button"
+            onClick={onFlushOutbox}
+            className="chip qr-btn num"
+            title="Evenimente salvate local în outbox"
+            style={{
+              height: 28,
+              padding: '0 10px',
+              fontSize: 12,
+              flexShrink: 0,
+              background: 'var(--build-bg)',
+              color: 'var(--build)',
+            }}
+          >
+            <RefreshCw size={12} strokeWidth={2.4} />
+            {pendingOutboxCount} în coadă
+          </button>
+        )}
+      </div>
+
+      {/* Category filter chips */}
+      <div
+        role="tablist"
+        aria-label="Filtrează după categorie"
+        className="no-scrollbar"
+        style={{
+          display: 'flex',
+          gap: 8,
+          margin: '14px -16px 0',
+          padding: '0 16px',
+          overflowX: 'auto',
+        }}
+      >
+        {CATEGORIES.map((cat) => {
+          const active = category === cat.id;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => onCategoryChange(cat.id)}
+              className="chip qr-btn"
+              style={{ flex: 'none', height: 36, padding: '0 16px', fontSize: 14 }}
+            >
+              {cat.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Section 1: shortest near you */}
+      <Section
+        title="Cele mai scurte lângă tine"
+        trailing={<span className="num">{shortest.length}</span>}
+      >
+        {shortest.length === 0 ? (
+          <div style={{ padding: '16px', fontSize: 14, color: 'var(--muted)' }}>
+            Niciun punct liber în categoria selectată acum.
+          </div>
+        ) : (
+          shortest.map(({ v, st, walkM, alloc }) => (
+            <QueueRow
+              key={v.id}
+              name={v.name}
+              st={st}
+              onClick={() => onSelectVenueOnMap(v.id)}
+              meta={
+                <>
+                  <span className="num">{walkM} m</span>
+                  {alloc && (
+                    <span className="num" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                      · −{alloc.discountPct}% activ ({alloc.sponsorName})
+                    </span>
+                  )}
+                  {!alloc && v.kind === 'water' && <span>· gratuit Lidl CSR</span>}
+                </>
+              }
+            />
+          ))
+        )}
+      </Section>
+
+      {/* Section 2: avoid in the next 15 min */}
+      {avoidNext15.length > 0 && (
+        <Section
+          title="De evitat în următoarele 15 min"
+          trailing={<span className="num">final set {nextStageEnd.endClock}</span>}
+        >
+          {avoidNext15.map(({ v, st, walkM }) => (
+            <QueueRow
+              key={v.id}
+              name={v.name}
+              st={st}
+              onClick={() => onSelectVenueOnMap(v.id)}
+              meta={
+                <span className="num">
+                  {v.id === 'bar-nord'
+                    ? `Scena principală · ${walkM} m · val la ${nextStageEnd.endClock}`
+                    : st?.opStatus === 'paused_ice'
+                      ? `${walkM} m · pauză reîncărcare gheață`
+                      : st?.opStatus === 'paused_pos'
+                        ? `${walkM} m · POS în revenire`
+                        : `${walkM} m · T+15 estimat ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
+                </span>
+              }
+            />
+          ))}
+        </Section>
+      )}
     </div>
+  );
+}
+
+/** Weather-style rounded tile: a small header inside the card, rows below it. */
+function Section({
+  title,
+  trailing,
+  children,
+}: {
+  title: string;
+  trailing?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="card" style={{ marginTop: 16, overflow: 'hidden' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          justifyContent: 'space-between',
+          gap: 12,
+          padding: '14px 16px 4px',
+        }}
+      >
+        <h2 className="kicker" style={{ margin: 0 }}>
+          {title}
+        </h2>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', flexShrink: 0 }}>{trailing}</span>
+      </div>
+      <div className="group" style={{ background: 'transparent', boxShadow: 'none', borderRadius: 0 }}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/** Flighty-style row: bold name, meta line, load capsule; big tinted minutes on the right. */
+function QueueRow({
+  name,
+  st,
+  meta,
+  onClick,
+}: {
+  name: string;
+  st: VenueLiveState | undefined;
+  meta: React.ReactNode;
+  onClick: () => void;
+}) {
+  const sev = st?.severity ?? 'clear';
+  const off = sev === 'paused' || sev === 'outage';
+  const wait = Math.round(st?.effectiveWaitMin ?? 0);
+  // Load capsule: 30 min of queue fills it. Paused / outage shows empty.
+  const load = off ? 0 : Math.max(0.04, Math.min(1, wait / 30));
+  const color = severityColor(sev);
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        width: '100%',
+        textAlign: 'left',
+        background: 'transparent',
+        border: 0,
+        padding: '13px 16px 14px',
+        display: 'grid',
+        gridTemplateColumns: '1fr auto',
+        alignItems: 'center',
+        columnGap: 14,
+        cursor: 'pointer',
+        color: 'inherit',
+        font: 'inherit',
+      }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div
+          style={{
+            fontSize: 16,
+            fontWeight: 650,
+            letterSpacing: '-0.015em',
+            color: 'var(--ink)',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {name}
+        </div>
+        <div
+          style={{
+            fontSize: 13,
+            color: 'var(--muted)',
+            marginTop: 2,
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0 4px',
+            lineHeight: 1.35,
+          }}
+        >
+          {meta}
+        </div>
+        {st && (
+          <div
+            aria-hidden="true"
+            style={{
+              marginTop: 9,
+              height: 4,
+              borderRadius: 'var(--r-pill)',
+              background: 'var(--fill-2)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                width: `${load * 100}%`,
+                height: '100%',
+                borderRadius: 'inherit',
+                background: color,
+                transition: 'width 500ms var(--ease-out)',
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      {st ? (
+        <div style={{ textAlign: 'right', minWidth: 64 }}>
+          <div
+            className="num"
+            style={{
+              fontFamily: 'var(--display)',
+              fontSize: off ? 18 : 28,
+              fontWeight: 700,
+              letterSpacing: '-0.035em',
+              lineHeight: 1,
+              color,
+              whiteSpace: 'nowrap',
+              outline: st.isOfflineEstimate ? `1.5px dashed ${color}` : undefined,
+              outlineOffset: 3,
+              borderRadius: 6,
+            }}
+          >
+            <span aria-hidden="true" style={{ fontSize: 11, marginRight: 4, verticalAlign: off ? 1 : 4 }}>
+              {severityGlyph(sev)}
+            </span>
+            {sev === 'paused' ? 'Pauză' : sev === 'outage' ? 'Defect' : wait}
+            {!off && (
+              <small style={{ fontSize: 13, fontWeight: 600, marginLeft: 2, letterSpacing: 0, color: 'var(--muted)' }}>
+                min
+              </small>
+            )}
+          </div>
+          <div style={{ marginTop: 5, fontSize: 12, fontWeight: 500, color: 'var(--muted)' }}>
+            {st.isOfflineEstimate ? 'estimat orar' : waitTrend(sev, st.waitVelocityPerMin)}
+          </div>
+        </div>
+      ) : (
+        <span />
+      )}
+    </button>
   );
 }
 
