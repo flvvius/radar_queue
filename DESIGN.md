@@ -13,6 +13,21 @@ Queue Radar follows Apple's Liquid Glass language (iOS 26 / 27, macOS Tahoe). To
 7. **Motion.** Springy but short: `--ease-spring` for presses and selection pills, `--ease-drawer` for sheets. Press feedback is `scale(0.96)`. Never `transition: all`. Reduced motion is honoured globally.
 8. **Fan app shell.** The header and the tab bar float over full-bleed content. Scroll containers pad their top with `calc(var(--head-h) + 12px)` and their bottom with `calc(var(--dock-h) + 16px)`, and keep a transparent background so the wallpaper and the scroll-edge fades show through.
 
+## Second direction: Beach, Please!
+
+`src/styles/brand-beach-please.css` is a brand layer, `<html data-brand="beach-please">`. It turns on automatically inside the Beach, Please! app (`hostApp === 'beach-please'`), with `?brand=bp` (and back with `?brand=glass`), or with Shift+B, and it is remembered per device. It swaps tokens only, and its values come from the festival's own site CSS:
+
+- `#050505` black with a green glow at the top, and grain.
+- Neon `#0f0` accent with **black** text on it, plus gold `#ffc94d` and magenta `#e24cf8` (`--brand-2`).
+- Dark glass material `#0e100e` at about 70%, and "depth" buttons (rim light, dark bottom rim, edge).
+- Condensed uppercase display type: Anton, as a free stand-in for their proprietary "gravity". Labels are 12/800 uppercase. Body text is Geist.
+
+For both directions to work, components must stay token-driven:
+
+- Text on accent uses `--accent-ink`, never `#fff`.
+- Headings use `.text-title` / `.text-display`, and labels use `.kicker`.
+- Radii above 16px use `--r-*`.
+
 ## Not used, on purpose
 
 - **SVG refraction** (`backdrop-filter: url(#displacement)`). It is Chromium-only, and WebKit (every iPhone browser) renders nothing. The glass has to look finished without it.
