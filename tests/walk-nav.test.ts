@@ -59,6 +59,9 @@ describe('walk-nav (Start drum)', () => {
 
     // A fix too vague to trust is ignored.
     expect(applyNavFix(n, gps(150, 80, T0 + 130_000, 120), pathFor)).toBe(n);
+    // A phone far from the festival (testing at home) is not a position on the walk.
+    expect(applyNavFix(n, { kind: 'gps', lat: 44.43, lng: 26.1, accuracyM: 8, atMs: T0 + 140_000 }, pathFor)).toBe(n);
+    expect(navSignal(nav, 'offsite', T0 + 60_000)).toBe('offsite');
   });
 
   it('reroutes after repeated deviation, not after one jumpy fix', () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSiteModel } from '@/lib/use-site-model';
 import { walkPath } from '@/lib/site-model';
-import { applyNavFix, retargetNav, startNav, type GeoState, type PathFor, type WalkNav } from './walk-nav';
+import { applyNavFix, latLngToSite, onSite, retargetNav, startNav, type GeoState, type PathFor, type WalkNav } from './walk-nav';
 
 /**
  * Active walk for "Start drum". GPS is asked only after the fan taps Start drum and is
@@ -41,6 +41,11 @@ export function useWalkNav({ routeTargetVenueId, userZoneId }: { routeTargetVenu
     }
     const id = g.watchPosition(
       (p) => {
+        // A phone far from the festival (testing at home) is not a position on the walk.
+        if (!onSite(latLngToSite(p.coords.latitude, p.coords.longitude))) {
+          setGeo('offsite');
+          return;
+        }
         setGeo('ok');
         setNav((n) =>
           n

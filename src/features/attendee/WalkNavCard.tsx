@@ -137,6 +137,12 @@ export function WalkNavCard({
       `Signal lost ${min} min ago. The distance is the last estimate and will not count down on its own.`,
     );
     warn = true;
+  } else if (signal === 'offsite') {
+    note = t.L(
+      `Telefonul arată că nu ești la festival. Estimare de la ${estimateFrom}.`,
+      `Your phone says you are not at the festival. Estimate from ${estimateFrom}.`,
+    );
+    warn = true;
   } else {
     note = t.L(
       `${signal === 'denied' ? 'Fără acces la locație' : 'Locația nu e disponibilă'}. Estimare de la ${

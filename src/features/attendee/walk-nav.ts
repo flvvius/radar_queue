@@ -8,7 +8,7 @@
  * - Positions stay on the phone. Nothing here is sent to the squad or the server.
  */
 import { NIBIRU_VENUES, VENUE_BY_ID, WALK_SPEED_M_PER_SEC, walkMetersBetween } from '@/engine/nibiru-venues';
-import { SITE_ORIGIN, SITE_VENUE_ACCESS, SITE_WALK_ENDS } from '@/engine/site-geo.generated';
+import { SITE_CORE_BOUNDS, SITE_ORIGIN, SITE_VENUE_ACCESS, SITE_WALK_ENDS } from '@/engine/site-geo.generated';
 import { resolveUserZoneId } from './user-location';
 
 export interface Pt {
@@ -25,8 +25,8 @@ export type NavFix =
 
 export type NavStatus = 'walking' | 'arrived';
 /** What the phone's location source is doing: drives the honest copy in the card. */
-export type GeoState = 'pending' | 'ok' | 'denied' | 'unavailable';
-export type NavSignal = 'waiting' | 'live' | 'stale' | 'denied' | 'unavailable';
+export type GeoState = 'pending' | 'ok' | 'denied' | 'unavailable' | 'offsite';
+export type NavSignal = 'waiting' | 'live' | 'stale' | 'denied' | 'unavailable' | 'offsite';
 
 export interface WalkNav {
   destId: string;
@@ -74,6 +74,15 @@ export function latLngToSite(lat: number, lng: number): Pt {
 export function venuePt(id: string): Pt | null {
   const v = VENUE_BY_ID[id];
   return v ? { x: v.x_m, z: v.z_m } : null;
+}
+
+/** Fixes farther than this outside the site are someone off the festival grounds, not a walk. */
+const OFF_SITE_MARGIN_M = 250;
+
+export function onSite(p: Pt): boolean {
+  const b = SITE_CORE_BOUNDS;
+  const m = OFF_SITE_MARGIN_M;
+  return p.x >= b.x0 - m && p.x <= b.x1 + m && p.z >= b.z0 - m && p.z <= b.z1 + m;
 }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -215,6 +224,7 @@ export function applyNavFix(nav: WalkNav, fix: NavFix, pathFor: PathFor): WalkNa
 
   if (!Number.isFinite(fix.lat) || !Number.isFinite(fix.lng) || !(fix.accuracyM <= MAX_ACCURACY_M)) return nav;
   const p = latLngToSite(fix.lat, fix.lng);
+  if (!onSite(p)) return nav;
   if (atDestination(nav.destId, p)) return arrive(nav, p, fix);
 
   const base = { ...nav, pos: p, lastFixMs: fix.atMs, lastFixKind: 'gps' as const, originAssumed: false };
@@ -246,8 +256,8 @@ export function retargetNav(nav: WalkNav, destId: string, pathFor: PathFor, nowM
 }
 
 export function navSignal(nav: WalkNav, geo: GeoState, nowMs: number): NavSignal {
-  if (nav.lastFixMs === null) return geo === 'denied' ? 'denied' : geo === 'unavailable' ? 'unavailable' : 'waiting';
-  if (nowMs - nav.lastFixMs > STALE_MS) return geo === 'denied' ? 'denied' : 'stale';
+  if (nav.lastFixMs === null) return geo === 'pending' || geo === 'ok' ? 'waiting' : geo;
+  if (nowMs - nav.lastFixMs > STALE_MS) return geo === 'denied' || geo === 'offsite' ? geo : 'stale';
   return 'live';
 }
 
