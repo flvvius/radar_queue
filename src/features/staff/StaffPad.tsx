@@ -56,10 +56,10 @@ import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 const StaffCounter = lazy(() => import('@/features/vision/StaffCounter'));
 
 const STAFF_BARS = [
-  { id: 'sunset-bar', label: 'Sunset Bar' },
+  { id: 'sunset-bar', label: 'Ursus Remix' },
   { id: 'beer-garden', label: 'Nibiru Beer Garden' },
-  { id: 'motans-bar', label: 'The Motans Karaoke Bar' },
-  { id: 'bar-nord', label: 'Bar Nord' },
+  { id: 'motans-bar', label: 'Red Bull Bar' },
+  { id: 'bar-nord', label: 'BAR 13' },
 ] as const;
 type StaffBarId = (typeof STAFF_BARS)[number]['id'];
 

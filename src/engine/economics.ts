@@ -8,7 +8,7 @@ export interface WaveEconomicsInput {
   discountRate: number; // 0.15
   discountCapEur: number; // 1.50 (surge) | 2.00 (Promenade)
   mediaFeePerRedeemEur: number; // 0.50 (surge) | 0.75 (Promenade)
-  originDemandPerHour: number; // e.g. 680 arrivals/h at Bar Nord
+  originDemandPerHour: number; // e.g. 680 arrivals/h at BAR 13
   originCapacityPerHour: number; // e.g. 420 orders/h physical bartender cap
   originWaitMin: number;
   destWaitMin: number;

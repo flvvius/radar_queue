@@ -14,7 +14,7 @@ The jammed bar a Campaign draws fans away from.
 A quieter bar that takes a share of a Campaign's fans.
 
 **Zone**
-An area of the site that holds several Venues, such as Promenada Sud. Friends are shown by Zone, never by exact spot.
+An area of the site that holds several Venues, such as Berăria · Nord-Vest. Friends are shown by Zone, never by exact spot.
 _Avoid_: area, sector
 
 ## Running a Campaign

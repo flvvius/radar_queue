@@ -463,7 +463,7 @@ export default function BridgeInspector() {
     setPush({
       id: Date.now(),
       title: 'Voucherul tău expiră în 4 min',
-      body: 'The Motans Karaoke Bar · fără coadă acum · arată QR-ul la bar',
+      body: 'Red Bull Bar · 0 coadă acum · arată QR-ul la bar',
       venueId: PUSH_VENUE,
     });
 
@@ -1027,10 +1027,10 @@ export default function BridgeInspector() {
           >
             <ControlGroup kicker="__nibiruSelectFeature · __nibiruClearSelection">
               <button type="button" className="bi-btn" onClick={() => selectFeature('motans-bar')}>
-                The Motans Karaoke Bar <code>motans-bar</code>
+                Red Bull Bar <code>motans-bar</code>
               </button>
               <button type="button" className="bi-btn" onClick={() => selectFeature('bar-nord')}>
-                Bar Nord <code>bar-nord</code>
+                BAR 13 <code>bar-nord</code>
               </button>
               <button type="button" className="bi-btn" onClick={clearSelection}>
                 <X size={13} /> Clear
@@ -1053,12 +1053,12 @@ export default function BridgeInspector() {
                 aria-pressed={zone === 'sunset-bar'}
                 onClick={() => pushLocation('sunset-bar')}
               >
-                <MapPin size={13} /> Sunset
+                <MapPin size={13} /> Ursus Remix
               </button>
             </ControlGroup>
             <ControlGroup kicker="Native push → nativePushTap">
               <button type="button" className="bi-btn" onClick={deliverPush}>
-                <Bell size={13} /> Deliver push · The Motans Bar
+                <Bell size={13} /> Deliver push · Red Bull Bar
               </button>
               <button type="button" className="bi-btn" onClick={reloadFrame} title="Reload the WebView">
                 <RotateCw size={13} /> Reload WebView

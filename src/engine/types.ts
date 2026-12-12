@@ -41,16 +41,19 @@ export type DiscountTier = 0 | 1 | 2;
 
 export interface VenueNode {
   idx: number; // 0..255 uint8 used inside 81-byte Ed25519 voucher payload
-  id: string; // matches nibiru.net/harta __nibiruSelectFeature featureId
+  id: string; // stable internal id (also inside voucher payloads)
   name: string;
   shortName: string;
   zoneLabel: string;
   kind: VenueKind;
-  x_m: number; // 0..420 meters (east = Marea Neagra)
-  z_m: number; // 0..560 meters (south = entrance)
-  svgX: number; // 0..344
-  svgY: number; // 0..520
-  footprint_m: [number, number];
+  x_m: number; // metres east of the official map origin (east = Marea Neagră)
+  z_m: number; // metres south of the official map origin (south = Costinești village)
+  svgX: number; // attendee map, 0..344
+  svgY: number; // attendee map, 0..560
+  footprint_m: [number, number]; // real footprint: long side, short side
+  mapFeatureIds: string[]; // nibiru.net/harta feature ids this venue sits on
+  lat: number;
+  lng: number;
   serviceRatePerMin: number; // nominal orders/min
   /** Festival-night background demand as a multiple of serviceRatePerMin (surge mode).
    *  Below 1 leaves spare capacity; slightly above 1 holds a steady line in place by walk-aways. */

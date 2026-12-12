@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { RotateCcw, WifiOff } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
-import { severityGlyph } from '@/components/WaitBadge';
+import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
+import { SITE_SVG_TRANSFORM, siteToSvg, walkPath } from '@/lib/site-model';
+import { useSiteModel } from '@/lib/use-site-model';
+import { severityColor, severityGlyph } from '@/components/WaitBadge';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -44,14 +47,33 @@ export interface NibiruMap2DProps {
    */
   topInsetPx?: number;
   bottomInsetPx?: number;
+  /** Beach, Please! festival night: draw the temporary Main Stage. */
+  festival?: boolean;
 }
 
 const VB_W = 344;
 const VB_H = 560;
-/** Every Venue marker and label plus the south entrance: always in view. */
-const FIT = { x0: 28, x1: 300, y0: 124, y1: 484 };
-/** Shoreline: shown with any spare width, for orientation. */
-const SEA_X = 336;
+/** Every Venue marker and label on the real site: always in view. */
+const FIT = (() => {
+  const xs = NIBIRU_VENUES.map((v) => v.svgX);
+  const ys = NIBIRU_VENUES.map((v) => v.svgY);
+  // Pins carry a wait pill and a name: leave room for both on each side.
+  return { x0: Math.min(...xs) - 44, x1: Math.max(...xs) + 44, y0: Math.min(...ys) - 40, y1: Math.max(...ys) + 30 };
+})();
+/** Shoreline (the sea is east, on the right of the poster-turned map): shown with any spare width. */
+const SEA_X = FIT.x1 + 50;
+
+/** Landmarks from the official map, in site metres (x east, z south). */
+const MAP_LABELS: { text: string; x: number; z: number; tone?: 'sea' }[] = [
+  { text: 'Nibiru Arena', x: -72, z: 190 },
+  { text: 'Central Stage', x: 182, z: -62 },
+  { text: 'Berăria', x: -196, z: -186 },
+  { text: 'Camping', x: -20, z: -330 },
+  { text: 'Poarta 1', x: -150, z: -196 },
+  { text: 'Poarta 2', x: 86, z: 232 },
+  { text: 'Marea Neagră', x: 430, z: 330, tone: 'sea' },
+  { text: 'Costinești', x: -40, z: 420 },
+];
 /** px per SVG unit the marker sizes were drawn for. */
 const K_REF = 1.35;
 const ZOOM_MAX = 6;
@@ -118,7 +140,9 @@ export function NibiruMap2D({
   onSquadZoneBadgeClick,
   topInsetPx = 52,
   bottomInsetPx = 0,
+  festival = false,
 }: NibiruMap2DProps) {
+  const site = useSiteModel();
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -333,13 +357,23 @@ export function NibiruMap2D({
     const fromId = userLocation.zoneId ?? 'bar-nord';
     const meters = walkMetersBetween(fromId, routeTarget.id);
     const mins = walkMinBetween(fromId, routeTarget.id);
+    // Follow the real alleys when the site model is loaded; otherwise a soft curve.
+    const real = site ? walkPath(site, fromId, routeTarget.id) : null;
+    if (real && real.length >= 4) {
+      const pts: { x: number; y: number }[] = [{ x: userLocation.svgX, y: userLocation.svgY }];
+      for (let i = 0; i < real.length; i += 2) pts.push(siteToSvg(real[i], real[i + 1]));
+      pts.push({ x: routeTarget.svgX, y: routeTarget.svgY });
+      const path = pts.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+      const mid = pts[Math.floor(pts.length / 2)];
+      return { path, meters, mins, pillX: mid.x, pillY: mid.y - 14 };
+    }
     const cx = (userLocation.svgX + routeTarget.svgX) / 2 + 12;
     const cy = (userLocation.svgY + routeTarget.svgY) / 2 - 6;
     const path = `M ${userLocation.svgX} ${userLocation.svgY} Q ${cx} ${cy} ${routeTarget.svgX} ${routeTarget.svgY}`;
     const pillX = (userLocation.svgX + 2 * cx + routeTarget.svgX) / 4;
     const pillY = (userLocation.svgY + 2 * cy + routeTarget.svgY) / 4;
     return { path, meters, mins, pillX, pillY };
-  }, [routeTarget, userLocation]);
+  }, [routeTarget, userLocation, site]);
 
   const isDimmed = useCallback((v: VenueNode) => pinFilter !== 'all' && v.kind !== pinFilter, [pinFilter]);
 
@@ -416,58 +450,15 @@ export function NibiruMap2D({
           <filter id="qr-pin-shadow" x="-20%" y="-20%" width="140%" height="160%">
             <feDropShadow dx="0" dy="1" stdDeviation="0" floodColor="#000" floodOpacity="0.35" />
           </filter>
-          {/* Fade only at the shoreline (294–344); the sea past it extends with the last stop */}
-          <linearGradient id="qr-sea-fade" gradientUnits="userSpaceOnUse" x1="294" x2="344" y1="0" y2="0">
-            <stop offset="0" stopColor="var(--sea)" stopOpacity="0.7" />
-            <stop offset="0.35" stopColor="var(--sea)" />
-          </linearGradient>
         </defs>
 
-        {/* Ground: oversized so any fitted aspect ratio stays covered */}
-        <rect x={-600} y={-600} width={VB_W + 1200} height={VB_H + 1200} fill="var(--bg)" />
-
-        {/* Costinești sand strip & Marea Neagră coastline (east) */}
-        <path
-          d="M254 -600 L254 0 C266 86 244 168 260 258 C274 338 250 418 266 516 L266 1160 L944 1160 L944 -600 Z"
-          fill="var(--sand)"
-        />
-        <path
-          d="M294 -600 L294 0 C302 80 286 168 298 258 C308 338 290 418 302 516 L302 1160 L944 1160 L944 -600 Z"
-          fill="url(#qr-sea-fade)"
-        />
-        <g stroke="var(--sea-wave)" strokeWidth="1.2" strokeLinecap="round" fill="none" opacity="0.7">
-          <path d="M307 104 q6 -4 12 0 t12 0" />
-          <path d="M314 186 q6 -4 12 0 t12 0" />
-          <path d="M306 286 q6 -4 12 0 t12 0" />
-          <path d="M314 374 q6 -4 12 0 t12 0" />
-          <path d="M309 462 q6 -4 12 0 t12 0" />
-        </g>
-        <text
-          x="324"
-          y="306"
-          transform="rotate(90 324 306)"
-          textAnchor="middle"
-          fill="var(--sea-label)"
-          style={{ fontFamily: 'var(--sans)', fontSize: 9.5, fontWeight: 600, fontStyle: 'italic', letterSpacing: '0.02em' }}
-        >
-          Marea Neagră
-        </text>
-
-        {/* Promenade walkways: road casing + surface, like Apple Maps streets */}
-        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-          <g stroke="var(--rule-strong)">
-            <path d="M28 456 C90 436 162 410 246 372" strokeWidth="12" />
-            <path d="M98 158 L122 456" strokeWidth="10" />
-            <path d="M114 282 L248 238" strokeWidth="10" />
-            <path d="M120 356 L242 326" strokeWidth="9" />
+        {/* Real site: official Nibiru map + OpenStreetMap, turned like the official poster */}
+        <rect x={-600} y={-600} width={VB_W + 1200} height={VB_H + 1200} fill="var(--map-land)" />
+        {site && (
+          <g transform={SITE_SVG_TRANSFORM}>
+            <SiteBackdrop2D site={site} festival={festival} onStageTap={handleVenueTap} />
           </g>
-          <g stroke="var(--raised)">
-            <path d="M28 456 C90 436 162 410 246 372" strokeWidth="10.5" />
-            <path d="M98 158 L122 456" strokeWidth="8.5" />
-            <path d="M114 282 L248 238" strokeWidth="8.5" />
-            <path d="M120 356 L242 326" strokeWidth="7.5" />
-          </g>
-        </g>
+        )}
 
         {/* Crowd density halos: flat tint, data-encoding only */}
         {NIBIRU_VENUES.map((v) => {
@@ -480,85 +471,41 @@ export function NibiruMap2D({
               key={`heat-${v.id}`}
               cx={v.svgX}
               cy={v.svgY}
-              rx={jam ? 58 : 40}
-              ry={jam ? 44 : 30}
+              rx={jam ? 34 : 24}
+              ry={jam ? 26 : 18}
               fill={jam ? 'var(--jam-bg)' : 'var(--build-bg)'}
               style={{ pointerEvents: 'none' }}
             />
           );
         })}
 
-        {/* Venue areas (stages & food court): tinted rounded footprints */}
-        <g strokeWidth="1">
-          {/* Nibiru Arena */}
-          <path
-            d="M34 188 C46 218 118 218 130 188"
-            fill="none"
-            stroke="var(--rule-strong)"
-            strokeDasharray="2 3"
-            opacity={isDimmed(VENUE_BY_ID['nibiru-arena']) ? 0.35 : 1}
-          />
-          <rect
-            x="30"
-            y="138"
-            width="104"
-            height="50"
-            rx="6"
-            fill="var(--raised-2)"
-            stroke="var(--rule-strong)"
-            opacity={isDimmed(VENUE_BY_ID['nibiru-arena']) ? 0.35 : 1}
-            style={{ cursor: 'pointer' }}
-            onClick={() => handleVenueTap('nibiru-arena')}
-          />
-          {/* Center Stage */}
-          <rect
-            x="196"
-            y="132"
-            width="56"
-            height="38"
-            rx="6"
-            fill="var(--raised-2)"
-            stroke="var(--rule-strong)"
-            opacity={isDimmed(VENUE_BY_ID['center-stage']) ? 0.35 : 1}
-            style={{ cursor: 'pointer' }}
-            onClick={() => handleVenueTap('center-stage')}
-          />
-          {/* Food Court */}
-          <rect
-            x="41"
-            y="324"
-            width="62"
-            height="38"
-            rx="6"
-            fill="var(--fill-2)"
-            stroke="var(--rule-strong)"
-            opacity={isDimmed(VENUE_BY_ID['food-court']) ? 0.35 : 1}
-            style={{ cursor: 'pointer' }}
-            onClick={() => handleVenueTap('food-court')}
-          />
-        </g>
-
-        {/* Area labels: sentence case, sans 600 */}
-        <g style={zoneLabelStyle}>
-          <g fill="var(--body)">
-            <text x="82" y="161" textAnchor="middle">
-              Nibiru
-            </text>
-            <text x="82" y="172" textAnchor="middle">
-              Arena
-            </text>
-            <text x="224" y="149" textAnchor="middle">
-              Center
-            </text>
-            <text x="224" y="160" textAnchor="middle">
-              Stage
-            </text>
-          </g>
-          <g fill="var(--muted)">
-            <text x="34" y="480">
-              Intrare sud · Costinești
-            </text>
-          </g>
+        {/* Place names at their real positions: sentence case, sans 600 */}
+        <g style={{ ...zoneLabelStyle, paintOrder: 'stroke', stroke: 'var(--map-land)', strokeWidth: 2.5 }}>
+          {MAP_LABELS.map((l) => {
+            const p = siteToSvg(l.x, l.z);
+            return (
+              <text
+                key={l.text}
+                x={p.x}
+                y={p.y}
+                textAnchor="middle"
+                fill={l.tone === 'sea' ? 'var(--sea-label)' : 'var(--muted)'}
+                style={l.tone === 'sea' ? { fontStyle: 'italic', stroke: 'none' } : undefined}
+              >
+                {l.text}
+              </text>
+            );
+          })}
+          {festival &&
+            site &&
+            (() => {
+              const p = siteToSvg(site.festival.mainStage.c[0], site.festival.mainStage.c[1]);
+              return (
+                <text x={p.x} y={p.y + 16} textAnchor="middle" fill="var(--accent)">
+                  Main Stage
+                </text>
+              );
+            })()}
         </g>
 
         {/* Heatwave hydration highlight rings (>30C) */}

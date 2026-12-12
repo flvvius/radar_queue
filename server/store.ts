@@ -2654,7 +2654,7 @@ export class RadarStore {
         const v = this.venues.get('sunset-bar')!;
         v.posOutage = !v.posOutage;
         if (v.posOutage && v.trueQueue < 25) v.trueQueue += 25; // fans keep coming while tills are down
-        this.lastAlertRo = v.posOutage ? null : 'Sunset Bar: POS repornit.';
+        this.lastAlertRo = v.posOutage ? null : 'Ursus Remix: POS repornit.';
         return { ok: true };
       }
       case 'simulate_squad_rally':
@@ -2716,7 +2716,7 @@ export class RadarStore {
     this.runTwin();
   }
 
-  /** Headliner just ended at 23:00: Bar Nord jams, Target bars still calm */
+  /** Headliner just ended at 23:00: BAR 13 jams, Target bars still calm */
   private triggerSurge(): void {
     this.mode = 'surge';
     this.surgeActive = true;
@@ -2730,7 +2730,7 @@ export class RadarStore {
     this.seedWait('beer-garden', 4);
     this.seedWait('motans-bar', 4.5);
     this.seedWait('food-court', 5);
-    this.lastAlertRo = 'Headliner terminat la 23:00 · Bar Nord se aglomerează';
+    this.lastAlertRo = 'Headliner terminat la 23:00 · BAR 13 se aglomerează';
     this.proposedCampaign = null;
     if (!this.activeCampaign || this.activeCampaign.status !== 'active') {
       this.proposedCampaign = this.buildCampaign(SURGE_DEMO_CAP, this.now());

@@ -362,7 +362,7 @@ export default function AttendeeApp() {
 
   const userLocation: UserLocation = useMemo(() => {
     const id = userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : 'bar-nord';
-    // Default: the post-set crowd between Nibiru Arena and Bar Nord.
+    // Default: the post-set crowd between Nibiru Arena and BAR 13.
     if (id === 'bar-nord') return { svgX: 76, svgY: 226, zoneId: userZoneId };
     const v = VENUE_BY_ID[id];
     // Sit just beside the venue marker so the dot never hides the wait figure.
@@ -902,6 +902,7 @@ export default function AttendeeApp() {
               {tab === 'map' && (
                 <>
                   <NibiruMap2D
+                    festival={state.mode === 'surge'}
                     live={live}
                     ambientTempC={state.ambientTempC}
                     heatwaveActive={state.heatwaveActive}

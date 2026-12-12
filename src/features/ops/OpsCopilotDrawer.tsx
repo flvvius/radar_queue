@@ -13,16 +13,16 @@ type Locale = 'ro' | 'en';
 
 const QUICK: Record<Locale, string[]> = {
   ro: [
-    'De ce se umple Bar Nord acum?',
+    'De ce se umple BAR 13 acum?',
     'Ce se întâmplă dacă setul întârzie 10 minute?',
     'Cât a adus Ursus în ultima oră?',
-    'Ce fac dacă pică POS-ul la Sunset Bar?',
+    'Ce fac dacă pică POS-ul la Ursus Remix?',
   ],
   en: [
-    'Why is Bar Nord filling up now?',
+    'Why is BAR 13 filling up now?',
     'What if the set runs 10 minutes late?',
     'What did Ursus get for its money in the last hour?',
-    'What do we do if Sunset Bar POS goes down?',
+    'What do we do if Ursus Remix POS goes down?',
   ],
 };
 

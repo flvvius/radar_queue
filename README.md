@@ -83,7 +83,7 @@ All on `/ops`:
 | `Shift+D` | Open the demo conductor (calm, surge, approve 220, simulate claims, heatwave, broken POS, squad rally, offline) |
 | `L` | Night ↔ Daylight theme (for bright projectors) |
 | `Shift+G` | 3D ↔ 2D crowd view (2D also kicks in automatically below 20 fps or on a WebGL error) |
-| `1` / `2` / `3` | Camera presets: overview, Arena → Bar Nord, Promenade → The Motans |
+| `1` / `2` / `3` | Camera presets: overview, Arena → BAR 13, Target bars |
 
 ## Unit economics (modelled)
 
@@ -105,3 +105,5 @@ All figures are **modelled**, not measured. They come from `src/engine/economics
 **AI in the product.** Only the Ops Copilot (`src/engine/copilot-engine.ts`) can call an LLM (Claude Opus 5.5), and only when `ANTHROPIC_API_KEY` is set. It always computes a deterministic answer first and returns that on timeout, error or missing key. Fan, staff and voucher paths make no LLM calls.
 
 **Open source.** React 19, Fastify 5 (+ @fastify/websocket, static, cors), Vite 6, vite-plugin-pwa, Tailwind CSS 4, three.js, tsx, Zod, @noble/ed25519, @noble/hashes, jsQR (Apache-2.0), uqr, lucide-react (ISC); TypeScript, Vitest, concurrently. All MIT unless noted. Fonts: Inter, Instrument Serif, IBM Plex Mono via @fontsource (OFL).
+
+**Map data.** The 3D twin and both maps use the real site (details and licences in `site-data/README.md`): building, ground and tree geometry from the official [nibiru.net/harta](https://nibiru.net/harta) map (Nibiru's own data); © OpenStreetMap contributors (ODbL) for the coast, town, roads and railway; Copernicus GLO-30 terrain; EOX Sentinel-2 cloudless 2017 imagery (CC BY 4.0); and the Beach, Please! 2026 festival map for the Main Stage position (±25 m). Rebuild with `pnpm site:build`.

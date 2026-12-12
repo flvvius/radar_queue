@@ -12,7 +12,8 @@
     "build": "tsc --noEmit && vite build",
     "start": "node --no-warnings --import tsx server/index.ts --production",
     "test": "node --no-warnings node_modules/vitest/vitest.mjs run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "site:build": "tsx scripts/build-site.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

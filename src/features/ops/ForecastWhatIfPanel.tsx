@@ -361,7 +361,7 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
   const previewStale = isPreview && preview.key !== key;
   const liveOriginId = state?.proposedCampaign?.originVenueId ?? state?.activeCampaign?.originVenueId ?? 'bar-nord';
   const originId = isPreview ? PREVIEW_ORIGIN_ID : liveOriginId;
-  const originName = NIBIRU_VENUES.find((v) => v.id === originId)?.shortName ?? 'Bar Nord';
+  const originName = NIBIRU_VENUES.find((v) => v.id === originId)?.shortName ?? 'BAR 13';
   const summary = isPreview ? preview.summary : state?.whatIfSummary;
   const points = isPreview ? preview.forecast : (state?.forecast ?? []);
   const bars = NIBIRU_VENUES.filter((v) => v.kind === 'bar' || v.kind === 'food');
