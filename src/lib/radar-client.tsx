@@ -734,7 +734,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     if (!isOnline) throw new Error('Aprobarea are nevoie de conexiune la server. Reîncearcă după reconectare.');
     const offer = rawState?.proposedCampaign;
     if (!offer) throw new Error('Nu există nicio ofertă propusă de aprobat.');
-    await postOps('/api/ops/approve', { campaignId: offer.campaignId, cap: offer.totalCap });
+    await postOps('/api/ops/approve', { campaignId: offer.campaignId, cap: offer.totalCap, inputRevision: rawState?.planRevision });
   }, [isOnline, postOps, rawState?.proposedCampaign]);
 
   const runConductor = useCallback(

@@ -308,4 +308,6 @@ export interface RadarWorldState {
     modeled: true;
   };
   lastAlertRo: string | null;
+  /** Input revision of the approvable plan; /api/ops/approve may send it as inputRevision */
+  planRevision?: number;
 }
