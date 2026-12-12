@@ -907,7 +907,7 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
           ...stageLabels.map((sl) => sl.el),
           ...poiLabelOrder,
           ...crowdLayer.cameraLabels.map((c) => c.el),
-        ]);
+        ], [document.querySelector('.qrt-crowd')]);
 
         // particles
         const weights = peelWeights(s);
@@ -1375,6 +1375,12 @@ const LABEL_CSS = `
 .qrt-ramp-bands{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(max-content,1fr) 2fr minmax(max-content,1fr);column-gap:6px;font:500 12px/1.2 var(--sans);color:var(--muted)}
 .qrt-ramp-bands span:last-child{text-align:right}
 .qrt-crowd-stats{font:500 12px/1.35 var(--sans);font-variant-numeric:tabular-nums;color:var(--body)}
+/* Laptop-height screens: the card was covering a third of the map. People and pings are
+   also in the timeline bar, so keep only the switch and the scale. */
+@media (max-height:820px){
+  .qrt-crowd{gap:6px;padding:8px 10px}
+  .qrt-crowd-stats,.qrt-ramp-bands{display:none}
+}
 .qrt-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--bg),0 0 0 2.5px var(--rule-strong);vertical-align:0}
 .qrt-loading{position:absolute;inset:0;display:grid;place-items:center;font:600 13px/1 var(--sans);color:var(--muted)}
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){

@@ -45,8 +45,9 @@ export function placeLabels(labels: AnchoredLabel[], camera: THREE.Camera, w: nu
  * Hides labels that would overlap one placed earlier. Pass them most important
  * first (bars before places before cameras); call after this frame's positions are set.
  */
-export function declutterLabels(els: HTMLElement[], pad = 3) {
-  const shown: DOMRect[] = [];
+export function declutterLabels(els: HTMLElement[], blockers: (Element | null)[] = [], pad = 3) {
+  // Opaque HUD cards over the map count as taken space: a label under one would only peek out.
+  const shown: DOMRect[] = blockers.filter((b): b is Element => !!b).map((b) => b.getBoundingClientRect());
   const rects = els.map((el) => (el.style.opacity === '0' ? null : el.getBoundingClientRect()));
   els.forEach((el, i) => {
     const r = rects[i];
