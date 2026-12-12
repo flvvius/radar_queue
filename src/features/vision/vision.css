@@ -133,3 +133,17 @@
 @media (max-width: 480px) {
   .vc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.vc-demo-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--build-bg);
+  color: var(--build);
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}

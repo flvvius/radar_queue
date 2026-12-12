@@ -687,6 +687,15 @@ export class RadarStore {
   /** Observed sponsor money reserved outside this ledger (flash activations), in cents */
   private sponsorHeldElsewhere: (sponsorName: string) => number = () => 0;
 
+  /** Short codes issued outside the voucher table (flash passes) share the staff lookup, so neither side may reuse one. */
+  private externalShortCodeTaken: (code: string) => boolean = () => false;
+  setExternalShortCodeCheck(fn: (code: string) => boolean): void {
+    this.externalShortCodeTaken = fn;
+  }
+  isVoucherShortCodeTaken(code: string): boolean {
+    return this.byShortCode.has(code);
+  }
+
   setSponsorHoldsElsewhere(fn: (sponsorName: string) => number): void {
     this.sponsorHeldElsewhere = fn;
   }
@@ -1604,7 +1613,7 @@ export class RadarStore {
       });
     let signed = sign();
     const clash = () =>
-      this.vouchers.has(signed.voucherId) || this.byShortCode.has(signed.shortCode) || taken.has(signed.voucherId) || taken.has(signed.shortCode);
+      this.vouchers.has(signed.voucherId) || this.byShortCode.has(signed.shortCode) || this.externalShortCodeTaken(signed.shortCode) || taken.has(signed.voucherId) || taken.has(signed.shortCode);
     for (let i = 0; i < 4 && clash(); i++) {
       signed = sign();
     }

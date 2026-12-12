@@ -16,6 +16,7 @@ import {
   type WeakReason,
 } from './count-core';
 import type { WorkerIn, WorkerOut } from './detector.worker';
+import { DEMO_CLIPS, DEMO_FOOTAGE_LABEL, demoClipUrl, type DemoClip } from './demo-clips';
 import './vision.css';
 
 /** Bundled model first; Google's model bucket only if the local copy is missing. */
@@ -84,6 +85,7 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
   const [note, setNote] = useState<string | null>(null);
   const [, setTick] = useState(0);
   const [aspect, setAspect] = useState(16 / 9);
+  const [demoClip, setDemoClip] = useState<DemoClip | null>(null);
   zoneRef.current = zone;
 
   const emit = useCallback((obs: QueueCountObservation | null) => {
@@ -135,6 +137,7 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
     if (mountedRef.current) {
       setSource('none');
       setStarting('none');
+      setDemoClip(null);
     }
   }, []);
 
@@ -401,29 +404,35 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
     }
   };
 
-  const startClip = async (file: File | undefined) => {
-    if (!file) return;
+  const startClip = async (file: File | undefined, demo: DemoClip | null = null) => {
+    if (!file && !demo) return;
     stopSource();
     const token = captureGenRef.current;
     if (mountedRef.current) {
       setNote(null);
       setStarting('clip');
+      setDemoClip(demo);
+      if (demo) setZone(demo.zone);
     }
 
-    const url = URL.createObjectURL(file);
+    // Bundled demo clips are same-origin static files; user clips stay in a local object URL.
+    const url = file ? URL.createObjectURL(file) : demoClipUrl(demo as DemoClip);
+    const revoke = () => {
+      if (file) URL.revokeObjectURL(url);
+    };
     const v = videoRef.current;
     if (!v || !mountedRef.current || captureGenRef.current !== token) {
-      URL.revokeObjectURL(url);
+      revoke();
       return;
     }
-    objectUrlRef.current = url;
+    if (file) objectUrlRef.current = url;
     v.src = url;
     v.loop = true;
     try {
       await v.play();
       if (!mountedRef.current || captureGenRef.current !== token) {
         if (objectUrlRef.current === url) objectUrlRef.current = null;
-        URL.revokeObjectURL(url);
+        revoke();
         if (v.src === url) {
           v.pause();
           v.removeAttribute('src');
@@ -436,7 +445,7 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
       startDetector(token);
     } catch {
       if (objectUrlRef.current === url) objectUrlRef.current = null;
-      URL.revokeObjectURL(url);
+      revoke();
       if (!mountedRef.current || captureGenRef.current !== token) return;
       stopSource();
       setNote('Nu s-a putut reda acest clip.');
@@ -535,18 +544,33 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
         />
+        {demoClip && (
+          <span className="vc-demo-tag" role="note">
+            {DEMO_FOOTAGE_LABEL}
+          </span>
+        )}
         {source === 'none' && (
           <div className="vc-empty">
             {starting === 'webcam'
               ? 'Se pornește camera…'
               : starting === 'clip'
                 ? 'Se încarcă clipul…'
-                : 'Alege un clip de test sau pornește camera'}
+                : 'Alege un clip demo, un clip de test sau pornește camera'}
           </div>
         )}
       </div>
 
       <div className="vc-row">
+        {DEMO_CLIPS.map((clip) => (
+          <button
+            key={clip.id}
+            type="button"
+            className={`vc-btn${demoClip?.id === clip.id ? ' is-on' : ''}`}
+            onClick={() => void startClip(undefined, clip)}
+          >
+            Clip demo: {clip.label}
+          </button>
+        ))}
         <label className="vc-btn">
           Clip de test
           <input
@@ -634,6 +658,11 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
         <p className="vc-hint">Detectorul nu s-a putut încărca ({detectorError}). Folosește numărarea manuală.</p>
       )}
       {note && <p className="vc-hint">{note}</p>}
+      {demoClip && (
+        <p className="vc-hint">
+          Clip demo: {demoClip.credit} · {demoClip.licence} · numărat manual: {demoClip.manualCount} persoane vizibile. Detectorul numără mai puțin în mulțimi dense.
+        </p>
+      )}
     </section>
   );
 }

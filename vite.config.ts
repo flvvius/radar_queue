@@ -24,7 +24,7 @@ export default defineConfig({
         // cache them on first use so a prepared venue device keeps working offline.
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/vision/') || url.pathname.endsWith('.wasm'),
+            urlPattern: ({ url }) => (url.pathname.startsWith('/vision/') && !url.pathname.startsWith('/vision/demo/')) || url.pathname.endsWith('.wasm'),
             handler: 'CacheFirst',
             options: { cacheName: 'vision-assets', expiration: { maxEntries: 8 } },
           },

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEv
 import {
   Camera,
   CircleCheck,
+  Clapperboard,
   ImagePlus,
   LoaderCircle,
   ShieldCheck,
@@ -24,6 +25,8 @@ import {
   type ObservationSource,
   type QueueObservationPayload,
 } from '@/engine/vision';
+import { VISION_DEFAULTS } from './count-core';
+import { DEMO_CLIPS, DEMO_FOOTAGE_LABEL, demoClipUrl, type DemoClip } from './demo-clips';
 import './CameraPanel.css';
 
 export interface CameraPanelProps {
@@ -33,7 +36,7 @@ export interface CameraPanelProps {
   onObservationApplied?: (payload: QueueObservationPayload) => void;
 }
 
-type VisionMode = 'idle' | 'loading' | 'photo' | 'webcam';
+type VisionMode = 'idle' | 'loading' | 'photo' | 'webcam' | 'demo';
 
 interface FeedbackState {
   kind: 'ok' | 'err';
@@ -73,7 +76,8 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
   const [hasPreview, setHasPreview] = useState<boolean>(false);
   const [cameraEstimate, setCameraEstimate] = useState<number | null>(null);
   const [cameraFrames, setCameraFrames] = useState<number>(0);
-  const [cameraCaptureKind, setCameraCaptureKind] = useState<'photo' | 'webcam' | null>(null);
+  const [cameraCaptureKind, setCameraCaptureKind] = useState<'photo' | 'webcam' | 'demo' | null>(null);
+  const [demoClip, setDemoClip] = useState<DemoClip | null>(null);
   const [modelReady, setModelReady] = useState<boolean>(() => isDetectorLoaded());
 
   const [manualCount, setManualCount] = useState<number>(25);
@@ -114,6 +118,10 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
     if (video) {
       video.pause();
       video.srcObject = null;
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
     }
 
     const canvas = canvasRef.current;
@@ -127,6 +135,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
     setCameraEstimate(null);
     setCameraFrames(0);
     setCameraCaptureKind(null);
+    setDemoClip(null);
     setStatusIsError(isError);
     setStatusText(
       nextMessage ??
@@ -137,7 +146,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
   // Stop webcam and timers automatically on tab hide, pagehide, or unmount.
   useEffect(() => {
     const onVisibility = () => {
-      if (document.hidden && (streamRef.current || timerRef.current !== null)) {
+      if (document.hidden && (streamRef.current || timerRef.current !== null || videoRef.current?.hasAttribute('src'))) {
         clearVision('Camera a fost oprită automat la schimbarea filei.');
       }
     };
@@ -155,7 +164,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
   }, [clearVision]);
 
   const inspectSource = useCallback(
-    async (file: File | null) => {
+    async (file: File | null, demo: DemoClip | null = null) => {
       clearVision(
         isDetectorLoaded()
           ? 'Se pregătește analiza locală…'
@@ -165,10 +174,16 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
 
       const sessionId = sessionRef.current;
       setMode('loading');
+      setDemoClip(demo);
 
       let bitmap: ImageBitmap | null = null;
       try {
         const detector = await loadPersonDetector();
+        // The shared loader bakes in 0.5; the live object is a MediaPipe ObjectDetector,
+        // so align it with the tuned count-core threshold used on /staff.
+        await (detector as Partial<{ setOptions(o: { scoreThreshold: number }): Promise<void> }>).setOptions?.({
+          scoreThreshold: VISION_DEFAULTS.scoreThreshold,
+        });
         setModelReady(true);
         if (sessionId !== sessionRef.current) return;
 
@@ -186,6 +201,28 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
           sourceEl = bitmap;
           sourceW = bitmap.width;
           sourceH = bitmap.height;
+        } else if (demo) {
+          // Bundled demo footage: same local detector loop as the live camera, no getUserMedia.
+          const video = videoRef.current;
+          if (!video) {
+            clearVision('Elementul video nu este disponibil. Încearcă din nou.', true);
+            return;
+          }
+          video.srcObject = null;
+          video.loop = true;
+          video.src = demoClipUrl(demo);
+          await video.play();
+          if (video.videoWidth === 0) {
+            await new Promise<void>((resolve) => {
+              const done = () => resolve();
+              video.addEventListener('loadedmetadata', done, { once: true });
+              window.setTimeout(done, 1500);
+            });
+          }
+          if (sessionId !== sessionRef.current) return;
+          sourceEl = video;
+          sourceW = video.videoWidth || 960;
+          sourceH = video.videoHeight || 540;
         } else {
           if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
             clearVision(
@@ -245,8 +282,9 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
           return;
         }
 
-        setMode(file ? 'photo' : 'webcam');
-        setCameraCaptureKind(file ? 'photo' : 'webcam');
+        const kind = file ? 'photo' : demo ? 'demo' : 'webcam';
+        setMode(kind);
+        setCameraCaptureKind(kind);
 
         const sampleFrame = () => {
           if (sessionId !== sessionRef.current) return;
@@ -269,7 +307,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
             setStatusText(
               file
                 ? `${formatPersoane(median)} estimate · fotografie locală · verifică chenarele înainte de aplicare.`
-                : `${formatPersoane(median)} estimate · mediană pe ${history.length}/${ROLLING_MEDIAN_WINDOW} cadre · verifică chenarele înainte de aplicare.`,
+                : `${formatPersoane(median)} estimate · mediană pe ${history.length}/${ROLLING_MEDIAN_WINDOW} cadre${demo ? ` · ${DEMO_FOOTAGE_LABEL}` : ''} · verifică chenarele înainte de aplicare.`,
             );
 
             if (!file) {
@@ -292,7 +330,9 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
         clearVision(
           isPermissionDenied
             ? 'Accesul la cameră a fost refuzat. Poți încărca o fotografie locală sau introduce numărul manual.'
-            : 'Detectorul MediaPipe sau camera nu sunt disponibile. Verifică conexiunea (pentru prima rulare) și permisiunile, sau folosește modul manual.',
+            : demo
+              ? 'Clipul demo sau detectorul nu au putut porni. Încearcă din nou sau folosește modul manual.'
+              : 'Detectorul MediaPipe sau camera nu sunt disponibile. Verifică conexiunea (pentru prima rulare) și permisiunile, sau folosește modul manual.',
           true,
         );
       } finally {
@@ -311,6 +351,11 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
       setFeedback(null);
       void inspectSource(file);
     }
+  };
+
+  const handleStartDemo = (clip: DemoClip) => {
+    setFeedback(null);
+    void inspectSource(null, clip);
   };
 
   const handleStartWebcam = () => {
@@ -351,7 +396,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
       setFeedback({
         kind: 'ok',
         title: `Aplicat la ${selectedBar?.shortName ?? venueId}: ${formatPersoane(cleanValue)}`,
-        detail: `Sursă: ${source === 'camera' ? 'cameră / foto locală' : 'introducere manuală'} · ${formatClock(payload.observedAtMs)}`,
+        detail: `Sursă: ${source === 'camera' ? (cameraCaptureKind === 'demo' ? 'clip demo (filmare de test)' : 'cameră / foto locală') : 'introducere manuală'} · ${formatClock(payload.observedAtMs)}`,
       });
       onObservationApplied?.(payload);
     } else {
@@ -364,7 +409,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
   };
 
   const pillClass =
-    mode === 'webcam'
+    mode === 'webcam' || mode === 'demo'
       ? 'vis-pill is-live'
       : mode === 'loading'
         ? 'vis-pill is-loading'
@@ -375,6 +420,8 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
   const pillLabel =
     mode === 'webcam'
       ? 'Cameră activă'
+      : mode === 'demo'
+        ? 'Clip demo'
       : mode === 'loading'
         ? 'Se inițializează…'
         : mode === 'photo'
@@ -472,6 +519,20 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
             <span>{mode === 'webcam' ? 'Repornește camera' : 'Pornește camera'}</span>
           </button>
 
+          {DEMO_CLIPS.map((clip) => (
+            <button
+              key={clip.id}
+              type="button"
+              className="vis-btn vis-btn-secondary"
+              onClick={() => handleStartDemo(clip)}
+              disabled={mode === 'loading'}
+              aria-pressed={demoClip?.id === clip.id}
+            >
+              <Clapperboard size="1em" strokeWidth={2.2} aria-hidden="true" />
+              <span>Clip demo: {clip.label}</span>
+            </button>
+          ))}
+
           {(mode !== 'idle' || hasPreview) && (
             <button
               type="button"
@@ -496,9 +557,14 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
           {cameraEstimate !== null && (
             <span className="vis-preview-badge">
               {formatPersoane(cameraEstimate)} ·{' '}
-              {cameraCaptureKind === 'webcam'
+              {cameraCaptureKind === 'webcam' || cameraCaptureKind === 'demo'
                 ? `mediană ${cameraFrames}/${ROLLING_MEDIAN_WINDOW}`
                 : 'foto locală'}
+            </span>
+          )}
+          {demoClip && (
+            <span className="vis-demo-tag" role="note">
+              {DEMO_FOOTAGE_LABEL}
             </span>
           )}
         </div>
@@ -518,7 +584,13 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
                 <div className="vis-estimate-num">{formatPersoane(cameraEstimate)}</div>
                 <div className="vis-estimate-sub">
                   Estimare agregată · {selectedBar?.shortName ?? venueId}
+                  {demoClip ? ` · ${DEMO_FOOTAGE_LABEL}` : ''}
                 </div>
+                {demoClip && (
+                  <div className="vis-estimate-sub">
+                    {demoClip.credit} · {demoClip.licence} · numărat manual: {demoClip.manualCount} persoane vizibile
+                  </div>
+                )}
               </div>
               <button
                 type="button"
