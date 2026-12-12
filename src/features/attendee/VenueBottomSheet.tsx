@@ -492,7 +492,8 @@ export function VenueBottomSheet({
                   display: 'flex',
                   flexWrap: 'wrap',
                   alignItems: 'baseline',
-                  gap: '2px 6px',
+                  gap: `2px ${SEP_W}px`,
+                  overflow: 'hidden',
                   fontSize: 15.5,
                   fontWeight: 700,
                   letterSpacing: '-0.015em',
@@ -501,10 +502,8 @@ export function VenueBottomSheet({
                 }}
               >
                 <span style={{ overflowWrap: 'anywhere' }}>{redirect.target.shortName}</span>
-                <span aria-hidden="true" style={{ color: 'var(--muted)', fontWeight: 500 }}>
-                  ·
-                </span>
                 <span className="num" style={{ color: sevColor(redirect.toSeverity), fontWeight: 750, whiteSpace: 'nowrap' }}>
+                  <Sep weight={500} />
                   <span aria-hidden="true">{sevGlyph(redirect.toSeverity)} </span>
                   {t.L(`${redirect.toWait} min la coadă`, `${redirect.toWait} min queue`)}
                 </span>
@@ -514,7 +513,8 @@ export function VenueBottomSheet({
                   display: 'flex',
                   flexWrap: 'wrap',
                   alignItems: 'baseline',
-                  gap: '2px 5px',
+                  gap: `2px ${SEP_W}px`,
+                  overflow: 'hidden',
                   fontSize: 13,
                   fontWeight: 500,
                   color: 'var(--body)',
@@ -524,10 +524,8 @@ export function VenueBottomSheet({
                 <span style={{ overflowWrap: 'anywhere' }}>
                   {t.L('Față de', 'Vs')} {redirect.origin.shortName}
                 </span>
-                <span aria-hidden="true" style={{ color: 'var(--muted)' }}>
-                  ·
-                </span>
                 <span className="num" style={{ color: sevColor(redirect.fromSeverity), fontWeight: 650, whiteSpace: 'nowrap' }}>
+                  <Sep weight={500} />
                   <span aria-hidden="true">{sevGlyph(redirect.fromSeverity)} </span>
                   {t.L(`${redirect.fromWait} min la coadă`, `${redirect.fromWait} min queue`)}
                 </span>
@@ -538,7 +536,8 @@ export function VenueBottomSheet({
                   display: 'flex',
                   flexWrap: 'wrap',
                   alignItems: 'baseline',
-                  gap: '2px 6px',
+                  gap: `2px ${SEP_W}px`,
+                  overflow: 'hidden',
                   fontSize: 12.5,
                   fontWeight: 550,
                   color: 'var(--muted)',
@@ -548,8 +547,8 @@ export function VenueBottomSheet({
                 <span>{redirectWalkLabel}</span>
                 {savedMin !== null && (
                   <>
-                    <span aria-hidden="true">·</span>
                     <span style={{ color: 'var(--clear)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      <Sep weight={550} />
                       {t.L(`Câștigi ${savedMin} min`, `Save ${savedMin} min`)}
                     </span>
                   </>
@@ -1105,3 +1104,21 @@ function Figure({
 }
 
 export default VenueBottomSheet;
+
+/** Column gap of the summary rows; the separator dot sits inside it. */
+const SEP_W = 12;
+
+/**
+ * A "·" drawn in the gap before a row item. When the item wraps to a new line the dot
+ * lands left of the row's edge and the row's overflow clips it, so no line ends or starts with "·".
+ */
+function Sep({ weight }: { weight: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      style={{ display: 'inline-block', width: SEP_W, marginLeft: -SEP_W, textAlign: 'center', color: 'var(--muted)', fontWeight: weight }}
+    >
+      ·
+    </span>
+  );
+}
