@@ -39,7 +39,9 @@ export class RadarDb {
   readonly file: string;
 
   constructor(
-    file = process.env.DB_PATH || path.join(process.env.DATA_DIR || './data', 'radar.sqlite'),
+    file = process.env.DB_PATH ||
+      // Vercel Functions can only write to /tmp (per instance, not durable)
+      path.join(process.env.DATA_DIR || (process.env.VERCEL ? '/tmp' : './data'), 'radar.sqlite'),
   ) {
     this.file = file;
     if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });

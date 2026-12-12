@@ -55,6 +55,14 @@ fly volumes create radar_data --region fra --size 3
 fly deploy
 ```
 
+**Vercel** (`vercel.json`, region `fra1`)
+
+The PWA is served as static files; every `/api/*` call runs the same Fastify app as a Vercel Function (`api/index.ts`). Vercel has no WebSockets, so clients drop straight to SSE `/api/stream`. Live state lives in the function instance and SQLite sits in `/tmp`, so state resets when the instance recycles. For a multi-device demo that must keep state, use Docker or Fly.
+
+```bash
+vercel link && vercel deploy --prod
+```
+
 ## Routes
 
 | Route | For | What it does |

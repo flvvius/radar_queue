@@ -289,6 +289,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
 
         fallbackTimer = window.setTimeout(() => {
           if (ws.readyState !== WebSocket.OPEN && !closed) {
+            ws.onclose = null;
             ws.close();
             connectSse();
           }
@@ -301,13 +302,18 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
           void flushOutboxNow();
         };
         ws.onmessage = (e) => handleMessage(String(e.data));
+        let opened = false;
+        ws.addEventListener('open', () => {
+          opened = true;
+        });
         ws.onclose = () => {
           if (fallbackTimer) window.clearTimeout(fallbackTimer);
           setConnected(false);
           setTransport('offline');
-          if (!closed) {
-            reconnectTimer = window.setTimeout(connectWs, 2200);
-          }
+          if (closed) return;
+          // A socket that never opened means no WebSocket on this host (e.g. Vercel): use SSE now.
+          if (!opened) connectSse();
+          else reconnectTimer = window.setTimeout(connectWs, 2200);
         };
         ws.onerror = () => {
           // handled by onclose / fallbackTimer
