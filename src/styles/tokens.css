@@ -204,10 +204,14 @@ body,
   text-size-adjust: 100%;
 }
 
-/* Installed app: no rubber-band of the whole shell; inner scrollers keep theirs. */
-@media (display-mode: standalone) {
+/* Installed app: no rubber-band of the whole shell; inner scrollers keep theirs.
+ * Root at 100vh: iOS launches a black-translucent home-screen app one status bar short
+ * (100% = 100dvh = short viewport) and leaves a band at the bottom. A 100vh root makes
+ * iOS grow the app to the full screen. github.com/LivingSparks10/ios-pwa-status-bar-gap */
+@media (display-mode: standalone), (display-mode: fullscreen) {
   html,
   body {
+    height: 100vh;
     overscroll-behavior: none;
   }
 }
