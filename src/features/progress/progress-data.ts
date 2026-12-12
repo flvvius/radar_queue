@@ -186,11 +186,11 @@ export const FEATURES: Feature[] = [
       'New members start with no location',
       'Choose a zone or scan a poster, see the audience and stop sharing',
       'Zone expires after 30 minutes',
-      'Revoke and rotate a leaked invite code without replacing the squad',
+      'One Members list shows each friend with their zone or "Zonă necunoscută"',
     ],
     missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/SquadTab.tsx', 'src/features/attendee/CheckinLanding.tsx', 'server/social.ts', 'src/features/attendee/SquadInbox.tsx'],
+    where: ['src/features/attendee/SquadTab.tsx', 'src/features/attendee/CheckinLanding.tsx', 'server/social.ts'],
   },
   {
     id: 'checkin-alerts',
@@ -201,11 +201,10 @@ export const FEATURES: Feature[] = [
     have: [
       'See new check-ins across tabs with age and mute controls',
       'Hide expired or withdrawn locations',
-      'Replay every missed check-in event in chronological order after reconnecting',
     ],
     missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/SquadActivity.tsx', 'src/features/attendee/SquadTab.tsx', 'server/social.ts', 'src/features/attendee/SquadInbox.tsx'],
+    where: ['src/features/attendee/SquadActivity.tsx', 'src/features/attendee/SquadTab.tsx', 'server/social.ts'],
   },
 
   /* -------------------------------------------------------------------- Ops */
@@ -547,6 +546,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['zone-finder', 'checkin-alerts', 'squad-rally'],
+    text: 'The Group tab is shorter: where you are, a bar voucher for the group, and one members list; the hidden second group panel (invite rotation, check-in history) is off the page.',
+  },
   {
     date: '2026-12-12',
     features: ['live-waits'],

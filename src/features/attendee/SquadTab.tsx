@@ -6,11 +6,8 @@ import {
   LogOut,
   MapPin,
   QrCode,
-  ShieldAlert,
-  ShieldCheck,
   Users,
   Check,
-  Clock,
 } from 'lucide-react';
 import type { SquadGroup, SquadPing, VenueLiveState } from '@/engine/types';
 import { TARGET_BAR_IDS, VENUE_BY_ID, walkMetersBetween } from '@/engine/nibiru-venues';
@@ -18,7 +15,6 @@ import { QrSvg } from '@/components/QrSvg';
 import type { HostContext } from '@/lib/host-bridge';
 import { zoneOfVenue } from './fan-format';
 import { RallyApproval } from './RallyApproval';
-import { SquadInbox } from './SquadInbox';
 import {
   CHECKIN_MAX_AGE_MS,
   clearSquadLocalState,
@@ -418,7 +414,7 @@ export function SquadTab({
         }
       }
       setLocallyStoppedAtMs(effectiveNowMs);
-      setStopNotice('Partajarea a fost oprită. Zona ta apare acum ca necunoscută.');
+      setStopNotice('Gata, prietenii nu te mai văd.');
     } catch {
       setStopError('Nu am putut opri partajarea. Verifică conexiunea și încearcă din nou.');
     } finally {
@@ -457,8 +453,6 @@ export function SquadTab({
   const mySharingActive = Boolean(
     me && !mySuppressed && isMemberLocationKnown(me, effectiveNowMs),
   );
-  const mySecAgo =
-    mySharingActive && me ? Math.max(0, Math.floor((effectiveNowMs - me.checkedInAtMs) / 1000)) : 0;
   const myRemainingMin =
     mySharingActive && me
       ? Math.max(
@@ -466,24 +460,9 @@ export function SquadTab({
           Math.ceil((CHECKIN_MAX_AGE_MS - Math.max(0, effectiveNowMs - me.checkedInAtMs)) / 60_000),
         )
       : 0;
-  const otherMemberCount = activeSquad
-    ? activeSquad.members.filter((m) => m.memberId !== deviceId).length
-    : 0;
-  const audienceText = mySharingActive
-    ? otherMemberCount === 0
-      ? 'Audiență: grupul tău (0 alți prieteni acum)'
-      : otherMemberCount === 1
-        ? 'Audiență: 1 prieten din grup · doar zona'
-        : `Audiență: ${otherMemberCount} prieteni din grup · doar zona`
-    : otherMemberCount === 0
-      ? 'Audiență: nimeni · doar tu în grup'
-      : otherMemberCount === 1
-        ? 'Audiență: nimeni (1 prieten în grup)'
-        : `Audiență: nimeni (${otherMemberCount} prieteni în grup)`;
-
   const activeMembers = memberBuckets.active;
   const unknownMembers = memberBuckets.unknown;
-  const pingLabel = (name: string) => `Cere check-in de la ${name}`;
+  const pingLabel = (name: string) => `Întreabă-l pe ${name} unde e`;
 
   const renderPingButton = (memberId: string, name: string, justPinged: boolean) => (
     <button
@@ -491,7 +470,7 @@ export function SquadTab({
       onClick={() => void handlePing(memberId)}
       className="qr-btn qr-btn-quiet"
       aria-label={justPinged ? `Cerere trimisă către ${name}` : pingLabel(name)}
-      title="Cere check-in"
+      title="Întreabă unde e"
       style={{
         width: 36,
         height: 36,
@@ -512,7 +491,7 @@ export function SquadTab({
         inset: 0,
         overflowY: 'auto',
         WebkitOverflowScrolling: 'touch',
-        background: 'transparent',
+        background: 'var(--bg)',
         padding: 'calc(var(--head-h) + 12px) 16px calc(var(--dock-h) + 16px)',
       }}
     >
@@ -528,7 +507,7 @@ export function SquadTab({
         <div style={HERO_CARD}>
           <h2 style={HERO_TITLE}>Indisponibil sub 16 ani</h2>
           <p style={HERO_BODY}>
-            Conform Art. 8 din Legea nr. 190/2018 (GDPR România), partajarea prezenței pe zone în grupuri și ofertele pentru baruri nu sunt activate pentru participanții sub 16 ani.
+            Grupurile sunt doar pentru 16+ (Legea 190/2018). Harta și cozile merg în continuare.
           </p>
           <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 20 }}>
             <button
@@ -557,18 +536,13 @@ export function SquadTab({
               </button>
             )}
           </div>
-          <p style={{ ...FOOTNOTE, margin: '16px 0 0' }}>
-            {hostContext.mode !== 'standalone-pwa'
-              ? 'Vârsta este transmisă direct de aplicația gazdă Nibiru / Beach, Please! și nu poate fi modificată din modulul web.'
-              : 'Poți folosi în continuare harta live a cozilor, Food Court, Toalete și punctele de Apă Gratuită.'}
-          </p>
         </div>
       ) : effectiveAgeBand === 'unknown' ? (
         /* Explicit 16+ gate in standalone PWA */
         <div style={HERO_CARD}>
           <h2 style={HERO_TITLE}>Ai cel puțin 16 ani?</h2>
           <p style={HERO_BODY}>
-            Grupul de noapte afișează doar zona ultimului check-in QR, fără GPS continuu, și acceptă maxim 8 prieteni.
+            Grupurile sunt doar pentru 16+.
           </p>
           <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 20 }}>
             <button
@@ -588,9 +562,6 @@ export function SquadTab({
               Am sub 16 ani
             </button>
           </div>
-          <p style={{ ...FOOTNOTE, margin: '16px 0 0' }}>
-            Se șterge automat la 06:00. În România (Legea 190/2018), funcția este disponibilă exclusiv pentru 16+.
-          </p>
         </div>
       ) : !activeSquad ? (
         /* Create or join an ephemeral max-8 night squad */
@@ -598,7 +569,7 @@ export function SquadTab({
           <div style={HERO_CARD}>
             <h2 style={HERO_TITLE}>Găsiți-vă în mulțime</h2>
             <p style={HERO_BODY}>
-              Vezi în ce zonă au făcut check-in manual prietenii tăi și strângeți-vă la un bar liber cu un voucher de grup.
+              Vezi în ce zonă sunt prietenii și mergeți împreună la un bar liber, cu voucher.
             </p>
           </div>
 
@@ -703,13 +674,13 @@ export function SquadTab({
           </form>
 
           <p style={{ ...FOOTNOTE, margin: '14px 4px 0', textAlign: 'center' }}>
-            Maxim 8 prieteni. Partajarea pornește oprită — fără GPS, fără chat. Totul se șterge la 06:00.
+            Maxim 8 prieteni. Se șterge la 06:00.
           </p>
         </div>
       ) : (
         /* Active squad */
         <div className="animate-fade-up">
-          {/* Invite card: join code, size, QR toggle */}
+          {/* Invite card: join code, expiry, QR toggle */}
           <div className="card" style={{ marginTop: 20, padding: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div style={{ minWidth: 0 }}>
@@ -728,7 +699,11 @@ export function SquadTab({
                   {activeSquad.joinCode}
                 </div>
                 <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                  {activeSquad.members.length} din 8 membri
+                  Se șterge la{' '}
+                  {new Date(activeSquad.expiresAtMs).toLocaleTimeString('ro-RO', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
                 </div>
               </div>
               <button
@@ -767,30 +742,11 @@ export function SquadTab({
                 >
                   <QrSvg value={inviteUrl} size={152} fg="currentColor" bg="transparent" label="QR invitație grup" />
                 </div>
-                <div style={{ fontSize: 13, lineHeight: 1.45, color: 'var(--body)', textAlign: 'center', maxWidth: 280 }}>
-                  Prietenii scanează QR-ul sau introduc codul{' '}
-                  <strong className="font-code" style={{ color: 'var(--ink)' }}>
-                    {activeSquad.joinCode}
-                  </strong>
-                  . Maxim 8 membri; datele dispar la 06:00.
+                <div style={{ fontSize: 13, color: 'var(--body)', textAlign: 'center' }}>
+                  Prietenii scanează QR-ul sau scriu codul.
                 </div>
               </div>
             )}
-          </div>
-
-          <div
-            className="num"
-            style={{ ...FOOTNOTE, display: 'flex', alignItems: 'center', gap: 5, margin: '8px 4px 0' }}
-          >
-            <Clock size={12} aria-hidden="true" />
-            <span>
-              Se șterge la{' '}
-              {new Date(activeSquad.expiresAtMs).toLocaleTimeString('ro-RO', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}{' '}
-              · doar zone, fără GPS
-            </span>
           </div>
 
           {/* Incoming ping */}
@@ -826,7 +782,7 @@ export function SquadTab({
                 <strong style={{ fontWeight: 600 }}>
                   {recentSquadPings[recentSquadPings.length - 1].fromName}
                 </strong>{' '}
-                cere un check-in rapid de zonă.
+                vrea să știe unde ești.
               </span>
               <button
                 type="button"
@@ -840,8 +796,8 @@ export function SquadTab({
             </div>
           )}
 
-          {/* Privacy, audience, stop-sharing, local alert mute, manual sharing explanation */}
-          <SectionHeader title="Confidențialitate și alerte" detail="doar manual" />
+          {/* My sharing state + alert mute */}
+          <SectionHeader title="Unde ești" />
           <div className="group">
             <div className="sa-privacy-row">
               <div className="sa-privacy-head">
@@ -854,49 +810,46 @@ export function SquadTab({
                 <div className="sa-privacy-text">
                   <div className="sa-privacy-title">
                     {mySharingActive && me
-                      ? `Partajezi: ${zoneName(me.lastZoneId, me.lastZoneName)}`
-                      : 'Locația ta: zonă necunoscută'}
+                      ? `Prietenii te văd în ${zoneName(me.lastZoneId, me.lastZoneName)}`
+                      : 'Prietenii nu te văd'}
                   </div>
                   <div className="sa-privacy-sub num">
                     {mySharingActive
-                      ? `Check-in ${formatRelativeAge(mySecAgo)} · expiră în ${myRemainingMin} min`
-                      : 'Partajarea este oprită · vizibilă doar după check-in manual'}
-                  </div>
-                  <div className="sa-audience-line num">
-                    <Users size={13} aria-hidden="true" />
-                    <span>{audienceText}</span>
+                      ? `Încă ${myRemainingMin} min, apoi dispare`
+                      : 'Scanează un poster QR ca să le arăți zona'}
                   </div>
                 </div>
               </div>
 
-              <div className="sa-privacy-actions">
-                <button
-                  type="button"
-                  onClick={() => void handleStopSharing()}
-                  disabled={!mySharingActive || stoppingSharing}
-                  className={`qr-btn sa-stop-btn ${mySharingActive ? 'sa-stop-btn--active' : 'qr-btn-quiet'}`}
-                >
-                  <EyeOff size={15} />
-                  {stoppingSharing
-                    ? 'Se oprește…'
-                    : mySharingActive
-                      ? 'Oprește partajarea'
-                      : 'Partajare oprită'}
-                </button>
-                {!mySharingActive && userZoneId && VENUE_BY_ID[userZoneId] && (
-                  <button
-                    type="button"
-                    disabled={checkingInSelf}
-                    onClick={() => void handleManualCheckin(userZoneId)}
-                    className="qr-btn qr-btn-quiet sa-share-btn"
-                  >
-                    <MapPin size={15} />
-                    {checkingInSelf
-                      ? 'Se trimite…'
-                      : `Partajează ${zoneName(userZoneId, VENUE_BY_ID[userZoneId].shortName)}`}
-                  </button>
-                )}
-              </div>
+              {(mySharingActive || (userZoneId && VENUE_BY_ID[userZoneId])) && (
+                <div className="sa-privacy-actions">
+                  {mySharingActive ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleStopSharing()}
+                      disabled={stoppingSharing}
+                      className="qr-btn sa-stop-btn sa-stop-btn--active"
+                    >
+                      <EyeOff size={15} />
+                      {stoppingSharing ? 'Se oprește…' : 'Ascunde-mă'}
+                    </button>
+                  ) : (
+                    userZoneId && (
+                      <button
+                        type="button"
+                        disabled={checkingInSelf}
+                        onClick={() => void handleManualCheckin(userZoneId)}
+                        className="qr-btn qr-btn-quiet sa-share-btn"
+                      >
+                        <MapPin size={15} />
+                        {checkingInSelf
+                          ? 'Se trimite…'
+                          : `Arată-le ${zoneName(userZoneId, VENUE_BY_ID[userZoneId].shortName)}`}
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
 
               {stopError && (
                 <div role="alert" className="sa-feedback-err">
@@ -919,12 +872,7 @@ export function SquadTab({
               </span>
               <div className="sa-privacy-text">
                 <div id="sa-mute-label" className="sa-privacy-title">
-                  Alerte check-in prieteni
-                </div>
-                <div id="sa-mute-desc" className="sa-privacy-sub">
-                  {alertsMuted
-                    ? 'Pe silențios local · fără notificări pe acest telefon'
-                    : 'Notificări pe ecran când un prieten face check-in'}
+                  Anunță-mă când apare un prieten
                 </div>
               </div>
               <button
@@ -932,28 +880,17 @@ export function SquadTab({
                 role="switch"
                 aria-checked={!alertsMuted}
                 aria-labelledby="sa-mute-label"
-                aria-describedby="sa-mute-desc"
                 onClick={() => setAlertsMuted(!alertsMuted)}
                 className="sa-switch"
               >
                 <span className="sa-switch-thumb" aria-hidden="true" />
               </button>
             </div>
-
-            <div className="sa-explain-row">
-              <ShieldCheck size={16} className="sa-explain-icon" aria-hidden="true" />
-              <span>
-                Partajare strict manuală: locația pornește oprită, fără GPS. Cumpărăturile și voucherele nu publică unde ești. Zona apare prietenilor doar după un check-in manual (poster QR sau confirmare) și devine necunoscută după 30 min.
-              </span>
-            </div>
           </div>
 
           {/* Squad rally voucher */}
           <div ref={rallySectionRef}>
-            <SectionHeader
-              title="Strânge grupul"
-              detail={activeSquad.members.length > 1 ? 'confirmare de grup' : 'voucher pentru toți'}
-            />
+            <SectionHeader title="Mergeți la un bar" detail="voucher pentru fiecare" />
             <div className="card" style={{ padding: 16 }}>
               <div
                 className="no-scrollbar"
@@ -1007,164 +944,124 @@ export function SquadTab({
                   <Users size={18} />
                   <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {claiming
-                      ? 'Se rezervă locurile…'
-                      : `Strânge grupul · ${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Sunset Bar'} · ${Math.min(8, activeSquad.members.length)} loc`}
+                      ? 'Se rezervă…'
+                      : `Ia voucher la ${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Sunset Bar'}`}
                   </span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* People: known locations within last 30 min */}
-          <SectionHeader title="Activi pe hartă" detail="ultimele 30 min" />
+          {/* Members: zone of the last check-in within 30 min, otherwise unknown */}
+          <SectionHeader title="Membri" detail={`${activeSquad.members.length} din 8`} />
           <div className="group">
-            {activeMembers.length === 0 ? (
-              <div style={{ padding: '16px', fontSize: 15, color: 'var(--muted)' }}>
-                Niciun check-in manual în ultimele 30 min.
-              </div>
-            ) : (
-              activeMembers.map(({ m, secAgo }) => {
-                const isFaded = secAgo >= 900;
-                const isMe = m.memberId === deviceId;
-                const justPinged = Boolean(
-                  pingSentMap[m.memberId] && nowMs - pingSentMap[m.memberId] < 15000,
-                );
-                const distM =
-                  !isMe && userZoneId && VENUE_BY_ID[userZoneId] && VENUE_BY_ID[m.lastZoneId]
-                    ? walkMetersBetween(userZoneId, m.lastZoneId)
-                    : null;
-                return (
-                  <div
-                    key={m.memberId}
+            {activeMembers.map(({ m, secAgo }) => {
+              const isFaded = secAgo >= 900;
+              const isMe = m.memberId === deviceId;
+              const justPinged = Boolean(
+                pingSentMap[m.memberId] && nowMs - pingSentMap[m.memberId] < 15000,
+              );
+              const distM =
+                !isMe && userZoneId && VENUE_BY_ID[userZoneId] && VENUE_BY_ID[m.lastZoneId]
+                  ? walkMetersBetween(userZoneId, m.lastZoneId)
+                  : null;
+              return (
+                <div
+                  key={m.memberId}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '0 12px 0 0',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectZoneOnMap(m.lastZoneId)}
                     style={{
+                      flex: 1,
+                      minWidth: 0,
+                      minHeight: 64,
+                      padding: '10px 4px 10px 16px',
+                      textAlign: 'left',
+                      background: 'transparent',
+                      border: 0,
+                      cursor: 'pointer',
+                      color: 'inherit',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 8,
-                      padding: '0 12px 0 0',
+                      gap: 12,
                     }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => onSelectZoneOnMap(m.lastZoneId)}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        minHeight: 64,
-                        padding: '10px 4px 10px 16px',
-                        textAlign: 'left',
-                        background: 'transparent',
-                        border: 0,
-                        cursor: 'pointer',
-                        color: 'inherit',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                      }}
-                    >
-                      <Avatar name={m.displayName} swatch={m.swatch} dim={isFaded} />
-                      <span style={{ flex: 1, minWidth: 0, opacity: isFaded ? 0.65 : 1 }}>
-                        <span
-                          style={{
-                            display: 'block',
-                            fontSize: 16,
-                            fontWeight: 600,
-                            letterSpacing: '-0.015em',
-                            color: 'var(--ink)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {m.displayName}
-                          {isMe && (
-                            <span style={{ fontWeight: 500, color: 'var(--muted)' }}> · Tu</span>
-                          )}
-                        </span>
-                        <span
-                          className="num"
-                          style={{
-                            display: 'block',
-                            fontSize: 13,
-                            color: 'var(--muted)',
-                            marginTop: 2,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {zoneName(m.lastZoneId, m.lastZoneName)} · {formatRelativeAge(secAgo)}
-                        </span>
+                    <Avatar name={m.displayName} swatch={m.swatch} dim={isFaded} />
+                    <span style={{ flex: 1, minWidth: 0, opacity: isFaded ? 0.65 : 1 }}>
+                      <span
+                        style={{
+                          display: 'block',
+                          fontSize: 16,
+                          fontWeight: 600,
+                          letterSpacing: '-0.015em',
+                          color: 'var(--ink)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {m.displayName}
+                        {isMe && (
+                          <span style={{ fontWeight: 500, color: 'var(--muted)' }}> · Tu</span>
+                        )}
                       </span>
-                      {distM !== null && (
-                        <span
-                          className="num"
-                          style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', flexShrink: 0 }}
-                        >
-                          {formatDistance(distM)}
-                        </span>
+                      <span
+                        className="num"
+                        style={{
+                          display: 'block',
+                          fontSize: 13,
+                          color: 'var(--muted)',
+                          marginTop: 2,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {zoneName(m.lastZoneId, m.lastZoneName)} · {formatRelativeAge(secAgo)}
+                      </span>
+                    </span>
+                    {distM !== null && (
+                      <span
+                        className="num"
+                        style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', flexShrink: 0 }}
+                      >
+                        {formatDistance(distM)}
+                      </span>
+                    )}
+                  </button>
+                  {!isMe && renderPingButton(m.memberId, m.displayName, justPinged)}
+                </div>
+              );
+            })}
+            {unknownMembers.map(({ m }) => {
+              const isMe = m.memberId === deviceId;
+              const justPinged = Boolean(
+                pingSentMap[m.memberId] && nowMs - pingSentMap[m.memberId] < 15000,
+              );
+              return (
+                <div key={m.memberId} className="sa-unknown-row">
+                  <Avatar name={m.displayName} swatch={m.swatch} dim />
+                  <div className="sa-unknown-info">
+                    <div className="sa-unknown-name">
+                      {m.displayName}
+                      {isMe && (
+                        <span style={{ fontWeight: 500, color: 'var(--muted)' }}> · Tu</span>
                       )}
-                    </button>
-                    {!isMe && renderPingButton(m.memberId, m.displayName, justPinged)}
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Unknown location: checkedInAtMs === 0 or older than 30 min */}
-          {unknownMembers.length > 0 && (
-            <>
-              <SectionHeader
-                title="Zonă necunoscută"
-                detail={`${unknownMembers.length} ${unknownMembers.length === 1 ? 'membru' : 'membri'}`}
-              />
-              <div className="group">
-                {unknownMembers.map(({ m, reason }) => {
-                  const isMe = m.memberId === deviceId;
-                  const justPinged = Boolean(
-                    pingSentMap[m.memberId] && nowMs - pingSentMap[m.memberId] < 15000,
-                  );
-                  return (
-                    <div key={m.memberId} className="sa-unknown-row">
-                      <Avatar name={m.displayName} swatch={m.swatch} dim />
-                      <div className="sa-unknown-info">
-                        <div className="sa-unknown-name">
-                          {m.displayName}
-                          {isMe && (
-                            <span style={{ fontWeight: 500, color: 'var(--muted)' }}> · Tu</span>
-                          )}
-                        </div>
-                        <div className="sa-unknown-sub num">
-                          {reason === 'expired'
-                            ? 'Zonă necunoscută · check-in expirat (>30 min)'
-                            : 'Zonă necunoscută · nu partajează acum'}
-                        </div>
-                      </div>
-                      {!isMe && renderPingButton(m.memberId, m.displayName, justPinged)}
                     </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {/* Private revocable-invite squad & full multi-check-in replay inbox */}
-          <details style={{ marginTop: 22 }}>
-            <summary
-              style={{
-                cursor: 'pointer',
-                fontSize: 13,
-                fontWeight: 600,
-                color: 'var(--muted)',
-                padding: '8px 2px',
-              }}
-            >
-              Cod invitație revocabil &amp; istoric complet check-in
-            </summary>
-            <div style={{ marginTop: 8 }}>
-              <SquadInbox authHeader={() => ({})} />
-            </div>
-          </details>
+                    <div className="sa-unknown-sub num">Zonă necunoscută</div>
+                  </div>
+                  {!isMe && renderPingButton(m.memberId, m.displayName, justPinged)}
+                </div>
+              );
+            })}
+          </div>
 
           {/* Leave and delete (destructive) */}
           <button
@@ -1174,7 +1071,7 @@ export function SquadTab({
             style={{ ...SECONDARY_BTN, width: '100%', marginTop: 28, color: 'var(--jam)' }}
           >
             <LogOut size={16} />
-            Ieși și șterge
+            Ieși din grup
           </button>
         </div>
       )}
