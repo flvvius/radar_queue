@@ -676,6 +676,22 @@ export const FEATURES: Feature[] = [
     updated: '2026-12-13',
     where: ['src/features/staff/StaffPad.tsx', 'src/engine/imm-ekf.ts'],
   },
+  {
+    id: 'staff-venue-stats',
+    area: 'Staff',
+    title: 'Served statistics for my bar',
+    what: 'Staff open a statistics page for their own bar: served per minute, total served for the festival day, a short trend and the last update, with gaps, pauses and demo data marked.',
+    status: 'partial',
+    have: [
+      '/staff/stats (linked from the staff header) shows per-minute, day total, 15-minute trend, venue, window and last update; staff only read bars they are granted',
+      'Exact totals from a till counter (customersServedTotal or completedOrdersTotal); a rate alone is labelled an estimate of orders, simulator numbers say demo',
+      'Duplicate packets, repeated counter values, till resets, feed gaps, pauses, POS faults and the after-midnight part of the day are handled and shown; history is kept in SQLite',
+      'Voucher scans are shown separately and never added to the served total',
+    ],
+    missing: ['No real till sends customersServedTotal or completedOrdersTotal yet, so live bars show orders estimated from the rate or demo data'],
+    updated: '2026-12-13',
+    where: ['src/features/staff/StaffStatsPage.tsx', 'server/staff-stats.ts'],
+  },
 
   /* --------------------------------------------------------------- Sponsors */
   {
@@ -803,6 +819,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['staff-venue-stats'],
+    text: 'Staff open Statistici to see served per minute and the festival-day total for their own bar, with orders, estimates, demo data and missing intervals labelled.',
+  },
   {
     date: '2026-12-13',
     features: ['staff-pause'],
