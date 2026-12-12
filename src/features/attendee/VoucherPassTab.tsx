@@ -138,7 +138,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
           display: 'inline-flex',
           alignItems: 'center',
           borderRadius: 'var(--r-xs)',
-          background: 'color-mix(in srgb, currentColor 16%, transparent)',
+          background: 'color-mix(in srgb, currentColor 12%, transparent)',
           boxShadow: 'inset 0 0 0 0.5px color-mix(in srgb, currentColor 35%, transparent)',
           fontSize: 12,
           fontWeight: 600,

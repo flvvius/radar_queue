@@ -140,13 +140,12 @@ function Avatar({ name, swatch, dim = false }: { name: string; swatch?: string; 
         flexShrink: 0,
         display: 'grid',
         placeItems: 'center',
-        background: `color-mix(in srgb, ${c} 22%, var(--raised))`,
+        background: `color-mix(in srgb, ${c} ${dim ? 10 : 22}%, var(--raised))`,
         boxShadow: `inset 0 0 0 0.5px color-mix(in srgb, ${c} 35%, transparent)`,
         color: `color-mix(in srgb, ${c} 70%, var(--ink))`,
         fontSize: 15,
         fontWeight: 700,
         letterSpacing: '-0.01em',
-        opacity: dim ? 0.6 : 1,
       }}
     >
       {initialsOf(name)}
@@ -997,10 +996,10 @@ export function SquadTab({
                         padding: '10px 12px',
                         borderRadius: 'var(--r-lg)',
                         cursor: 'pointer',
-                        background: active ? 'color-mix(in srgb, var(--accent) 12%, var(--raised))' : 'var(--raised)',
+                        // unavailable: flat, no fill (opacity made its reason text unreadable)
+                        background: active ? 'color-mix(in srgb, var(--accent) 12%, var(--raised))' : d.unavailable ? 'transparent' : 'var(--raised)',
                         border: active ? '2px solid var(--accent)' : '1px solid var(--rule)',
                         color: 'var(--ink)',
-                        opacity: d.unavailable ? 0.65 : 1,
                       }}
                     >
                       <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 15, fontWeight: 600 }}>

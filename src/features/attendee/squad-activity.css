@@ -18,9 +18,11 @@
   gap: 8px;
 }
 
-/* A voucher toast already sits at the top: stack friend check-ins under it instead of on top of it. */
+/* A voucher toast already sits at the top and its height varies (1–3 lines):
+   show friend check-ins at the bottom, above the tab bar, so the two never overlap. */
 .qa-root:has(.qa-toast) .sa-toast-layer {
-  top: calc(var(--head-h, 76px) + 96px);
+  top: auto;
+  bottom: calc(var(--dock-h, 64px) + 12px);
 }
 
 .sa-toast {
@@ -321,14 +323,14 @@ button.sa-toast-main {
 .sa-unknown-info {
   flex: 1;
   min-width: 0;
-  opacity: 0.72;
 }
 
 .sa-unknown-name {
   font-size: 15.5px;
   font-weight: 600;
   letter-spacing: -0.015em;
-  color: var(--ink);
+  /* dimmer than a located friend, still readable (no opacity: it failed contrast) */
+  color: var(--body);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -58,13 +58,13 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
   return (
     <article className="dr-card" data-status={d.status}>
       <header className="dr-card-head">
-        <div>
+        <h2 className="dr-card-h">
           <span className="dr-time figure">{clock(r.atMs, tz)}</span>
           <span className="dr-tag" data-status={d.status}>
             {STATUS_LABEL[d.status]}
           </span>
           {d.state === 'unresolved' && <span className="dr-tag" data-state="unresolved">Rezultat nefinal</span>}
-        </div>
+        </h2>
         <span className="dr-subtle">{r.campaignId}</span>
       </header>
       <p className="dr-terms">
@@ -87,7 +87,7 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
           )}
           <div className="dr-split">
             <section>
-              <h4 className="dr-kicker">Observat</h4>
+              <h3 className="dr-kicker">Observat</h3>
               <dl>
                 <dt>Schimbare la origine</dt>
                 <dd className="figure">{d.evidence.attributable ? signed(d.observedOriginChangeMin) : 'dovezi insuficiente'}</dd>
@@ -106,7 +106,7 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
               </dl>
             </section>
             <section>
-              <h4 className="dr-kicker">Model (înghețat la aprobare)</h4>
+              <h3 className="dr-kicker">Model (înghețat la aprobare)</h3>
               {d.modelled ? (
                 <dl>
                   <dt>Fără acțiune la {r.horizonLabel}</dt>

@@ -454,7 +454,7 @@ export default function OpsAnalyticsPage() {
             />
           </div>
 
-          <section className="an-table-wrap" aria-label="Date exacte">
+          <section className="an-table-wrap" aria-label="Date exacte" tabIndex={0}>
             <table className="an-table">
               <caption>
                 Valori exacte pe interval de {STEP_LABEL[r.stepMs] ?? ''} · {scope}

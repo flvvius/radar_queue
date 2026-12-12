@@ -13,6 +13,7 @@
 .dr .dr-top { display: flex; align-items: center; gap: 12px; }
 .dr .dr-top h1 { margin: 0; }
 .dr .qr-btn { padding: 0 14px; text-decoration: none; }
+.dr .dr-card-h { margin: 0; font: inherit; letter-spacing: inherit; }
 .dr .dr-lede { color: var(--body); margin: 8px 0 16px; }
 .dr .dr-warn { color: var(--jam); }
 .dr .dr-warn a { color: inherit; }
