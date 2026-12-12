@@ -15,6 +15,7 @@ import type { SquadGroup, SquadPing, VenueLiveState, VoucherCampaign } from '@/e
 import { VENUE_BY_ID, isMinorForAlcohol, walkMetersBetween } from '@/engine/nibiru-venues';
 import { rallyDestinations } from '@/engine/rally-destinations';
 import { QrSvg } from '@/components/QrSvg';
+import { DemoTape } from '@/components/DemoTape';
 import type { HostContext } from '@/lib/host-bridge';
 import { zoneOfVenue } from './fan-format';
 import { RallyApproval } from './RallyApproval';
@@ -1131,6 +1132,7 @@ export function SquadTab({
               );
             })}
             {activeSquad.members.length === 1 && (
+              <DemoTape className="sa-demo-friends">
               <button
                 type="button"
                 onClick={() => void handleAddDemoFriends()}
@@ -1148,6 +1150,7 @@ export function SquadTab({
                   {addingFriends ? 'Se adaugă…' : 'Adaugă 3 prieteni demo'}
                 </span>
               </button>
+              </DemoTape>
             )}
           </div>
           {friendsError && (

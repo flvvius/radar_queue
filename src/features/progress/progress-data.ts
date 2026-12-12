@@ -578,8 +578,9 @@ export const FEATURES: Feature[] = [
       'One yellow-and-black police-tape frame with a Demo/Debug label (src/components/DemoTape.tsx)',
       'Marked on /ops: scenario switch, Demo conductor (menu link and Shift+D panel), simulator pause/speed and skip-to-mark, camera demo clips; and the local demo login',
       'Live views (fan app, KPIs, alerts, plan approval) carry no tape',
+      'Fan Grup tab: the "Adaugă 3 prieteni demo" row is framed as Demo',
     ],
-    missing: ['Staff demo controls (#48)', 'Squad "add demo friends" row'],
+    missing: ['Staff demo controls (#48)'],
     updated: '2026-12-13',
     where: ['src/components/DemoTape.tsx', 'src/components/demo-tape.css'],
   },
@@ -819,6 +820,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['demo-markers'],
+    text: 'In the fan Grup tab, the "Adaugă 3 prieteni demo" row now sits in the Demo police-tape frame, so it is not mistaken for a real invite.',
+  },
   {
     date: '2026-12-13',
     features: ['staff-venue-stats'],
