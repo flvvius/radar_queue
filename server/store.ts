@@ -24,6 +24,7 @@ import type {
   VenueLiveState,
   VenueOperationalStatus,
   VoucherCampaign,
+  VoucherStatus,
   WhatIfBranchSummary,
   WhatIfParams,
 } from '../src/engine/types.js';
@@ -33,16 +34,20 @@ import {
   STAGE_SCHEDULE,
   TARGET_BAR_IDS,
   VENUE_BY_ID,
+  counterMinOf,
+  walkMetersBetween,
   walkMinBetween,
   walkSecBetween,
 } from '../src/engine/nibiru-venues.js';
-import { barclaycardWalkAwayProb, computeWaveEconomics, runSponsorAuction } from '../src/engine/economics.js';
 import {
-  DEMO_ED25519_PUBLIC_KEY_HEX,
-  signVoucherPayload,
-  verifyPosterSig,
-  verifyVoucherOffline,
-} from '../src/engine/crypto-voucher.js';
+  barclaycardWalkAwayProb,
+  computeWaveEconomics,
+  eurToRon,
+  lostGmvPerHourEur,
+  runSponsorAuction,
+} from '../src/engine/economics.js';
+import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher.js';
+import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-secrets.js';
 import {
   createEstimatorState,
   stageOutflowPrior,
@@ -66,6 +71,9 @@ import { RadarDb, type CheckinRow } from './sqlite.js';
 // ------------------------------------------------------------------
 
 export const ORIGIN_ID = 'bar-nord';
+export const STAFF_DEMO_CAMPAIGN_ID = 'staff-demo';
+/** Claim slots kept free for real phones while modelled fans take Vouchers in the background */
+const PHONE_RESERVE_SLOTS = 30;
 export const VOUCHER_TTL_SEC = 15 * 60;
 export const CAMPAIGN_TTL_MS = 20 * 60_000;
 export const SQUAD_MAX = 8;
@@ -132,6 +140,8 @@ export interface StoreOptions {
   simSpeed?: number;
   tickMs?: number;
   autoTick?: boolean;
+  /** Modelled fans in the Origin line take Vouchers after Approve (default on; SIM_CROWD_UPTAKE=0 turns it off) */
+  crowdUptake?: boolean;
   seed?: number;
   now?: () => number;
 }
@@ -150,6 +160,17 @@ interface VenueSim {
   frictionEvents: Array<{ code: FrictionCode; atMs: number }>;
   live: VenueLiveState;
 }
+
+interface ModelledRedeem {
+  voucherId: string;
+  venueId: string;
+  dueSimSec: number;
+  offline: boolean;
+}
+
+/** Share of the Origin line that takes a Voucher per minute once a Campaign is live (twin: 60% uptake × 35% per 90 s) */
+const CROWD_UPTAKE_PER_MIN = (0.6 * 0.35) / 1.5;
+const CROWD_REDEEM_SHARE = 0.85;
 
 interface Walker {
   venueId: string;
@@ -197,6 +218,10 @@ export function nextBucharest0600(nowMs: number): number {
   return target;
 }
 
+function fmtRon(ron: number): string {
+  return (Number.isInteger(ron) ? String(ron) : ron.toFixed(1)).replace('.', ',');
+}
+
 function clockLabel(totalMin: number): string {
   const m = ((Math.floor(totalMin) % 1440) + 1440) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -211,8 +236,45 @@ function normalCdfSample(rand: () => number, mean: number): number {
   return Math.max(0, mean + Math.sqrt(mean) * z);
 }
 
+function legacyState(status: VoucherStatus, via?: 'online' | 'offline'): IssuedVoucher['state'] {
+  if (status === 'claimed') return 'active';
+  if (status === 'expired') return 'expired';
+  return via === 'offline' ? 'redeemed_offline' : 'redeemed_online';
+}
+
+/** Move a Voucher along Claimed -> Redeemed | Expired, keeping the deprecated `state` in sync */
+function setVoucherStatus(v: IssuedVoucher, status: VoucherStatus, via?: 'online' | 'offline'): void {
+  v.status = status;
+  v.redeemedVia = status === 'redeemed' ? via : undefined;
+  v.state = legacyState(status, v.redeemedVia);
+}
+
+/** Rows written before `status` existed carry only the legacy `state` */
+function normalizeVoucher(v: IssuedVoucher): void {
+  if (!v.status) {
+    const st = v.state as string;
+    if (st === 'redeemed_online' || st === 'redeemed_offline') setVoucherStatus(v, 'redeemed', st === 'redeemed_offline' ? 'offline' : 'online');
+    else setVoucherStatus(v, st === 'expired' ? 'expired' : 'claimed');
+  }
+  v.partySize = 1;
+}
+
+/** Slots in use against the Cap: Claimed + Redeemed (Expired gave its slot back) */
+function committed(a: CampaignAllocation): number {
+  return a.claimed + a.redeemed;
+}
+
 function emptyFriction(): Record<FrictionCode, number> {
   return { queue_surge: 0, stock_out: 0, heat_water: 0, pos_offline: 0 };
+}
+
+const TWIN_AGENTS = 2000;
+const TWIN_BARS = ['bar-nord', ...TARGET_BAR_IDS];
+
+function twinBarGoerShare(): number {
+  const arena = STAGE_SCHEDULE[0];
+  const w = TWIN_BARS.reduce((s, id) => s + (arena.spilloverWeights[id] ?? 0), 0);
+  return Math.min(0.95, (arena.expectedExitCrowd * 0.22 * w) / TWIN_AGENTS);
 }
 
 function baselineFactor(kind: string, mode: OperatingMode): number {
@@ -234,6 +296,7 @@ export class RadarStore {
   private readonly tickMs: number;
   private rand: () => number;
   private timer: NodeJS.Timeout | null = null;
+  private readonly crypto: VoucherCrypto;
   private listeners = new Set<(msg: ServerMessage) => void>();
 
   // world
@@ -248,6 +311,11 @@ export class RadarStore {
   private lastAlertRo: string | null = null;
   private venues = new Map<string, VenueSim>();
   private walkers: Walker[] = [];
+  private modelledRedeems: ModelledRedeem[] = [];
+  /** Fans who left a line with a Voucher since the last tick (known exactly: the Claim) */
+  private departures = new Map<string, number>();
+  private uptakeCarry = 0;
+  private readonly crowdUptake: boolean;
 
   // campaigns & vouchers
   private campNumSeq = 1;
@@ -282,8 +350,10 @@ export class RadarStore {
     this.now = opts.now ?? Date.now;
     this.simSpeed = opts.simSpeed ?? Number(process.env.SIM_SPEED ?? 6);
     this.tickMs = opts.tickMs ?? 1000;
+    this.crowdUptake = opts.crowdUptake ?? process.env.SIM_CROWD_UPTAKE !== '0';
     this.rand = mulberry32(opts.seed ?? 7);
     this.db = new RadarDb(opts.dbPath);
+    this.crypto = createVoucherCrypto(this.db);
     this.resetVenues();
     this.whatIfSummary = this.emptyWhatIf();
     this.hydrate();
@@ -338,6 +408,7 @@ export class RadarStore {
   private hydrate(): void {
     const h = this.db.hydrate(this.now());
     for (const v of h.vouchers) {
+      normalizeVoucher(v);
       this.vouchers.set(v.voucherId, v);
       this.byShortCode.set(v.shortCode, v.voucherId);
     }
@@ -349,6 +420,14 @@ export class RadarStore {
     }
     const live = h.campaigns.find((c) => c.status === 'active' || c.status === 'exhausted');
     if (live && live.expiresAtMs > this.now()) {
+      // rows written before the display fields existed
+      for (const a of live.allocations) {
+        a.walkMin ??= walkMinBetween(live.originVenueId, a.venueId);
+        a.walkMeters ??= walkMetersBetween(live.originVenueId, a.venueId);
+        a.discountCapRon ??= eurToRon(a.discountCapEur);
+        a.currentWaitMin ??= a.expectedWaitBeforeMin;
+      }
+      this.refreshCampaignLive(live);
       this.activeCampaign = live;
       this.campNumSeq = live.campNum + 1;
     }
@@ -360,11 +439,13 @@ export class RadarStore {
     this.venues.clear();
     for (const node of NIBIRU_VENUES) {
       const mu = node.serviceRatePerMin;
-      const initialWait = node.kind === 'bar' ? 2 : node.kind === 'food' ? 3 : node.kind === 'toilet' ? 3 : node.kind === 'water' ? 0.5 : 0;
+      // line wait at reset; the displayed wait adds the time at the counter
+      const lineWait = node.kind === 'bar' || node.kind === 'food' || node.kind === 'toilet' ? 0.5 : 0;
+      const initialWait = node.kind === 'stage' ? 0 : round1(lineWait + counterMinOf(node));
       const sim: VenueSim = {
         node,
-        est: createEstimatorState(initialWait, Math.max(1, mu)),
-        trueQueue: initialWait * mu,
+        est: createEstimatorState(lineWait, Math.max(1, mu)),
+        trueQueue: lineWait * mu,
         posOutage: false,
         opStatus: 'open',
         staffOverride: 'none',
@@ -382,7 +463,7 @@ export class RadarStore {
           arrivalRatePerMin: 0,
           serviceEfficiencyEta: 1,
           outageProb: 0.02,
-          queueLengthEst: Math.round(initialWait * mu),
+          queueLengthEst: Math.round(lineWait * mu),
           severity: 'clear',
           opStatus: 'open',
           staffOverride: 'none',
@@ -405,11 +486,12 @@ export class RadarStore {
     const v = this.venues.get(id);
     if (!v) return;
     const mu = Math.max(1, v.node.serviceRatePerMin);
-    v.trueQueue = waitMin * mu;
-    v.est = createEstimatorState(waitMin, mu);
+    const line = Math.max(0, waitMin - counterMinOf(v.node));
+    v.trueQueue = line * mu;
+    v.est = createEstimatorState(line, mu);
     v.live.waitMin = waitMin;
     v.live.effectiveWaitMin = waitMin;
-    v.live.queueLengthEst = Math.round(waitMin * mu);
+    v.live.queueLengthEst = Math.round(line * mu);
   }
 
   private minutesSinceSetEnd(): number | null {
@@ -431,7 +513,8 @@ export class RadarStore {
   }
 
   private baselineDemand(v: VenueSim): number {
-    let base = v.node.serviceRatePerMin * baselineFactor(v.node.kind, this.mode);
+    const load = this.mode === 'surge' && v.node.baselineLoad !== undefined ? v.node.baselineLoad : baselineFactor(v.node.kind, this.mode);
+    let base = v.node.serviceRatePerMin * load;
     if (this.heatwaveActive) {
       if (v.node.kind === 'water') base *= 3;
       if (v.node.kind === 'bar') base *= 1.1;
@@ -477,14 +560,20 @@ export class RadarStore {
 
       // ---- estimator (sees taps, prior, FLIK, staff band) ----
       const knownDemand = prior + walkersHere / dtMin;
-      const out = stepEstimator(v.est, {
+      const counter = counterMinOf(v.node);
+      const left = this.departures.get(v.node.id) ?? 0;
+      if (left > 0) v.est.queueLen = Math.max(0, v.est.queueLen - left);
+      const est = stepEstimator(v.est, {
         dtMin,
         posTapsPerMin: taps,
         demandPerMin: knownDemand,
         serviceRatePerMin: mu,
-        flikWaitSamples: v.flikBuffer.splice(0),
+        // FLIK samples include the time at the counter; the filter tracks the line only
+        flikWaitSamples: v.flikBuffer.splice(0).map((x) => Math.max(0, x - counter)),
         staffBand: v.staffOverride,
       });
+      // displayed waits = line + counter time (one definition for every screen)
+      const out = { ...est, waitMin: round1(est.waitMin + counter), effectiveWaitMin: round1(est.effectiveWaitMin + counter) };
       v.lastTaps = taps;
       v.lastDemand = knownDemand;
 
@@ -518,24 +607,11 @@ export class RadarStore {
         flikSamples: v.flikTotal,
         frictionCounts: fr,
         atRiskGmvEurPerHr:
-          v.node.avgTicketEur > 0
-            ? computeWaveEconomics({
-                capSlots: 0,
-                redeemedCount: 0,
-                aovEur: v.node.avgTicketEur,
-                discountRate: 0.1,
-                discountCapEur: 1.5,
-                mediaFeePerRedeemEur: 0.5,
-                originDemandPerHour: knownDemand * 60,
-                originCapacityPerHour: mu * 60 * out.serviceEfficiencyEta,
-                originWaitMin: out.effectiveWaitMin,
-                destWaitMin: 0,
-                mode: this.mode,
-              }).atRiskOriginGmvPerHourEur
-            : 0,
+          v.node.avgTicketEur > 0 ? lostGmvPerHourEur(this.baselineDemand(v) * 60, out.effectiveWaitMin, v.node.avgTicketEur) : 0,
       };
     }
 
+    this.departures.clear();
     this.expireVouchers(nowMs);
     this.expireSquads(nowMs);
     this.updatePrewarm(nowMs);
@@ -543,6 +619,7 @@ export class RadarStore {
     this.applyRules(nowMs);
     this.maybeProposeCampaign(nowMs);
     this.campaignControl(nowMs);
+    this.crowdStep(dtMin);
 
     // history (per sim minute)
     const simMin = Math.floor(this.simSec / 60);
@@ -554,6 +631,8 @@ export class RadarStore {
 
     if (this.tick % 5 === 0 && nowMs > this.twinPinnedUntilMs) this.runTwin();
     else this.rebuildForecast();
+    this.refreshCampaignLive(this.proposedCampaign);
+    this.refreshCampaignLive(this.activeCampaign);
 
     if (this.tick % 10 === 0) {
       try {
@@ -567,6 +646,27 @@ export class RadarStore {
     this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
   }
 
+  /** Keep the Campaign's display fields equal to the live venue figures (one number everywhere) */
+  private refreshCampaignLive(c: VoucherCampaign | null): void {
+    if (!c) return;
+    const o = this.venues.get(c.originVenueId);
+    if (o) {
+      c.originCurrentWaitMin = o.live.effectiveWaitMin;
+      c.originForecastNoActionMin = o.live.waitForecastT15NoAction;
+      c.originForecastCappedMin = o.live.waitForecastT15Capped;
+    }
+    for (const a of c.allocations) {
+      const v = this.venues.get(a.venueId);
+      if (v) a.currentWaitMin = v.live.effectiveWaitMin;
+    }
+    const first = c.allocations[0];
+    if (first) {
+      c.discountPct = first.discountPct;
+      c.discountCapEur = first.discountCapEur;
+      c.discountCapRon = first.discountCapRon;
+    }
+  }
+
   private worstBarWait(): number {
     let worst = 0;
     for (const v of this.venues.values()) {
@@ -577,12 +677,12 @@ export class RadarStore {
 
   private expireVouchers(nowMs: number): void {
     for (const v of this.vouchers.values()) {
-      if (v.state !== 'active' || v.expiresAtSec * 1000 > nowMs) continue;
-      v.state = 'expired';
+      if (v.status !== 'claimed' || v.expiresAtSec * 1000 > nowMs) continue;
+      setVoucherStatus(v, 'expired');
       const alloc = this.allocFor(v.campaignId, v.venueId);
       if (alloc) {
         alloc.claimed = Math.max(0, alloc.claimed - 1);
-        if (alloc.status === 'exhausted' && alloc.claimed < alloc.cap) alloc.status = 'active';
+        if (alloc.status === 'exhausted' && committed(alloc) < alloc.cap) alloc.status = 'active';
       }
       this.db.upsertVoucher(v);
     }
@@ -608,7 +708,7 @@ export class RadarStore {
   private updatePrewarm(nowMs: number): void {
     const counts = new Map<string, { all: number; u3: number; squads: Set<string> }>();
     for (const v of this.vouchers.values()) {
-      if (v.state !== 'active') continue;
+      if (v.status !== 'claimed') continue;
       const etaMs = v.issuedAtMs + walkMinBetween(ORIGIN_ID, v.venueId) * 60_000 - nowMs;
       const c = counts.get(v.venueId) ?? { all: 0, u3: 0, squads: new Set<string>() };
       c.all++;
@@ -752,13 +852,18 @@ export class RadarStore {
         redeemed: 0,
         discountPct: pct,
         discountCapEur: seed?.discountCapEur ?? econ.discountCap,
+        discountCapRon: eurToRon(seed?.discountCapEur ?? econ.discountCap),
         discountTier: this.stepper.tier,
         expectedWaitBeforeMin: a.expectedWaitBeforeMin,
         expectedWaitAfterMin: a.expectedWaitAfterMin,
+        currentWaitMin: this.venues.get(a.venueId)?.live.effectiveWaitMin ?? a.expectedWaitBeforeMin,
+        walkMin: walkMinBetween(ORIGIN_ID, a.venueId),
+        walkMeters: walkMetersBetween(ORIGIN_ID, a.venueId),
         tripWaitMin: round1(walkMinBetween(ORIGIN_ID, a.venueId) + a.expectedWaitAfterMin),
         status: 'proposed',
       };
     });
+    const origin = this.venues.get(ORIGIN_ID)!;
     const first = allocations[0];
     const campNum = this.campNumSeq++ & 0xffff;
     return {
@@ -773,9 +878,15 @@ export class RadarStore {
       budgetCeilingEur: round2(plan.totalCap * (econ.discountCap + econ.mediaFee)),
       mediaFeePerRedeemEur: econ.mediaFee,
       fanCopyRo: first
-        ? `${VENUE_BY_ID[ORIGIN_ID].shortName} e plin. La ${VENUE_BY_ID[first.venueId]?.shortName} aștepți ~${Math.max(1, Math.round(first.expectedWaitBeforeMin))} min · −${pct}% oferit de ${first.sponsorName}, valabil 15 min.`
+        ? `${VENUE_BY_ID[ORIGIN_ID].shortName} e plin. La ${VENUE_BY_ID[first.venueId]?.shortName} aștepți ~${Math.max(1, Math.round(first.currentWaitMin))} min, la ${first.walkMin} min pe jos · −${pct}% (max ${fmtRon(first.discountCapRon)} RON) oferit de ${first.sponsorName}, valabil 15 min.`
         : '',
       allocations,
+      originCurrentWaitMin: origin.live.effectiveWaitMin,
+      originForecastNoActionMin: origin.live.waitForecastT15NoAction,
+      originForecastCappedMin: origin.live.waitForecastT15Capped,
+      discountPct: pct,
+      discountCapEur: first?.discountCapEur ?? econ.discountCap,
+      discountCapRon: first?.discountCapRon ?? eurToRon(econ.discountCap),
     };
   }
 
@@ -829,9 +940,9 @@ export class RadarStore {
     const c = this.activeCampaign;
     if (!c || c.status !== 'active') return;
     const open = c.allocations.filter((a) => a.status !== 'withdrawn');
-    for (const a of c.allocations) if (a.status === 'withdrawn') a.cap = a.claimed;
+    for (const a of c.allocations) if (a.status === 'withdrawn') a.cap = committed(a);
     const frozen = c.allocations.filter((a) => a.status === 'withdrawn').reduce((s, a) => s + a.cap, 0);
-    const claimedOpen = open.reduce((s, a) => s + a.claimed, 0);
+    const claimedOpen = open.reduce((s, a) => s + committed(a), 0);
     const remaining = Math.max(0, c.totalCap - frozen - claimedOpen);
     const plan = waterFill({
       excessFans: remaining,
@@ -847,9 +958,9 @@ export class RadarStore {
     });
     for (const a of open) {
       const p = plan.allocations.find((x) => x.venueId === a.venueId);
-      a.cap = a.claimed + (p?.cap ?? 0);
+      a.cap = committed(a) + (p?.cap ?? 0);
       if (p) a.expectedWaitAfterMin = p.expectedWaitAfterMin;
-      a.status = a.claimed >= a.cap ? 'exhausted' : 'active';
+      a.status = committed(a) >= a.cap ? 'exhausted' : 'active';
     }
     this.db.upsertCampaign(c);
   }
@@ -886,9 +997,9 @@ export class RadarStore {
       const windowMs = 10 * this.tickMs;
       this.claimTimesMs = this.claimTimesMs.filter((t) => nowMs - t < windowMs);
       const claimPace = this.claimTimesMs.length / (windowMs / 60_000);
-      const committed = c.allocations.reduce((s, a) => s + a.claimed, 0);
+      const used = c.allocations.reduce((s, a) => s + committed(a), 0);
       const remainingMin = Math.max(1, (c.expiresAtMs - nowMs) / 60_000);
-      const neededPace = Math.max(0, c.totalCap - committed) / remainingMin;
+      const neededPace = Math.max(0, c.totalCap - used) / remainingMin;
       if (neededPace > 0) {
         const next = stepDiscount(this.stepper, claimPace, neededPace);
         if (next.tier !== this.stepper.tier) {
@@ -897,6 +1008,7 @@ export class RadarStore {
             a.discountPct = pct;
             a.discountTier = next.tier;
           }
+          c.discountPct = pct;
           this.lastAlertRo = `Ritm revendicări ${round1(claimPace)}/min vs ${round1(neededPace)}/min necesar · reducere ajustată la −${pct}%`;
           this.db.upsertCampaign(c);
         }
@@ -905,11 +1017,55 @@ export class RadarStore {
     }
 
     if (c.allocations.every((a) => a.status === 'exhausted' || a.status === 'withdrawn')) {
-      const anyLeft = c.allocations.some((a) => a.claimed < a.cap);
+      const anyLeft = c.allocations.some((a) => a.status !== 'withdrawn' && committed(a) < a.cap);
       if (!anyLeft) {
         c.status = 'exhausted';
         this.db.upsertCampaign(c);
       }
+    }
+  }
+
+  /**
+   * Simulated crowd (Modelled): once a Campaign is live, a share of the fans in the
+   * Origin line take a Voucher, walk to the Target bar and Redeem it there. Real
+   * phones keep PHONE_RESERVE_SLOTS free. These go through the same atomic Claim.
+   */
+  private crowdStep(dtMin: number): void {
+    // due Redemptions first (walk + line at the Target bar)
+    if (this.modelledRedeems.length) {
+      const due = this.modelledRedeems.filter((r) => r.dueSimSec <= this.simSec);
+      if (due.length) {
+        this.modelledRedeems = this.modelledRedeems.filter((r) => r.dueSimSec > this.simSec);
+        for (const r of due) {
+          const v = this.vouchers.get(r.voucherId);
+          if (v?.status !== 'claimed') continue;
+          this.redeem({ voucherId: r.voucherId, venueId: r.venueId, method: 'ed25519_qr', offline: r.offline });
+        }
+      }
+    }
+    const c = this.activeCampaign;
+    const origin = this.venues.get(ORIGIN_ID);
+    if (!this.crowdUptake || !c || c.status !== 'active' || !origin) return;
+    if (origin.live.effectiveWaitMin < 5) return;
+    const used = c.allocations.reduce((s, a) => s + committed(a), 0);
+    const room = c.totalCap - PHONE_RESERVE_SLOTS - used;
+    if (room <= 0) return;
+    // paced to ~Cap/12 per minute: the allocator's absorb factor assumes Claims trickle in
+    this.uptakeCarry += Math.min(origin.trueQueue * CROWD_UPTAKE_PER_MIN, c.totalCap / 12) * dtMin;
+    let n = Math.min(room, Math.floor(this.uptakeCarry));
+    this.uptakeCarry -= Math.floor(this.uptakeCarry);
+    for (; n > 0; n--) {
+      const r = this.claim({ deviceId: `crowd-${this.tick.toString(36)}-${Math.floor(this.rand() * 1e9).toString(36)}` });
+      if (!r.ok || !r.voucher) break;
+      if (this.rand() >= CROWD_REDEEM_SHARE) continue; // some never show up: they Expire and give the slot back
+      const target = this.venues.get(r.voucher.venueId);
+      const lineMin = target ? Math.max(0, target.live.effectiveWaitMin - counterMinOf(target.node)) : 2;
+      this.modelledRedeems.push({
+        voucherId: r.voucher.voucherId,
+        venueId: r.voucher.venueId,
+        dueSimSec: this.simSec + walkSecBetween(ORIGIN_ID, r.voucher.venueId) + (lineMin + counterMinOf(target?.node)) * 60,
+        offline: this.rand() < 0.25,
+      });
     }
   }
 
@@ -919,10 +1075,10 @@ export class RadarStore {
     const c = this.activeCampaign;
     if (!c || c.status !== 'active') return [];
     return c.allocations
-      .filter((a) => a.status === 'active' && a.claimed < a.cap && this.targetIsOpen(a.venueId))
+      .filter((a) => a.status === 'active' && committed(a) < a.cap && this.targetIsOpen(a.venueId))
       .sort((a, b) => {
-        const ra = (a.cap - a.claimed) / Math.max(1, a.cap);
-        const rb = (b.cap - b.claimed) / Math.max(1, b.cap);
+        const ra = (a.cap - committed(a)) / Math.max(1, a.cap);
+        const rb = (b.cap - committed(b)) / Math.max(1, b.cap);
         return rb - ra || (a.venueId < b.venueId ? -1 : 1);
       });
   }
@@ -931,26 +1087,21 @@ export class RadarStore {
     c: VoucherCampaign,
     a: CampaignAllocation,
     deviceId: string,
-    partySize: number,
-    squadId: string | undefined,
+    rally: { squadId: string; rallyId: string; rallySize: number } | undefined,
     nowMs: number,
   ): IssuedVoucher {
     const expiresAtSec = Math.floor(nowMs / 1000) + VOUCHER_TTL_SEC;
-    let signed = signVoucherPayload({
-      venueId: a.venueId,
-      campNum: c.campNum,
-      discountPct: a.discountPct,
-      expiresAtSec,
-      isSquadRally: !!squadId,
-    });
-    for (let i = 0; i < 4 && (this.vouchers.has(signed.voucherId) || this.byShortCode.has(signed.shortCode)); i++) {
-      signed = signVoucherPayload({
+    const sign = () =>
+      this.crypto.signVoucher({
         venueId: a.venueId,
         campNum: c.campNum,
         discountPct: a.discountPct,
         expiresAtSec,
-        isSquadRally: !!squadId,
+        isSquadRally: !!rally,
       });
+    let signed = sign();
+    for (let i = 0; i < 4 && (this.vouchers.has(signed.voucherId) || this.byShortCode.has(signed.shortCode)); i++) {
+      signed = sign();
     }
     const v: IssuedVoucher = {
       voucherId: signed.voucherId,
@@ -966,8 +1117,11 @@ export class RadarStore {
       qrPayload: signed.qrPayload,
       issuedAtMs: nowMs,
       expiresAtSec,
-      partySize,
-      squadId,
+      partySize: 1,
+      squadId: rally?.squadId,
+      rallyId: rally?.rallyId,
+      rallySize: rally?.rallySize,
+      status: 'claimed',
       state: 'active',
       claimedByDeviceId: deviceId,
     };
@@ -976,7 +1130,10 @@ export class RadarStore {
     this.db.upsertVoucher(v);
     // the fan leaves the Origin queue and walks to the Target bar
     const origin = this.venues.get(ORIGIN_ID);
-    if (origin && origin.trueQueue >= 1) origin.trueQueue -= 1;
+    if (origin && origin.trueQueue >= 1) {
+      origin.trueQueue -= 1;
+      this.departures.set(ORIGIN_ID, (this.departures.get(ORIGIN_ID) ?? 0) + 1);
+    }
     this.walkers.push({ venueId: a.venueId, arriveSimSec: this.simSec + walkSecBetween(ORIGIN_ID, a.venueId) });
     this.claimTimesMs.push(nowMs);
     return v;
@@ -1007,7 +1164,7 @@ export class RadarStore {
 
     // one live Voucher per device per Campaign
     for (const v of this.vouchers.values()) {
-      if (v.campaignId === c.campaignId && v.claimedByDeviceId === req.deviceId && v.state === 'active' && !v.squadId) {
+      if (v.campaignId === c.campaignId && v.claimedByDeviceId === req.deviceId && v.status === 'claimed' && !v.squadId) {
         return remember({ ok: true, voucher: v, reason: 'ALREADY_CLAIMED' });
       }
     }
@@ -1016,27 +1173,34 @@ export class RadarStore {
     let a = req.venueId ? eligible.find((x) => x.venueId === req.venueId) : undefined;
     if (!a) a = eligible[0];
     if (!a) return remember({ ok: false, reason: 'SOLD_OUT' });
-    if (a.claimed + 1 > a.cap) return remember({ ok: false, reason: 'SOLD_OUT' });
+    if (committed(a) + 1 > a.cap) return remember({ ok: false, reason: 'SOLD_OUT' });
     a.claimed += 1;
-    if (a.claimed >= a.cap) a.status = 'exhausted';
-    const voucher = this.issueVoucher(c, a, req.deviceId, 1, undefined, nowMs);
+    if (committed(a) >= a.cap) a.status = 'exhausted';
+    const voucher = this.issueVoucher(c, a, req.deviceId, undefined, nowMs);
     this.db.upsertCampaign(c);
     return remember({ ok: true, voucher, reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined });
   }
 
-  /** Squad rally: k seats all-or-nothing, spillover to the next eligible bar */
+  /**
+   * Squad Rally: one Voucher per Squad member, all at the same Target bar, in
+   * one synchronous block (all-or-nothing). If the preferred bar lacks seats
+   * it spills over to the next open bar that has a slot for every member.
+   */
   private claimRally(c: VoucherCampaign, req: ClaimRequest, nowMs: number): ClaimResult {
     const squad = this.squads.get(req.squadId!);
     if (!squad) return { ok: false, reason: 'SQUAD_NOT_FOUND' };
+    if (!squad.members.some((m) => m.memberId === req.deviceId)) return { ok: false, reason: 'NOT_A_MEMBER' };
     if (squad.activeRally) {
       const existing = [...this.vouchers.values()].filter(
-        (v) => v.squadId === squad.squadId && v.state === 'active' && v.campaignId === c.campaignId,
+        (v) => v.squadId === squad.squadId && v.status === 'claimed' && v.campaignId === c.campaignId,
       );
       if (existing.length) {
+        existing.sort((x, y) => (x.claimedByDeviceId === req.deviceId ? -1 : y.claimedByDeviceId === req.deviceId ? 1 : 0));
         return { ok: true, reason: 'RALLY_ACTIVE', voucher: existing[0], vouchers: existing };
       }
     }
-    const k = Math.max(1, Math.min(SQUAD_MAX, req.partySize ?? squad.members.length));
+    const members = squad.members.slice(0, SQUAD_MAX);
+    const k = members.length;
     const eligible = this.eligibleAllocations().sort((x, y) => {
       if (req.venueId) {
         if (x.venueId === req.venueId) return -1;
@@ -1046,20 +1210,16 @@ export class RadarStore {
       const wy = this.venues.get(y.venueId)?.live.effectiveWaitMin ?? 99;
       return wx - wy;
     });
-    const a = eligible.find((x) => x.cap - x.claimed >= k);
+    const a = eligible.find((x) => x.cap - committed(x) >= k);
     if (!a) return { ok: false, reason: 'NOT_ENOUGH_SEATS' };
     a.claimed += k;
-    if (a.claimed >= a.cap) a.status = 'exhausted';
-    const members = squad.members.slice(0, k);
-    const vouchers: IssuedVoucher[] = [];
-    for (let i = 0; i < k; i++) {
-      const owner = members[i]?.memberId ?? req.deviceId;
-      vouchers.push(this.issueVoucher(c, a, owner, k, squad.squadId, nowMs));
-    }
-    // initiator's voucher first
+    if (committed(a) >= a.cap) a.status = 'exhausted';
+    const rally = { squadId: squad.squadId, rallyId: `rally-${nowMs.toString(36)}`, rallySize: k };
+    const vouchers = members.map((m) => this.issueVoucher(c, a, m.memberId, rally, nowMs));
+    // initiator's Voucher first
     vouchers.sort((x, y) => (x.claimedByDeviceId === req.deviceId ? -1 : y.claimedByDeviceId === req.deviceId ? 1 : 0));
     squad.activeRally = {
-      rallyId: `rally-${nowMs.toString(36)}`,
+      rallyId: rally.rallyId,
       targetVenueId: a.venueId,
       targetVenueName: a.venueName,
       seatsReserved: k,
@@ -1097,15 +1257,14 @@ export class RadarStore {
     let voucherId = req.voucherId?.toLowerCase();
 
     if (req.qrPayload) {
-      const ver = verifyVoucherOffline(req.qrPayload, req.venueId, DEMO_ED25519_PUBLIC_KEY_HEX, Math.floor(nowMs / 1000) + 86_400);
+      const ver = verifyVoucherOffline(req.qrPayload, req.venueId, this.crypto.publicKeyHex, Math.floor(nowMs / 1000) + 86_400);
       if (!ver.valid && ver.code !== 'EXPIRED') return { ok: false, error: ver.code };
       voucherId = ver.payload?.voucherId ?? voucherId;
     }
     if (!voucherId && req.shortCode) {
       if (!this.shortCodeAllowed(req.venueId, nowMs)) return { ok: false, error: 'RATE_LIMITED' };
-      const code = req.shortCode.toUpperCase().replace(/\s+/g, '');
-      const norm = code.startsWith('NIB-') ? code : `NIB-${code.replace(/^NIB/, '')}`;
-      voucherId = this.byShortCode.get(norm);
+      const norm = normalizeShortCode(req.shortCode);
+      voucherId = norm ? this.byShortCode.get(norm) : undefined;
       if (!voucherId) return { ok: false, error: 'NOT_FOUND' };
     }
     if (!voucherId) return { ok: false, error: 'MISSING_VOUCHER' };
@@ -1114,38 +1273,38 @@ export class RadarStore {
     if (v.venueId !== req.venueId) return { ok: false, error: 'WRONG_VENUE', voucher: v };
 
     // dedupe: offline batches may replay the same Redemption
-    if (v.state === 'redeemed_online' || v.state === 'redeemed_offline' || this.redeemedIds.has(v.voucherId)) {
+    if (v.status === 'redeemed' || this.redeemedIds.has(v.voucherId)) {
       return { ok: true, duplicate: true, voucher: v };
     }
     const redeemedAtMs = Math.min(nowMs, req.redeemedAtMs ?? req.clientTsMs ?? nowMs);
+    const alloc = this.allocFor(v.campaignId, v.venueId);
     // a Voucher shown before it expired counts even if the till synced later (grace 30 s)
     if (redeemedAtMs > v.expiresAtSec * 1000 + 30_000) {
-      if (v.state === 'active') {
-        v.state = 'expired';
-        const alloc = this.allocFor(v.campaignId, v.venueId);
+      if (v.status === 'claimed') {
+        setVoucherStatus(v, 'expired');
         if (alloc) alloc.claimed = Math.max(0, alloc.claimed - 1);
         this.db.upsertVoucher(v);
       }
       return { ok: false, error: 'EXPIRED', voucher: v };
     }
 
-    const alloc = this.allocFor(v.campaignId, v.venueId);
-    if (v.state === 'expired' && alloc) {
-      // slot was given back on expiry; an offline redemption inside the window reclaims it
-      alloc.claimed += 1;
-    }
+    // Claimed -> Redeemed moves the slot from `claimed` to `redeemed`; an Expired Voucher
+    // redeemed offline inside its window takes a slot back (it was given back on expiry)
+    if (alloc && v.status === 'claimed') alloc.claimed = Math.max(0, alloc.claimed - 1);
     const offline = !!req.offline || (req.redeemedAtMs !== undefined && nowMs - req.redeemedAtMs > 5_000);
-    v.state = offline ? 'redeemed_offline' : 'redeemed_online';
+    setVoucherStatus(v, 'redeemed', offline ? 'offline' : 'online');
     v.redeemedAtMs = redeemedAtMs;
     this.redeemedIds.add(v.voucherId);
     if (alloc) alloc.redeemed += 1;
-    const econ = this.economicsParams();
-    const discountEur = Math.min(econ.aov * (v.discountPct / 100), v.discountCapEur);
-    this.spentBySponsor[v.sponsorName] = (this.spentBySponsor[v.sponsorName] ?? 0) + discountEur + econ.mediaFee;
+    if (v.campaignId !== STAFF_DEMO_CAMPAIGN_ID) {
+      const econ = this.economicsParams();
+      const discountEur = Math.min(econ.aov * (v.discountPct / 100), v.discountCapEur);
+      this.spentBySponsor[v.sponsorName] = (this.spentBySponsor[v.sponsorName] ?? 0) + discountEur + econ.mediaFee;
+    }
 
     // FLIK sample: claim->redeem minus walking time = queue wait at the Target bar
     const venue = this.venues.get(v.venueId);
-    if (venue) {
+    if (venue && v.campaignId !== STAFF_DEMO_CAMPAIGN_ID) {
       const sample = (redeemedAtMs - v.issuedAtMs) / 60_000 * this.simSpeed - walkMinBetween(ORIGIN_ID, v.venueId);
       if (sample >= 0 && sample < 45) {
         venue.flikBuffer.push(sample);
@@ -1171,6 +1330,92 @@ export class RadarStore {
     return { ok: true, results };
   }
 
+  // ---------------- signing helpers for the UI (secrets stay here) ----------------
+
+  get publicKeyHex(): string {
+    return this.crypto.publicKeyHex;
+  }
+
+  /** Signed `/z/<zone>?p=<poster>&s=<sig>` link, as printed on a Zone poster (demo "Scanează QR") */
+  posterLink(zoneId: string, posterId = 'poster-demo'): { ok: boolean; error?: string; zoneId?: string; posterId?: string; sig?: string; path?: string } {
+    if (!VENUE_BY_ID[zoneId]) return { ok: false, error: 'UNKNOWN_ZONE' };
+    const pid = (posterId || 'poster-demo').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'poster-demo';
+    const sig = this.crypto.signPoster(zoneId, pid);
+    return { ok: true, zoneId, posterId: pid, sig, path: `/z/${encodeURIComponent(zoneId)}?p=${encodeURIComponent(pid)}&s=${sig}` };
+  }
+
+  verifyPoster(zoneId: string, posterId: string, sig: string): boolean {
+    return this.crypto.verifyPoster(zoneId, posterId, sig);
+  }
+
+  /**
+   * /staff demo panel: a valid token for this bar (an unredeemed live Voucher if one
+   * exists, otherwise a demo Voucher the server registers so it redeems online too),
+   * the same token with a broken signature, and a valid token for another bar.
+   * Demo Vouchers use campaignId 'staff-demo' and stay out of the KPIs.
+   */
+  demoTokens(venueId: string): {
+    ok: boolean;
+    error?: string;
+    venueId?: string;
+    publicKeyHex?: string;
+    valid?: { voucherId: string; qrPayload: string; shortCode: string; expiresAtSec: number; discountPct: number; isLiveVoucher: boolean };
+    tampered?: { qrPayload: string };
+    wrongBar?: { qrPayload: string; shortCode: string; venueId: string };
+  } {
+    const node = VENUE_BY_ID[venueId];
+    if (!node || node.kind !== 'bar') return { ok: false, error: 'UNKNOWN_VENUE' };
+    const nowMs = this.now();
+    const nowSec = Math.floor(nowMs / 1000);
+    const c = this.activeCampaign;
+    const alloc = c?.allocations.find((a) => a.venueId === venueId);
+    const discountPct = alloc?.discountPct ?? discountPctForTier(this.stepper.tier);
+    const live = [...this.vouchers.values()].find(
+      (v) => v.venueId === venueId && v.status === 'claimed' && v.expiresAtSec > nowSec + 60,
+    );
+    let valid: NonNullable<ReturnType<RadarStore['demoTokens']>['valid']>;
+    if (live) {
+      valid = { voucherId: live.voucherId, qrPayload: live.qrPayload, shortCode: live.shortCode, expiresAtSec: live.expiresAtSec, discountPct: live.discountPct, isLiveVoucher: true };
+    } else {
+      const expiresAtSec = nowSec + VOUCHER_TTL_SEC;
+      const signed = this.crypto.signVoucher({ venueId, campNum: 0, discountPct, expiresAtSec, isSquadRally: false });
+      const sponsorName = alloc?.sponsorName ?? node.sponsorAffinity ?? 'Ursus';
+      const v: IssuedVoucher = {
+        voucherId: signed.voucherId,
+        campaignId: STAFF_DEMO_CAMPAIGN_ID,
+        campNum: 0,
+        venueId,
+        venueIdx: signed.venueIdx,
+        venueName: node.name,
+        sponsorName,
+        discountPct,
+        discountCapEur: alloc?.discountCapEur ?? this.economicsParams().discountCap,
+        shortCode: signed.shortCode,
+        qrPayload: signed.qrPayload,
+        issuedAtMs: nowMs,
+        expiresAtSec,
+        partySize: 1,
+        status: 'claimed',
+        state: 'active',
+        claimedByDeviceId: 'staff-demo',
+      };
+      this.vouchers.set(v.voucherId, v);
+      this.byShortCode.set(v.shortCode, v.voucherId);
+      this.db.upsertVoucher(v);
+      valid = { voucherId: v.voucherId, qrPayload: v.qrPayload, shortCode: v.shortCode, expiresAtSec, discountPct, isLiveVoucher: false };
+    }
+    const otherId = TARGET_BAR_IDS.find((id) => id !== venueId) ?? 'sunset-bar';
+    const other = this.crypto.signVoucher({ venueId: otherId, campNum: c?.campNum ?? 0, discountPct, expiresAtSec: nowSec + VOUCHER_TTL_SEC, isSquadRally: false });
+    return {
+      ok: true,
+      venueId,
+      publicKeyHex: this.crypto.publicKeyHex,
+      valid,
+      tampered: { qrPayload: tamperToken(valid.qrPayload) },
+      wrongBar: { qrPayload: other.qrPayload, shortCode: other.shortCode, venueId: otherId },
+    };
+  }
+
   // ---------------- staff ----------------
 
   setVenueStatus(venueId: string, opStatus: VenueOperationalStatus, staffOverride?: StaffOverrideBand): { ok: boolean; error?: string } {
@@ -1186,7 +1431,7 @@ export class RadarStore {
     if (c && c.status === 'active') {
       const a = c.allocations.find((x) => x.venueId === venueId);
       if (a) {
-        a.status = opStatus === 'open' ? (a.claimed >= a.cap ? 'exhausted' : 'active') : 'withdrawn';
+        a.status = opStatus === 'open' ? (committed(a) >= a.cap ? 'exhausted' : 'active') : 'withdrawn';
         this.rebalanceActiveCampaign();
       }
     }
@@ -1298,7 +1543,7 @@ export class RadarStore {
     if (!zone) return { ok: false, error: 'UNKNOWN_ZONE' };
     let source: SquadMember['source'] = 'self_confirm';
     if (body.posterId || body.sig) {
-      if (!verifyPosterSig(zoneId, body.posterId ?? '', body.sig ?? '')) return { ok: false, error: 'BAD_SIGNATURE' };
+      if (!this.crypto.verifyPoster(zoneId, body.posterId ?? '', body.sig ?? '')) return { ok: false, error: 'BAD_SIGNATURE' };
       source = 'qr_poster';
     } else if (body.source === 'voucher_claim' || body.source === 'voucher_redeem' || body.source === 'pos_tap') {
       source = body.source;
@@ -1398,8 +1643,8 @@ export class RadarStore {
       brokenVenueId: broken?.node.id ?? null,
       ambientTempC: this.ambientTempC,
       aovEur: this.economicsParams().aov,
-      // same crowd as the live stage prior: 1,900 exits × 22% to bars ≈ 0.21 of 2,000 agents
-      barGoerShare: 0.21,
+      // same crowd as the live stage prior: Arena exits × 22% × the 4 twin bars' spillover share
+      barGoerShare: twinBarGoerShare(),
     };
   }
 
@@ -1412,7 +1657,7 @@ export class RadarStore {
               a.venueId,
               a.status === 'withdrawn' || a.venueId === (params?.brokenVenueId ?? base.brokenVenueId)
                 ? 0
-                : Math.max(0, a.cap - a.claimed),
+                : Math.max(0, a.cap - committed(a)),
             ]),
           )
         : undefined;
@@ -1504,12 +1749,16 @@ export class RadarStore {
 
   snapshot(): RadarWorldState {
     const nowMs = this.now();
+    this.refreshCampaignLive(this.proposedCampaign);
+    this.refreshCampaignLive(this.activeCampaign);
     const venues: Record<string, VenueLiveState> = {};
     for (const [id, v] of this.venues) venues[id] = v.live;
 
     const all = [...this.vouchers.values()];
-    const redeemed = all.filter((v) => v.state === 'redeemed_online' || v.state === 'redeemed_offline');
-    const offlineRedeemed = redeemed.filter((v) => v.state === 'redeemed_offline').length;
+    // staff demo tokens are not fan Vouchers: keep them out of Live figures
+    const real = all.filter((v) => v.campaignId !== STAFF_DEMO_CAMPAIGN_ID);
+    const redeemed = real.filter((v) => v.status === 'redeemed');
+    const offlineRedeemed = redeemed.filter((v) => v.redeemedVia === 'offline').length;
     const econ = this.economicsParams();
     const c = this.activeCampaign;
     const origin = this.venues.get(ORIGIN_ID)!;
@@ -1528,12 +1777,13 @@ export class RadarStore {
       destWaitMin: target?.live.effectiveWaitMin ?? 3,
       mode: this.mode,
     });
-    const atRisk = Object.values(venues).reduce((s, v) => s + v.atRiskGmvEurPerHr, 0);
-    const fansShifted = all.filter((v) => v.state !== 'expired').length;
+    // Revenue at risk (Modelled): lost orders/h × AOV, only at jammed bars
+    const atRisk = Object.values(venues).reduce((s, v) => s + (v.severity === 'jam' ? v.atRiskGmvEurPerHr : 0), 0);
+    const fansShifted = real.filter((v) => v.status !== 'expired').length;
     const { bids } = runSponsorAuction([...TARGET_BAR_IDS], this.spentBySponsor);
 
     const visibleVouchers = all
-      .filter((v) => v.state !== 'expired' || nowMs - v.expiresAtSec * 1000 < 30 * 60_000)
+      .filter((v) => v.status !== 'expired' || nowMs - v.expiresAtSec * 1000 < 30 * 60_000)
       .sort((a, b) => b.issuedAtMs - a.issuedAtMs)
       .slice(0, 600);
 
@@ -1546,7 +1796,7 @@ export class RadarStore {
       ambientTempC: this.ambientTempC,
       heatwaveActive: this.heatwaveActive,
       simulatedOffline: this.simulatedOffline,
-      ed25519PublicKeyHex: DEMO_ED25519_PUBLIC_KEY_HEX,
+      ed25519PublicKeyHex: this.crypto.publicKeyHex,
       venues,
       forecast: this.forecast,
       proposedCampaign: this.proposedCampaign,
@@ -1640,6 +1890,8 @@ export class RadarStore {
     this.simulatedOffline = false;
     this.lastAlertRo = null;
     this.walkers = [];
+    this.modelledRedeems = [];
+    this.uptakeCarry = 0;
     this.proposedCampaign = null;
     this.activeCampaign = null;
     this.stepper = createDiscountStepper();
@@ -1666,11 +1918,11 @@ export class RadarStore {
     this.simSec = Math.max(this.simSec, setEndSim + 120);
     this.setEndSimSec = this.simSec - 120;
     this.observedHistory = [];
-    this.seedWait('bar-nord', 11.5);
-    this.seedWait('sunset-bar', 2.0);
-    this.seedWait('beer-garden', 4.6);
-    this.seedWait('motans-bar', 5.4);
-    this.seedWait('food-court', 6);
+    this.seedWait('bar-nord', 16);
+    this.seedWait('sunset-bar', 3);
+    this.seedWait('beer-garden', 4);
+    this.seedWait('motans-bar', 4.5);
+    this.seedWait('food-court', 5);
     this.lastAlertRo = 'Headliner terminat la 23:00 · Bar Nord se aglomerează';
     this.proposedCampaign = null;
     if (!this.activeCampaign || this.activeCampaign.status !== 'active') {

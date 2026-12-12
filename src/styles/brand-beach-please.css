@@ -1,0 +1,275 @@
+/*
+ * Brand layer: Beach, Please!
+ *
+ * Sits on top of the Glass system (tokens.css). It only swaps tokens and a few type
+ * rules, so every screen picks it up without component changes.
+ * Active when <html data-brand="beach-please">: automatically inside the Beach, Please!
+ * app WebView, or with ?brand=bp, or Shift+B.
+ *
+ * Source: the festival's own site CSS (beach-please.ro, Dec 2026):
+ *   --bp-bg #050505, --bp-green #0f0 (black text on it), --bp-gold #ffc94d,
+ *   --bp-magenta #e24cf8, --bp-red #ff453a, material #0e100ec7 + blur(20px) saturate(140%),
+ *   depth = bright top rim + dark bottom rim + 1px edge, capsule buttons, 18–22px cards,
+ *   a green radial glow at the top of the page, grain, condensed uppercase display type
+ *   ("gravity", Impact fallback) with line-height ~0.88, labels 12px/800/uppercase/.08em.
+ * Their display face is proprietary; Anton (OFL) is the closest free condensed grotesk.
+ * Body is Geist, as on their site.
+ */
+
+:root[data-brand="beach-please"] {
+  --sans: "Geist Sans", "Geist", -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+  --display: "Anton", "Impact", "Arial Narrow", sans-serif;
+
+  --r-lg: 20px;
+  --r-xl: 22px;
+  --r-sheet: 28px;
+
+  --glass-blur: blur(20px) saturate(140%);
+  --glass-blur-thick: blur(24px) saturate(160%);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --brand-2: #e24cf8;
+  --brand-3: #ffc94d;
+}
+
+/* Night: the festival's native look. */
+:root[data-brand="beach-please"],
+:root[data-brand="beach-please"][data-theme="night"] {
+  --bg: #050505;
+  --raised: #0c0d0c;
+  --raised-2: #161816;
+  --ink: #ffffff;
+  --body: rgba(255, 255, 255, 0.84);
+  --muted: rgba(255, 255, 255, 0.56);
+  --rule: rgba(255, 255, 255, 0.09);
+  --rule-strong: rgba(255, 255, 255, 0.14);
+  --fill: rgba(255, 255, 255, 0.10);
+  --fill-2: rgba(255, 255, 255, 0.06);
+
+  --accent: #00ff00;
+  --accent-ink: #000000;
+  --accent-text: #00ff00;
+
+  --clear: #00ff00;
+  --clear-bg: rgba(0, 255, 0, 0.12);
+  --build: #ffc94d;
+  --build-bg: rgba(255, 201, 77, 0.14);
+  --jam: #ff453a;
+  --jam-bg: rgba(255, 69, 58, 0.16);
+
+  --sea: #03080a;
+  --sea-wave: #0f2a22;
+  --sea-label: #4f8f6f;
+  --sand: #0a0b0a;
+
+  --wall-1: rgba(0, 255, 0, 0.11);
+  --wall-2: rgba(226, 76, 248, 0.08);
+  --wall-3: rgba(255, 201, 77, 0.05);
+
+  --glass-bg: rgba(14, 16, 14, 0.66);
+  --glass-bg-thick: rgba(14, 16, 14, 0.90);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-rim: rgba(255, 255, 255, 0.13);
+  --glass-rim-low: rgba(0, 0, 0, 0.5);
+  --glass-sheen: rgba(255, 255, 255, 0.05);
+  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 18px 40px -22px rgba(0, 0, 0, 0.9);
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 24px 48px -16px rgba(0, 0, 0, 0.8);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.55),
+    0 18px 40px -22px rgba(0, 0, 0, 0.9);
+  --grain-opacity: 0.06;
+}
+
+/* Daylight (bright projector / sun): black on white, neon kept as a fill, darker green for text. */
+:root[data-brand="beach-please"][data-theme="paper"] {
+  --bg: #f4f5f2;
+  --raised: #ffffff;
+  --raised-2: #e9ebe6;
+  --ink: #050505;
+  --body: #2a2c2a;
+  --muted: #5f635e;
+  --rule: rgba(5, 5, 5, 0.10);
+  --rule-strong: rgba(5, 5, 5, 0.18);
+  --fill: rgba(5, 5, 5, 0.08);
+  --fill-2: rgba(5, 5, 5, 0.05);
+
+  --accent: #00e600;
+  --accent-ink: #000000;
+  /* Neon fails contrast as text on white: darker green for text and icons. */
+  --accent-text: #007a12;
+
+  --clear: #007a12;
+  --clear-bg: rgba(0, 200, 0, 0.14);
+  --build: #9a5b00;
+  --build-bg: rgba(255, 201, 77, 0.28);
+  --jam: #d70015;
+  --jam-bg: rgba(255, 69, 58, 0.14);
+
+  --sea: #d4ebe2;
+  --sea-wave: #a3d3bf;
+  --sea-label: #2f6b52;
+  --sand: #fafbf8;
+
+  --wall-1: rgba(0, 230, 0, 0.12);
+  --wall-2: rgba(226, 76, 248, 0.07);
+  --wall-3: rgba(255, 201, 77, 0.10);
+
+  --glass-bg: rgba(255, 255, 255, 0.70);
+  --glass-bg-thick: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(5, 5, 5, 0.08);
+  --glass-rim: rgba(255, 255, 255, 1);
+  --glass-rim-low: rgba(5, 5, 5, 0.06);
+  --glass-sheen: rgba(255, 255, 255, 0.5);
+  --grain-opacity: 0.035;
+}
+
+/* Their page background: a green glow from the top centre, not soft corner fields. */
+:root[data-brand="beach-please"] body {
+  background-image:
+    radial-gradient(70% 420px at 50% -60px, var(--wall-1), transparent 100%),
+    radial-gradient(50% 40% at 100% 100%, var(--wall-2), transparent 70%);
+}
+
+/* Grain, as on the festival site. */
+:root[data-brand="beach-please"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Anton has one weight: never let the browser fake-bold it. */
+:root[data-brand="beach-please"] * {
+  font-synthesis-weight: none;
+}
+
+/* ---- Type: condensed uppercase posters ---- */
+
+:root[data-brand="beach-please"] .text-title {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 40px;
+  line-height: 0.95;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+:root[data-brand="beach-please"] .text-display,
+:root[data-brand="beach-please"] .font-serif-display {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 0.92;
+}
+
+/* Any heading set in the condensed face needs room for Romanian diacritics (Ă Ț Ș). */
+:root[data-brand="beach-please"] h1,
+:root[data-brand="beach-please"] h2,
+:root[data-brand="beach-please"] h3 {
+  line-height: 1;
+  text-wrap: balance;
+}
+
+:root[data-brand="beach-please"] .kicker {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Inline titles that use var(--display) at weight 700 render in Anton at its only weight. */
+:root[data-brand="beach-please"] h1,
+:root[data-brand="beach-please"] h2 {
+  font-weight: 400;
+}
+
+/* ---- Controls ---- */
+
+:root[data-brand="beach-please"] .qr-btn {
+  font-weight: 800;
+  letter-spacing: -0.005em;
+}
+
+/* Primary on their site is neon green with black text and a green glow. */
+:root[data-brand="beach-please"] .qr-btn-accent {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 10px 24px -12px rgba(0, 255, 0, 0.55);
+}
+
+:root[data-brand="beach-please"] .qr-btn-primary {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+/* Quiet = their raised "depth" button: gradient face, rim light, edge. */
+:root[data-brand="beach-please"][data-theme="night"] .qr-btn-quiet,
+:root[data-brand="beach-please"]:not([data-theme]) .qr-btn-quiet {
+  background: linear-gradient(rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03) 55%, rgba(0, 0, 0, 0.08)), #191b19;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.55),
+    0 10px 22px -12px rgba(0, 0, 0, 0.9);
+}
+
+:root[data-brand="beach-please"] .chip {
+  font-weight: 800;
+}
+:root[data-brand="beach-please"] .chip[aria-pressed="true"],
+:root[data-brand="beach-please"] .chip[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+:root[data-brand="beach-please"] .seg > button[aria-pressed="true"],
+:root[data-brand="beach-please"] .seg > button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+:root[data-brand="beach-please"] :focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+
+/* Fan app: their tab bar look — selected tab in neon, pill as a raised dark key. */
+:root[data-brand="beach-please"] .qa-tab {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 9.5px;
+}
+:root[data-brand="beach-please"] .qa-tab[aria-selected="true"] {
+  color: var(--ink);
+}
+:root[data-brand="beach-please"] .qa-tab[aria-selected="true"] svg {
+  color: var(--accent);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 55%, transparent));
+}
+:root[data-brand="beach-please"][data-theme="paper"] .qa-tab[aria-selected="true"] svg {
+  color: var(--clear);
+  filter: none;
+}
+:root[data-brand="beach-please"] .qa-tab-count {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Voucher pass: festival wristband energy — neon top band. */
+:root[data-brand="beach-please"] .paper-ticket {
+  box-shadow: 0 0 0 1px rgba(0, 255, 0, 0.35), 0 24px 60px -20px rgba(0, 255, 0, 0.25), var(--panel-shadow);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-brand="beach-please"] body::after {
+    display: none;
+  }
+}

@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { RotateCcw, WifiOff } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
+import { severityColor, severityGlyph } from '@/components/WaitBadge';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -10,6 +11,10 @@ export interface SquadZoneBadge {
   memberInitials: string[];
   /** seconds since the freshest member check-in in this zone */
   freshestSecAgo: number;
+  /** Zone anchor on the map (SVG units); falls back to the Venue with id zoneId */
+  svgX?: number;
+  svgY?: number;
+  focusVenueId?: string;
 }
 
 export interface UserLocation {
@@ -32,42 +37,52 @@ export interface NibiruMap2DProps {
   activeVoucherVenueIds?: string[];
   squadZoneBadges?: SquadZoneBadge[];
   onSquadZoneBadgeClick?: (zoneId: string) => void;
-  /** @deprecated reset control now sits top-right */
-  bottomOffsetPx?: number;
+  /**
+   * Screen px covered by overlays at the top (legend) and bottom (sheet); the fit keeps Venues clear of them.
+   * Measured from below the floating header and above the tab bar: the map adds var(--head-h) and
+   * var(--dock-h) itself (0 when the shell does not set them).
+   */
+  topInsetPx?: number;
+  bottomInsetPx?: number;
 }
 
 const VB_W = 344;
 const VB_H = 560;
-const MIN_SCALE = 1;
-const MAX_SCALE = 6;
+/** Every Venue marker and label plus the south entrance: always in view. */
+const FIT = { x0: 28, x1: 300, y0: 124, y1: 484 };
+/** Shoreline: shown with any spare width, for orientation. */
+const SEA_X = 336;
+/** px per SVG unit the marker sizes were drawn for. */
+const K_REF = 1.35;
+const ZOOM_MAX = 6;
 
 interface CamState {
-  scale: number;
-  tx: number; // viewBox min-x in [0, VB_W - VB_W/scale]
-  ty: number; // viewBox min-y in [0, VB_H - VB_H/scale]
+  k: number; // screen px per SVG unit
+  tx: number; // SVG x at the container's left edge
+  ty: number; // SVG y at the container's top edge
 }
 
-function clampCam(c: CamState): CamState {
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, c.scale));
-  const vw = VB_W / scale;
-  const vh = VB_H / scale;
-  const tx = Math.max(0, Math.min(VB_W - vw, c.tx));
-  const ty = Math.max(0, Math.min(VB_H - vh, c.ty));
-  return { scale, tx, ty };
+function fitCam(w: number, h: number, topPx: number, bottomPx: number): CamState {
+  const bw = FIT.x1 - FIT.x0;
+  const bh = FIT.y1 - FIT.y0;
+  const availH = Math.max(140, h - topPx - bottomPx);
+  const k = Math.min(w / bw, availH / bh);
+  // Spare width goes mostly to the sea side, up to the shoreline.
+  const spare = w / k - bw;
+  const towardSea = Math.min(spare * 0.75, Math.max(0, SEA_X - FIT.x1));
+  const tx = FIT.x0 - (spare - towardSea);
+  const cy = (FIT.y0 + FIT.y1) / 2;
+  return { k, tx, ty: cy - (topPx + availH / 2) / k };
 }
 
-function getSeverityColor(sev?: VenueLiveState['severity']): string {
-  if (!sev || sev === 'paused' || sev === 'outage') return 'var(--muted)';
-  if (sev === 'jam') return 'var(--jam)';
-  if (sev === 'build') return 'var(--build)';
-  return 'var(--clear)';
-}
-
-function getSeverityGlyph(sev?: VenueLiveState['severity']): string {
-  if (!sev || sev === 'paused' || sev === 'outage') return '✕';
-  if (sev === 'jam') return '◆';
-  if (sev === 'build') return '▲';
-  return '●';
+function clampCam(c: CamState, w: number, h: number, minK: number): CamState {
+  const k = Math.min(minK * ZOOM_MAX, Math.max(minK * 0.8, c.k));
+  // keep the view centre on the site
+  const halfW = w / 2 / k;
+  const halfH = h / 2 / k;
+  const cx = Math.max(0, Math.min(VB_W, c.tx + halfW));
+  const cy = Math.max(0, Math.min(VB_H, c.ty + halfH));
+  return { k, tx: cx - halfW, ty: cy - halfH };
 }
 
 export function NibiruMap2D({
@@ -84,38 +99,97 @@ export function NibiruMap2D({
   activeVoucherVenueIds = [],
   squadZoneBadges = [],
   onSquadZoneBadgeClick,
+  topInsetPx = 52,
+  bottomInsetPx = 0,
 }: NibiruMap2DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const camRef = useRef<CamState>({ scale: 1, tx: 0, ty: 0 });
-  const gestureRef = useRef<{
-    cam: CamState;
-    midX: number;
-    midY: number;
-    dist: number;
-  } | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const camRef = useRef<CamState>({ k: 0, tx: 0, ty: 0 });
+  const [cam, setCam] = useState<CamState>({ k: 0, tx: 0, ty: 0 });
+  const gestureRef = useRef<{ cam: CamState; midX: number; midY: number; dist: number } | null>(null);
   const movedRef = useRef(false);
+  const userCamRef = useRef(false); // true once the fan pans or zooms
+  const [userCam, setUserCam] = useState(false);
+  const tweenRef = useRef(0);
 
-  const [cam, setCam] = useState<CamState>({ scale: 1, tx: 0, ty: 0 });
+  // Floating shell chrome (header / tab bar) read from the CSS vars via probes
+  const headProbeRef = useRef<HTMLDivElement>(null);
+  const dockProbeRef = useRef<HTMLDivElement>(null);
+  const [chrome, setChrome] = useState({ head: 0, dock: 0 });
+  const topPx = topInsetPx + chrome.head;
+  const bottomPx = bottomInsetPx + chrome.dock;
+
+  const fit = useMemo(
+    () => (size.w > 0 ? fitCam(size.w, size.h, topPx, bottomPx) : null),
+    [size.w, size.h, topPx, bottomPx],
+  );
+  const minKRef = useRef(1);
+  if (size.w > 0) minKRef.current = fitCam(size.w, size.h, topPx, 0).k * 0.6;
 
   const commitCam = useCallback((next: CamState) => {
-    const clamped = clampCam(next);
+    const { w, h } = sizeRef.current;
+    const clamped = w > 0 ? clampCam(next, w, h, minKRef.current) : next;
     camRef.current = clamped;
     setCam(clamped);
   }, []);
 
-  const screenToSvgRatio = useCallback(() => {
+  // Track the container size
+  useLayoutEffect(() => {
     const el = containerRef.current;
-    if (!el) return { rx: 1, ry: 1, rect: { left: 0, top: 0, width: VB_W, height: VB_H } };
-    const rect = el.getBoundingClientRect();
-    // preserveAspectRatio="xMidYMid slice"
-    const vw = VB_W / camRef.current.scale;
-    const vh = VB_H / camRef.current.scale;
-    const sx = rect.width / vw;
-    const sy = rect.height / vh;
-    const s = Math.max(sx, sy);
-    return { rx: 1 / s, ry: 1 / s, rect };
+    if (!el) return;
+    const head = headProbeRef.current;
+    const dock = dockProbeRef.current;
+    const read = () => {
+      setSize({ w: el.clientWidth, h: el.clientHeight });
+      setChrome((c) => {
+        const next = { head: head?.offsetHeight ?? 0, dock: dock?.offsetHeight ?? 0 };
+        return next.head === c.head && next.dock === c.dock ? c : next;
+      });
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    if (head) ro.observe(head);
+    if (dock) ro.observe(dock);
+    return () => ro.disconnect();
+  }, []);
+
+  // Auto-fit every Venue above the sheet until the fan takes over the camera
+  useLayoutEffect(() => {
+    if (!fit || userCamRef.current) return;
+    cancelAnimationFrame(tweenRef.current);
+    const from = camRef.current;
+    if (from.k === 0) {
+      camRef.current = fit;
+      setCam(fit);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / 240);
+      const e = 1 - Math.pow(1 - t, 3);
+      const next = {
+        k: from.k + (fit.k - from.k) * e,
+        tx: from.tx + (fit.tx - from.tx) * e,
+        ty: from.ty + (fit.ty - from.ty) * e,
+      };
+      camRef.current = next;
+      setCam(next);
+      if (t < 1) tweenRef.current = requestAnimationFrame(step);
+    };
+    tweenRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(tweenRef.current);
+  }, [fit]);
+
+  const takeCamera = useCallback(() => {
+    if (userCamRef.current) return;
+    cancelAnimationFrame(tweenRef.current);
+    userCamRef.current = true;
+    setUserCam(true);
   }, []);
 
   const captureGestureStart = useCallback(() => {
@@ -126,24 +200,15 @@ export function NibiruMap2D({
     }
     const midX = pts.reduce((a, p) => a + p.x, 0) / pts.length;
     const midY = pts.reduce((a, p) => a + p.y, 0) / pts.length;
-    const dist =
-      pts.length >= 2 ? Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)) : 1;
-    gestureRef.current = {
-      cam: { ...camRef.current },
-      midX,
-      midY,
-      dist,
-    };
+    const dist = pts.length >= 2 ? Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)) : 1;
+    gestureRef.current = { cam: { ...camRef.current }, midX, midY, dist };
   }, []);
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      // Allow clicking buttons inside the HUD without capturing drag
       if ((e.target as HTMLElement).closest('button')) return;
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointersRef.current.size === 1) {
-        movedRef.current = false;
-      }
+      if (pointersRef.current.size === 1) movedRef.current = false;
       captureGestureStart();
     },
     [captureGestureStart],
@@ -153,10 +218,9 @@ export function NibiruMap2D({
     (e: React.PointerEvent<HTMLDivElement>) => {
       const prev = pointersRef.current.get(e.pointerId);
       if (!prev) return;
-      const dxSingle = e.clientX - prev.x;
-      const dySingle = e.clientY - prev.y;
-      if (Math.hypot(dxSingle, dySingle) > 4 && !movedRef.current) {
+      if (Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > 4 && !movedRef.current) {
         movedRef.current = true;
+        takeCamera();
         // Capture only once it is a drag, so plain taps still reach venue markers.
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -164,63 +228,30 @@ export function NibiruMap2D({
           // pointer already released
         }
       }
+      if (!movedRef.current) return;
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
       const g = gestureRef.current;
       const el = containerRef.current;
       if (!g || !el) return;
-
+      const rect = el.getBoundingClientRect();
       const pts = [...pointersRef.current.values()];
       const midX = pts.reduce((a, p) => a + p.x, 0) / pts.length;
       const midY = pts.reduce((a, p) => a + p.y, 0) / pts.length;
-
-      const rect = el.getBoundingClientRect();
-      const baseVw = VB_W / g.cam.scale;
-      const baseVh = VB_H / g.cam.scale;
-      const basePxPerSvg = Math.max(rect.width / baseVw, rect.height / baseVh);
-
-      if (pts.length >= 2) {
-        const dist = Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
-        const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, g.cam.scale * (dist / g.dist)));
-        const nextVw = VB_W / nextScale;
-        const nextVh = VB_H / nextScale;
-
-        // Keep SVG point under start midpoint anchored to current midpoint
-        const offsetX = (g.midX - rect.left - rect.width / 2) / basePxPerSvg;
-        const offsetY = (g.midY - rect.top - rect.height / 2) / basePxPerSvg;
-        const anchorSvgX = g.cam.tx + baseVw / 2 + offsetX;
-        const anchorSvgY = g.cam.ty + baseVh / 2 + offsetY;
-
-        const nextPxPerSvg = Math.max(rect.width / nextVw, rect.height / nextVh);
-        const curOffsetX = (midX - rect.left - rect.width / 2) / nextPxPerSvg;
-        const curOffsetY = (midY - rect.top - rect.height / 2) / nextPxPerSvg;
-
-        commitCam({
-          scale: nextScale,
-          tx: anchorSvgX - nextVw / 2 - curOffsetX,
-          ty: anchorSvgY - nextVh / 2 - curOffsetY,
-        });
-      } else {
-        const deltaSvgX = (midX - g.midX) / basePxPerSvg;
-        const deltaSvgY = (midY - g.midY) / basePxPerSvg;
-        commitCam({
-          scale: g.cam.scale,
-          tx: g.cam.tx - deltaSvgX,
-          ty: g.cam.ty - deltaSvgY,
-        });
-      }
+      const dist = pts.length >= 2 ? Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)) : g.dist;
+      const k = g.cam.k * (pts.length >= 2 ? dist / g.dist : 1);
+      // keep the SVG point under the gesture start under the fingers
+      const sx = g.cam.tx + (g.midX - rect.left) / g.cam.k;
+      const sy = g.cam.ty + (g.midY - rect.top) / g.cam.k;
+      commitCam({ k, tx: sx - (midX - rect.left) / k, ty: sy - (midY - rect.top) / k });
     },
-    [commitCam],
+    [commitCam, takeCamera],
   );
 
   const onPointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       pointersRef.current.delete(e.pointerId);
-      if (pointersRef.current.size > 0) {
-        captureGestureStart();
-      } else {
-        gestureRef.current = null;
-      }
+      if (pointersRef.current.size > 0) captureGestureStart();
+      else gestureRef.current = null;
     },
     [captureGestureStart],
   );
@@ -228,27 +259,19 @@ export function NibiruMap2D({
   const onWheel = useCallback(
     (e: WheelEvent) => {
       e.preventDefault();
-      const { rect } = screenToSvgRatio();
+      const el = containerRef.current;
+      if (!el) return;
+      takeCamera();
+      const rect = el.getBoundingClientRect();
       const cur = camRef.current;
-      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-      const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, cur.scale * factor));
-      if (Math.abs(nextScale - cur.scale) < 0.001) return;
-
-      const curVw = VB_W / cur.scale;
-      const curVh = VB_H / cur.scale;
-      const curPxPerSvg = Math.max(rect.width / curVw, rect.height / curVh);
-      const cursorSvgX = cur.tx + curVw / 2 + (e.clientX - rect.left - rect.width / 2) / curPxPerSvg;
-      const cursorSvgY = cur.ty + curVh / 2 + (e.clientY - rect.top - rect.height / 2) / curPxPerSvg;
-
-      const nextVw = VB_W / nextScale;
-      const nextVh = VB_H / nextScale;
-      const nextPxPerSvg = Math.max(rect.width / nextVw, rect.height / nextVh);
-      const nextTx = cursorSvgX - nextVw / 2 - (e.clientX - rect.left - rect.width / 2) / nextPxPerSvg;
-      const nextTy = cursorSvgY - nextVh / 2 - (e.clientY - rect.top - rect.height / 2) / nextPxPerSvg;
-
-      commitCam({ scale: nextScale, tx: nextTx, ty: nextTy });
+      const k = cur.k * (e.deltaY < 0 ? 1.18 : 1 / 1.18);
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const sx = cur.tx + px / cur.k;
+      const sy = cur.ty + py / cur.k;
+      commitCam({ k, tx: sx - px / k, ty: sy - py / k });
     },
-    [commitCam, screenToSvgRatio],
+    [commitCam, takeCamera],
   );
 
   useEffect(() => {
@@ -259,8 +282,10 @@ export function NibiruMap2D({
   }, [onWheel]);
 
   const handleResetZoom = useCallback(() => {
-    commitCam({ scale: 1, tx: 0, ty: 0 });
-  }, [commitCam]);
+    userCamRef.current = false;
+    setUserCam(false);
+    if (fit) commitCam(fit);
+  }, [commitCam, fit]);
 
   const handleVenueTap = useCallback(
     (id: string) => {
@@ -284,15 +309,13 @@ export function NibiruMap2D({
     return { path, meters, mins, pillX, pillY };
   }, [routeTarget, userLocation]);
 
-  const isDimmed = useCallback(
-    (v: VenueNode) => pinFilter !== 'all' && v.kind !== pinFilter,
-    [pinFilter],
-  );
+  const isDimmed = useCallback((v: VenueNode) => pinFilter !== 'all' && v.kind !== pinFilter, [pinFilter]);
 
-  const vw = VB_W / cam.scale;
-  const vh = VB_H / cam.scale;
-  const viewBox = `${cam.tx.toFixed(2)} ${cam.ty.toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`;
-  const isZoomed = cam.scale > 1.03 || cam.tx > 1 || cam.ty > 1;
+  const viewBox =
+    cam.k > 0 && size.w > 0
+      ? `${cam.tx.toFixed(2)} ${cam.ty.toFixed(2)} ${(size.w / cam.k).toFixed(2)} ${(size.h / cam.k).toFixed(2)}`
+      : `0 0 ${VB_W} ${VB_H}`;
+  const zoomRel = fit ? cam.k / fit.k : 1;
 
   // Put selected venue last so its marker sits on top cleanly
   const orderedVenues = useMemo(() => {
@@ -305,7 +328,16 @@ export function NibiruMap2D({
     });
   }, [selectedVenueId]);
 
-  const invScale = 1 / Math.sqrt(cam.scale);
+  // Markers keep a readable on-screen size: grow slowly when zoomed in, never shrink below ~85 %.
+  const invScale = cam.k > 0 ? Math.max(0.85 * (K_REF / cam.k), 1 / Math.sqrt(cam.k / K_REF)) : 1;
+
+  const zoneLabelStyle: React.CSSProperties = {
+    fontFamily: 'var(--sans)',
+    fontSize: 8.6,
+    fontWeight: 600,
+    letterSpacing: '-0.01em',
+    pointerEvents: 'none',
+  };
 
   return (
     <div
@@ -323,10 +355,20 @@ export function NibiruMap2D({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
     >
+      <div
+        ref={headProbeRef}
+        aria-hidden="true"
+        style={{ position: 'absolute', top: 0, left: 0, width: 0, height: 'var(--head-h, 0px)', visibility: 'hidden', pointerEvents: 'none' }}
+      />
+      <div
+        ref={dockProbeRef}
+        aria-hidden="true"
+        style={{ position: 'absolute', top: 0, left: 0, width: 0, height: 'var(--dock-h, 0px)', visibility: 'hidden', pointerEvents: 'none' }}
+      />
       <svg
         ref={svgRef}
         viewBox={viewBox}
-        preserveAspectRatio="xMidYMid slice"
+        preserveAspectRatio="xMinYMin meet"
         role="img"
         aria-label="Harta live Nibiru Costinești"
         style={{
@@ -338,25 +380,30 @@ export function NibiruMap2D({
         }}
       >
         <defs>
-          <pattern id="qr-topo-dots" width="10" height="10" patternUnits="userSpaceOnUse">
-            <circle cx="1" cy="1" r="0.7" fill="var(--ink)" opacity="0.06" />
-          </pattern>
+          {/* Soft lift under pins and pills (Apple Maps / Find My) */}
+          <filter id="qr-pin-shadow" x="-40%" y="-60%" width="180%" height="240%">
+            <feDropShadow dx="0" dy="1.5" stdDeviation="1.8" floodColor="#000" floodOpacity="0.28" />
+          </filter>
+          {/* Fade only at the shoreline (294–344); the sea past it extends with the last stop */}
+          <linearGradient id="qr-sea-fade" gradientUnits="userSpaceOnUse" x1="294" x2="344" y1="0" y2="0">
+            <stop offset="0" stopColor="var(--sea)" stopOpacity="0.7" />
+            <stop offset="0.35" stopColor="var(--sea)" />
+          </linearGradient>
         </defs>
 
-        {/* Base ground + editorial dot grid */}
-        <rect width={VB_W} height={VB_H} fill="var(--bg)" />
-        <rect width={VB_W} height={VB_H} fill="url(#qr-topo-dots)" />
+        {/* Ground: oversized so any fitted aspect ratio stays covered */}
+        <rect x={-600} y={-600} width={VB_W + 1200} height={VB_H + 1200} fill="var(--bg)" />
 
         {/* Costinești sand strip & Marea Neagră coastline (east) */}
         <path
-          d="M254 0 C266 86 244 168 260 258 C274 338 250 418 266 516 L266 560 L344 560 L344 0 Z"
+          d="M254 -600 L254 0 C266 86 244 168 260 258 C274 338 250 418 266 516 L266 1160 L944 1160 L944 -600 Z"
           fill="var(--sand)"
         />
         <path
-          d="M294 0 C302 80 286 168 298 258 C308 338 290 418 302 516 L302 560 L344 560 L344 0 Z"
-          fill="var(--sea)"
+          d="M294 -600 L294 0 C302 80 286 168 298 258 C308 338 290 418 302 516 L302 1160 L944 1160 L944 -600 Z"
+          fill="url(#qr-sea-fade)"
         />
-        <g stroke="var(--sea-wave)" strokeWidth="1" fill="none" opacity="0.82">
+        <g stroke="var(--sea-wave)" strokeWidth="1.2" strokeLinecap="round" fill="none" opacity="0.7">
           <path d="M307 104 q6 -4 12 0 t12 0" />
           <path d="M314 186 q6 -4 12 0 t12 0" />
           <path d="M306 286 q6 -4 12 0 t12 0" />
@@ -369,24 +416,28 @@ export function NibiruMap2D({
           transform="rotate(90 324 306)"
           textAnchor="middle"
           fill="var(--sea-label)"
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 9,
-            letterSpacing: '2.4px',
-          }}
+          style={{ fontFamily: 'var(--sans)', fontSize: 9.5, fontWeight: 600, fontStyle: 'italic', letterSpacing: '0.02em' }}
         >
-          MAREA NEAGRĂ
+          Marea Neagră
         </text>
 
-        {/* Promenade walkways */}
-        <g stroke="var(--rule)" fill="none" strokeLinecap="round">
-          <path d="M28 456 C90 436 162 410 246 372" strokeWidth="10" />
-          <path d="M98 158 L122 456" strokeWidth="8" />
-          <path d="M114 282 L248 238" strokeWidth="8" />
-          <path d="M120 356 L242 326" strokeWidth="7" />
+        {/* Promenade walkways: road casing + surface, like Apple Maps streets */}
+        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <g stroke="var(--rule-strong)">
+            <path d="M28 456 C90 436 162 410 246 372" strokeWidth="12" />
+            <path d="M98 158 L122 456" strokeWidth="10" />
+            <path d="M114 282 L248 238" strokeWidth="10" />
+            <path d="M120 356 L242 326" strokeWidth="9" />
+          </g>
+          <g stroke="var(--raised)">
+            <path d="M28 456 C90 436 162 410 246 372" strokeWidth="10.5" />
+            <path d="M98 158 L122 456" strokeWidth="8.5" />
+            <path d="M114 282 L248 238" strokeWidth="8.5" />
+            <path d="M120 356 L242 326" strokeWidth="7.5" />
+          </g>
         </g>
 
-        {/* Crowd density halos: flat tint, data-encoding only (no gradient glow) */}
+        {/* Crowd density halos: flat tint, data-encoding only */}
         {NIBIRU_VENUES.map((v) => {
           const st = live[v.id];
           if (!st || v.kind === 'stage' || isDimmed(v)) return null;
@@ -405,27 +456,37 @@ export function NibiruMap2D({
           );
         })}
 
-        {/* Architectural zone outlines (Stages & Food Court) */}
-        <g fill="none" stroke="var(--rule-strong)" strokeWidth="1">
+        {/* Venue areas (stages & food court): tinted rounded footprints */}
+        <g strokeWidth="1">
           {/* Nibiru Arena */}
+          <path
+            d="M34 188 C46 218 118 218 130 188"
+            fill="none"
+            stroke="color-mix(in srgb, var(--accent) 40%, transparent)"
+            strokeDasharray="2 3"
+            opacity={isDimmed(VENUE_BY_ID['nibiru-arena']) ? 0.35 : 1}
+          />
           <rect
             x="30"
             y="138"
             width="104"
             height="50"
-            rx="3"
+            rx="12"
+            fill="color-mix(in srgb, var(--accent) 12%, transparent)"
+            stroke="color-mix(in srgb, var(--accent) 32%, transparent)"
             opacity={isDimmed(VENUE_BY_ID['nibiru-arena']) ? 0.35 : 1}
             style={{ cursor: 'pointer' }}
             onClick={() => handleVenueTap('nibiru-arena')}
           />
-          <path d="M34 188 C46 218 118 218 130 188" strokeDasharray="2 3" opacity="0.85" />
           {/* Center Stage */}
           <rect
             x="196"
             y="132"
             width="56"
             height="38"
-            rx="3"
+            rx="11"
+            fill="color-mix(in srgb, var(--accent) 12%, transparent)"
+            stroke="color-mix(in srgb, var(--accent) 32%, transparent)"
             opacity={isDimmed(VENUE_BY_ID['center-stage']) ? 0.35 : 1}
             style={{ cursor: 'pointer' }}
             onClick={() => handleVenueTap('center-stage')}
@@ -436,44 +497,36 @@ export function NibiruMap2D({
             y="324"
             width="62"
             height="38"
-            rx="3"
+            rx="11"
+            fill="var(--fill-2)"
+            stroke="var(--rule-strong)"
             opacity={isDimmed(VENUE_BY_ID['food-court']) ? 0.35 : 1}
             style={{ cursor: 'pointer' }}
             onClick={() => handleVenueTap('food-court')}
           />
         </g>
 
-        {/* Architectural monochrome zone labels */}
-        <g
-          fill="var(--muted)"
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 8.2,
-            letterSpacing: '1.3px',
-            pointerEvents: 'none',
-          }}
-        >
-          <text x="82" y="160" textAnchor="middle">
-            NIBIRU
-          </text>
-          <text x="82" y="171" textAnchor="middle">
-            ARENA
-          </text>
-          <text x="224" y="149" textAnchor="middle">
-            CENTER
-          </text>
-          <text x="224" y="160" textAnchor="middle">
-            STAGE
-          </text>
-          <text x="72" y="341" textAnchor="middle">
-            FOOD
-          </text>
-          <text x="72" y="352" textAnchor="middle">
-            COURT
-          </text>
-          <text x="34" y="478">
-            INTRARE SUD · COSTINEȘTI
-          </text>
+        {/* Area labels: sentence case, sans 600 */}
+        <g style={zoneLabelStyle}>
+          <g fill="var(--accent)">
+            <text x="82" y="161" textAnchor="middle">
+              Nibiru
+            </text>
+            <text x="82" y="172" textAnchor="middle">
+              Arena
+            </text>
+            <text x="224" y="149" textAnchor="middle">
+              Center
+            </text>
+            <text x="224" y="160" textAnchor="middle">
+              Stage
+            </text>
+          </g>
+          <g fill="var(--muted)">
+            <text x="34" y="480">
+              Intrare sud · Costinești
+            </text>
+          </g>
         </g>
 
         {/* Heatwave hydration highlight rings (>30C) */}
@@ -485,128 +538,148 @@ export function NibiruMap2D({
               cx={v.svgX}
               cy={v.svgY}
               r="24"
-              fill="none"
-              stroke="var(--clear)"
+              fill="color-mix(in srgb, var(--accent) 10%, transparent)"
+              stroke="var(--accent)"
               strokeWidth="1.5"
               strokeDasharray="3 3"
-              opacity="0.8"
+              opacity="0.85"
             />
           ))}
 
-        {/* 16+ Squad zone polygon badges with 4-tier staleness opacity */}
+        {/* 16+ Squad zones: Find My-style avatar stack, 4-tier staleness opacity */}
         {squadZoneBadges.map((badge) => {
           const venue = VENUE_BY_ID[badge.zoneId];
-          if (!venue) return null;
-          // <15m full (1.0), 15-60m faded (0.5), 1-3h drawer-only (hidden on map), >3h hidden
+          const x = badge.svgX ?? venue?.svgX;
+          const y = badge.svgY ?? venue?.svgY;
+          if (x === undefined || y === undefined) return null;
+          // <15 min full, 15-60 min faded, older: list only
           if (badge.freshestSecAgo >= 3600) return null;
           const tierOpacity = badge.freshestSecAgo < 900 ? 1 : 0.48;
-          const bx = venue.svgX + 26;
-          const by = venue.svgY - 8;
+          const shown = badge.memberInitials.slice(0, 3);
+          const extra = badge.memberCount - shown.length;
+          const stackW = 18 + (shown.length - 1) * 11 + (extra > 0 ? 16 : 0);
           return (
             <g
               key={`sq-${badge.zoneId}`}
               opacity={tierOpacity}
+              transform={`translate(${x} ${y}) scale(${invScale})`}
               style={{ cursor: onSquadZoneBadgeClick ? 'pointer' : 'default' }}
               onClick={() => {
                 if (movedRef.current || !onSquadZoneBadgeClick) return;
                 onSquadZoneBadgeClick(badge.zoneId);
               }}
             >
-              <polygon
-                points={`${venue.svgX - 24},${venue.svgY - 14} ${venue.svgX + 24},${venue.svgY - 14} ${venue.svgX + 28},${venue.svgY + 14} ${venue.svgX - 20},${venue.svgY + 14}`}
-                fill="none"
-                stroke="var(--ink)"
-                strokeWidth="1"
-                strokeDasharray="3 3"
-                opacity="0.45"
-              />
-              <g transform={`translate(${bx} ${by}) scale(${invScale})`}>
+              <g filter="url(#qr-pin-shadow)">
                 <rect
-                  x="-15"
-                  y="-9"
-                  width="30"
-                  height="18"
-                  rx="4"
-                  fill="var(--bg)"
-                  stroke="var(--ink)"
-                  strokeWidth="1"
+                  x={-stackW / 2 - 3}
+                  y="-12"
+                  width={stackW + 6}
+                  height="24"
+                  rx="12"
+                  fill="var(--raised)"
                 />
+              </g>
+              {shown.map((initial, i) => (
+                <g key={i} transform={`translate(${-stackW / 2 + 9 + i * 11} 0)`}>
+                  <circle r="9" fill="var(--accent)" stroke="var(--raised)" strokeWidth="1.5" />
+                  <text
+                    y="3.3"
+                    textAnchor="middle"
+                    fill="var(--accent-ink)"
+                    style={{ fontFamily: 'var(--sans)', fontSize: 9, fontWeight: 700 }}
+                  >
+                    {initial}
+                  </text>
+                </g>
+              ))}
+              {extra > 0 && (
                 <text
-                  x="0"
-                  y="3.5"
+                  x={stackW / 2 - 7}
+                  y="3.3"
                   textAnchor="middle"
                   fill="var(--ink)"
-                  style={{ fontFamily: 'var(--mono)', fontSize: 9, fontWeight: 600 }}
+                  style={{ fontFamily: 'var(--sans)', fontSize: 9, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
                 >
-                  G·{badge.memberCount}
+                  +{extra}
                 </text>
-              </g>
+              )}
+              <title>{`Grup · ${badge.memberCount} în ${badge.zoneName}`}</title>
             </g>
           );
         })}
 
-        {/* Dashed walking route + distance/time pill */}
+        {/* Walking route: Apple Maps blue dots + distance/time pill */}
         {routeMeta && (
           <g style={{ pointerEvents: 'none' }}>
             <path
               d={routeMeta.path}
-              stroke="var(--ink)"
-              strokeWidth="2"
-              strokeDasharray="1 5"
+              stroke="var(--raised)"
+              strokeWidth="7"
+              strokeDasharray="0.01 8"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <path
+              d={routeMeta.path}
+              stroke="var(--accent)"
+              strokeWidth="4.5"
+              strokeDasharray="0.01 8"
               strokeLinecap="round"
               fill="none"
             />
             <g transform={`translate(${routeMeta.pillX} ${routeMeta.pillY}) scale(${invScale})`}>
               <rect
-                x="-37"
-                y="-10"
-                width="74"
-                height="20"
-                rx="5"
-                fill="var(--bg)"
-                stroke="var(--rule-strong)"
-                strokeWidth="1"
+                x="-38"
+                y="-11"
+                width="76"
+                height="22"
+                rx="11"
+                fill="var(--accent)"
+                filter="url(#qr-pin-shadow)"
               />
               <text
                 x="0"
-                y="3.5"
+                y="3.6"
                 textAnchor="middle"
-                fill="var(--ink)"
-                style={{ fontFamily: 'var(--mono)', fontSize: 9.5, fontWeight: 500 }}
+                fill="var(--accent-ink)"
+                style={{ fontFamily: 'var(--sans)', fontSize: 10, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
               >
-                {routeMeta.meters} m · {routeMeta.mins}′
+                {routeMeta.meters} m · {routeMeta.mins} min
               </text>
             </g>
           </g>
         )}
 
-        {/* User location dot */}
+        {/* User location: iOS blue dot with white ring and accuracy halo */}
         <g transform={`translate(${userLocation.svgX} ${userLocation.svgY}) scale(${invScale})`}>
-          <circle cx="0" cy="0" r="13" fill="var(--ink)" opacity="0.14" />
-          <circle cx="0" cy="0" r="5.5" fill="var(--ink)" stroke="var(--bg)" strokeWidth="2" />
+          <circle cx="0" cy="0" r="15" fill="var(--accent)" opacity="0.16" />
+          <circle cx="0" cy="0" r="7.5" fill="var(--paper)" filter="url(#qr-pin-shadow)" />
+          <circle cx="0" cy="0" r="5.4" fill="var(--accent)" />
         </g>
 
-        {/* Interactive venue wait markers (all 10 Nibiru venues) */}
+        {/* Interactive venue wait pins (all 10 Nibiru venues) */}
         {orderedVenues.map((v) => {
           if (v.kind === 'stage') return null;
           const st = live[v.id];
           const dim = isDimmed(v);
           const selected = selectedVenueId === v.id;
           const sev = st?.severity ?? 'clear';
-          const bgFill = getSeverityColor(sev);
-          const glyph = getSeverityGlyph(sev);
+          const sevColor = severityColor(sev);
+          const glyph = severityGlyph(sev);
           const isBarOrFood = v.kind === 'bar' || v.kind === 'food';
           const hasVoucher = activeVoucherVenueIds.includes(v.id);
           const waitLabel =
             sev === 'paused'
-              ? 'PAUZĂ'
+              ? 'Pauză'
               : sev === 'outage'
                 ? 'POS'
-                : isBarOrFood
-                  ? `${Math.round(st?.effectiveWaitMin ?? 0)} min`
-                  : `${Math.round(st?.effectiveWaitMin ?? 0)}′`;
+                : `${Math.round(st?.effectiveWaitMin ?? 0)} min`;
 
-          const pillW = isBarOrFood ? Math.max(54, waitLabel.length * 6.4 + 22) : 44;
+          const pillW = Math.max(isBarOrFood ? 58 : 50, waitLabel.length * 6.2 + 30);
+          const pillH = 22;
+          // Bars & food: callout pin whose tail points at the venue. Water & toilets: pill centred on it.
+          const pillY = isBarOrFood ? -31 : -pillH / 2;
+          const nameY = isBarOrFood ? 11 : 22;
 
           return (
             <g
@@ -625,151 +698,151 @@ export function NibiruMap2D({
                 }
               }}
             >
-              {/* Selection outline ring */}
-              {selected && (
-                <rect
-                  x={-pillW / 2 - 3}
-                  y={isBarOrFood ? -29 : -13}
-                  width={pillW + 6}
-                  height={26}
-                  rx="7"
-                  fill="none"
-                  stroke="var(--ink)"
-                  strokeWidth="1.5"
-                />
-              )}
-
-              {isBarOrFood ? (
-                <>
-                  {/* Pointer callout bubble matching mockup */}
-                  <path
-                    d={`M ${-pillW / 2 + 5} -26 h ${pillW - 10} a 5 5 0 0 1 5 5 v 10 a 5 5 0 0 1 -5 5 h ${-(pillW / 2 - 9)} l -4 5 l -4 -5 h ${-(pillW / 2 - 9)} a 5 5 0 0 1 -5 -5 v -10 a 5 5 0 0 1 5 -5 z`}
-                    fill={bgFill}
-                  />
-                  <text
-                    x="0"
-                    y="-12.5"
-                    textAnchor="middle"
-                    fill="var(--bg)"
-                    style={{
-                      fontFamily: 'var(--mono)',
-                      fontSize: 10.5,
-                      fontWeight: 600,
-                      letterSpacing: '-0.02em',
-                    }}
-                  >
-                    {glyph} {waitLabel}
-                  </text>
-                  {hasVoucher && (
-                    <circle
-                      cx={pillW / 2 - 1}
-                      cy="-25"
-                      r="4"
-                      fill="var(--paper)"
-                      stroke="var(--bg)"
-                      strokeWidth="1.5"
-                    />
-                  )}
-                  <text
-                    x="0"
-                    y="9"
-                    textAnchor="middle"
-                    fill="var(--ink)"
-                    style={{
-                      fontFamily: 'var(--sans)',
-                      fontSize: 10,
-                      fontWeight: selected ? 700 : 600,
-                      paintOrder: 'stroke',
-                      stroke: 'var(--bg)',
-                      strokeWidth: 3,
-                      strokeLinejoin: 'round',
-                    }}
-                  >
-                    {v.shortName}
-                  </text>
-                </>
-              ) : (
-                <>
-                  {/* Compact rectangular badge for water & toilets */}
+              <g
+                style={{
+                  transform: selected ? 'scale(1.16)' : 'scale(1)',
+                  transition: 'transform 320ms var(--ease-spring)',
+                }}
+              >
+                {/* Pin body */}
+                <g filter="url(#qr-pin-shadow)">
                   <rect
                     x={-pillW / 2}
-                    y="-10"
+                    y={pillY}
                     width={pillW}
-                    height="20"
-                    rx="5"
-                    fill={bgFill}
+                    height={pillH}
+                    rx={pillH / 2}
+                    fill="var(--raised)"
                   />
-                  <text
-                    x="0"
-                    y="3.5"
-                    textAnchor="middle"
-                    fill="var(--bg)"
-                    style={{
-                      fontFamily: 'var(--mono)',
-                      fontSize: 10,
-                      fontWeight: 600,
-                    }}
-                  >
-                    {glyph} {waitLabel}
-                  </text>
-                  <text
-                    x="0"
-                    y="21"
-                    textAnchor="middle"
-                    fill="var(--body)"
-                    style={{
-                      fontFamily: 'var(--sans)',
-                      fontSize: 9.5,
-                      fontWeight: 500,
-                      paintOrder: 'stroke',
-                      stroke: 'var(--bg)',
-                      strokeWidth: 3,
-                      strokeLinejoin: 'round',
-                    }}
-                  >
-                    {v.shortName}
-                  </text>
-                </>
-              )}
+                  {isBarOrFood && <path d={`M -5 ${pillY + pillH - 0.5} L 0 -3 L 5 ${pillY + pillH - 0.5} Z`} fill="var(--raised)" />}
+                </g>
+
+                {/* Selection: accent ring around the pill */}
+                {selected && (
+                  <rect
+                    x={-pillW / 2 - 2.5}
+                    y={pillY - 2.5}
+                    width={pillW + 5}
+                    height={pillH + 5}
+                    rx={(pillH + 5) / 2}
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth="2"
+                  />
+                )}
+
+                {/* State dot with glyph + minutes */}
+                <circle cx={-pillW / 2 + 11} cy={pillY + pillH / 2} r="7" fill={sevColor} />
+                <text
+                  x={-pillW / 2 + 11}
+                  y={pillY + pillH / 2 + 2.6}
+                  textAnchor="middle"
+                  fill="var(--raised)"
+                  aria-hidden="true"
+                  style={{ fontFamily: 'var(--sans)', fontSize: 7, fontWeight: 700 }}
+                >
+                  {glyph}
+                </text>
+                <text
+                  x={-pillW / 2 + 21 + (pillW - 25) / 2}
+                  y={pillY + pillH / 2 + 3.6}
+                  textAnchor="middle"
+                  fill={sev === 'paused' || sev === 'outage' ? 'var(--muted)' : 'var(--ink)'}
+                  style={{
+                    fontFamily: 'var(--sans)',
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    letterSpacing: '-0.02em',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {waitLabel}
+                </text>
+
+                {hasVoucher && (
+                  <circle
+                    cx={pillW / 2 - 2}
+                    cy={pillY + 1}
+                    r="4.5"
+                    fill="var(--accent)"
+                    stroke="var(--raised)"
+                    strokeWidth="1.5"
+                  />
+                )}
+
+                {/* Venue name under the pin */}
+                <text
+                  x="0"
+                  y={nameY}
+                  textAnchor="middle"
+                  fill={selected ? 'var(--ink)' : isBarOrFood ? 'var(--ink)' : 'var(--body)'}
+                  style={{
+                    fontFamily: 'var(--sans)',
+                    fontSize: isBarOrFood ? 10 : 9.5,
+                    fontWeight: selected ? 700 : 600,
+                    letterSpacing: '-0.01em',
+                    paintOrder: 'stroke',
+                    stroke: 'var(--bg)',
+                    strokeWidth: 3,
+                    strokeLinejoin: 'round',
+                  }}
+                >
+                  {v.shortName}
+                </text>
+              </g>
             </g>
           );
         })}
-
-        {/* Subtle offline watermark inside canvas when offline */}
-        {!isOnline && (
-          <text
-            x="14"
-            y={VB_H - 12}
-            fill="var(--muted)"
-            style={{ fontFamily: 'var(--mono)', fontSize: 8.5, letterSpacing: '1.1px' }}
-          >
-            ESTIMARE ORAR · ACUM {offlineAgeSec < 60 ? `${offlineAgeSec}s` : `${Math.floor(offlineAgeSec / 60)}m`}
-          </text>
-        )}
       </svg>
 
-      {/* Subtle zoom reset button */}
-      {isZoomed && (
+      {/* Offline: honest estimate pill under the legend (HUD clears the floating header) */}
+      {!isOnline && (
+        <div
+          className="map-glass num"
+          role="status"
+          style={{
+            position: 'absolute',
+            left: 12,
+            top: 'calc(var(--head-h) + 40px)',
+            zIndex: 5,
+            height: 30,
+            padding: '0 12px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            borderRadius: 'var(--r-pill)',
+            fontSize: 12,
+            fontWeight: 600,
+            color: 'var(--build)',
+            pointerEvents: 'none',
+          }}
+        >
+          <WifiOff size={13} strokeWidth={2.4} />
+          Estimare din orar · acum{' '}
+          {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
+        </div>
+      )}
+
+      {/* Zoom reset: glass capsule top-right, level with the legend */}
+      {userCam && (
         <button
           type="button"
           onClick={handleResetZoom}
-          className="qr-btn map-glass"
+          className="qr-btn qr-btn-glass"
           aria-label="Resetează zoom-ul hărții"
           style={{
             position: 'absolute',
             right: 12,
-            top: 12,
-            height: 44,
-            padding: '0 12px',
-            borderRadius: 10,
-            color: 'var(--ink)',
-            fontSize: 12,
-            fontWeight: 500,
+            top: 'calc(var(--head-h))',
+            height: 36,
+            padding: '0 14px 0 12px',
+            fontSize: 13,
+            fontWeight: 600,
             zIndex: 6,
           }}
         >
-          <RotateCcw size={13} strokeWidth={2} />
-          <span className="font-mono-tabular">{cam.scale.toFixed(1)}×</span>
+          <RotateCcw size={14} strokeWidth={2.4} />
+          <span className="num">{zoomRel.toFixed(1)}×</span>
         </button>
       )}
     </div>

@@ -6,12 +6,20 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#12100D" />
+    <meta name="theme-color" content="#050507" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Queue Radar · Beach, Please! &amp; Nibiru</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Apply theme + brand before first paint (no flash). Mirrors radar-client.tsx.
+      try {
+        var d = document.documentElement, q = new URLSearchParams(location.search).get('brand');
+        d.setAttribute('data-theme', localStorage.getItem('qr_theme') || 'night');
+        d.setAttribute('data-brand', q === 'bp' || q === 'beach-please' ? 'beach-please' : q === 'glass' ? 'glass' : localStorage.getItem('qr_brand') || 'glass');
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -51,23 +51,134 @@ const WALKWAYS: [number, number][][] = [
   [[212, 236], [244, 208]],
 ];
 
-const SEVERITY_HEX = {
-  night: { clear: '#93C48E', build: '#E9B44C', jam: '#F2543A', paused: '#6B655C' },
-  paper: { clear: '#2B6D2E', build: '#9B6400', jam: '#C4321C', paused: '#8A8175' },
-} as const;
+/*
+ * Scene palette comes from the design tokens (tokens.css + any brand layer), read at
+ * runtime so the theme toggle and the brand switch both repaint the twin. Fallbacks are
+ * the iOS system values, used only if a token is missing.
+ */
+interface TwinPalette {
+  sig: string;
+  dark: boolean;
+  bg: string;
+  land: string;
+  sand: string;
+  seaDeep: string;
+  seaWave: string;
+  foam: string;
+  path: string;
+  grid: string;
+  edge: string;
+  canopy: string;
+  pad: string;
+  crowd: string;
+  peel: string;
+  halo: string;
+  rally: string;
+  clear: string;
+  build: string;
+  jam: string;
+  paused: string;
+  /** Emissive share on the queue pillars (a soft self-glow at night). */
+  glow: number;
+}
 
-const SCENE_HEX = {
+const TOKEN_FALLBACK: Record<'night' | 'paper', Record<string, string>> = {
   night: {
-    land: '#211D18', sand: '#2C261C', seaDeep: '#101B1D', seaWave: '#2B4346', foam: '#5E7C7F',
-    path: '#3A332A', grid: '#2E2922', edge: '#F6F1E6', canopy: '#2A251F', pad: '#231F1A',
-    crowd: '#A1978A', peel: '#93C48E', halo: '#F2543A', rally: '#93C48E',
+    '--bg': '#050507', '--raised': '#1C1C1E', '--raised-2': '#2C2C2E', '--ink': '#F5F5F7', '--muted': '#98989F',
+    '--clear': '#30D158', '--build': '#FF9F0A', '--jam': '#FF453A', '--sea': '#071322', '--sea-wave': '#1B3A5C',
+    '--sea-label': '#6A8DB3', '--sand': '#111114', '--brand-2': '#BF5AF2',
   },
   paper: {
-    land: '#EAE2CE', sand: '#E0D3B2', seaDeep: '#C9DCDE', seaWave: '#99B5B9', foam: '#4C6B70',
-    path: '#C9BFA5', grid: '#D5CCB8', edge: '#1A1613', canopy: '#D9CFB9', pad: '#DCD2BC',
-    crowd: '#6F6556', peel: '#2B6D2E', halo: '#C4321C', rally: '#2B6D2E',
+    '--bg': '#F2F2F7', '--raised': '#FFFFFF', '--raised-2': '#E5E5EA', '--ink': '#1D1D1F', '--muted': '#6E6E73',
+    '--clear': '#1E7F37', '--build': '#B34700', '--jam': '#D70015', '--sea': '#CFE4F7', '--sea-wave': '#9DC4EA',
+    '--sea-label': '#3B6790', '--sand': '#F7F7FA', '--brand-2': '#AF52DE',
   },
-} as const;
+};
+
+const RGBA_RE = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i;
+
+/** Parse a token value to an opaque colour; translucent values are composited over `under`. */
+function tokenColor(raw: string, fallback: string, under?: THREE.Color): THREE.Color {
+  const c = new THREE.Color();
+  const v = raw.trim();
+  const m = RGBA_RE.exec(v);
+  if (m) {
+    c.setRGB(Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255, THREE.SRGBColorSpace);
+    const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    return under && a < 1 ? under.clone().lerp(c, Math.max(0, a)) : c;
+  }
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)) return c.setStyle(v);
+  if (/^#[0-9a-f]{8}$/i.test(v)) {
+    c.setStyle(v.slice(0, 7));
+    const a = parseInt(v.slice(7), 16) / 255;
+    return under && a < 1 ? under.clone().lerp(c, a) : c;
+  }
+  return c.setStyle(fallback);
+}
+
+function readTwinPalette(theme: 'night' | 'paper'): TwinPalette {
+  const fb = TOKEN_FALLBACK[theme];
+  let cs: CSSStyleDeclaration | null = null;
+  try {
+    cs = getComputedStyle(document.documentElement);
+  } catch {
+    cs = null;
+  }
+  const raw = (name: string) => cs?.getPropertyValue(name) || fb[name];
+  const bg = tokenColor(raw('--bg'), fb['--bg']);
+  const tok = (name: string) => tokenColor(raw(name), fb[name], bg);
+  const raised = tok('--raised');
+  const raised2 = tok('--raised-2');
+  const ink = tok('--ink');
+  const muted = tok('--muted');
+  const build = tok('--build');
+  const dark = bg.getHSL({ h: 0, s: 0, l: 0 }).l < 0.5;
+  const mix = (a: THREE.Color, b: THREE.Color, t: number) => a.clone().lerp(b, t);
+  const hex = (c: THREE.Color) => `#${c.getHexString()}`;
+
+  const land = dark ? mix(bg, raised, 0.8) : raised.clone();
+  const p: Omit<TwinPalette, 'sig'> = {
+    dark,
+    bg: hex(bg),
+    land: hex(land),
+    sand: hex(mix(dark ? raised2 : tok("--sand"), build, dark ? 0.012 : 0.03)),
+    seaDeep: hex(tok('--sea')),
+    seaWave: hex(tok('--sea-wave')),
+    foam: hex(tok('--sea-label')),
+    path: hex(mix(raised2, ink, dark ? 0.1 : 0.07)),
+    grid: hex(mix(land, ink, dark ? 0.06 : 0.07)),
+    edge: hex(ink),
+    canopy: hex(mix(raised2, ink, dark ? 0.16 : 0.03)),
+    pad: hex(mix(land, ink, dark ? 0.05 : 0.06)),
+    crowd: hex(muted),
+    peel: hex(tok('--clear')),
+    halo: hex(tok('--jam')),
+    rally: hex(tok('--brand-2')),
+    clear: hex(tok('--clear')),
+    build: hex(build),
+    jam: hex(tok('--jam')),
+    paused: hex(mix(muted, bg, 0.35)),
+    glow: dark ? 0.3 : 0.05,
+  };
+  return { ...p, sig: Object.values(p).join('|') };
+}
+
+/** Re-reads the palette when the theme or brand attribute on <html> changes. */
+function useTwinPalette(theme: 'night' | 'paper'): TwinPalette {
+  const [pal, setPal] = useState(() => readTwinPalette(theme));
+  useEffect(() => {
+    const update = () =>
+      setPal((prev) => {
+        const next = readTwinPalette(theme);
+        return next.sig === prev.sig ? prev : next;
+      });
+    update();
+    const mo = new MutationObserver(update);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-brand', 'class', 'style'] });
+    return () => mo.disconnect();
+  }, [theme]);
+  return pal;
+}
 
 function isStopped(vs: VenueLiveState | null | undefined): boolean {
   if (!vs) return false;
@@ -169,9 +280,9 @@ function makeHazardTexture(): THREE.CanvasTexture | null {
   c.height = 64;
   const ctx = c.getContext('2d');
   if (!ctx) return null;
-  ctx.fillStyle = '#5A554D';
+  ctx.fillStyle = '#8E8E93';
   ctx.fillRect(0, 0, 64, 64);
-  ctx.strokeStyle = '#2A2620';
+  ctx.strokeStyle = '#3A3A3C';
   ctx.lineWidth = 9;
   for (let i = -64; i < 128; i += 18) {
     ctx.beginPath();
@@ -260,18 +371,19 @@ const FRUSTUM_H = 12.5;
 
 interface SceneProps {
   state: RadarWorldState | null;
-  theme: 'night' | 'paper';
+  palette: TwinPalette;
   preset: number;
   onFallback: (reason: TwinFallbackReason) => void;
 }
 
-function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
+function TwinScene3D({ state, palette, preset, onFallback }: SceneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
+  const safeRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
+  const paletteRef = useRef(palette);
+  paletteRef.current = palette;
   const presetRef = useRef(preset);
   presetRef.current = preset;
   const fallbackRef = useRef(onFallback);
@@ -280,6 +392,7 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
   useEffect(() => {
     const host = hostRef.current;
     const labelLayer = labelLayerRef.current;
+    const safe = safeRef.current;
     if (!host || !labelLayer) return;
 
     let failed = false;
@@ -326,8 +439,8 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
     camera.lookAt(camTarget);
     camera.updateProjectionMatrix();
 
-    scene.add(new THREE.HemisphereLight(0xfdf6e9, 0x2a241c, 1.25));
-    const sun = new THREE.DirectionalLight(0xfff4de, 1.35);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x1c1c22, 1.25));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.35);
     sun.position.set(18, 40, 10);
     scene.add(sun);
 
@@ -418,7 +531,7 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
     const padMat = mat(new THREE.MeshLambertMaterial());
     const hazardTex = makeHazardTexture();
     if (hazardTex) textures.push(hazardTex);
-    const hazardMat = mat(new THREE.MeshLambertMaterial({ map: hazardTex ?? undefined, color: 0xb0a898 }));
+    const hazardMat = mat(new THREE.MeshLambertMaterial({ map: hazardTex ?? undefined, color: 0xaeaeb2 }));
     const haloGeo = geo(new THREE.RingGeometry(0.92, 1, 48));
     const targetRingGeo = geo(new THREE.RingGeometry(1.15, 1.22, 48));
 
@@ -426,7 +539,7 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
       node: VenueNode;
       pillar: THREE.Group;
       body: THREE.Mesh;
-      bodyMat: THREE.MeshLambertMaterial;
+      bodyMat: THREE.MeshStandardMaterial;
       edgeMat: THREE.LineBasicMaterial;
       halo: THREE.Mesh;
       haloMat: THREE.MeshBasicMaterial;
@@ -450,7 +563,7 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
       pad.position.set(p.x, 0.025, p.z);
       scene.add(pad);
 
-      const bodyMat = mat(new THREE.MeshLambertMaterial({ color: SEVERITY_HEX.night.clear }));
+      const bodyMat = mat(new THREE.MeshStandardMaterial({ color: paletteRef.current.clear, roughness: 0.42, metalness: 0.04 }));
       const edgeMat = mat(new THREE.LineBasicMaterial({ transparent: true, opacity: 0.4 }));
       const body = new THREE.Mesh(unitBox, bodyMat);
       const edges = new THREE.LineSegments(unitEdges, edgeMat);
@@ -595,12 +708,11 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
     };
 
     /* ---------- theme */
-    let appliedTheme = '';
+    let appliedPalette: TwinPalette | null = null;
     const applyTheme = () => {
-      const t = themeRef.current;
-      if (t === appliedTheme) return;
-      appliedTheme = t;
-      const c = SCENE_HEX[t];
+      const c = paletteRef.current;
+      if (c === appliedPalette) return;
+      appliedPalette = c;
       landMat.color.set(c.land);
       sandMat.color.set(c.sand);
       seaUniforms.uDeep.value.set(c.seaDeep);
@@ -667,7 +779,7 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
         applyTheme();
         const s = stateRef.current;
         const t = now / 1000;
-        const sev = SEVERITY_HEX[themeRef.current];
+        const sev = paletteRef.current;
         seaUniforms.uTime.value = reduced ? 0 : t;
 
         // camera
@@ -721,7 +833,8 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
             const key = vs?.severity === 'jam' ? 'jam' : vs?.severity === 'build' ? 'build' : 'clear';
             tmpColor.set(sev[key]);
             r.bodyMat.color.lerp(tmpColor, reduced ? 1 : 0.12);
-            r.edgeMat.color.set(SCENE_HEX[themeRef.current].edge);
+            r.bodyMat.emissive.copy(r.bodyMat.color).multiplyScalar(sev.glow);
+            r.edgeMat.color.set(sev.edge);
             r.edgeMat.opacity = key === 'jam' ? 0.75 : 0.35;
           }
 
@@ -785,8 +898,8 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
           }
         }
         const stoppedRoute = routes.map((rt) => rt.id !== 'bar-nord' && (isStopped(s?.venues[rt.id]) || (rt.id !== 'bar-nord' && !weights.some((x) => x.id === rt.id))));
-        crowdColor.set(SCENE_HEX[themeRef.current].crowd);
-        peelColor.set(SCENE_HEX[themeRef.current].peel);
+        crowdColor.set(sev.crowd);
+        peelColor.set(sev.peel);
         for (let i = 0; i < AMBIENT; i++) {
           const st = stageCenters[i % stageCenters.length];
           const ang = (reduced ? 0 : t * 0.15) + (i / AMBIENT) * Math.PI * 2 * 3.7;
@@ -851,16 +964,32 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
     const resize = () => {
       const w = Math.max(1, host.clientWidth);
       const h = Math.max(1, host.clientHeight);
-      const a = w / h;
-      camera.left = -FRUSTUM_H * a;
-      camera.right = FRUSTUM_H * a;
-      camera.top = FRUSTUM_H;
-      camera.bottom = -FRUSTUM_H;
+      // The canvas is full-bleed under floating glass. Centre and fit the scene in the
+      // uncovered safe box (.qrt-safe) with an off-centre view; labels project through
+      // the same matrix, so they stay pinned to their pillars.
+      const sl = safe ? Math.max(0, safe.offsetLeft) : 0;
+      const st = safe ? Math.max(0, safe.offsetTop) : 0;
+      const sw = safe ? Math.max(1, Math.min(w - sl, safe.offsetWidth)) : w;
+      const sh = safe ? Math.max(1, Math.min(h - st, safe.offsetHeight)) : h;
+      const dx = (w - sw - 2 * sl) / 2;
+      const dy = (h - sh - 2 * st) / 2;
+      const fit = Math.min(1.6, Math.max(1, Math.min(w / sw, h / sh)));
+      const fw = w + 2 * Math.abs(dx);
+      const fh = h + 2 * Math.abs(dy);
+      const fh0 = FRUSTUM_H * fit;
+      camera.left = (-fh0 * fw) / h;
+      camera.right = (fh0 * fw) / h;
+      camera.top = (fh0 * fh) / h;
+      camera.bottom = (-fh0 * fh) / h;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) camera.setViewOffset(fw, fh, dx > 0 ? 2 * dx : 0, dy > 0 ? 2 * dy : 0, w, h);
+      else camera.clearViewOffset();
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
+    resize();
     const ro = new ResizeObserver(resize);
     ro.observe(host);
+    if (safe) ro.observe(safe);
 
     const onLost = (ev: Event) => {
       ev.preventDefault();
@@ -888,6 +1017,7 @@ function TwinScene3D({ state, theme, preset, onFallback }: SceneProps) {
     <div className="absolute inset-0">
       <div ref={hostRef} className="absolute inset-0" />
       <div ref={labelLayerRef} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true" />
+      <div ref={safeRef} className="qrt-safe pointer-events-none" aria-hidden="true" />
     </div>
   );
 }
@@ -915,15 +1045,15 @@ function toSvg(xM: number, zM: number): { x: number; z: number } {
   return { x: (xM - LAND_X0) * SVG_S, z: (zM - SITE_Z0) * SVG_S };
 }
 
-function TwinSvg2D({ state, theme }: { state: RadarWorldState | null; theme: 'night' | 'paper' }) {
+function TwinSvg2D({ state, palette }: { state: RadarWorldState | null; palette: TwinPalette }) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (prefersReducedMotion()) return;
     const id = window.setInterval(() => setTick((n) => n + 1), 85);
     return () => window.clearInterval(id);
   }, []);
-  const c = SCENE_HEX[theme];
-  const sev = SEVERITY_HEX[theme];
+  const c = palette;
+  const sev = palette;
   const { routes, legALength } = useMemo(() => buildRoutes(toSvg), []);
   const weights = peelWeights(state);
   const camp = state?.activeCampaign?.status === 'active' ? state.activeCampaign : null;
@@ -968,7 +1098,7 @@ function TwinSvg2D({ state, theme }: { state: RadarWorldState | null; theme: 'ni
       <rect x={(BEACH_X0 - LAND_X0) * SVG_S} y={0} width={(SEA_X0 - BEACH_X0) * SVG_S} height={SVG_H} fill={c.sand} />
       <rect x={(SEA_X0 - LAND_X0) * SVG_S} y={0} width={(SEA_X1 - SEA_X0) * SVG_S} height={SVG_H} fill={c.seaDeep} />
       <line x1={(SEA_X0 - LAND_X0) * SVG_S} y1={0} x2={(SEA_X0 - LAND_X0) * SVG_S} y2={SVG_H} stroke={c.foam} strokeWidth={1.5} />
-      <text x={(SEA_X0 - LAND_X0 + 12) * SVG_S} y={30} fill={c.foam} fontFamily="var(--mono)" fontSize={14} letterSpacing={2}>
+      <text x={(SEA_X0 - LAND_X0 + 12) * SVG_S} y={30} fill={c.foam} fontFamily="var(--sans)" fontWeight={600} fontSize={13} letterSpacing={1.5}>
         MAREA NEAGRĂ
       </text>
       {Array.from({ length: 6 }, (_, i) => (
@@ -998,8 +1128,8 @@ function TwinSvg2D({ state, theme }: { state: RadarWorldState | null; theme: 'ni
         if (v.kind === 'stage') {
           return (
             <g key={v.id}>
-              <rect x={p.x - fw / 2} y={p.z - fd / 2} width={fw} height={fd} fill={c.canopy} stroke={c.edge} strokeOpacity={0.4} />
-              <text x={p.x} y={p.z + 5} textAnchor="middle" fill={c.edge} fontFamily="var(--sans)" fontSize={15} fontWeight={600}>
+              <rect x={p.x - fw / 2} y={p.z - fd / 2} width={fw} height={fd} rx={12} fill={c.canopy} stroke={c.edge} strokeOpacity={0.14} />
+              <text x={p.x} y={p.z + 5} textAnchor="middle" fill={c.edge} fontFamily="var(--display)" fontSize={15} fontWeight={700} letterSpacing={-0.2}>
                 {v.shortName}
               </text>
             </g>
@@ -1020,18 +1150,31 @@ function TwinSvg2D({ state, theme }: { state: RadarWorldState | null; theme: 'ni
               y={p.z - fd / 2}
               width={fw}
               height={fd}
-              rx={2}
+              rx={6}
               fill={sev[key]}
               stroke={c.edge}
-              strokeOpacity={0.5}
+              strokeOpacity={0.22}
               strokeDasharray={stopped ? '4 3' : undefined}
             />
-            <text x={p.x} y={p.z - fd / 2 - 8} textAnchor="middle" fontFamily="var(--sans)" fontSize={v.kind === 'bar' ? 16 : 14} fontWeight={600} fill={c.edge}>
+            <text
+              x={p.x}
+              y={p.z - fd / 2 - 8}
+              textAnchor="middle"
+              fontFamily="var(--sans)"
+              fontSize={v.kind === 'bar' ? 16 : 14}
+              fontWeight={600}
+              fill={c.edge}
+              stroke={c.bg}
+              strokeWidth={4}
+              strokeLinejoin="round"
+              paintOrder="stroke"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+            >
               <tspan fill={stopped ? c.crowd : sev[key]}>{stopped ? '✕' : severityGlyph(vs?.severity)}</tspan>
               <tspan dx={6}>{v.shortName}</tspan>
-              <tspan dx={8} fontFamily="var(--mono)">{waitText(vs)}</tspan>
+              <tspan dx={8} fontWeight={700}>{waitText(vs)}</tspan>
               {alloc && (
-                <tspan dx={10} fontFamily="var(--mono)" fontSize={13} fontWeight={500} fill={c.crowd}>
+                <tspan dx={10} fontSize={13} fontWeight={500} fill={c.crowd}>
                   {stopped ? 'oprit' : `țintă ${alloc.claimed + alloc.redeemed}/${alloc.cap}`}
                 </tspan>
               )}
@@ -1050,8 +1193,20 @@ function TwinSvg2D({ state, theme }: { state: RadarWorldState | null; theme: 'ni
         const mz = (a.z + b.z) / 2 - 70;
         return (
           <g key={q.squadId}>
-            <path d={`M${a.x} ${a.z} Q ${mx} ${mz} ${b.x} ${b.z}`} fill="none" stroke={c.rally} strokeWidth={2} strokeDasharray="6 4" />
-            <text x={mx + 12} y={(a.z + b.z) / 2 - 35 + i * 16} textAnchor="start" fontFamily="var(--mono)" fontSize={13} fill={c.rally}>
+            <path d={`M${a.x} ${a.z} Q ${mx} ${mz} ${b.x} ${b.z}`} fill="none" stroke={c.rally} strokeWidth={2.5} strokeDasharray="0.1 7" strokeLinecap="round" />
+            <text
+              x={mx + 12}
+              y={(a.z + b.z) / 2 - 35 + i * 16}
+              textAnchor="start"
+              fontFamily="var(--sans)"
+              fontWeight={600}
+              fontSize={13}
+              fill={c.rally}
+              stroke={c.bg}
+              strokeWidth={4}
+              strokeLinejoin="round"
+              paintOrder="stroke"
+            >
               Squad · {q.members.length} pers → {target.shortName}
             </text>
           </g>
@@ -1074,64 +1229,86 @@ interface TwinProps {
 }
 
 const LABEL_CSS = `
-.qrt-label{position:absolute;left:0;top:0;white-space:nowrap;padding:3px 8px 4px;border-radius:6px;
-  background:var(--glass-bg);box-shadow:inset 0 0 0 1px var(--glass-border);font:500 14px/1.25 var(--sans);
-  color:var(--ink);will-change:transform;}
-.qrt-label-bar{font-size:15px}
-.qrt-row{display:flex;align-items:baseline;gap:6px}
-.qrt-glyph{font-size:11px}
-.qrt-name{font-weight:600;letter-spacing:-0.01em}
-.qrt-wait{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600}
-.qrt-sub{font:500 13px/1.2 var(--mono);color:var(--muted);margin-top:1px}
-.qrt-stage{background:transparent;box-shadow:none;font:500 12px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:0}
-.qrt-label-minor{font-size:13px;opacity:.92}
+.qrt-safe{position:absolute;top:var(--twin-safe-top,0px);right:var(--twin-safe-right,0px);bottom:var(--twin-safe-bottom,0px);left:var(--twin-safe-left,0px)}
+.qrt-label{position:absolute;left:0;top:0;white-space:nowrap;padding:5px 11px 6px;border-radius:var(--r-sm);
+  background:var(--glass-bg-thick);-webkit-backdrop-filter:blur(12px) saturate(180%);backdrop-filter:blur(12px) saturate(180%);
+  box-shadow:inset 0 1px 0 var(--glass-rim-low),inset 0 0 0 .5px var(--glass-border),0 8px 20px -10px rgba(0,0,0,.5);
+  font:600 14px/1.2 var(--sans);color:var(--ink);will-change:transform;transition:opacity 200ms ease}
+.qrt-label-bar{font-size:15px;border-radius:var(--r-md);padding:6px 12px 7px}
+.qrt-row{display:flex;align-items:center;gap:6px}
+.qrt-glyph{font-size:10px}
+.qrt-name{font-weight:600;letter-spacing:-0.012em}
+.qrt-wait{font-family:var(--num);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-0.01em}
+.qrt-sub{font:500 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;color:var(--muted);margin-top:2px}
+.qrt-stage{background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding:0;
+  font:700 13px/1 var(--display);letter-spacing:-0.01em;color:var(--muted);text-shadow:0 0 6px var(--bg),0 0 2px var(--bg)}
+.qrt-label-minor{font-size:13px;opacity:.94}
+.qrt-hud{pointer-events:none;z-index:10}
+.qrt-hud-top{position:absolute;left:0;top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
+.qrt-chip{display:inline-flex;align-items:center;height:30px;padding:0 13px;border-radius:var(--r-pill);font-size:12.5px;white-space:nowrap}
+.qrt-chip-warn{color:var(--build);font-weight:600}
+.qrt-hud-bottom{position:absolute;left:0;right:0;bottom:0;height:40px;display:flex;align-items:center;gap:8px;min-width:0}
+.qrt-presets{pointer-events:auto;flex:none;padding:4px;border-radius:var(--r-pill)}
+.qrt-presets .seg{background:transparent;padding:0}
+.qrt-hud .qrt-presets .seg>button{font:600 13px/1 var(--sans);height:32px;padding:0 13px;font-variant-numeric:tabular-nums}
+.qrt-legend{min-width:0;height:40px;display:flex;align-items:center;padding:0 16px;border-radius:var(--r-pill);
+  font-size:12.5px;font-weight:500;color:var(--body);white-space:nowrap}
+.qrt-legend-t{overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  .qrt-label{background:var(--raised);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
 `;
 
 export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, onFallback, fallbackReason }: TwinProps) {
+  const palette = useTwinPalette(theme);
   return (
-    <div className="relative h-full w-full overflow-hidden" style={{ background: 'var(--bg)' }}>
+    <div
+      className="relative h-full w-full overflow-hidden"
+      style={{
+        background:
+          'radial-gradient(90% 80% at 38% 52%, color-mix(in srgb, var(--raised) 55%, var(--bg)) 0%, var(--bg) 72%)',
+      }}
+    >
       <style>{LABEL_CSS}</style>
       {view === '3d' ? (
         <SceneBoundary onError={() => onFallback('webgl_error')}>
-          <TwinScene3D state={state} theme={theme} preset={preset} onFallback={onFallback} />
+          <TwinScene3D state={state} palette={palette} preset={preset} onFallback={onFallback} />
         </SceneBoundary>
       ) : (
-        <TwinSvg2D state={state} theme={theme} />
+        <div className="qrt-safe">
+          <TwinSvg2D state={state} palette={palette} />
+        </div>
       )}
 
-      <div className="pointer-events-none absolute left-4 top-3 z-10 flex items-baseline gap-3">
-        <span className="kicker" style={{ fontSize: 13 }}>
-          Crowd twin · {view === '3d' ? '3D izometric' : '2D'}
-        </span>
-        {view === '2d' && fallbackReason && fallbackReason !== 'manual' && (
-          <span className="kicker" style={{ fontSize: 13, color: 'var(--build)' }}>
-            ▲ {fallbackReason === 'low_fps' ? 'sub 20 fps' : 'WebGL indisponibil'} · trecut automat pe 2D
-          </span>
-        )}
-      </div>
+      <div className="qrt-safe qrt-hud">
+        <div className="qrt-hud-top">
+          <span className="qrt-chip glass-thick kicker">Crowd twin · {view === '3d' ? '3D izometric' : '2D'}</span>
+          {view === '2d' && fallbackReason && fallbackReason !== 'manual' && (
+            <span className="qrt-chip qrt-chip-warn glass-thick">
+              ▲ {fallbackReason === 'low_fps' ? 'sub 20 fps' : 'WebGL indisponibil'} · trecut automat pe 2D
+            </span>
+          )}
+        </div>
 
-      <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-1.5">
-        {view === '3d' &&
-          PRESET_LABELS.map((label, i) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => onPresetChange?.(i)}
-              className="font-mono-tabular cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1.5"
-              style={{
-                fontSize: 13,
-                border: 0,
-                boxShadow: `inset 0 0 0 1px ${preset === i ? 'var(--rule-strong)' : 'var(--rule)'}`,
-                background: preset === i ? 'var(--raised-2)' : 'var(--glass-bg)',
-                color: preset === i ? 'var(--ink)' : 'var(--muted)',
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        <span className="kicker ml-2 truncate" style={{ fontSize: 12, minWidth: 0 }}>
-          ● liber · ▲ se umple · ◆ blocat · ✕ oprit · inel roșu = crește repede · inel verde = țintă
-        </span>
+        <div className="qrt-hud-bottom">
+          {view === '3d' && (
+            <div className="qrt-presets glass">
+              <div className="seg">
+                {PRESET_LABELS.map((label, i) => (
+                  <button key={label} type="button" aria-pressed={preset === i} onClick={() => onPresetChange?.(i)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <span className="qrt-legend glass-thick">
+            <span className="qrt-legend-t">
+              <span style={{ color: 'var(--clear)' }}>●</span> liber · <span style={{ color: 'var(--build)' }}>▲</span> se umple ·{' '}
+              <span style={{ color: 'var(--jam)' }}>◆</span> blocat · ✕ oprit · inel roșu = crește repede · inel verde = țintă
+            </span>
+          </span>
+        </div>
       </div>
     </div>
   );

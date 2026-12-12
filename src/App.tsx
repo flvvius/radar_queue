@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import { RadarProvider } from './lib/radar-client';
 import AttendeeApp from './features/attendee/AttendeeApp';
 
@@ -32,13 +33,20 @@ function NotBuilt({ label }: { label: string }) {
         minHeight: '100dvh',
         display: 'grid',
         placeItems: 'center',
-        background: 'var(--bg)',
+        padding: 24,
+        background: 'transparent',
         color: 'var(--muted)',
-        fontFamily: 'var(--mono)',
-        fontSize: 13,
+        fontFamily: 'var(--sans)',
+        fontSize: 15,
+        textAlign: 'center',
       }}
     >
-      {label} nu e gata încă.
+      <span>
+        <span className="font-code" style={{ color: 'var(--ink)' }}>
+          {label}
+        </span>{' '}
+        nu e gata încă.
+      </span>
     </div>
   );
 }
@@ -62,15 +70,17 @@ function RouteFallback() {
         minHeight: '100dvh',
         display: 'grid',
         placeItems: 'center',
-        background: 'var(--bg)',
+        background: 'transparent',
         color: 'var(--muted)',
-        fontFamily: 'var(--mono)',
-        fontSize: 12,
-        letterSpacing: '0.14em',
-        textTransform: 'uppercase',
+        fontFamily: 'var(--sans)',
+        fontSize: 15,
+        fontWeight: 500,
       }}
     >
-      Se încarcă…
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+        <LoaderCircle size={18} strokeWidth={2.4} className="animate-spin" aria-hidden="true" />
+        Se încarcă…
+      </span>
     </div>
   );
 }
@@ -96,30 +106,24 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: Err
           display: 'grid',
           placeItems: 'center',
           padding: 24,
-          background: 'var(--bg)',
+          background: 'transparent',
           color: 'var(--ink)',
           fontFamily: 'var(--sans)',
           textAlign: 'center',
         }}
       >
-        <div style={{ maxWidth: 360 }}>
-          <p style={{ fontFamily: 'var(--serif)', fontSize: 32, margin: '0 0 8px' }}>Ceva nu a mers.</p>
-          <p style={{ color: 'var(--body)', margin: '0 0 20px', lineHeight: 1.5 }}>
+        <div className="card" style={{ width: '100%', maxWidth: 360, padding: '32px 24px 24px' }}>
+          <p className="text-title" style={{ margin: '0 0 8px' }}>
+            Ceva nu a mers.
+          </p>
+          <p style={{ color: 'var(--body)', margin: '0 0 24px', fontSize: 15, lineHeight: 1.45 }}>
             Datele salvate pe telefon sunt în siguranță. Reîncarcă pagina.
           </p>
           <button
             type="button"
-            className="qr-btn"
+            className="qr-btn qr-btn-primary"
             onClick={() => window.location.reload()}
-            style={{
-              height: 48,
-              padding: '0 20px',
-              borderRadius: 12,
-              border: 0,
-              background: 'var(--ink)',
-              color: 'var(--bg)',
-              font: '600 15px var(--sans)',
-            }}
+            style={{ width: '100%', height: 50, padding: '0 24px', fontSize: 17 }}
           >
             Reîncarcă
           </button>

@@ -10,11 +10,15 @@ interface QrSvgProps {
   label?: string;
 }
 
+/**
+ * Scannable QR. Defaults use the Wallet-style pass tokens (--paper-ink on --paper), which stay
+ * light in every theme: scanners need dark modules on a light field.
+ */
 export function QrSvg({
   value,
   size = 112,
-  fg = '#1A1613',
-  bg = '#F2EDE1',
+  fg = 'var(--paper-ink)',
+  bg = 'var(--paper)',
   className,
   label = 'QR Code',
 }: QrSvgProps) {
@@ -33,7 +37,8 @@ export function QrSvg({
       role="img"
       aria-label={label}
       className={className}
-      style={{ display: 'block', background: bg, borderRadius: 4 }}
+      // The 2-module quiet zone is wider than the corner cut-in, so rounding never clips data.
+      style={{ display: 'block', background: bg, borderRadius: Math.min(10, Math.round(size * 0.07)) }}
     >
       <rect width={viewSize} height={viewSize} fill={bg} />
       <path d={d} fill={fg} />

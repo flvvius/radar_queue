@@ -8,6 +8,7 @@ import {
   CircleCheck,
   CircleX,
   CloudOff,
+  Delete,
   Keyboard,
   Lock,
   Pause,
@@ -20,13 +21,10 @@ import {
   Users,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
-import type { StaffOverrideBand, VenueOperationalStatus } from '@/engine/types';
-import {
-  DEMO_ED25519_PUBLIC_KEY_HEX,
-  signVoucherPayload,
-  verifyVoucherOffline,
-} from '@/engine/crypto-voucher';
+import type { IssuedVoucher, StaffOverrideBand, VenueOperationalStatus } from '@/engine/types';
+import { verifyVoucherOffline } from '@/engine/crypto-voucher';
 import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
@@ -155,6 +153,61 @@ function tamperSignature(token: string): string {
   return `Q1:${out}`;
 }
 
+/** Voucher lifecycle (GLOSSARY): Claimed -> Redeemed | Expired. Tolerates the legacy `state` field. */
+function isRedeemed(v: IssuedVoucher): boolean {
+  const legacy = (v as { state?: string }).state;
+  return v.status ? v.status === 'redeemed' : Boolean(legacy?.startsWith('redeemed'));
+}
+function isClaimedLive(v: IssuedVoucher, nowMs: number): boolean {
+  const legacy = (v as { state?: string }).state;
+  const claimed = v.status ? v.status === 'claimed' : legacy === 'active';
+  return claimed && v.expiresAtSec * 1000 > nowMs;
+}
+
+// ── Demo tokens: signed on the server (the signing key never ships to the browser) ──
+interface DemoToken {
+  qrPayload: string;
+  shortCode?: string;
+}
+const DEMO_ROUTES = (venueId: string) => [
+  `/api/staff/demo-tokens?venueId=${encodeURIComponent(venueId)}`,
+  `/api/staff/demo-token?venueId=${encodeURIComponent(venueId)}`,
+];
+function asToken(x: unknown): DemoToken | null {
+  if (typeof x === 'string' && x.startsWith('Q1:')) return { qrPayload: x };
+  if (x && typeof x === 'object') {
+    const o = x as Record<string, unknown>;
+    const q = o.qrPayload ?? o.token ?? o.qr;
+    if (typeof q === 'string' && q.startsWith('Q1:')) {
+      return { qrPayload: q, shortCode: typeof o.shortCode === 'string' ? o.shortCode : undefined };
+    }
+  }
+  return null;
+}
+/** Returns {valid, tampered?, wrongBar?} or null when the server has no demo route. */
+async function fetchDemoTokens(
+  venueId: string,
+): Promise<{ valid: DemoToken; tampered: DemoToken | null; wrongBar: DemoToken | null } | null> {
+  for (const url of DEMO_ROUTES(venueId)) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const j = (await res.json()) as Record<string, unknown>;
+      const src = (j.tokens && typeof j.tokens === 'object' ? j.tokens : j) as Record<string, unknown>;
+      const valid = asToken(src.valid);
+      if (!valid) continue;
+      return {
+        valid,
+        tampered: asToken(src.tampered ?? src.badSignature ?? src.forged),
+        wrongBar: asToken(src.wrongBar ?? src.wrong_bar ?? src.wrongVenue ?? src.otherBar),
+      };
+    } catch {
+      // try next route
+    }
+  }
+  return null;
+}
+
 function vibrate(pattern: number[]) {
   try {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(pattern);
@@ -163,71 +216,223 @@ function vibrate(pattern: number[]) {
   }
 }
 
-// ── Scoped styles: press feedback, focus ring, flash entrance ───────────────
+// ── Scoped styles (Glass): viewfinder, inset groups, keypad, dock, verdict ──
 
 const SCOPED_CSS = `
-.sp-root { font-family: var(--sans); }
+.sp-root { font-family: var(--sans); min-height: 100dvh; color: var(--ink); }
+.sp-col { max-width: 600px; margin: 0 auto; padding-bottom: calc(200px + env(safe-area-inset-bottom, 0px)); }
 .sp-btn {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   user-select: none;
+  -webkit-user-select: none;
   cursor: pointer;
   border: 0;
-  font: inherit;
-  color: inherit;
-  transition: transform 140ms var(--ease-out), opacity 160ms ease;
+  transition: transform 180ms var(--ease-spring), background-color 180ms ease, color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
 }
-.sp-btn:active:not(:disabled) { transform: scale(0.97); }
-.sp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.sp-btn:focus-visible, .sp-input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.sp-input::placeholder { color: var(--muted); opacity: 0.6; }
-.sp-section { padding: 18px 16px; border-top: 1px solid var(--rule); }
-.sp-kicker {
-  font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.14em;
-  text-transform: uppercase; color: var(--muted); margin: 0 0 12px;
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+/* Plain buttons inherit type and colour; .qr-btn variants keep their own. */
+.sp-btn:not(.qr-btn) { font: inherit; color: inherit; }
+.sp-btn:active:not(:disabled) { transform: scale(0.96); }
+.sp-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.sp-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Header: large title over a scroll-edge fade, glass status capsule on the right */
+.sp-head {
+  position: sticky; top: 0; z-index: 40;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: linear-gradient(var(--bg) 45%, color-mix(in srgb, var(--bg) 70%, transparent) 75%, transparent);
 }
-.sp-num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.sp-title { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sp-title-sub { font: 600 13px/1.2 var(--sans); color: var(--muted); }
+.sp-title-main { font-family: var(--display); font-size: 28px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-conn { height: 40px; padding: 0 14px 0 12px; display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;
+  border-radius: var(--r-pill); font: 600 14px/1 var(--sans); white-space: nowrap; }
+.sp-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex-shrink: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 25%, transparent); }
+
+/* Sections */
+.sp-section { padding: 0 16px; margin-top: 28px; }
+.sp-section:first-of-type { margin-top: 4px; }
+.sp-h2 { margin: 0 4px 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.sp-h2-main { font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+.sp-h2-sub { font-size: 13px; font-weight: 500; color: var(--muted); text-align: right; }
+.sp-foot { margin: 8px 16px 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+
+/* Bar picker */
+.sp-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sp-bar {
+  min-height: 76px; padding: 12px 14px; border-radius: var(--r-lg); text-align: left;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 6px;
+  background: var(--raised); box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow);
+}
+.sp-bar[aria-checked="true"] {
+  background: linear-gradient(color-mix(in srgb, var(--accent) 14%, transparent), color-mix(in srgb, var(--accent) 14%, transparent)), var(--raised);
+  box-shadow: inset 0 0 0 2px var(--accent), var(--card-shadow);
+}
+.sp-bar-name { font: 600 16px/1.2 var(--sans); letter-spacing: -0.012em; color: var(--ink); display: flex; align-items: flex-start; gap: 6px; }
+.sp-bar-meta { font-size: 13px; font-weight: 500; color: var(--muted); }
+.sp-check { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+  background: var(--accent); color: var(--accent-ink); }
+
+/* Inset-grouped rows (Settings style) */
+.sp-row { width: 100%; min-height: 64px; padding: 10px 16px; display: flex; align-items: center; gap: 14px;
+  text-align: left; background: transparent; border-radius: 0; }
+.sp-tile { width: 34px; height: 34px; border-radius: var(--r-xs); display: grid; place-items: center; flex-shrink: 0; color: var(--accent-ink); }
+.sp-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sp-row-title { font: 600 17px/1.2 var(--sans); letter-spacing: -0.015em; color: var(--ink); }
+.sp-row-sub { font-size: 13px; font-weight: 500; color: var(--muted); }
+.sp-switch { position: relative; width: 51px; height: 31px; border-radius: var(--r-pill); flex-shrink: 0;
+  background: var(--fill); transition: background-color 220ms ease; }
+.sp-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+  background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,0.15), 0 1px 1px rgba(0,0,0,0.16);
+  transition: transform 360ms var(--ease-spring); }
+.sp-switch[data-on="1"] { background: var(--clear); }
+.sp-switch[data-on="1"]::after { transform: translateX(20px); }
+.sp-count { min-width: 28px; height: 28px; padding: 0 10px; border-radius: var(--r-pill); display: inline-grid; place-items: center;
+  font: 700 14px/1 var(--num); font-variant-numeric: tabular-nums; background: var(--fill-2); color: var(--muted); }
+.sp-count[data-on="1"] { background: var(--build-bg); color: var(--build); }
+
+/* Pre-warm card */
+.sp-stats { padding: 18px 18px 14px; display: grid; grid-template-columns: 1.3fr 1fr 1fr; align-items: end; gap: 8px; }
+.sp-cue { margin: 0 6px 6px; padding: 14px 16px; border-radius: var(--r-md); display: flex; gap: 10px; align-items: flex-start;
+  font-size: 16px; font-weight: 600; line-height: 1.35; }
+
+/* Viewfinder (iOS code scanner) */
+.sp-vf { position: relative; width: 100%; aspect-ratio: 4 / 5; max-height: 64vh; min-height: 340px; border-radius: var(--r-xl);
+  overflow: hidden; isolation: isolate; background: var(--raised); box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow); }
+.sp-vf[data-live="1"] { background: #000; }
+.sp-vf video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 240ms ease; }
+.sp-frame { position: absolute; left: 50%; top: 44%; width: min(64%, 300px); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: var(--r-xl); box-shadow: 0 0 0 100vmax rgba(0,0,0,0.45); pointer-events: none;
+  animation: spFrameIn 420ms var(--ease-spring) both; }
+.sp-corner { position: absolute; width: 46px; height: 46px; border: 0 solid rgba(255,255,255,0.95);
+  filter: drop-shadow(0 1px 6px rgba(0,0,0,0.35)); }
+.sp-corner[data-c="tl"] { top: 0; left: 0; border-top-width: 5px; border-left-width: 5px; border-top-left-radius: var(--r-xl); }
+.sp-corner[data-c="tr"] { top: 0; right: 0; border-top-width: 5px; border-right-width: 5px; border-top-right-radius: var(--r-xl); }
+.sp-corner[data-c="bl"] { bottom: 0; left: 0; border-bottom-width: 5px; border-left-width: 5px; border-bottom-left-radius: var(--r-xl); }
+.sp-corner[data-c="br"] { bottom: 0; right: 0; border-bottom-width: 5px; border-right-width: 5px; border-bottom-right-radius: var(--r-xl); }
+.sp-hint { position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 2; width: max-content;
+  max-width: calc(100% - 32px); padding: 10px 16px; border-radius: var(--r-pill); text-align: center;
+  font: 600 14px/1.25 var(--sans); color: var(--ink); }
+.sp-hud { position: absolute; top: 14px; left: 14px; z-index: 2; height: 34px; padding: 0 12px; border-radius: var(--r-pill);
+  display: inline-flex; align-items: center; gap: 8px; font: 600 13px/1 var(--sans); color: var(--ink); }
+.sp-empty { position: absolute; inset: 0; padding: 24px 28px 100px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 16px; text-align: center; }
+.sp-empty-icon { width: 80px; height: 80px; border-radius: 50%; display: grid; place-items: center; }
+.sp-cta { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 2; height: 60px; font-size: 17px; }
+
+/* Demo */
+.sp-demo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sp-demo > button { height: 56px; padding: 0 18px; justify-content: flex-start; font-size: 15px; text-align: left; }
+
+/* Manual code: passcode slots + keypad */
+.sp-slots { position: relative; display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: var(--r-xl);
+  background: var(--raised); box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow); transition: box-shadow 160ms ease; }
+.sp-slots:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent), var(--card-shadow); }
+.sp-slots[data-locked="1"] { box-shadow: inset 0 0 0 2px var(--jam), var(--card-shadow); opacity: 0.6; }
+.sp-prefix { padding: 0 4px 0 8px; font-size: 22px; font-weight: 600; color: var(--muted); }
+.sp-slot { flex: 1; min-width: 0; height: 64px; border-radius: var(--r-md); display: grid; place-items: center;
+  background: var(--fill-2); font-size: 32px; font-weight: 700; color: var(--ink);
+  transition: box-shadow 160ms ease, background-color 160ms ease; }
+.sp-slot[data-ph="1"] { color: var(--muted); opacity: 0.4; }
+.sp-slots:focus-within .sp-slot[data-next="1"] { box-shadow: inset 0 0 0 2px var(--accent); background: var(--raised); }
+.sp-slot-char { animation: spCharIn 260ms var(--ease-spring) both; }
+.sp-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; margin: 0;
+  font-size: 28px; background: transparent; color: transparent; caret-color: transparent; cursor: text; }
+.sp-input:disabled { cursor: not-allowed; }
+.sp-padbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 10px; }
+.sp-padbar .seg > button { height: 40px; padding: 0 18px; font-size: 15px; }
+.sp-keys { display: grid; gap: 8px; }
+.sp-keys[data-pad="123"] { grid-template-columns: repeat(3, 1fr); }
+.sp-keys[data-pad="ABC"] { grid-template-columns: repeat(6, 1fr); }
+.sp-key { height: 60px; border-radius: var(--r-lg); display: grid; place-items: center; background: var(--raised);
+  box-shadow: inset 0 0 0 0.5px var(--rule), 0 1px 0 var(--rule-strong); color: var(--ink); font-size: 26px; font-weight: 600; }
+.sp-keys[data-pad="ABC"] .sp-key { height: 56px; font-size: 20px; border-radius: var(--r-md); }
+.sp-key[data-fn="1"] { background: var(--fill-2); box-shadow: none; color: var(--body); }
+.sp-key:active:not(:disabled) { background: var(--fill); }
+.sp-submit { width: 100%; height: 60px; margin-top: 12px; font-size: 17px; }
+.sp-lock { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: var(--r-md);
+  background: var(--jam-bg); color: var(--jam); font-size: 16px; font-weight: 600; }
+
+/* Redemption log (Wallet transactions) */
+.sp-tx { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 16px; }
+.sp-tx-amt { font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+
+/* Floating dock */
+.sp-dock { position: fixed; z-index: 50; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  max-width: 576px; margin: 0 auto; padding: 10px; border-radius: var(--r-sheet); }
+.sp-pause { width: 100%; height: 60px; font-size: 17px; }
+.sp-pause[data-paused="0"] { background: var(--jam); color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.2); }
+.sp-pause[data-paused="1"] { background: var(--clear-bg); color: var(--clear);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--clear) 45%, transparent); }
+.sp-bands { margin-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--r-pill); background: var(--fill-2); }
+.sp-band { height: 56px; border-radius: var(--r-pill); display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; line-height: 1.1; background: transparent; color: var(--ink); }
+.sp-band[aria-checked="true"] { background: linear-gradient(var(--sp-tint), var(--sp-tint)), var(--raised); color: var(--sp-c);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sp-c) 55%, transparent), 0 1px 3px rgba(0,0,0,0.16); }
+
+/* Verdict (Apple Pay-style) */
+.sp-flash { position: fixed; inset: 0; z-index: 200; overflow-y: auto; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: color-mix(in srgb, var(--sp-c) 26%, var(--bg)); animation: spFlashIn 160ms ease-out both; }
+.sp-flash-card { width: 100%; max-width: 460px; padding: 30px 20px 20px; border-radius: var(--r-sheet);
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  background: linear-gradient(var(--sp-tint), var(--sp-tint)), var(--raised);
+  box-shadow: inset 0 0 0 0.5px var(--rule), var(--panel-shadow); animation: spFlashPop 380ms var(--ease-spring) both; }
+.sp-flash-icon { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--sp-c); color: var(--accent-ink);
+  box-shadow: 0 0 0 10px color-mix(in srgb, var(--sp-c) 18%, transparent);
+  animation: spIconIn 620ms var(--ease-spring) 60ms both; }
+.sp-flash-icon > svg { animation: spGlyphIn 420ms var(--ease-spring) 240ms both; }
+.sp-flash-word { margin-top: 22px; font-family: var(--display); font-weight: 700; letter-spacing: -0.035em; line-height: 1.05; color: var(--ink); }
+.sp-flash-amt { margin-top: 8px; font-size: 80px; color: var(--sp-c); }
+.sp-flash-reason { margin: 12px 0 0; font-size: 17px; font-weight: 600; line-height: 1.4; color: var(--body); }
+.sp-flash-dl { width: 100%; margin: 22px 0 0; border-radius: var(--r-md); overflow: hidden; background: var(--fill-2); text-align: left; }
+.sp-flash-dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; font-size: 15px; }
+.sp-flash-dl > div + div { box-shadow: inset 0 0.5px 0 var(--rule); }
+.sp-flash-next { width: 100%; height: 60px; margin-top: 16px; font-size: 17px; }
+
 @keyframes spFlashIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes spFlashPop { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: scale(1); } }
-.sp-flash { animation: spFlashIn 140ms ease-out both; }
-.sp-flash-body { animation: spFlashPop 220ms var(--ease-out) both; }
+@keyframes spFlashPop { from { opacity: 0; transform: translateY(24px) scale(0.94); } to { opacity: 1; transform: none; } }
+@keyframes spIconIn { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
+@keyframes spGlyphIn { from { opacity: 0; transform: scale(0.3) rotate(-12deg); } to { opacity: 1; transform: none; } }
+@keyframes spFrameIn { from { opacity: 0; transform: translate(-50%, -50%) scale(1.12); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes spCharIn { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 380px) {
+  .sp-keys[data-pad="ABC"] { grid-template-columns: repeat(5, 1fr); }
+  .sp-demo > button { padding: 0 14px; font-size: 14px; }
+}
 `;
 
-const FLASH_THEME: Record<FlashKind, { bg: string; ink: string; rule: string }> = {
-  ok: { bg: '#93C48E', ink: '#0E160C', rule: 'rgba(14,22,12,0.28)' },
-  wrongbar: { bg: '#E9B44C', ink: '#1A1206', rule: 'rgba(26,18,6,0.28)' },
-  expired: { bg: '#E9B44C', ink: '#1A1206', rule: 'rgba(26,18,6,0.28)' },
-  replay: { bg: '#F2543A', ink: '#1A0603', rule: 'rgba(26,6,3,0.3)' },
-  bad: { bg: '#F2543A', ink: '#1A0603', rule: 'rgba(26,6,3,0.3)' },
+/** Verdict colours: tokens only, so both themes stay legible. */
+const FLASH_TONE: Record<FlashKind, { c: string; tint: string }> = {
+  ok: { c: 'var(--clear)', tint: 'var(--clear-bg)' },
+  wrongbar: { c: 'var(--build)', tint: 'var(--build-bg)' },
+  expired: { c: 'var(--build)', tint: 'var(--build-bg)' },
+  replay: { c: 'var(--jam)', tint: 'var(--jam-bg)' },
+  bad: { c: 'var(--jam)', tint: 'var(--jam-bg)' },
 };
 
 function FlashIcon({ kind, size }: { kind: FlashKind; size: number }) {
-  const props = { size, strokeWidth: 2.25, 'aria-hidden': true } as const;
-  if (kind === 'ok') return <CircleCheck {...props} />;
+  const props = { size, strokeWidth: 3, 'aria-hidden': true } as const;
+  if (kind === 'ok') return <Check {...props} strokeWidth={3.5} />;
   if (kind === 'replay') return <Ban {...props} />;
-  if (kind === 'wrongbar' || kind === 'expired') return <TriangleAlert {...props} />;
-  return <CircleX {...props} />;
+  if (kind === 'expired') return <Timer {...props} />;
+  if (kind === 'wrongbar') return <TriangleAlert {...props} />;
+  return <X {...props} strokeWidth={3.5} />;
 }
 
-const btnBase: React.CSSProperties = {
-  minHeight: 56,
-  borderRadius: 12,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 8,
-  fontWeight: 600,
-  fontSize: 15,
-  padding: '0 14px',
-};
+/** Crockford Base32 letters (no I, L, O, U) for the on-screen keypad. */
+const PAD_LETTERS = CROCKFORD.slice(10).split('');
+const PAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
-const quietBtn: React.CSSProperties = {
-  ...btnBase,
-  background: 'var(--raised)',
-  color: 'var(--ink)',
-  boxShadow: 'inset 0 0 0 1px var(--rule-strong)',
-};
+/** Lets a style object carry CSS custom properties (--sp-c, --sp-tint). */
+type VarStyle = React.CSSProperties & Record<`--${string}`, string>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -270,8 +475,8 @@ export default function StaffPad() {
     return () => window.clearInterval(id);
   }, []);
 
-  // ── Verification key (server snapshot → IndexedDB cache → compiled demo key)
-  const [cachedKey, setCachedKey] = useState(DEMO_ED25519_PUBLIC_KEY_HEX);
+  // ── Verification key (server snapshot → IndexedDB cache). Public key only; signing stays on the server.
+  const [cachedKey, setCachedKey] = useState('');
   useEffect(() => {
     loadCachedPublicKeyHex().then(setCachedKey).catch(() => {});
   }, []);
@@ -391,17 +596,17 @@ export default function StaffPad() {
 
         if (!res.valid || !p) {
           if (res.code === 'WRONG_VENUE') {
-            showFlash({ ...base, kind: 'wrongbar', word: 'ALT BAR', reason: `Voucherul e pentru ${p?.venueName ?? 'alt bar'}. Trimite clientul acolo.` });
+            showFlash({ ...base, kind: 'wrongbar', word: 'Alt bar', reason: `Voucherul e pentru ${p?.venueName ?? 'alt bar'}. Trimite clientul acolo.` });
             return 'wrongbar';
           }
           if (res.code === 'EXPIRED') {
-            showFlash({ ...base, kind: 'expired', word: 'EXPIRAT', reason: 'Au trecut cele 15 minute. Nu aplica reducerea.' });
+            showFlash({ ...base, kind: 'expired', word: 'Expirat', reason: 'Au trecut cele 15 minute. Nu aplica reducerea.' });
             return 'expired';
           }
           showFlash({
             ...base,
             kind: 'bad',
-            word: 'INVALID',
+            word: 'Invalid',
             reason:
               res.code === 'BAD_SIGNATURE'
                 ? 'Semnătura nu se potrivește. Voucher falsificat sau modificat.'
@@ -413,13 +618,13 @@ export default function StaffPad() {
         // Single use: local IndexedDB ledger first (works in airplane mode), then the last server snapshot.
         const local = await checkLocalRedeemed(p.voucherId).catch(() => null);
         const serverV = state?.vouchers.find((v) => v.voucherId === p.voucherId);
-        const serverUsed = serverV?.state.startsWith('redeemed') ?? false;
+        const serverUsed = serverV ? isRedeemed(serverV) : false;
         if (local || serverUsed) {
           const at = local?.redeemedAtMs ?? serverV?.redeemedAtMs ?? null;
           showFlash({
             ...base,
             kind: 'replay',
-            word: 'DEJA FOLOSIT',
+            word: 'Deja folosit',
             reason: at ? `Folosit la ${fmtClock(at)}. Un voucher merge o singură dată.` : 'Un voucher merge o singură dată.',
           });
           return 'replay';
@@ -441,7 +646,7 @@ export default function StaffPad() {
         showFlash({
           ...base,
           kind: 'ok',
-          word: 'VALID',
+          word: 'Validat',
           reason: goOffline ? 'Verificat offline · salvat, se trimite când revine semnalul' : 'Verificat offline · trimis la server',
         });
 
@@ -488,46 +693,76 @@ export default function StaffPad() {
   const lastValidRef = useRef<string | null>(null);
   const [demoHint, setDemoHint] = useState<string | null>(null);
 
-  const mint = useCallback(
-    (venueId: string) => {
-      const alloc = state?.activeCampaign?.allocations.find((a) => a.venueId === venueId);
-      const signed = signVoucherPayload({
-        venueId,
-        campNum: state?.activeCampaign?.campNum ?? 220,
-        discountPct: alloc?.discountPct ?? 15,
-        expiresAtSec: Math.floor(Date.now() / 1000) + 15 * 60,
-        isSquadRally: false,
-        isSponsorFunded: true,
-        kid: 1,
-      });
-      demoCodesRef.current.set(signed.shortCode, signed.qrPayload);
-      return signed;
+  // Demo tokens are fetched while online and kept, so the offline demo still works.
+  // null = not loaded yet, false = the server has no demo route (panel hidden).
+  type DemoSet = { valid: DemoToken; tampered: DemoToken | null; wrongBar: DemoToken | null };
+  const demoCacheRef = useRef(new Map<string, DemoSet>());
+  const [demoAvail, setDemoAvail] = useState<boolean | null>(null);
+  const loadDemo = useCallback(async (venueId: string): Promise<DemoSet | null> => {
+    const got = await fetchDemoTokens(venueId);
+    if (got) {
+      demoCacheRef.current.set(venueId, got);
+      for (const t of [got.valid, got.tampered, got.wrongBar]) {
+        if (t?.shortCode) demoCodesRef.current.set(t.shortCode.toUpperCase(), t.qrPayload);
+      }
+      setDemoAvail(true);
+    } else if (!demoCacheRef.current.size) {
+      setDemoAvail(false);
+    }
+    return got;
+  }, []);
+  useEffect(() => {
+    if (!demoCacheRef.current.has(bar)) void loadDemo(bar);
+  }, [bar, loadDemo]);
+
+  /** Take this bar's demo set and refill it in the background (a valid token is single-use). */
+  const takeDemo = useCallback(
+    async (venueId: string): Promise<DemoSet | null> => {
+      const cached = demoCacheRef.current.get(venueId) ?? (await loadDemo(venueId));
+      if (cached) {
+        demoCacheRef.current.delete(venueId);
+        void loadDemo(venueId);
+      }
+      return cached ?? null;
     },
-    [state],
+    [loadDemo],
   );
 
   const demoValid = useCallback(async () => {
     const usedLocally = new Set(ledger.map((r) => r.voucherId));
     const live = state?.vouchers.find(
-      (v) => v.venueId === bar && v.state === 'active' && v.expiresAtSec * 1000 > Date.now() && !usedLocally.has(v.voucherId),
+      (v) => v.venueId === bar && isClaimedLive(v, Date.now()) && !usedLocally.has(v.voucherId),
     );
-    const token = live?.qrPayload ?? mint(bar).qrPayload;
-    const code = live?.shortCode ?? [...demoCodesRef.current].find(([, t]) => t === token)?.[0];
+    const demo = live ? null : await takeDemo(bar);
+    const token = live?.qrPayload ?? demo?.valid.qrPayload;
+    if (!token) {
+      setDemoHint('Niciun voucher de test acum. Conectează-te o dată ca să descarci altele.');
+      return;
+    }
+    const code = live?.shortCode ?? demo?.valid.shortCode;
     const verdict = await redeemToken(token, 'qr');
     if (verdict === 'ok') {
       lastValidRef.current = token;
       setDemoHint(code ? `Ultimul voucher: ${code}. Rescanează-l offline ca să vezi respingerea.` : null);
     }
-  }, [ledger, state, bar, mint, redeemToken]);
+  }, [ledger, state, bar, takeDemo, redeemToken]);
 
-  const demoTampered = useCallback(() => {
-    void redeemToken(tamperSignature(mint(bar).qrPayload), 'qr');
-  }, [mint, bar, redeemToken]);
+  const demoTampered = useCallback(async () => {
+    const demo = demoCacheRef.current.get(bar) ?? (await loadDemo(bar));
+    // Flipping a signature byte needs no key; prefer the server's own tampered sample when it sends one.
+    const token = demo?.tampered?.qrPayload ?? (demo ? tamperSignature(demo.valid.qrPayload) : null);
+    if (token) void redeemToken(token, 'qr');
+  }, [bar, loadDemo, redeemToken]);
 
-  const demoWrongBar = useCallback(() => {
-    const other = STAFF_BARS.find((b) => b.id !== bar)!.id;
-    void redeemToken(mint(other).qrPayload, 'qr');
-  }, [mint, bar, redeemToken]);
+  const demoWrongBar = useCallback(async () => {
+    const own = demoCacheRef.current.get(bar) ?? (await loadDemo(bar));
+    let token = own?.wrongBar?.qrPayload ?? null;
+    if (!token) {
+      const other = STAFF_BARS.find((b) => b.id !== bar)!.id;
+      token = (demoCacheRef.current.get(other) ?? (await loadDemo(other)))?.valid.qrPayload ?? null;
+    }
+    if (token) void redeemToken(token, 'qr');
+  }, [bar, loadDemo, redeemToken]);
 
   const demoReplay = useCallback(async () => {
     setAirplane(true);
@@ -536,12 +771,16 @@ export default function StaffPad() {
       return;
     }
     // Nothing redeemed yet: redeem one now (offline), the next tap shows the rejection.
-    const token = mint(bar).qrPayload;
+    const token = (await takeDemo(bar))?.valid.qrPayload;
+    if (!token) {
+      setDemoHint('Niciun voucher de test salvat. Conectează-te o dată ca să descarci.');
+      return;
+    }
     if ((await redeemToken(token, 'qr')) === 'ok') {
       lastValidRef.current = token;
       setDemoHint('Voucher folosit în Mod avion. Apasă din nou „Rescanează” ca să vezi respingerea.');
     }
-  }, [setAirplane, mint, bar, redeemToken]);
+  }, [setAirplane, takeDemo, bar, redeemToken]);
 
   // ── Manual Crockford Base32 entry (3 fails / 60 s → 15 s lockout) ─────────
   const [code, setCode] = useState('');
@@ -813,9 +1052,9 @@ export default function StaffPad() {
   // ── Pre-warm counter ──────────────────────────────────────────────────────
   const prewarm = useMemo(() => {
     const active = (state?.vouchers ?? []).filter(
-      (v) => v.venueId === bar && v.state === 'active' && v.expiresAtSec * 1000 > now,
+      (v) => v.venueId === bar && isClaimedLive(v, now),
     );
-    const fansFromClaims = active.reduce((n, v) => n + Math.max(1, v.partySize), 0);
+    const fansFromClaims = active.length;
     const squadsFromClaims = new Set(active.filter((v) => v.squadId).map((v) => v.squadId)).size;
     const rallies = Object.values(state?.squads ?? {}).filter((s) => s.activeRally?.targetVenueId === bar).length;
     const total = Math.max(venue?.incomingPrewarmCount ?? 0, fansFromClaims);
@@ -875,7 +1114,7 @@ export default function StaffPad() {
       }));
     const localIds = new Set(local.map((r) => r.voucherId));
     const server = (state?.vouchers ?? [])
-      .filter((v) => v.venueId === bar && v.state.startsWith('redeemed') && !localIds.has(v.voucherId))
+      .filter((v) => v.venueId === bar && isRedeemed(v) && !localIds.has(v.voucherId))
       .map((v) => ({
         key: `s-${v.voucherId}`,
         voucherId: v.voucherId,
@@ -889,19 +1128,37 @@ export default function StaffPad() {
 
   const barName = STAFF_BARS.find((b) => b.id === bar)!.label;
 
+  // On-screen keypad (wet hands: big keys instead of the tiny native keyboard).
+  const [pad, setPad] = useState<'123' | 'ABC'>('123');
+  const typeKey = useCallback(
+    (ch: string) => {
+      if (locked) return;
+      setCode((c) => normaliseShortCode(c + ch));
+      if (codeMsg) setCodeMsg(null);
+    },
+    [locked, codeMsg],
+  );
+  const backspace = useCallback(() => {
+    if (locked) return;
+    setCode((c) => c.slice(0, -1));
+  }, [locked]);
+
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <div className="sp-root" style={{ minHeight: '100dvh', background: 'var(--bg)', color: 'var(--ink)' }}>
+    <div className="sp-root">
       <style>{SCOPED_CSS}</style>
-      <div style={{ maxWidth: 560, margin: '0 auto', paddingBottom: 'calc(200px + env(safe-area-inset-bottom, 0px))' }}>
+      <div className="sp-col">
         {/* ── 1. Top bar ─────────────────────────────────────────────────── */}
-        <header style={{ padding: '16px 16px 18px' }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em' }}>Staff · {barName}</h1>
-            <ConnBadge offline={offline} airplane={airplane} netOnline={netOnline} />
-          </div>
+        <header className="sp-head">
+          <h1 className="sp-title">
+            <span className="sp-title-sub">Staff · </span>
+            <span className="sp-title-main">{barName}</span>
+          </h1>
+          <ConnBadge offline={offline} airplane={airplane} netOnline={netOnline} />
+        </header>
 
-          <div role="radiogroup" aria-label="Barul tău" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 14 }}>
+        <section className="sp-section" aria-label="Barul tău și conexiunea">
+          <div role="radiogroup" aria-label="Barul tău" className="sp-bars">
             {STAFF_BARS.map((b) => {
               const active = b.id === bar;
               const vs = state?.venues?.[b.id];
@@ -912,27 +1169,18 @@ export default function StaffPad() {
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  className="sp-btn"
+                  className="sp-btn sp-bar"
                   onClick={() => setBar(b.id)}
-                  style={{
-                    ...btnBase,
-                    minHeight: 60,
-                    flexDirection: 'column',
-                    alignItems: 'flex-start',
-                    gap: 2,
-                    textAlign: 'left',
-                    fontSize: 14,
-                    lineHeight: 1.2,
-                    background: active ? 'var(--ink)' : 'var(--raised)',
-                    color: active ? 'var(--bg)' : 'var(--ink)',
-                    boxShadow: active ? 'none' : 'inset 0 0 0 1px var(--rule)',
-                  }}
                 >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {active && <Check size={15} strokeWidth={3} aria-hidden />}
+                  <span className="sp-bar-name">
+                    {active && (
+                      <span className="sp-check" aria-hidden>
+                        <Check size={13} strokeWidth={3.5} />
+                      </span>
+                    )}
                     {b.label}
                   </span>
-                  <span className="sp-num" style={{ fontSize: 12, fontWeight: 500, opacity: 0.7 }}>
+                  <span className="sp-bar-meta num" style={paused ? { color: 'var(--build)' } : undefined}>
                     {paused ? 'În pauză' : vs ? `~${Math.round(vs.waitMin)} min coadă` : '—'}
                   </span>
                 </button>
@@ -940,48 +1188,44 @@ export default function StaffPad() {
             })}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
+          <div className="group" style={{ marginTop: 12 }}>
             <button
               type="button"
               role="switch"
               aria-checked={airplane}
-              className="sp-btn"
+              className="sp-btn sp-row"
               onClick={() => setAirplane(!airplane)}
-              style={{
-                ...btnBase,
-                minHeight: 64,
-                justifyContent: 'flex-start',
-                textAlign: 'left',
-                background: airplane ? 'var(--build)' : 'var(--raised)',
-                color: airplane ? '#1A1206' : 'var(--ink)',
-                boxShadow: airplane ? 'none' : 'inset 0 0 0 1px var(--rule-strong)',
-              }}
             >
-              <Plane size={22} aria-hidden />
-              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
-                <span>Mod avion</span>
-                <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.8 }}>{airplane ? 'PORNIT · demo' : 'Oprit'}</span>
+              <span className="sp-tile" style={{ background: 'var(--build)' }} aria-hidden>
+                <Plane size={19} />
               </span>
+              <span className="sp-row-text">
+                <span className="sp-row-title">Mod avion</span>
+                <span className="sp-row-sub">{airplane ? 'Pornit · demo' : 'Oprit'}</span>
+              </span>
+              <span className="sp-switch" data-on={airplane ? '1' : '0'} aria-hidden />
             </button>
             <button
               type="button"
-              className="sp-btn"
+              className="sp-btn sp-row"
               onClick={() => void syncNow()}
               disabled={offline || syncing || pending === 0}
               aria-label={`Sincronizează acum, ${pending} în coadă`}
-              style={{ ...quietBtn, minHeight: 64, justifyContent: 'flex-start', textAlign: 'left' }}
             >
-              <RefreshCw size={22} aria-hidden />
-              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
-                <span>Sincronizează acum</span>
-                <span className="sp-num" style={{ fontSize: 12, fontWeight: 600, color: pending > 0 ? 'var(--build)' : 'var(--muted)' }}>
-                  {syncing ? 'Se trimite…' : `${pending} în coadă`}
-                </span>
+              <span className="sp-tile" style={{ background: 'var(--accent)' }} aria-hidden>
+                <RefreshCw size={18} />
+              </span>
+              <span className="sp-row-text">
+                <span className="sp-row-title">Sincronizează acum</span>
+                <span className="sp-row-sub num">{syncing ? 'Se trimite…' : `${pending} în coadă`}</span>
+              </span>
+              <span className="sp-count" data-on={pending > 0 ? '1' : '0'} aria-hidden>
+                {pending}
               </span>
             </button>
           </div>
           {(syncMsg || (offline && pending > 0)) && (
-            <p style={{ margin: '10px 2px 0', fontSize: 13, color: 'var(--body)' }}>
+            <p className="sp-foot">
               {offline && pending > 0
                 ? airplane
                   ? 'Oprește Mod avion ca să trimiți coada.'
@@ -989,163 +1233,152 @@ export default function StaffPad() {
                 : syncMsg}
             </p>
           )}
-        </header>
+        </section>
 
         {/* ── 2. Pre-warm counter ───────────────────────────────────────── */}
         <section className="sp-section" aria-labelledby="sp-prewarm">
-          <h2 id="sp-prewarm" className="sp-kicker">
-            <span>Vin spre tine</span>
-            <span style={{ letterSpacing: '0.06em', textTransform: 'none' }}>vouchere luate, nefolosite</span>
+          <h2 id="sp-prewarm" className="sp-h2">
+            <span className="sp-h2-main">Vin spre tine</span>
+            <span className="sp-h2-sub">Vouchere luate, nefolosite</span>
           </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr', alignItems: 'end' }}>
-            <Stat value={prewarm.total} label="fani pe drum" big />
-            <Stat value={prewarm.soon} label="sub 3 min" note="estimat" icon={<Timer size={14} aria-hidden />} />
-            <Stat value={prewarm.squads} label={prewarm.squads === 1 ? 'grup' : 'grupuri'} icon={<Users size={14} aria-hidden />} />
+          <div className="card">
+            <div className="sp-stats">
+              <Stat value={prewarm.total} label="fani pe drum" big />
+              <Stat value={prewarm.soon} label="sub 3 min" note="estimat" icon={<Timer size={14} aria-hidden />} />
+              <Stat value={prewarm.squads} label={prewarm.squads === 1 ? 'grup' : 'grupuri'} icon={<Users size={14} aria-hidden />} />
+            </div>
+            <p
+              className="sp-cue"
+              style={
+                prewarm.level === 'now'
+                  ? { background: 'var(--jam-bg)', color: 'var(--jam)' }
+                  : prewarm.level === 'soon'
+                    ? { background: 'var(--build-bg)', color: 'var(--build)' }
+                    : { background: 'var(--fill-2)', color: 'var(--body)' }
+              }
+            >
+              {prewarm.level !== 'calm' && <TriangleAlert size={19} style={{ flex: 'none', marginTop: 1 }} aria-hidden />}
+              <span>{prewarm.cue}</span>
+            </p>
           </div>
-          <p
-            style={{
-              margin: '14px 0 0',
-              fontSize: 16,
-              fontWeight: 600,
-              lineHeight: 1.35,
-              color: prewarm.level === 'now' ? 'var(--jam)' : prewarm.level === 'soon' ? 'var(--build)' : 'var(--body)',
-              display: 'flex',
-              gap: 8,
-              alignItems: 'flex-start',
-            }}
-          >
-            {prewarm.level !== 'calm' && <TriangleAlert size={18} style={{ flex: 'none', marginTop: 2 }} aria-hidden />}
-            <span>{prewarm.cue}</span>
-          </p>
         </section>
 
         {/* ── 3. Scanner ────────────────────────────────────────────────── */}
         <section className="sp-section" aria-labelledby="sp-scan">
-          <h2 id="sp-scan" className="sp-kicker">
-            <span>Scanează voucherul</span>
-            {engine && <span style={{ letterSpacing: '0.04em', textTransform: 'none' }}>{engine}</span>}
+          <h2 id="sp-scan" className="sp-h2">
+            <span className="sp-h2-main">Scanează voucherul</span>
           </h2>
-          <div
-            style={{
-              position: 'relative',
-              aspectRatio: '4 / 3',
-              borderRadius: 14,
-              overflow: 'hidden',
-              background: '#000',
-              boxShadow: 'inset 0 0 0 1px var(--rule)',
-            }}
-          >
-            <video
-              ref={videoRef}
-              muted
-              playsInline
-              aria-label="Imagine cameră"
-              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: cam === 'on' ? 1 : 0 }}
-            />
+          <div className="sp-vf" data-live={cam === 'off' ? '0' : '1'}>
+            <video ref={videoRef} muted playsInline aria-label="Imagine cameră" style={{ opacity: cam === 'on' ? 1 : 0 }} />
             {cam === 'on' ? (
-              <div
-                aria-hidden
-                style={{
-                  position: 'absolute',
-                  inset: '14%',
-                  borderRadius: 12,
-                  boxShadow: '0 0 0 2px rgba(246,241,230,0.85), 0 0 0 999px rgba(0,0,0,0.35)',
-                  pointerEvents: 'none',
-                }}
-              />
+              <>
+                <div className="sp-frame" aria-hidden>
+                  <span className="sp-corner" data-c="tl" />
+                  <span className="sp-corner" data-c="tr" />
+                  <span className="sp-corner" data-c="bl" />
+                  <span className="sp-corner" data-c="br" />
+                </div>
+                <p className="sp-hint glass" style={{ margin: 0 }}>
+                  Ține QR-ul clientului în cadru.
+                </p>
+              </>
+            ) : cam === 'starting' ? (
+              <div className="sp-empty" style={{ color: 'rgba(255,255,255,0.85)' }}>
+                <RefreshCw size={30} className="animate-spin" aria-hidden />
+                <p style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Pornesc camera…</p>
+              </div>
             ) : (
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 12,
-                  padding: 20,
-                  textAlign: 'center',
-                  background: 'var(--raised)',
-                }}
-              >
-                {camError ? <CameraOff size={34} color="var(--jam)" aria-hidden /> : <QrCode size={34} color="var(--muted)" aria-hidden />}
-                <p role={camError ? 'alert' : undefined} style={{ margin: 0, fontSize: 15, lineHeight: 1.4, color: camError ? 'var(--ink)' : 'var(--body)', maxWidth: 300 }}>
-                  {camError ?? (cam === 'starting' ? 'Pornesc camera…' : 'Ține QR-ul clientului în cadru. Verificarea merge și fără semnal.')}
+              <div className="sp-empty">
+                <span
+                  className="sp-empty-icon"
+                  style={camError ? { background: 'var(--jam-bg)', color: 'var(--jam)' } : { background: 'var(--fill-2)', color: 'var(--muted)' }}
+                >
+                  {camError ? <CameraOff size={36} aria-hidden /> : <QrCode size={36} aria-hidden />}
+                </span>
+                <p
+                  role={camError ? 'alert' : undefined}
+                  style={{ margin: 0, fontSize: 17, fontWeight: 600, lineHeight: 1.4, color: camError ? 'var(--ink)' : 'var(--body)', maxWidth: 320 }}
+                >
+                  {camError ?? 'Ține QR-ul clientului în cadru. Verificarea merge și fără semnal.'}
                 </p>
               </div>
             )}
-          </div>
-          <button
-            type="button"
-            className="sp-btn"
-            onClick={() => (cam === 'off' ? void startCamera() : stopCamera())}
-            style={{
-              ...btnBase,
-              width: '100%',
-              marginTop: 10,
-              minHeight: 60,
-              fontSize: 16,
-              ...(cam === 'off'
-                ? { background: 'var(--ink)', color: 'var(--bg)' }
-                : { background: 'var(--raised)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--rule-strong)' }),
-            }}
-          >
-            {cam === 'off' ? <Camera size={20} aria-hidden /> : <CameraOff size={20} aria-hidden />}
-            {cam === 'off' ? (camError ? 'Reîncearcă camera' : 'Pornește camera') : cam === 'starting' ? 'Anulează' : 'Oprește camera'}
-          </button>
-
-          {/* Demo panel */}
-          <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px dashed var(--rule)' }}>
-            <p className="sp-kicker" style={{ marginBottom: 10 }}>
-              <span>Demo · testează fără telefon de client</span>
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <DemoBtn icon={<CircleCheck size={18} color="var(--clear)" aria-hidden />} label="Voucher valid" onClick={() => void demoValid()} />
-              <DemoBtn icon={<CircleX size={18} color="var(--jam)" aria-hidden />} label="Semnătură falsă" onClick={demoTampered} />
-              <DemoBtn icon={<TriangleAlert size={18} color="var(--build)" aria-hidden />} label="Voucher alt bar" onClick={demoWrongBar} />
-              <DemoBtn icon={<Ban size={18} color="var(--jam)" aria-hidden />} label="Rescanează offline" onClick={() => void demoReplay()} />
-            </div>
-            {demoHint && (
-              <p className="sp-num" style={{ margin: '10px 2px 0', fontSize: 13, color: 'var(--body)', lineHeight: 1.4 }}>
-                {demoHint}
-              </p>
+            {engine && (
+              <span className="sp-hud glass">
+                <span className="sp-dot" style={{ color: 'var(--clear)' }} aria-hidden />
+                <span className="font-code" style={{ fontSize: 12 }}>
+                  {engine}
+                </span>
+              </span>
             )}
+            <button
+              type="button"
+              className={`sp-btn qr-btn sp-cta ${cam === 'off' ? 'qr-btn-accent' : 'qr-btn-glass'}`}
+              onClick={() => (cam === 'off' ? void startCamera() : stopCamera())}
+            >
+              {cam === 'off' ? <Camera size={21} aria-hidden /> : <CameraOff size={21} aria-hidden />}
+              {cam === 'off' ? (camError ? 'Reîncearcă camera' : 'Pornește camera') : cam === 'starting' ? 'Anulează' : 'Oprește camera'}
+            </button>
           </div>
+
+          {/* Demo panel (hidden when the server offers no demo tokens) */}
+          {demoAvail !== false && (
+          <div style={{ marginTop: 22 }}>
+            <p className="kicker" style={{ margin: '0 4px 8px' }}>
+              Demo · testează fără telefon de client
+            </p>
+            <div className="sp-demo">
+              <DemoBtn icon={<CircleCheck size={20} color="var(--clear)" aria-hidden />} label="Voucher valid" onClick={() => void demoValid()} />
+              <DemoBtn icon={<CircleX size={20} color="var(--jam)" aria-hidden />} label="Semnătură falsă" onClick={() => void demoTampered()} />
+              <DemoBtn icon={<TriangleAlert size={20} color="var(--build)" aria-hidden />} label="Voucher alt bar" onClick={() => void demoWrongBar()} />
+              <DemoBtn icon={<Ban size={20} color="var(--jam)" aria-hidden />} label="Rescanează offline" onClick={() => void demoReplay()} />
+            </div>
+            {demoHint && <p className="sp-foot">{demoHint}</p>}
+          </div>
+          )}
         </section>
 
         {/* ── 5. Manual Base32 code ─────────────────────────────────────── */}
         <section className="sp-section" aria-labelledby="sp-code">
-          <h2 id="sp-code" className="sp-kicker">
-            <span>Cod manual</span>
-            <span style={{ letterSpacing: '0.04em', textTransform: 'none' }}>dacă QR-ul nu se citește</span>
+          <h2 id="sp-code" className="sp-h2">
+            <span className="sp-h2-main">Cod manual</span>
+            <span className="sp-h2-sub">Dacă QR-ul nu se citește</span>
           </h2>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void submitCode();
             }}
-            style={{ display: 'flex', gap: 8 }}
           >
-            <label
-              style={{
-                flex: 1,
-                minWidth: 0,
-                minHeight: 60,
-                display: 'flex',
-                alignItems: 'center',
-                borderRadius: 12,
-                background: 'var(--raised)',
-                boxShadow: `inset 0 0 0 1px ${locked ? 'var(--jam)' : 'var(--rule-strong)'}`,
-                padding: '0 14px',
-                opacity: locked ? 0.6 : 1,
-              }}
-            >
-              <span className="sp-num" aria-hidden style={{ fontSize: 22, color: 'var(--muted)', marginRight: 2 }}>
+            <label className="sp-slots" data-locked={locked ? '1' : '0'}>
+              <span className="sp-prefix font-code" aria-hidden>
                 NIB-
               </span>
+              {[0, 1, 2, 3].map((i) => {
+                const ch = code[i];
+                return (
+                  <span
+                    key={i}
+                    className="sp-slot font-code"
+                    data-ph={!code && !ch ? '1' : '0'}
+                    data-next={i === Math.min(code.length, 3) ? '1' : '0'}
+                    aria-hidden
+                  >
+                    {ch ? (
+                      <span key={ch + i} className="sp-slot-char">
+                        {ch}
+                      </span>
+                    ) : code ? (
+                      ''
+                    ) : (
+                      '7K4M'[i]
+                    )}
+                  </span>
+                );
+              })}
               <input
                 ref={codeInputRef}
-                className="sp-input sp-num"
+                className="sp-input font-code"
                 value={code}
                 onChange={(e) => {
                   setCode(normaliseShortCode(e.target.value));
@@ -1161,85 +1394,126 @@ export default function StaffPad() {
                 placeholder="7K4M"
                 aria-label="Cod voucher, 4 caractere după NIB-"
                 aria-describedby="sp-code-msg"
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  height: 56,
-                  border: 0,
-                  outline: 'none',
-                  background: 'transparent',
-                  color: 'var(--ink)',
-                  fontSize: 24,
-                  fontWeight: 600,
-                  letterSpacing: '0.18em',
-                  padding: 0,
-                }}
               />
             </label>
-            <button
-              type="submit"
-              className="sp-btn"
-              disabled={locked || code.length !== 4}
-              style={{ ...btnBase, minHeight: 60, minWidth: 104, background: 'var(--ink)', color: 'var(--bg)', fontSize: 16 }}
-            >
-              <Keyboard size={18} aria-hidden />
+
+            <div className="sp-padbar">
+              <div className="seg" role="group" aria-label="Tastatură">
+                <button type="button" aria-pressed={pad === '123'} onClick={() => setPad('123')}>
+                  123
+                </button>
+                <button type="button" aria-pressed={pad === 'ABC'} onClick={() => setPad('ABC')}>
+                  ABC
+                </button>
+              </div>
+              <span className="kicker num">
+                Greșite: {Math.min(recentFails, MAX_FAILS)}/{MAX_FAILS} în ultimul minut.
+              </span>
+            </div>
+
+            <div className="sp-keys" data-pad={pad}>
+              {(pad === '123' ? PAD_DIGITS : PAD_LETTERS).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className="sp-btn sp-key font-code"
+                  disabled={locked || code.length >= 4}
+                  onClick={() => typeKey(k)}
+                >
+                  {k}
+                </button>
+              ))}
+              {pad === '123' ? (
+                <>
+                  <button type="button" className="sp-btn sp-key" data-fn="1" disabled={locked || !code} onClick={() => setCode('')} aria-label="Șterge tot">
+                    <X size={24} aria-hidden />
+                  </button>
+                  <button type="button" className="sp-btn sp-key font-code" disabled={locked || code.length >= 4} onClick={() => typeKey('0')}>
+                    0
+                  </button>
+                  <button type="button" className="sp-btn sp-key" data-fn="1" disabled={locked || !code} onClick={backspace} aria-label="Șterge ultimul caracter">
+                    <Delete size={24} aria-hidden />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="sp-btn sp-key"
+                  data-fn="1"
+                  disabled={locked || !code}
+                  onClick={backspace}
+                  aria-label="Șterge ultimul caracter"
+                  style={{ gridColumn: 'span 2' }}
+                >
+                  <Delete size={22} aria-hidden />
+                </button>
+              )}
+            </div>
+
+            <button type="submit" className="sp-btn qr-btn qr-btn-accent sp-submit" disabled={locked || code.length !== 4}>
+              <Keyboard size={20} aria-hidden />
               Verifică
             </button>
           </form>
           <div id="sp-code-msg" aria-live="polite" style={{ marginTop: 10, minHeight: 20 }}>
             {locked ? (
-              <div
-                role="alert"
-                style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 16, fontWeight: 600, color: 'var(--jam)' }}
-              >
+              <div role="alert" className="sp-lock">
                 <Lock size={20} aria-hidden />
                 <span>
-                  Blocat <span className="sp-num">{Math.ceil(lockLeftMs / 1000)} s</span> · 3 coduri greșite într-un minut
+                  Blocat <span className="num">{Math.ceil(lockLeftMs / 1000)} s</span> · 3 coduri greșite într-un minut
                 </span>
               </div>
             ) : (
-              <p style={{ margin: 0, fontSize: 13, color: codeMsg ? 'var(--ink)' : 'var(--muted)', display: 'flex', gap: 8 }}>
-                {codeMsg && <CircleX size={16} color="var(--jam)" style={{ flex: 'none', marginTop: 1 }} aria-hidden />}
-                <span>
-                  {codeMsg ? `${codeMsg} ` : ''}
-                  <span className="sp-num" style={{ color: 'var(--muted)' }}>
-                    Greșite: {Math.min(recentFails, MAX_FAILS)}/{MAX_FAILS} în ultimul minut.
-                  </span>
-                </span>
-              </p>
+              codeMsg && (
+                <p
+                  style={{
+                    margin: 0,
+                    padding: '12px 16px',
+                    borderRadius: 'var(--r-md)',
+                    background: 'var(--jam-bg)',
+                    fontSize: 15,
+                    fontWeight: 500,
+                    color: 'var(--ink)',
+                    display: 'flex',
+                    gap: 10,
+                  }}
+                >
+                  <CircleX size={18} color="var(--jam)" style={{ flex: 'none', marginTop: 1 }} aria-hidden />
+                  <span>{codeMsg}</span>
+                </p>
+              )
             )}
           </div>
         </section>
 
         {/* ── 7. Recent redemptions ─────────────────────────────────────── */}
         <section className="sp-section" aria-labelledby="sp-recent">
-          <h2 id="sp-recent" className="sp-kicker">
-            <span>Folosite recent · {barName}</span>
+          <h2 id="sp-recent" className="sp-h2">
+            <span className="sp-h2-main">Folosite recent</span>
+            <span className="sp-h2-sub">{barName}</span>
           </h2>
           {recent.length === 0 ? (
-            <p style={{ margin: 0, fontSize: 14, color: 'var(--muted)' }}>Niciun voucher folosit încă la acest bar.</p>
+            <div className="group" style={{ padding: '18px 16px', fontSize: 15, color: 'var(--muted)' }}>
+              Niciun voucher folosit încă la acest bar.
+            </div>
           ) : (
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-              {recent.map((r, i) => (
-                <li
-                  key={r.key}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'auto 1fr auto',
-                    alignItems: 'center',
-                    columnGap: 12,
-                    minHeight: 52,
-                    borderTop: i === 0 ? 'none' : '1px solid var(--rule)',
-                  }}
-                >
-                  <span className="sp-num" style={{ fontSize: 15, color: 'var(--ink)' }}>
-                    {fmtClock(r.at)}
+            <ul className="group" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+              {recent.map((r) => (
+                <li key={r.key} className="sp-tx">
+                  <span className="sp-tile" style={r.method === 'cod' ? { background: 'var(--fill)', color: 'var(--ink)' } : { background: 'var(--accent)' }} aria-hidden>
+                    {r.method === 'cod' ? <Keyboard size={18} /> : <QrCode size={18} />}
                   </span>
-                  <span style={{ fontSize: 14, color: 'var(--body)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    <span style={{ fontWeight: 600, color: 'var(--ink)' }}>{r.method === 'cod' ? 'Cod' : 'QR'}</span>
-                    <span className="sp-num"> · −{r.discountPct}%</span>
+                  <span className="sp-row-text">
+                    <span className="sp-row-title" style={{ fontSize: 16 }}>
+                      {r.method === 'cod' ? 'Cod' : 'QR'}
+                      <span className="num" style={{ fontWeight: 500, color: 'var(--muted)' }}>
+                        {' '}
+                        · {fmtClock(r.at)}
+                      </span>
+                    </span>
+                    <SyncTag sync={r.sync} />
                   </span>
-                  <SyncTag sync={r.sync} />
+                  <span className="sp-tx-amt num">−{r.discountPct}%</span>
                 </li>
               ))}
             </ul>
@@ -1247,88 +1521,61 @@ export default function StaffPad() {
         </section>
       </div>
 
-      {/* ── 6. Sticky bottom strip ─────────────────────────────────────── */}
-      <div
-        style={{
-          position: 'fixed',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 50,
-          background: 'var(--bg)',
-          borderTop: '1px solid var(--rule-strong)',
-          padding: '10px 12px calc(10px + env(safe-area-inset-bottom, 0px))',
-        }}
-      >
-        <div style={{ maxWidth: 560, margin: '0 auto' }}>
-          {statusMsg && (
-            <p role="status" style={{ margin: '0 2px 8px', fontSize: 12.5, color: 'var(--build)', display: 'flex', gap: 6, alignItems: 'center' }}>
-              <CloudOff size={14} aria-hidden /> {statusMsg}
-            </p>
-          )}
-          <button
-            type="button"
-            className="sp-btn"
-            onClick={togglePause}
-            aria-pressed={isPaused}
-            style={{
-              ...btnBase,
-              width: '100%',
-              minHeight: 64,
-              fontSize: 17,
-              fontWeight: 600,
-              background: isPaused ? 'var(--clear)' : 'var(--accent)',
-              color: isPaused ? '#0E160C' : '#FFF8F2',
-            }}
+      {/* ── 6. Floating dock ───────────────────────────────────────────── */}
+      <div className="sp-dock glass-thick">
+        {statusMsg && (
+          <p
+            role="status"
+            style={{ margin: '2px 8px 8px', fontSize: 13, fontWeight: 600, color: 'var(--build)', display: 'flex', gap: 6, alignItems: 'center' }}
           >
-            {isPaused ? <Play size={22} aria-hidden /> : <Pause size={22} aria-hidden />}
-            {isPaused ? (
-              <span>
-                Pauză activă · Reia serviciul
-                {myPauseLeft > 0 && <span className="sp-num" style={{ fontWeight: 600 }}> ({fmtMinSec(myPauseLeft)})</span>}
-              </span>
-            ) : (
-              <span>Pauză 10 min (fără gheață / POS)</span>
-            )}
-          </button>
-          <div role="radiogroup" aria-label="Coada acum la bar" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 8 }}>
-            {(
-              [
-                { b: 'green', range: '0–5', word: 'Verde', color: 'var(--clear)', ink: '#0E160C' },
-                { b: 'amber', range: '6–14', word: 'Galben', color: 'var(--build)', ink: '#1A1206' },
-                { b: 'red', range: '15+', word: 'Roșu', color: 'var(--jam)', ink: '#1A0603' },
-              ] as const
-            ).map((x) => {
-              const active = band === x.b;
-              return (
-                <button
-                  key={x.b}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  className="sp-btn"
-                  onClick={() => pickBand(x.b)}
-                  style={{
-                    ...btnBase,
-                    minHeight: 60,
-                    padding: '0 6px',
-                    flexDirection: 'column',
-                    gap: 0,
-                    lineHeight: 1.1,
-                    background: active ? x.color : 'var(--raised)',
-                    color: active ? x.ink : 'var(--ink)',
-                    boxShadow: active ? 'none' : `inset 0 0 0 1px var(--rule-strong), inset 0 -3px 0 ${x.color}`,
-                  }}
-                >
-                  <span className="sp-num" style={{ fontSize: 17, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                    {active && <Check size={15} strokeWidth={3} aria-hidden />}
-                    {x.range}
-                  </span>
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>{x.word}</span>
-                </button>
-              );
-            })}
-          </div>
+            <CloudOff size={15} style={{ flex: 'none' }} aria-hidden /> {statusMsg}
+          </p>
+        )}
+        <button
+          type="button"
+          className="sp-btn qr-btn sp-pause"
+          data-paused={isPaused ? '1' : '0'}
+          onClick={togglePause}
+          aria-pressed={isPaused}
+        >
+          {isPaused ? <Play size={22} fill="currentColor" aria-hidden /> : <Pause size={22} fill="currentColor" aria-hidden />}
+          {isPaused ? (
+            <span>
+              Pauză activă · Reia serviciul
+              {myPauseLeft > 0 && <span className="num"> ({fmtMinSec(myPauseLeft)})</span>}
+            </span>
+          ) : (
+            <span>Pauză 10 min (fără gheață / POS)</span>
+          )}
+        </button>
+        <div role="radiogroup" aria-label="Coada acum la bar" className="sp-bands">
+          {(
+            [
+              { b: 'green', range: '0–5', word: 'Verde', glyph: '●', color: 'var(--clear)', bg: 'var(--clear-bg)' },
+              { b: 'amber', range: '6–14', word: 'Galben', glyph: '▲', color: 'var(--build)', bg: 'var(--build-bg)' },
+              { b: 'red', range: '15+', word: 'Roșu', glyph: '◆', color: 'var(--jam)', bg: 'var(--jam-bg)' },
+            ] as const
+          ).map((x) => {
+            const active = band === x.b;
+            const vars: VarStyle = { '--sp-c': x.color, '--sp-tint': x.bg };
+            return (
+              <button
+                key={x.b}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className="sp-btn sp-band"
+                onClick={() => pickBand(x.b)}
+                style={vars}
+              >
+                <span className="num" style={{ fontSize: 18, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  {active ? <Check size={15} strokeWidth={3.5} aria-hidden /> : <span aria-hidden style={{ color: x.color, fontSize: 12 }}>{x.glyph}</span>}
+                  {x.range}
+                </span>
+                <span style={{ fontSize: 13, fontWeight: 600, opacity: active ? 1 : 0.75 }}>{x.word}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1343,20 +1590,10 @@ export default function StaffPad() {
 function ConnBadge({ offline, airplane, netOnline }: { offline: boolean; airplane: boolean; netOnline: boolean }) {
   const label = airplane ? 'Mod avion' : !netOnline ? 'Fără rețea' : offline ? 'Server offline' : 'Online';
   return (
-    <span
-      role="status"
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 6,
-        fontSize: 13,
-        fontWeight: 600,
-        whiteSpace: 'nowrap',
-        color: offline ? 'var(--build)' : 'var(--clear)',
-      }}
-    >
+    <span role="status" className="sp-conn glass" style={{ color: offline ? 'var(--build)' : 'var(--clear)' }}>
+      <span className="sp-dot" aria-hidden />
+      <span style={{ color: 'var(--ink)' }}>{label}</span>
       {offline ? <WifiOff size={16} aria-hidden /> : <Wifi size={16} aria-hidden />}
-      {label}
     </span>
   );
 }
@@ -1364,17 +1601,13 @@ function ConnBadge({ offline, airplane, netOnline }: { offline: boolean; airplan
 function Stat({ value, label, note, icon, big }: { value: number; label: string; note?: string; icon?: ReactNode; big?: boolean }) {
   return (
     <div>
-      <div className="sp-num" style={{ fontSize: big ? 52 : 34, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.03em' }}>
+      <div className="text-display num" style={{ fontSize: big ? 56 : 36 }}>
         {value}
       </div>
-      <div style={{ marginTop: 6, fontSize: 13, color: 'var(--body)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+      <div style={{ marginTop: 8, fontSize: 13, fontWeight: 500, color: 'var(--body)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
         {icon}
         <span>{label}</span>
-        {note && (
-          <span className="sp-num" style={{ fontSize: 11, color: 'var(--muted)' }}>
-            · {note}
-          </span>
-        )}
+        {note && <span style={{ color: 'var(--muted)' }}>· {note}</span>}
       </div>
     </div>
   );
@@ -1382,7 +1615,7 @@ function Stat({ value, label, note, icon, big }: { value: number; label: string;
 
 function DemoBtn({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
-    <button type="button" className="sp-btn" onClick={onClick} style={{ ...quietBtn, justifyContent: 'flex-start', fontSize: 14, textAlign: 'left' }}>
+    <button type="button" className="sp-btn qr-btn qr-btn-quiet" onClick={onClick}>
       {icon}
       <span>{label}</span>
     </button>
@@ -1392,10 +1625,10 @@ function DemoBtn({ icon, label, onClick }: { icon: ReactNode; label: string; onC
 function SyncTag({ sync }: { sync: 'ok' | 'queued' | 'rejected' }) {
   const cfg =
     sync === 'ok'
-      ? { icon: <Check size={14} strokeWidth={3} aria-hidden />, text: 'Sincronizat', color: 'var(--clear)' }
+      ? { icon: <Check size={13} strokeWidth={3} aria-hidden />, text: 'Sincronizat', color: 'var(--clear)' }
       : sync === 'queued'
-        ? { icon: <CloudOff size={14} aria-hidden />, text: 'Offline · în coadă', color: 'var(--build)' }
-        : { icon: <CircleX size={14} aria-hidden />, text: 'Respins de server', color: 'var(--jam)' };
+        ? { icon: <CloudOff size={13} aria-hidden />, text: 'Offline · în coadă', color: 'var(--build)' }
+        : { icon: <CircleX size={13} aria-hidden />, text: 'Respins de server', color: 'var(--jam)' };
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color: cfg.color, whiteSpace: 'nowrap' }}>
       {cfg.icon}
@@ -1405,7 +1638,8 @@ function SyncTag({ sync }: { sync: 'ok' | 'queued' | 'rejected' }) {
 }
 
 function FlashOverlay({ flash, onClose }: { flash: Flash; onClose: () => void }) {
-  const t = FLASH_THEME[flash.kind];
+  const tone = FLASH_TONE[flash.kind];
+  const vars: VarStyle = { '--sp-c': tone.c, '--sp-tint': tone.tint };
   const rows: Array<[string, string]> = [];
   if (flash.kind === 'ok') {
     if (flash.sponsor) rows.push(['Sponsor', flash.sponsor]);
@@ -1424,39 +1658,23 @@ function FlashOverlay({ flash, onClose }: { flash: Flash; onClose: () => void })
       aria-modal="true"
       aria-label={`${flash.word}. ${flash.reason}`}
       onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 200,
-        background: t.bg,
-        color: t.ink,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '24px 20px calc(24px + env(safe-area-inset-bottom, 0px))',
-        cursor: 'pointer',
-      }}
+      style={vars}
     >
-      <div className="sp-flash-body" style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
-        <FlashIcon kind={flash.kind} size={88} />
-        <div style={{ marginTop: 12, fontSize: flash.word.length > 8 ? 46 : 64, fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1 }}>
+      <div className="sp-flash-card">
+        <span className="sp-flash-icon">
+          <FlashIcon kind={flash.kind} size={56} />
+        </span>
+        <div className="sp-flash-word" style={{ fontSize: flash.word.length > 8 ? 36 : 44 }}>
           {flash.word}
         </div>
-        {flash.kind === 'ok' && flash.discountPct != null && (
-          <div className="sp-num" style={{ marginTop: 10, fontSize: 56, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.04em' }}>
-            −{flash.discountPct}%
-          </div>
-        )}
-        <p style={{ margin: '14px 0 0', fontSize: 18, fontWeight: 600, lineHeight: 1.35 }}>{flash.reason}</p>
+        {flash.kind === 'ok' && flash.discountPct != null && <div className="sp-flash-amt text-display num">−{flash.discountPct}%</div>}
+        <p className="sp-flash-reason">{flash.reason}</p>
 
-        <dl style={{ width: '100%', margin: '22px 0 0', borderTop: `1px solid ${t.rule}` }}>
+        <dl className="sp-flash-dl">
           {rows.map(([k, v]) => (
-            <div
-              key={k}
-              style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '9px 0', borderBottom: `1px solid ${t.rule}`, fontSize: 14 }}
-            >
-              <dt style={{ fontWeight: 500, opacity: 0.75 }}>{k}</dt>
-              <dd className="sp-num" style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>
+            <div key={k}>
+              <dt style={{ fontWeight: 500, color: 'var(--muted)' }}>{k}</dt>
+              <dd className={k === 'Cheie' ? 'font-code' : 'num'} style={{ margin: 0, fontWeight: 600, textAlign: 'right', color: 'var(--ink)' }}>
                 {v}
               </dd>
             </div>
@@ -1465,21 +1683,11 @@ function FlashOverlay({ flash, onClose }: { flash: Flash; onClose: () => void })
 
         <button
           type="button"
-          className="sp-btn"
+          className="sp-btn qr-btn qr-btn-primary sp-flash-next"
           autoFocus
           onClick={(e) => {
             e.stopPropagation();
             onClose();
-          }}
-          style={{
-            ...btnBase,
-            marginTop: 22,
-            width: '100%',
-            minHeight: 64,
-            fontSize: 17,
-            fontWeight: 600,
-            background: t.ink,
-            color: t.bg,
           }}
         >
           Următorul client

@@ -39,6 +39,9 @@ export interface RadarContextValue {
   dismissToast: () => void;
   theme: 'night' | 'paper';
   toggleTheme: () => void;
+  /** Visual direction: Apple glass (default) or the Beach, Please! festival look. */
+  brand: Brand;
+  setBrand: (brand: Brand) => void;
 
   // Attendee & Squad actions
   claimVoucher: (venueId?: string) => Promise<ClaimVoucherResult>;
@@ -84,7 +87,7 @@ export interface RadarContextValue {
     extra?: Record<string, unknown>,
   ) => Promise<void>;
   runWhatIf: (params: Omit<WhatIfParams, 'policy'>) => Promise<void>;
-  askCopilot: (query: string, locale: 'ro' | 'en') => Promise<CopilotResponse>;
+  askCopilot: (query: string, locale: 'ro' | 'en', mode?: 'fast' | 'refine') => Promise<CopilotResponse>;
   flushOutboxNow: () => Promise<number>;
 }
 
@@ -99,6 +102,19 @@ function getOrCreateDeviceId(): string {
     return id;
   } catch {
     return `dev-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export type Brand = 'glass' | 'beach-please';
+
+function initialBrand(): Brand {
+  try {
+    const q = new URLSearchParams(window.location.search).get('brand');
+    if (q === 'bp' || q === 'beach-please') return 'beach-please';
+    if (q === 'glass') return 'glass';
+    return localStorage.getItem('qr_brand') === 'beach-please' ? 'beach-please' : 'glass';
+  } catch {
+    return 'glass';
   }
 }
 
@@ -121,18 +137,44 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
+  const [brand, setBrand] = useState<Brand>(initialBrand);
+
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
   const wsRef = useRef<WebSocket | null>(null);
   const sseRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', theme === 'night' ? '#050507' : '#F2F2F7');
     try {
       localStorage.setItem('qr_theme', theme);
     } catch {
       // ignore
     }
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-brand', brand);
+    try {
+      localStorage.setItem('qr_brand', brand);
+    } catch {
+      // ignore
+    }
+  }, [brand]);
+
+  // Shift+B flips the visual direction (demo aid), never while typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== 'b') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      setBrand((b) => (b === 'glass' ? 'beach-please' : 'glass'));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const toggleTheme = useCallback(() => {
     setTheme((t) => (t === 'night' ? 'paper' : 'night'));
@@ -539,8 +581,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   );
 
   const askCopilot = useCallback(
-    async (query: string, locale: 'ro' | 'en'): Promise<CopilotResponse> => {
-      return postJson<CopilotResponse>('/api/copilot/query', { query, locale });
+    async (query: string, locale: 'ro' | 'en', mode?: 'fast' | 'refine'): Promise<CopilotResponse> => {
+      return postJson<CopilotResponse>('/api/copilot/query', { query, locale, mode });
     },
     [postJson],
   );
@@ -560,6 +602,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     dismissToast,
     theme,
     toggleTheme,
+    brand,
+    setBrand,
     claimVoucher,
     claimSquadRally,
     createSquad,

@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  DEMO_ED25519_PUBLIC_KEY_HEX,
-  deriveCrockfordShortCode,
-  signVoucherPayload,
-  verifyVoucherOffline,
-} from '../src/engine/crypto-voucher';
+import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher';
+import { createVoucherCrypto, tamperToken } from '../server/crypto-secrets';
 import {
   circuitBreakerTripped,
   createDiscountStepper,
@@ -15,6 +11,9 @@ import { runDigitalTwin } from '../src/engine/digital-twin';
 import { createEstimatorState, effectiveWait, stepEstimator } from '../src/engine/imm-ekf';
 import { parseIntent, runCopilotDeterministic, numbersAllowed } from '../src/engine/copilot-engine';
 import { RadarStore } from '../server/store';
+import { NIBIRU_VENUES } from '../src/engine/nibiru-venues';
+
+const VENUE_KIND: Record<string, string> = Object.fromEntries(NIBIRU_VENUES.map((v) => [v.id, v.kind]));
 
 const TARGETS = [
   { venueId: 'sunset-bar', waitMin: 2.0, serviceRatePerMin: 15, open: true },
@@ -22,9 +21,17 @@ const TARGETS = [
   { venueId: 'motans-bar', waitMin: 5.4, serviceRatePerMin: 7, open: true },
 ];
 
+function memSecrets() {
+  const m = new Map<string, string>();
+  return { getSecret: (k: string) => m.get(k) ?? null, setSecret: (k: string, v: string) => void m.set(k, v), m };
+}
+
 describe('Ed25519 vouchers', () => {
   const nowSec = Math.floor(Date.now() / 1000);
-  const signed = signVoucherPayload({
+  const secrets = memSecrets();
+  const vc = createVoucherCrypto(secrets, {});
+  const DEMO_ED25519_PUBLIC_KEY_HEX = vc.publicKeyHex;
+  const signed = vc.signVoucher({
     venueId: 'sunset-bar',
     campNum: 7,
     discountPct: 15,
@@ -53,13 +60,30 @@ describe('Ed25519 vouchers', () => {
   });
 
   it('rejects the wrong bar and expired tokens', () => {
-    expect(verifyVoucherOffline(signed.qrPayload, 'beer-garden', undefined, nowSec).code).toBe('WRONG_VENUE');
-    expect(verifyVoucherOffline(signed.qrPayload, 'sunset-bar', undefined, nowSec + 3600).code).toBe('EXPIRED');
+    expect(verifyVoucherOffline(signed.qrPayload, 'beer-garden', vc.publicKeyHex, nowSec).code).toBe('WRONG_VENUE');
+    expect(verifyVoucherOffline(signed.qrPayload, 'sunset-bar', vc.publicKeyHex, nowSec + 3600).code).toBe('EXPIRED');
   });
 
   it('derives a deterministic Crockford Base32 short code', () => {
     expect(signed.shortCode).toMatch(/^NIB-[0-9A-HJKMNP-TV-Z]{4}$/);
-    expect(deriveCrockfordShortCode(signed.voucherId)).toBe(signed.shortCode);
+    expect(vc.deriveShortCode(signed.voucherId)).toBe(signed.shortCode);
+    expect(normalizeShortCode(' nib ' + signed.shortCode.slice(4).toLowerCase())).toBe(signed.shortCode);
+  });
+
+  it('keeps secrets server-side: generated once, persisted, never the leaked key', () => {
+    const again = createVoucherCrypto(secrets, {});
+    expect(again.publicKeyHex).toBe(vc.publicKeyHex);
+    expect(secrets.m.get('VOUCHER_SIGNING_KEY_HEX')).not.toBe('9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60');
+    const leaked = createVoucherCrypto(memSecrets(), {
+      VOUCHER_SIGNING_KEY_HEX: '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60',
+    });
+    expect(leaked.publicKeyHex).not.toBe('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a');
+    const other = createVoucherCrypto(memSecrets(), {});
+    expect(verifyVoucherOffline(signed.qrPayload, 'sunset-bar', other.publicKeyHex, nowSec).code).toBe('BAD_SIGNATURE');
+    expect(verifyVoucherOffline(tamperToken(signed.qrPayload), 'sunset-bar', vc.publicKeyHex, nowSec).code).toBe('BAD_SIGNATURE');
+    const sig = vc.signPoster('bar-nord', 'p1');
+    expect(vc.verifyPoster('bar-nord', 'p1', sig)).toBe(true);
+    expect(vc.verifyPoster('sunset-bar', 'p1', sig)).toBe(false);
   });
 });
 
@@ -302,5 +326,193 @@ describe('copilot', () => {
   it('rejects LLM text with numbers not in the tool output', () => {
     expect(numbersAllowed('Sunset 140 vouchers', '{"cap":140}')).toBe(true);
     expect(numbersAllowed('Sunset 150 vouchers', '{"cap":140}')).toBe(false);
+  });
+});
+
+describe('demo numbers (scripted surge, SIM_SPEED 6, 1 s ticks)', () => {
+  const BARS = ['sunset-bar', 'beer-garden', 'motans-bar'];
+  function run(approveAtSec: number | null, seconds = 150) {
+    const store = new RadarStore({ dbPath: ':memory:', autoTick: false, simSpeed: 6 });
+    let nordPeak = 0;
+    let nordAfterPlanMin = Infinity;
+    let targetMax = 0;
+    try {
+      store.conductor('trigger_surge');
+      for (let t = 1; t <= seconds; t++) {
+        if (t === approveAtSec) expect(store.conductor('approve_220').ok).toBe(true);
+        store.step(1);
+        const s = store.snapshot();
+        nordPeak = Math.max(nordPeak, s.venues['bar-nord'].effectiveWaitMin);
+        if (approveAtSec !== null && t > 90) nordAfterPlanMin = Math.min(nordAfterPlanMin, s.venues['bar-nord'].effectiveWaitMin);
+        for (const id of BARS) targetMax = Math.max(targetMax, s.venues[id].effectiveWaitMin);
+      }
+      return { nordPeak, nordAfterPlanMin, targetMax, final: store.snapshot() };
+    } finally {
+      store.close();
+    }
+  }
+
+  it('without action Bar Nord passes 22 min within 90 s real time', () => {
+    const store = new RadarStore({ dbPath: ':memory:', autoTick: false, simSpeed: 6 });
+    try {
+      store.conductor('trigger_surge');
+      let peak = 0;
+      for (let t = 1; t <= 90; t++) {
+        store.step(1);
+        peak = Math.max(peak, store.snapshot().venues['bar-nord'].effectiveWaitMin);
+      }
+      expect(peak).toBeGreaterThanOrEqual(22);
+      const s = store.snapshot();
+      // modelled revenue at risk: a few €k/h, not tens of thousands
+      expect(s.kpis.atRiskGmvEurPerHr).toBeGreaterThan(2000);
+      expect(s.kpis.atRiskGmvEurPerHr).toBeLessThan(12000);
+      expect(s.venues['bar-nord'].atRiskGmvEurPerHr).toBeLessThan(7000);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('the capped plan brings Bar Nord down and keeps every Target bar under 9 min', () => {
+    const r = run(15);
+    expect(r.nordPeak).toBeGreaterThanOrEqual(22);
+    expect(r.nordAfterPlanMin).toBeLessThan(15);
+    expect(r.targetMax).toBeLessThan(9);
+    const c = r.final.activeCampaign!;
+    expect(c.allocations.every((a) => a.status !== 'withdrawn')).toBe(true);
+    for (const a of c.allocations) {
+      expect(a.expectedWaitAfterMin).toBeLessThan(9);
+      expect(a.claimed + a.redeemed).toBeLessThanOrEqual(a.cap);
+    }
+  });
+
+  it('walks between Promenade bars take 1-4 min, and the plan exposes walk time separately', () => {
+    const store = new RadarStore({ dbPath: ':memory:', autoTick: false });
+    try {
+      store.conductor('trigger_surge');
+      const c = store.snapshot().proposedCampaign!;
+      for (const a of c.allocations) {
+        expect(a.walkMin).toBeGreaterThanOrEqual(1);
+        expect(a.walkMin).toBeLessThanOrEqual(4);
+        expect(a.walkMeters).toBeLessThan(300);
+        expect(a.tripWaitMin).toBeCloseTo(a.walkMin + a.expectedWaitAfterMin, 1);
+      }
+      expect(c.allocations.find((a) => a.venueId === 'sunset-bar')?.walkMeters).toBe(170);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('one display wait everywhere, and the live discount + cap in RON', () => {
+    const store = new RadarStore({ dbPath: ':memory:', autoTick: false });
+    try {
+      store.conductor('trigger_surge');
+      store.conductor('approve_220');
+      for (let t = 0; t < 5; t++) store.step(1);
+      const s = store.snapshot();
+      const c = s.activeCampaign!;
+      expect(c.originCurrentWaitMin).toBe(s.venues['bar-nord'].effectiveWaitMin);
+      expect(c.originForecastNoActionMin).toBe(s.venues['bar-nord'].waitForecastT15NoAction);
+      for (const a of c.allocations) expect(a.currentWaitMin).toBe(s.venues[a.venueId].effectiveWaitMin);
+      expect(c.discountPct).toBe(10);
+      expect(c.allocations.every((a) => a.discountPct === c.discountPct)).toBe(true);
+      expect(c.discountCapRon).toBe(7.5);
+      expect(s.kpis.worstWaitMin).toBe(Math.max(...Object.entries(s.venues).filter(([id]) => VENUE_KIND[id] === 'bar').map(([, v]) => v.effectiveWaitMin)));
+    } finally {
+      store.close();
+    }
+  });
+
+  it('calm forecast stays near the current wait instead of dropping to 0', () => {
+    const store = new RadarStore({ dbPath: ':memory:', autoTick: false });
+    try {
+      store.conductor('reset_calm');
+      for (let t = 0; t < 60; t++) store.step(1);
+      const s = store.snapshot();
+      for (const id of ['bar-nord', ...BARS]) {
+        const v = s.venues[id];
+        expect(v.effectiveWaitMin).toBeGreaterThanOrEqual(1);
+        expect(v.waitForecastT15NoAction).toBeGreaterThanOrEqual(1);
+        expect(Math.abs(v.waitForecastT15NoAction - v.effectiveWaitMin)).toBeLessThanOrEqual(2);
+      }
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('Voucher lifecycle, Squad Rally and server-side signing', () => {
+  it('Claimed -> Redeemed (via offline) or Expired, and Expired gives the slot back', () => {
+    let now = Date.now();
+    const store = new RadarStore({ dbPath: ':memory:', autoTick: false, now: () => now, crowdUptake: false });
+    try {
+      store.conductor('trigger_surge');
+      store.conductor('approve_220');
+      const a = store.claim({ deviceId: 'd1', venueId: 'sunset-bar' }).voucher!;
+      const b = store.claim({ deviceId: 'd2', venueId: 'sunset-bar' }).voucher!;
+      expect(a.status).toBe('claimed');
+      expect(a.partySize).toBe(1);
+      const r = store.redeem({ voucherId: a.voucherId, venueId: 'sunset-bar', offline: true });
+      expect(r.voucher?.status).toBe('redeemed');
+      expect(r.voucher?.redeemedVia).toBe('offline');
+      const alloc = () => store.snapshot().activeCampaign!.allocations.find((x) => x.venueId === 'sunset-bar')!;
+      expect(alloc().claimed).toBe(1);
+      expect(alloc().redeemed).toBe(1);
+      now += 16 * 60_000;
+      store.step(1);
+      expect(store.snapshot().vouchers.find((v) => v.voucherId === b.voucherId)?.status).toBe('expired');
+      expect(alloc().claimed).toBe(0);
+      expect(alloc().redeemed).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('Squad Rally issues exactly one single-fan Voucher per member, all at one bar', () => {
+    const store = new RadarStore({ dbPath: ':memory:', autoTick: false, crowdUptake: false });
+    try {
+      store.conductor('trigger_surge');
+      store.conductor('approve_220');
+      const sq = store.createSquad('a', 'Ana').squad!;
+      for (const [d, n] of [['b', 'Bogdan'], ['c', 'Cata']]) store.joinSquad(d, sq.joinCode, n);
+      const r = store.claim({ deviceId: 'a', squadId: sq.squadId, partySize: 8 });
+      expect(r.ok).toBe(true);
+      expect(r.vouchers?.length).toBe(3);
+      expect(new Set(r.vouchers!.map((v) => v.claimedByDeviceId))).toEqual(new Set(['a', 'b', 'c']));
+      expect(r.vouchers!.every((v) => v.partySize === 1 && v.rallySize === 3 && v.rallyId === r.vouchers![0].rallyId)).toBe(true);
+      expect(store.claim({ deviceId: 'stranger', squadId: sq.squadId }).reason).toBe('NOT_A_MEMBER');
+    } finally {
+      store.close();
+    }
+  });
+
+  it('staff demo tokens and poster links are signed on the server', () => {
+    const store = new RadarStore({ dbPath: ':memory:', autoTick: false });
+    try {
+      const pk = store.snapshot().ed25519PublicKeyHex;
+      const t = store.demoTokens('sunset-bar');
+      expect(t.ok).toBe(true);
+      const nowSec = Math.floor(Date.now() / 1000);
+      expect(verifyVoucherOffline(t.valid!.qrPayload, 'sunset-bar', pk, nowSec).valid).toBe(true);
+      expect(verifyVoucherOffline(t.tampered!.qrPayload, 'sunset-bar', pk, nowSec).code).toBe('BAD_SIGNATURE');
+      expect(verifyVoucherOffline(t.wrongBar!.qrPayload, 'sunset-bar', pk, nowSec).code).toBe('WRONG_VENUE');
+      expect(store.redeem({ qrPayload: t.valid!.qrPayload, venueId: 'sunset-bar' }).ok).toBe(true);
+      expect(store.snapshot().kpis.verifiedRedemptions).toBe(0); // demo tokens stay out of Live figures
+      const link = store.posterLink('beer-garden');
+      expect(link.path).toMatch(/^\/z\/beer-garden\?p=poster-demo&s=[0-9a-f]{16}$/);
+      expect(store.checkin({ deviceId: 'dev', zoneId: 'beer-garden', posterId: link.posterId, sig: link.sig }).ok).toBe(true);
+      expect(store.checkin({ deviceId: 'dev2', zoneId: 'beer-garden', posterId: 'x', sig: link.sig }).error).toBe('BAD_SIGNATURE');
+    } finally {
+      store.close();
+    }
+  });
+
+  it('the browser module exports no signing function or secret', async () => {
+    const mod = (await import('../src/engine/crypto-voucher')) as Record<string, unknown>;
+    for (const k of ['signVoucherPayload', 'signPosterSig', 'verifyPosterSig', 'deriveCrockfordShortCode', 'DEMO_ED25519_PUBLIC_KEY_HEX']) {
+      expect(mod[k]).toBeUndefined();
+    }
+    const fs = await import('node:fs');
+    const src = fs.readFileSync(new URL('../src/engine/crypto-voucher.ts', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/9d61b19d|hmac-secret|PRIVKEY/i);
   });
 });

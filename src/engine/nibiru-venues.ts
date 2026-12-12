@@ -47,7 +47,9 @@ export const NIBIRU_VENUES: VenueNode[] = [
     svgX: 118,
     svgY: 228,
     footprint_m: [34, 18],
-    serviceRatePerMin: 12.0,
+    serviceRatePerMin: 10.0,
+    baselineLoad: 1.03,
+    counterMin: 2,
     capacityPersons: 380,
     avgTicketEur: 12.0,
     targetEligible: false,
@@ -66,6 +68,8 @@ export const NIBIRU_VENUES: VenueNode[] = [
     svgY: 326,
     footprint_m: [38, 20],
     serviceRatePerMin: 15.0,
+    baselineLoad: 0.7,
+    counterMin: 2,
     capacityPersons: 320,
     avgTicketEur: 12.0,
     targetEligible: true,
@@ -85,6 +89,8 @@ export const NIBIRU_VENUES: VenueNode[] = [
     svgY: 368,
     footprint_m: [42, 22],
     serviceRatePerMin: 10.0,
+    baselineLoad: 0.65,
+    counterMin: 2,
     capacityPersons: 260,
     avgTicketEur: 12.0,
     targetEligible: true,
@@ -103,7 +109,9 @@ export const NIBIRU_VENUES: VenueNode[] = [
     svgX: 196,
     svgY: 404,
     footprint_m: [34, 20],
-    serviceRatePerMin: 7.0,
+    serviceRatePerMin: 8.0,
+    baselineLoad: 0.65,
+    counterMin: 2,
     capacityPersons: 180,
     avgTicketEur: 12.0,
     targetEligible: true,
@@ -123,6 +131,8 @@ export const NIBIRU_VENUES: VenueNode[] = [
     svgY: 344,
     footprint_m: [54, 32],
     serviceRatePerMin: 12.0,
+    baselineLoad: 0.9,
+    counterMin: 2.5,
     capacityPersons: 300,
     avgTicketEur: 15.0,
     targetEligible: false,
@@ -184,6 +194,14 @@ export const NIBIRU_VENUES: VenueNode[] = [
   },
 ];
 
+/** Time at the counter by kind when a venue does not set its own (minutes) */
+const COUNTER_MIN_BY_KIND: Record<VenueNode['kind'], number> = { bar: 2, food: 2.5, water: 0.5, toilet: 1.5, stage: 0 };
+
+export function counterMinOf(node: VenueNode | undefined): number {
+  if (!node) return 0;
+  return node.counterMin ?? COUNTER_MIN_BY_KIND[node.kind];
+}
+
 export const VENUE_BY_ID: Record<string, VenueNode> = Object.fromEntries(
   NIBIRU_VENUES.map((v) => [v.id, v]),
 );
@@ -200,13 +218,14 @@ export const STAGE_SCHEDULE = [
     artist: 'Headliner · Nibiru Arena',
     endClock: '23:00',
     endOffsetMin: 5, // relative to 22:55 demo clock
-    expectedExitCrowd: 1900,
+    // ~30% of an 18,000 Arena leaves at set end; Bar Nord (60 m from the exit) takes most of the bar rush
+    expectedExitCrowd: 5000,
     spilloverWeights: {
-      'bar-nord': 0.54,
-      'food-court': 0.16,
-      'beer-garden': 0.12,
-      'sunset-bar': 0.10,
-      'motans-bar': 0.08,
+      'bar-nord': 0.64,
+      'food-court': 0.07,
+      'beer-garden': 0.03,
+      'sunset-bar': 0.04,
+      'motans-bar': 0.02,
     } as Record<string, number>,
   },
   {
@@ -214,7 +233,7 @@ export const STAGE_SCHEDULE = [
     artist: 'DJ Set · Center Stage',
     endClock: '23:30',
     endOffsetMin: 35,
-    expectedExitCrowd: 950,
+    expectedExitCrowd: 2400,
     spilloverWeights: {
       'sunset-bar': 0.42,
       'bar-nord': 0.22,
@@ -224,7 +243,8 @@ export const STAGE_SCHEDULE = [
   },
 ];
 
-const WALK_SPEED_M_PER_SEC = 1.25; // 75 m/min nominal festival stroll
+/** 1.25 m/s = 75 m/min: a festival stroll through a crowd (free walking is ~1.4 m/s) */
+export const WALK_SPEED_M_PER_SEC = 1.25;
 
 /** Euclidean + 1.15 pathway factor walking distance in meters */
 export function walkMetersBetween(fromId: string, toId: string): number {

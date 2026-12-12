@@ -36,6 +36,24 @@ export interface WaveEconomicsOutput {
   atRiskOriginGmvPerHourEur: number;
 }
 
+/** Display rate for fan-facing RON amounts (1 EUR ≈ 5 RON; 1,50 € cap = 7,5 RON) */
+export const EUR_TO_RON = 5;
+
+export function eurToRon(eur: number): number {
+  return Math.round(eur * EUR_TO_RON * 10) / 10;
+}
+
+/**
+ * Revenue at risk (Modelled): fans who reach the bar and walk away because of the line.
+ * lost orders/h = arrivals/h × P(walk away | wait), × AOV. Queued fans are not lost,
+ * they are served later, so the over-capacity backlog is not counted here. The store
+ * passes the bar's steady background flow, so the figure reads "what this line costs
+ * per hour while it lasts", not the one-off set-end pulse.
+ */
+export function lostGmvPerHourEur(arrivalsPerHour: number, waitMin: number, aovEur: number): number {
+  return Math.round(Math.max(0, arrivalsPerHour) * barclaycardWalkAwayProb(waitMin) * aovEur);
+}
+
 /** Barclaycard-grounded Hill walk-away probability curve: exact 36.0% at 9 min */
 export function barclaycardWalkAwayProb(waitMin: number): number {
   if (waitMin <= 0.1) return 0;
@@ -97,11 +115,7 @@ export function computeWaveEconomics(input: WaveEconomicsInput): WaveEconomicsOu
   const modeledTotalWaveGmvWithSquadEur = Number((directVerifiedGmvEur * 1.35).toFixed(2));
   const incrementalTopUpFeeEur = Number((netIncrementalDirectGmvEur * 0.55 * 0.03).toFixed(2));
 
-  const atRiskOrders = Math.max(
-    Math.max(0, input.originDemandPerHour - input.originCapacityPerHour),
-    input.originDemandPerHour * barclaycardWalkAwayProb(input.originWaitMin),
-  );
-  const atRiskOriginGmvPerHourEur = Math.round(atRiskOrders * input.aovEur);
+  const atRiskOriginGmvPerHourEur = lostGmvPerHourEur(input.originDemandPerHour, input.originWaitMin, input.aovEur);
 
   return {
     windowLabel: input.mode === 'surge' ? 'per val 1h (22:55–23:55)' : 'per fereastră 2h Promenadă',

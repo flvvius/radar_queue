@@ -4,8 +4,8 @@
   "description": "Harta live a cozilor și vouchere sponsorizate cu validare offline Ed25519.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#12100D",
-  "theme_color": "#12100D",
+  "background_color": "#050507",
+  "theme_color": "#050507",
   "orientation": "portrait",
   "icons": [
     {

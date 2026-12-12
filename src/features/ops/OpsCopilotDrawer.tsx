@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CopilotResponse, CopilotToolArtifact } from '@/engine/types';
+import { LoaderCircle, Mic } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
 
 /*
@@ -77,9 +78,16 @@ export function OpsCopilotDrawer() {
       setActionState('idle');
       const t0 = performance.now();
       try {
-        const res = await askCopilot(text, locale);
+        const res = await askCopilot(text, locale, 'fast');
         if (!res || typeof res.headline !== 'string') throw new Error('bad response');
         setAnswer({ ...res, latencyMs: res.latencyMs || Math.round(performance.now() - t0) });
+        // Haiku rewrite in the background; swap it in only if this question is still on screen.
+        void askCopilot(text, locale, 'refine')
+          .then((refined) => {
+            if (refined?.engineMode !== 'llm_tools' || typeof refined.headline !== 'string') return;
+            setAnswer((cur) => (cur && cur.id === res.id ? { ...refined, id: res.id } : cur));
+          })
+          .catch(() => undefined);
       } catch {
         setError(locale === 'ro' ? 'Copilotul nu a răspuns. Încearcă din nou.' : 'The copilot did not answer. Try again.');
       } finally {
@@ -140,10 +148,10 @@ export function OpsCopilotDrawer() {
   };
 
   return (
-    <div className="ops-panel-scroll">
+    <div className="ops-panel-scroll ops-copilot">
       <div className="ops-sec-head">
-        <h2 className="ops-h2">Copilot Ops</h2>
-        <div className="ops-seg" role="group" aria-label="Limba">
+        <h2 className="ops-h2 text-display">Copilot Ops</h2>
+        <div className="seg" role="group" aria-label="Limba">
           {(['ro', 'en'] as const).map((l) => (
             <button key={l} type="button" aria-pressed={locale === l} onClick={() => setLocale(l)}>
               {l.toUpperCase()}
@@ -176,10 +184,11 @@ export function OpsCopilotDrawer() {
             aria-pressed={listening}
             title="Ține apăsat și vorbește"
           >
+            {!listening && <Mic size="1.05em" strokeWidth={2.3} aria-hidden="true" />}
             {listening ? '● Ascult…' : 'Ține și vorbește'}
           </button>
         )}
-        <button type="submit" className="qr-btn qr-btn-primary ops-btn-sm" disabled={busy || !query.trim()}>
+        <button type="submit" className="qr-btn qr-btn-accent ops-btn-sm" disabled={busy || !query.trim()}>
           {busy ? '…' : locale === 'ro' ? 'Întreabă' : 'Ask'}
         </button>
       </form>
@@ -193,12 +202,19 @@ export function OpsCopilotDrawer() {
       </div>
 
       {error && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {error}</p>}
-      {busy && !answer && <p className="ops-note">Copilotul rulează uneltele…</p>}
+      {busy && !answer && (
+        <p className="ops-note ops-answer-q">
+          <LoaderCircle size="1.05em" strokeWidth={2.2} aria-hidden="true" className="animate-spin" />
+          Copilotul rulează uneltele…
+        </p>
+      )}
 
       {answer && (
         <section className="ops-answer" aria-live="polite" style={{ opacity: busy ? 0.5 : 1 }}>
-          <div className="ops-kicker">{answer.query}</div>
-          <h3 className="ops-answer-h">{answer.headline}</h3>
+          <div className="ops-answer-q">
+            <span>{answer.query}</span>
+          </div>
+          <h3 className="ops-answer-h text-display">{answer.headline}</h3>
           <ul className="ops-bullets">
             {answer.bullets.slice(0, 3).map((b) => (
               <li key={b}>{b}</li>
@@ -219,7 +235,7 @@ export function OpsCopilotDrawer() {
           {answer.suggestedAction && (
             <div className="ops-suggest">
               <div>
-                <div className="ops-kicker">Acțiune propusă · cere aprobare umană</div>
+                <div className="ops-kicker kicker">Acțiune propusă · cere aprobare umană</div>
                 <div className="ops-suggest-label">{answer.suggestedAction.label}</div>
               </div>
               <button

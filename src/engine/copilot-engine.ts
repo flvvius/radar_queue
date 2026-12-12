@@ -353,7 +353,9 @@ export function runCopilotDeterministic(ctx: CopilotContext, query: string, loca
 }
 
 export const LLM_TIMEOUT_MS = 1750;
-export const LLM_MODEL = 'claude-opus-5-5';
+/** Background refine pass: the drawer shows the fixed answer first, then swaps in the Haiku rewrite. */
+export const LLM_REFINE_TIMEOUT_MS = 6000;
+export const LLM_MODEL = 'claude-haiku-5-5';
 
 /** Every number the LLM writes must already appear in the tool output. */
 export function numbersAllowed(text: string, allowedSource: string): boolean {
@@ -364,75 +366,55 @@ export function numbersAllowed(text: string, allowedSource: string): boolean {
   return true;
 }
 
+export interface RephraseInput {
+  query: string;
+  locale: Locale;
+  /** JSON of the deterministic headline, bullets and tool artifacts: the only allowed numbers */
+  toolDump: string;
+  timeoutMs: number;
+}
+
+/** Rewrites the deterministic answer; returns null on any failure. Server-side only (see server/copilot-llm.ts). */
+export type CopilotRephraser = (input: RephraseInput) => Promise<{ headline: string; bullets: string[] } | null>;
+
 /**
- * Deterministic answer first; if ANTHROPIC_API_KEY is set, ask the model to
- * reword headline + bullets within 1,750 ms. Any failure or a number that is
- * not in the tool output -> deterministic answer is returned unchanged.
+ * Deterministic answer first; if a rephraser is given, it may reword headline +
+ * bullets within 1,750 ms. Any failure, a timeout, or a number that is not in
+ * the tool output -> the deterministic answer is returned unchanged.
  */
 export async function runCopilot(
   ctx: CopilotContext,
   query: string,
   localeHint: Locale,
-  env: { apiKey?: string; fetchImpl?: typeof fetch } = {},
+  rephrase?: CopilotRephraser,
+  timeoutMs: number = LLM_TIMEOUT_MS,
 ): Promise<CopilotResponse> {
   const t0 = performance.now();
   const base = runCopilotDeterministic(ctx, query, localeHint);
-  const apiKey =
-    env.apiKey ??
-    (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.ANTHROPIC_API_KEY;
-  if (!apiKey) return base;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
+  if (!rephrase) return base;
+  const toolDump = JSON.stringify({ headline: base.headline, bullets: base.bullets, artifacts: base.artifacts });
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const toolDump = JSON.stringify({ headline: base.headline, bullets: base.bullets, artifacts: base.artifacts });
-    const doFetch = env.fetchImpl ?? fetch;
-    const res = await doFetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2026-10-21',
-      },
-      body: JSON.stringify({
-        model: LLM_MODEL,
-        max_tokens: 1024,
-        output_config: { effort: 'low' },
-        system:
-          'You are the Ops copilot for a festival crowd-rebalancing tool. Rewrite the given answer for a busy Ops lead: a one-sentence headline and at most 4 short bullets. ' +
-          'Use only numbers that appear in the tool output, copied exactly; never compute or invent numbers. Keep "estimat"/"modelled" markers. ' +
-          `Answer in ${base.locale === 'ro' ? 'Romanian' : 'English'}. Reply with JSON only: {"headline": string, "bullets": string[]}.`,
-        messages: [{ role: 'user', content: `Question: ${query}\nTool output: ${toolDump}` }],
-      }),
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
     });
-    if (!res.ok) return base;
-    const data = (await res.json()) as {
-      stop_reason?: string;
-      content?: Array<{ type: string; text?: string }>;
-    };
-    if (data.stop_reason === 'refusal') return base;
-    const text = (data.content ?? [])
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text ?? '')
-      .join('');
-    const m = /\{[\s\S]*\}/.exec(text);
-    if (!m) return base;
-    const parsed = JSON.parse(m[0]) as { headline?: unknown; bullets?: unknown };
-    if (typeof parsed.headline !== 'string' || !Array.isArray(parsed.bullets)) return base;
-    const bullets = parsed.bullets.filter((b): b is string => typeof b === 'string').slice(0, 4);
-    const out = [parsed.headline, ...bullets].join('\n');
-    if (!numbersAllowed(out, toolDump)) return base;
+    const out = await Promise.race([
+      rephrase({ query, locale: base.locale, toolDump, timeoutMs }).catch(() => null),
+      timeout,
+    ]);
+    if (!out || typeof out.headline !== 'string' || !Array.isArray(out.bullets)) return base;
+    const bullets = out.bullets.filter((b): b is string => typeof b === 'string' && b.length > 0).slice(0, 4);
+    if (!out.headline.trim() || !numbersAllowed([out.headline, ...bullets].join('\n'), toolDump)) return base;
     return {
       ...base,
       engineMode: 'llm_tools',
-      headline: parsed.headline,
+      headline: out.headline,
       bullets,
       latencyMs: Math.round(performance.now() - t0),
     };
   } catch {
     return base;
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
   }
 }
