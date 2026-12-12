@@ -210,10 +210,30 @@ export const FEATURES: Feature[] = [
     title: '3D festival twin',
     what: 'A 3D map that plays the selected forecast minute by minute, matching the chart.',
     status: 'partial',
-    have: ['Select a policy and minute to see its queue and wait estimates on the map', 'Switch to the 2D view when WebGL is unavailable'],
+    have: [
+      'Select a policy and minute to see its queue and wait estimates on the map',
+      'Switch to the 2D view when WebGL is unavailable',
+      'See gates, first aid, WC, help desk, rides and zones labelled on the real site map',
+      'People show as outlined dots that stand out from roads in Noapte and Zi',
+    ],
     missing: ['Individual animated walkers remain illustrative'],
     updated: '2026-12-12',
-    where: ['src/features/ops/NibiruCrowdTwin3D.tsx'],
+    where: ['src/features/ops/NibiruCrowdTwin3D.tsx', 'src/features/ops/twin/site-pois.ts'],
+  },
+  {
+    id: 'ops-crowd-heatmap',
+    area: 'Ops',
+    title: 'Crowd density heatmap',
+    what: 'Ops see where people are packed, from phone pings and cameras, on the 3D and 2D twin.',
+    status: 'partial',
+    have: [
+      'Switch the density layer between fused, phones, cameras or off, with a legend in people/m² (1 busy, 2 dense, 4 crush)',
+      'See each simulated camera, its view cone and how many people it counts',
+      'People dots follow the phone pings',
+    ],
+    missing: ['All crowd data is simulated; no real phone or camera feed is connected'],
+    updated: '2026-12-12',
+    where: ['src/features/ops/twin/crowd-feed.ts', 'src/features/ops/twin/crowd-layer-3d.ts', 'src/features/ops/NibiruCrowdTwin3D.tsx'],
   },
   {
     id: 'campaign-approval',
@@ -461,6 +481,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['ops-crowd-heatmap', 'twin-3d'],
+    text: 'Ops can switch a simulated crowd density heatmap (phones, cameras or fused) on the twin, see camera cones with counts, and read gates, first aid and WC on the map.',
+  },
   {
     date: '2026-12-12',
     features: ['live-waits'],
