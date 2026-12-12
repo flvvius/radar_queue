@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { IssuedVoucher } from '@/engine/types';
-import { FLASH_KINDS, type FlashKind } from '@/engine/flash-activations';
+import { FLASH_KINDS, passExpiresAtSec, type FlashKind } from '@/engine/flash-activations';
 import { activePassOf } from '@/engine/active-pass';
+import { allowanceCopyRo, redeemAllowance } from '@/engine/redemption-window';
 import { QrSvg } from '@/components/QrSvg';
 import './flash-activation-card.css';
 import { countRo } from '@/lib/ro-plural';
@@ -139,6 +140,9 @@ export function FlashActivationCard({
     <div className="fac-wrap">
       {visible.map((a) => {
         const pass = passFor(a.id);
+        // same policy as the server: walk from the fan's verified zone + buffer, never past the end
+        const allowance = redeemAllowance(userZoneId, a.spotVenueId);
+        const reachable = !!allowance && passExpiresAtSec(serverNow, a.endsAtMs, allowance) !== null;
         return (
           <section key={a.id} className="fac" aria-label={`Activare flash: ${a.titleRo}`}>
             <div className="fac-top">
@@ -170,11 +174,16 @@ export function FlashActivationCard({
                 <button
                   type="button"
                   className="qr-btn qr-btn-accent fac-btn"
-                  disabled={!isOnline || a.slotsLeft <= 0 || busy === a.id}
+                  disabled={!isOnline || a.slotsLeft <= 0 || busy === a.id || !reachable}
                   onClick={() => void claim(a.id)}
                 >
-                  {a.slotsLeft <= 0 ? 'Nu mai sunt locuri' : busy === a.id ? 'Se rezervă…' : 'Ia un loc gratuit'}
+                  {a.slotsLeft <= 0 ? 'Nu mai sunt locuri' : !reachable ? 'Nu mai ajungi la timp' : busy === a.id ? 'Se rezervă…' : 'Ia un loc gratuit'}
                 </button>
+                {allowance && (
+                  <p className="fac-note">
+                    {reachable ? allowanceCopyRo(allowance, 'la loc') : 'Activarea se încheie înainte să ajungi acolo, așa că nu-ți dăm un loc pe care nu-l poți folosi.'}
+                  </p>
+                )}
                 {!isOnline && <p className="fac-note">Ai nevoie de conexiune ca să iei un loc. Voucherul merge apoi și fără semnal.</p>}
               </>
             )}

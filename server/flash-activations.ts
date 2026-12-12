@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { IssuedVoucher, RadarWorldState } from '../src/engine/types.js';
 import { VENUE_BY_ID, walkMinBetween, walkSecBetween } from '../src/engine/nibiru-venues.js';
+import { redeemAllowance } from '../src/engine/redemption-window.js';
 import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher.js';
 import {
   FLASH_CAMP_NUM_BASE,
@@ -350,7 +351,10 @@ export class FlashActivations {
     const refusal = claimRefusal(a, this.ledgerOf(id), source, nowMs);
     if (refusal) return { ok: false, reason: refusal };
 
-    const expiresAtSec = passExpiresAtSec(nowMs, a.endsAtMs);
+    // deadline from the fan's verified place to the spot (simulated fans come from the jam)
+    const allowance = redeemAllowance(source === 'simulation' ? a.jamVenueId : this.store.verifiedZoneOf(deviceId, nowMs), a.spotVenueId);
+    const expiresAtSec = allowance ? passExpiresAtSec(nowMs, a.endsAtMs, allowance) : null;
+    if (expiresAtSec === null) return { ok: false, reason: 'WALK_TOO_LONG' };
     let signed = this.crypto.signVoucher({ venueId: a.spotVenueId, campNum: a.campNum, discountPct: 100, expiresAtSec, isSquadRally: false });
     for (let i = 0; i < 4 && (this.passes.has(signed.voucherId) || this.byShortCode.has(signed.shortCode) || this.store.isVoucherShortCodeTaken(signed.shortCode)); i++) {
       signed = this.crypto.signVoucher({ venueId: a.spotVenueId, campNum: a.campNum, discountPct: 100, expiresAtSec, isSquadRally: false });

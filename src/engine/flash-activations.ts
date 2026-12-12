@@ -12,6 +12,7 @@
 import { NIBIRU_VENUES, SPONSOR_SEEDS, VENUE_BY_ID, walkMinBetween } from './nibiru-venues.js';
 import type { VenueLiveState } from './types.js';
 import { ACTIVE_PASS_RO } from './active-pass.js';
+import { redeemExpiresAtSec, type RedeemAllowance } from './redemption-window.js';
 
 export type FlashKind = 'sampling' | 'dj' | 'merch' | 'photo' | 'water';
 export type FlashStatus = 'live' | 'ended';
@@ -42,8 +43,7 @@ export const FLASH_MIN_DURATION_MIN = 5;
 export const FLASH_MAX_DURATION_MIN = 30;
 export const FLASH_MAX_SLOTS = 300;
 export const FLASH_MAX_LIVE = 3;
-/** A pass lives at most this long, and never more than PASS_AFTER_END after the activation ends */
-export const FLASH_PASS_TTL_SEC = 15 * 60;
+/** A pass lives walk + buffer (passExpiresAtSec), and never more than this after the activation ends */
 export const FLASH_PASS_AFTER_END_SEC = 5 * 60;
 /** Redeem grace after expiry for a till that scanned in time and synced late */
 export const FLASH_REDEEM_GRACE_MS = 30_000;
@@ -109,7 +109,7 @@ export function simReserveSlots(slots: number): number {
   return Math.min(slots, Math.max(2, Math.ceil(slots * 0.25)));
 }
 
-export type FlashClaimRefusal = 'ENDED' | 'SOLD_OUT' | 'BUDGET_EXHAUSTED' | 'SIM_RESERVE';
+export type FlashClaimRefusal = 'ENDED' | 'SOLD_OUT' | 'BUDGET_EXHAUSTED' | 'SIM_RESERVE' | 'WALK_TOO_LONG';
 
 /** One decision for every Claim; the server repeats the slot and budget checks in SQL */
 export function claimRefusal(a: FlashActivation, l: FlashLedger, source: FlashSource, nowMs: number): FlashClaimRefusal | null {
@@ -128,8 +128,13 @@ export function slotsLeft(a: FlashActivation, l: FlashLedger): number {
   return Math.max(0, Math.min(bySlots, byBudget));
 }
 
-export function passExpiresAtSec(nowMs: number, endsAtMs: number): number {
-  return Math.floor(Math.min(nowMs / 1000 + FLASH_PASS_TTL_SEC, endsAtMs / 1000 + FLASH_PASS_AFTER_END_SEC));
+/**
+ * A flash pass lasts the walk to the spot + the redemption buffer (redemption-window.ts),
+ * never past the activation's end + FLASH_PASS_AFTER_END_SEC. Null: the fan can't get
+ * there with time left at the counter, so no pass is issued.
+ */
+export function passExpiresAtSec(nowMs: number, endsAtMs: number, allowance: RedeemAllowance): number | null {
+  return redeemExpiresAtSec(nowMs, allowance, endsAtMs / 1000 + FLASH_PASS_AFTER_END_SEC);
 }
 
 /** Budget for a deploy: the requested cap (default slots × cost), never more than the sponsor has left */
@@ -178,6 +183,7 @@ export const FLASH_ERROR_RO: Record<FlashDeployError | FlashClaimRefusal | 'NOT_
   ENDED: 'Activarea s-a încheiat.',
   SOLD_OUT: 'Nu mai sunt locuri.',
   SIM_RESERVE: 'Locuri rezervate pentru telefoane reale.',
+  WALK_TOO_LONG: 'Activarea se încheie înainte să ajungi acolo. Nu ți-am dat un loc pe care nu-l poți folosi.',
   BUDGET_EXHAUSTED: 'Bugetul activării s-a terminat.',
   NOT_FOUND: 'Activarea nu există.',
   NO_SESSION: 'Deschide aplicația din nou ca să iei un loc.',

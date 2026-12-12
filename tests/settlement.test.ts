@@ -13,7 +13,7 @@ describe('settlement: capacity, ledger and restart', () => {
       store.conductor('approve_220');
       const scannedAt = now + 60_000; // shown at the till inside its window
       const late = store.claim({ deviceId: 'late-fan', venueId: 'sunset-bar' }).voucher!;
-      now += 16 * 60_000;
+      now = late.expiresAtSec * 1000 + 60_000; // deadline = walk + buffer (redemption-window.ts)
       store.step(1);
       expect(store.snapshot().vouchers.find((v) => v.voucherId === late.voucherId)?.status).toBe('expired');
       // every slot is taken again

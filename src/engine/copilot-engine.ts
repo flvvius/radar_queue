@@ -183,7 +183,7 @@ export function toolDraftCopy(ctx: CopilotContext, locale: Locale): CopilotToolA
   const sponsor = alloc?.sponsorName ?? VENUE_BY_ID[targetId]?.sponsorAffinity ?? ORGANIZER_FUNDER;
   const text =
     locale === 'ro'
-      ? `Coadă scurtă la ${name(targetId)}: ~${wait} min. −${pct}% oferit de ${sponsor}, valabil 15 min.`
+      ? `Coadă scurtă la ${name(targetId)}: ~${wait} min. −${pct}% oferit de ${sponsor}, valabil cât drumul + 10 min la bar.`
       : `Short line at ${name(targetId)}: ~${wait} min. −${pct}% from ${sponsor}, valid 15 min.`;
   return {
     tool: 'draft_attendee_copy',

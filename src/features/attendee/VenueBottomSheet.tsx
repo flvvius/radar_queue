@@ -26,6 +26,7 @@ import {
 import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
 import { estimateRedirect, type RedirectEstimate } from '@/engine/redirect-estimate';
 import { countRo } from '@/lib/ro-plural';
+import { allowanceCopyRo, redeemAllowance } from '@/engine/redemption-window';
 import type { HostAgeBand } from '@/lib/host-bridge';
 
 export interface VenueBottomSheetProps {
@@ -517,6 +518,16 @@ export function VenueBottomSheet({
               </span>
             </div>
           )}
+
+          {/* Same deadline policy the server applies at claim: walk from the verified zone + buffer */}
+          {redirect && canClaim && (() => {
+            const allowance = redeemAllowance(userZoneId, redirect.target.id);
+            return allowance ? (
+              <p className="num" style={{ margin: '8px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
+                {allowanceCopyRo(allowance)}
+              </p>
+            ) : null;
+          })()}
 
           {isUnder16 && redirect?.alloc && (
             <p

@@ -53,6 +53,7 @@ import {
 } from '../src/engine/economics.js';
 import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher.js';
 import { activePassOf, isActivePass } from '../src/engine/active-pass.js';
+import { REDEEM_BUFFER_SEC, VERIFIED_ORIGIN_MAX_AGE_MS, redeemAllowance, redeemExpiresAtSec } from '../src/engine/redemption-window.js';
 import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-secrets.js';
 import { RallyConsent, type RallyView } from './rally-consent.js';
 import {
@@ -118,6 +119,7 @@ export const ORIGIN_ID = 'bar-nord';
 export const STAFF_DEMO_CAMPAIGN_ID = 'staff-demo';
 /** Claim slots kept free for real phones while modelled fans take Vouchers in the background */
 const PHONE_RESERVE_SLOTS = 30;
+/** Staff test passes only; fan passes expire by walk + buffer (src/engine/redemption-window.ts) */
 export const VOUCHER_TTL_SEC = 15 * 60;
 export const CAMPAIGN_TTL_MS = 20 * 60_000;
 export const SQUAD_MAX = 8;
@@ -1440,7 +1442,7 @@ export class RadarStore {
       budgetCeilingEur: round2(plan.totalCap * (econ.discountCap + econ.mediaFee)),
       mediaFeePerRedeemEur: econ.mediaFee,
       fanCopyRo: first
-        ? `${VENUE_BY_ID[ORIGIN_ID].shortName} e plin. La ${VENUE_BY_ID[first.venueId]?.shortName} aștepți ~${Math.max(1, Math.round(first.currentWaitMin))} min, la ${first.walkMin} min pe jos · −${pct}% (max ${fmtRon(first.discountCapRon)} RON) oferit de ${first.sponsorName}, valabil 15 min.`
+        ? `${VENUE_BY_ID[ORIGIN_ID].shortName} e plin. La ${VENUE_BY_ID[first.venueId]?.shortName} aștepți ~${Math.max(1, Math.round(first.currentWaitMin))} min, la ${first.walkMin} min pe jos · −${pct}% (max ${fmtRon(first.discountCapRon)} RON) oferit de ${first.sponsorName}, valabil cât drumul + 10 min la bar.`
         : '',
       allocations,
       originCurrentWaitMin: origin.live.effectiveWaitMin,
@@ -1677,9 +1679,9 @@ export class RadarStore {
     rally: { squadId: string; rallyId: string; rallySize: number } | undefined,
     nowMs: number,
     source: EventSource,
+    expiresAtSec: number,
     taken: Set<string> = new Set(),
   ): IssuedVoucher {
-    const expiresAtSec = Math.floor(nowMs / 1000) + VOUCHER_TTL_SEC;
     const sign = () =>
       this.crypto.signVoucher({
         venueId: a.venueId,
@@ -1740,6 +1742,21 @@ export class RadarStore {
       if (v) out.push(v);
     }
     return out.sort((a, b) => b.issuedAtMs - a.issuedAtMs);
+  }
+
+  /**
+   * The device's last verified place for a redemption deadline: a fresh poster scan,
+   * self-confirm, POS tap or staff scan. A Voucher claim row, or none, gives null (unknown start).
+   */
+  verifiedZoneOf(deviceId: string, nowMs = this.now()): string | null {
+    const last = this.lastCheckinByDevice.get(deviceId);
+    if (!last || last.source === 'voucher_claim' || nowMs - last.atMs > VERIFIED_ORIGIN_MAX_AGE_MS) return null;
+    return VENUE_BY_ID[last.zoneId] ? last.zoneId : null;
+  }
+
+  /** Where a claim starts: the verified place; modelled fans stand in the Origin queue */
+  private claimOriginOf(deviceId: string, source: EventSource, nowMs: number): string | null {
+    return this.verifiedZoneOf(deviceId, nowMs) ?? (source === 'simulation' ? ORIGIN_ID : null);
   }
 
   /** True if the store knows this device: it holds Vouchers, is a Squad member or has checked in */
@@ -1877,10 +1894,14 @@ export class RadarStore {
     if (!a) a = eligible[0];
     if (!a) return remember({ ok: false, reason: open.length ? 'BUDGET_EXHAUSTED' : 'SOLD_OUT' });
     if (committed(a) + 1 > a.cap) return remember({ ok: false, reason: 'SOLD_OUT' });
+    // deadline from the walk to the bar actually issued (spillover included), see redemption-window.ts
+    const allowance = redeemAllowance(this.claimOriginOf(req.deviceId, source, nowMs), a.venueId);
+    if (!allowance) return remember({ ok: false, reason: 'SOLD_OUT' });
+    const expiresAtSec = redeemExpiresAtSec(nowMs, allowance)!;
     const prev = { claimed: a.claimed, status: a.status };
     a.claimed += 1;
     if (committed(a) >= a.cap) a.status = 'exhausted';
-    const voucher = this.buildVoucher(c, a, req.deviceId, undefined, nowMs, source);
+    const voucher = this.buildVoucher(c, a, req.deviceId, undefined, nowMs, source, expiresAtSec);
     const result: ClaimResult = { ok: true, voucher, reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined };
     const committedOk = this.commitClaim(c, [voucher], result, idemKey, null, nowMs);
     if (committedOk !== true) {
@@ -1945,15 +1966,24 @@ export class RadarStore {
     if (!a) return { ok: false, reason: seated.length ? 'BUDGET_EXHAUSTED' : 'NOT_ENOUGH_SEATS' };
     // Keep individual start zones private. A suggested meeting time does not extend QR validity.
     const slowest = exact ? this.rallyConsent.view(squad, req.deviceId, c, nowMs).slowestWalkMin : null;
+    if (exact && slowest == null) return { ok: false, reason: 'WALK_TOO_LONG' };
+    // One expiry for the whole group: the slowest member's walk to the bar actually issued + the buffer.
+    // Consented rallies use the confirmed start zones; others each member's verified place (unknown = farthest start).
+    const allowances = exact
+      ? [{ basis: 'routed' as const, walkSec: slowest! * 60, bufferSec: REDEEM_BUFFER_SEC, allowanceSec: slowest! * 60 + REDEEM_BUFFER_SEC }]
+      : members.map((m) => redeemAllowance(this.claimOriginOf(m.memberId, source, nowMs), a.venueId));
+    if (allowances.some((x) => !x)) return { ok: false, reason: 'WALK_TOO_LONG' };
+    const groupAllowance = allowances.reduce((x, y) => (y!.allowanceSec > x!.allowanceSec ? y : x))!;
+    const expiresAtSec = redeemExpiresAtSec(nowMs, groupAllowance)!;
     const startMs = nowMs + (slowest ?? 0) * 60_000;
-    const endMs = Math.min(startMs + 3 * 60_000, (Math.floor(nowMs / 1000) + VOUCHER_TTL_SEC) * 1000);
-    if (exact && (slowest == null || startMs >= endMs)) return { ok: false, reason: 'WALK_TOO_LONG' };
+    const endMs = Math.min(startMs + 3 * 60_000, expiresAtSec * 1000);
+    if (exact && startMs >= endMs) return { ok: false, reason: 'WALK_TOO_LONG' };
     const prev = { claimed: a.claimed, status: a.status, rally: squad.activeRally };
     a.claimed += k;
     if (committed(a) >= a.cap) a.status = 'exhausted';
     const rally = { squadId: squad.squadId, rallyId: `rally-${squad.squadId}-${nowMs.toString(36)}`, rallySize: k };
     const taken = new Set<string>();
-    const vouchers = members.map((m) => this.buildVoucher(c, a, m.memberId, rally, nowMs, source, taken));
+    const vouchers = members.map((m) => this.buildVoucher(c, a, m.memberId, rally, nowMs, source, expiresAtSec, taken));
     if (exact) for (const voucher of vouchers) voucher.rallyArrival = { startMs, endMs };
     // initiator's Voucher first
     vouchers.sort((x, y) => (x.claimedByDeviceId === req.deviceId ? -1 : y.claimedByDeviceId === req.deviceId ? 1 : 0));

@@ -468,7 +468,7 @@ describe('Voucher lifecycle, Squad Rally and server-side signing', () => {
       const alloc = () => store.snapshot().activeCampaign!.allocations.find((x) => x.venueId === 'sunset-bar')!;
       expect(alloc().claimed).toBe(1);
       expect(alloc().redeemed).toBe(1);
-      now += 16 * 60_000;
+      now = b.expiresAtSec * 1000 + 60_000; // deadline = walk + buffer (redemption-window.ts)
       store.step(1);
       expect(store.snapshot().vouchers.find((v) => v.voucherId === b.voucherId)?.status).toBe('expired');
       expect(alloc().claimed).toBe(0);
