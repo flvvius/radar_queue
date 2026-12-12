@@ -710,11 +710,14 @@ export function VoucherPassTab({
             <button
               type="button"
               onClick={() => onOpenRouteOnMap(currentVoucher.venueId)}
-              className="qr-btn qr-btn-accent num"
+              className={`qr-btn ${isLive ? 'qr-btn-accent' : 'qr-btn-quiet'} num`}
               style={{ marginTop: 20, width: '100%', height: 52, fontSize: 17, padding: '0 20px' }}
             >
-              <Navigation size={18} />
-              {t.L('Traseu spre', 'Route to')} {venueInfo.node?.shortName ?? currentVoucher.venueName} · {t.dist(venueInfo.walkM)}
+              <Navigation size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {t.L('Traseu spre', 'Route to')} {venueInfo.node?.shortName ?? currentVoucher.venueName}
+              </span>
+              <span style={{ flexShrink: 0, whiteSpace: 'nowrap', marginLeft: -4 }}>· {t.dist(venueInfo.walkM)}</span>
             </button>
           )}
 
