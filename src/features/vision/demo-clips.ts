@@ -83,7 +83,11 @@ export const HANDHELD_DEMO_CLIPS: readonly DemoClip[] = [
   },
 ];
 
-export const DEMO_CLIPS: readonly DemoClip[] = [FIXED_QUEUE_CLIP, ...HANDHELD_DEMO_CLIPS];
+/** Existing handheld clips retained for full-frame consumers (e.g. Ops CameraPanel). */
+export const DEMO_CLIPS: readonly DemoClip[] = HANDHELD_DEMO_CLIPS;
+
+/** Staff counter clips: fixed-zone stationary-camera example (#49) plus the handheld clips. */
+export const STAFF_DEMO_CLIPS: readonly DemoClip[] = [FIXED_QUEUE_CLIP, ...HANDHELD_DEMO_CLIPS];
 
 export { FIXED_QUEUE_ACTION_LABEL, FIXED_QUEUE_CLIP, demoClipActionLabel };
 
