@@ -109,3 +109,9 @@
   font-size: 15px;
   font-weight: 800;
 }
+.place-card-route {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+  gap: 8px;
+}

@@ -923,6 +923,7 @@ export default function AttendeeApp() {
                     pinFilter={category}
                     userLocation={userLocation}
                     routeTargetVenueId={routeTargetVenueId}
+                    onRoutePlace={() => setRouteTargetVenueId(null)}
                     activeVoucherVenueIds={activeVoucherVenueIds}
                     squadZoneBadges={squadZoneBadges}
                     onSquadZoneBadgeClick={(zoneId) => {

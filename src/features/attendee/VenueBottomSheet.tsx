@@ -550,9 +550,18 @@ export function VenueBottomSheet({
                   />
                   <ActionTile
                     icon={<Navigation size={19} strokeWidth={2.2} />}
-                    label="Doar traseul"
+                    label={`Traseu spre ${redirect.target.shortName}`}
+                    ariaLabel={`Doar traseul spre ${redirect.target.shortName}, alternativa sugerată (${redirect.walkM} m)`}
                     onClick={() => onRouteOnly(redirect.target.id)}
                   />
+                  {selectedVenueId !== redirect.target.id && (
+                    <ActionTile
+                      icon={<Navigation size={19} strokeWidth={2.2} />}
+                      label={`Tot la ${redirect.origin.shortName}`}
+                      ariaLabel={`Traseu spre ${redirect.origin.shortName}, locul ales de tine`}
+                      onClick={() => onRouteOnly(redirect.origin.id)}
+                    />
+                  )}
                   {canSquadRally && squad && (
                     <ActionTile
                       icon={<Users size={20} strokeWidth={2.2} />}
@@ -574,14 +583,24 @@ export function VenueBottomSheet({
                   )}
                 </>
               ) : redirect ? (
-                <ActionTile
-                  primary
-                  ink
-                  icon={<Navigation size={19} strokeWidth={2.2} />}
-                  label={`Traseu spre ${redirect.target.shortName} · ${redirect.walkM} m`}
-                  ariaLabel={`Traseu spre ${redirect.target.shortName} (${redirect.walkM} m)`}
-                  onClick={() => onRouteOnly(redirect.target.id)}
-                />
+                <>
+                  <ActionTile
+                    primary
+                    ink
+                    icon={<Navigation size={19} strokeWidth={2.2} />}
+                    label={`Traseu spre ${redirect.target.shortName} · ${redirect.walkM} m`}
+                    ariaLabel={`Traseu spre ${redirect.target.shortName}, alternativa sugerată (${redirect.walkM} m)`}
+                    onClick={() => onRouteOnly(redirect.target.id)}
+                  />
+                  {selectedVenueId !== redirect.target.id && (
+                    <ActionTile
+                      icon={<Navigation size={19} strokeWidth={2.2} />}
+                      label={`Tot la ${redirect.origin.shortName}`}
+                      ariaLabel={`Traseu spre ${redirect.origin.shortName}, locul ales de tine`}
+                      onClick={() => onRouteOnly(redirect.origin.id)}
+                    />
+                  )}
+                </>
               ) : single ? (
                 <ActionTile
                   primary

@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw, Users, WifiOff } from 'lucide-react';
 import type { CrowdFeed, VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
-import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
+import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
-import { SITE_SVG_TRANSFORM, siteToSvg, walkPath } from '@/lib/site-model';
+import { SITE_SVG_TRANSFORM } from '@/lib/site-model';
 import { useSiteModel } from '@/lib/use-site-model';
 import { severityGlyph } from '@/components/WaitBadge';
 import { MapPlaces2D, pinScaleFor } from './MapPlaces2D';
@@ -12,6 +12,7 @@ import { MapQueuePicker } from './MapQueuePicker';
 import { useQueueVisibility } from './queue-visibility';
 import { ClusterCard, PlaceCard } from './PlaceCard';
 import { buildMapPlaces, type MapPlace } from './place-queues';
+import { placeRoute, routeLabel, venueRoute } from './map-route';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -43,6 +44,8 @@ export interface NibiruMap2DProps {
   pinFilter: 'all' | VenueKind;
   userLocation: UserLocation;
   routeTargetVenueId: string | null;
+  /** The fan routed to a small place on the map: the parent drops its venue route so only one path shows. */
+  onRoutePlace?: () => void;
   activeVoucherVenueIds?: string[];
   squadZoneBadges?: SquadZoneBadge[];
   onSquadZoneBadgeClick?: (zoneId: string) => void;
@@ -152,6 +155,7 @@ export function NibiruMap2D({
   pinFilter,
   userLocation,
   routeTargetVenueId,
+  onRoutePlace,
   activeVoucherVenueIds = [],
   squadZoneBadges = [],
   onSquadZoneBadgeClick,
@@ -163,6 +167,11 @@ export function NibiruMap2D({
   const [showCrowd, setShowCrowd] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<MapPlace | null>(null);
   const [selectedCluster, setSelectedCluster] = useState<MapPlace[] | null>(null);
+  /** A small place the fan asked the route to; a new venue route from the parent replaces it. */
+  const [routePlace, setRoutePlace] = useState<MapPlace | null>(null);
+  useEffect(() => {
+    if (routeTargetVenueId) setRoutePlace(null);
+  }, [routeTargetVenueId]);
   const queueVis = useQueueVisibility();
   const site = useSiteModel();
   const places = useMemo(() => (site ? buildMapPlaces(site, festival) : []), [site, festival]);
@@ -447,29 +456,20 @@ export function NibiruMap2D({
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedPlace, selectedCluster]);
 
+  // One path at a time: the place the fan routed to last, else the parent's venue route.
   const routeTarget = routeTargetVenueId ? VENUE_BY_ID[routeTargetVenueId] : null;
   const routeMeta = useMemo(() => {
-    if (!routeTarget) return null;
-    const fromId = userLocation.zoneId ?? 'bar-nord';
-    const meters = walkMetersBetween(fromId, routeTarget.id);
-    const mins = walkMinBetween(fromId, routeTarget.id);
-    // Follow the real alleys when the site model is loaded; otherwise a soft curve.
-    const real = site ? walkPath(site, fromId, routeTarget.id) : null;
-    if (real && real.length >= 4) {
-      const pts: { x: number; y: number }[] = [{ x: userLocation.svgX, y: userLocation.svgY }];
-      for (let i = 0; i < real.length; i += 2) pts.push(siteToSvg(real[i], real[i + 1]));
-      pts.push({ x: routeTarget.svgX, y: routeTarget.svgY });
-      const path = pts.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-      const mid = pts[Math.floor(pts.length / 2)];
-      return { path, meters, mins, pillX: mid.x, pillY: mid.y - 14 };
-    }
-    const cx = (userLocation.svgX + routeTarget.svgX) / 2 + 12;
-    const cy = (userLocation.svgY + routeTarget.svgY) / 2 - 6;
-    const path = `M ${userLocation.svgX} ${userLocation.svgY} Q ${cx} ${cy} ${routeTarget.svgX} ${routeTarget.svgY}`;
-    const pillX = (userLocation.svgX + 2 * cx + routeTarget.svgX) / 4;
-    const pillY = (userLocation.svgY + 2 * cy + routeTarget.svgY) / 4;
-    return { path, meters, mins, pillX, pillY };
-  }, [routeTarget, userLocation, site]);
+    if (routePlace) return placeRoute(routePlace, userLocation);
+    if (routeTarget) return venueRoute(site, routeTarget, userLocation);
+    return null;
+  }, [routePlace, routeTarget, userLocation, site]);
+  const routeToPlace = useCallback(
+    (p: MapPlace) => {
+      setRoutePlace(p);
+      onRoutePlace?.();
+    },
+    [onRoutePlace],
+  );
 
   const isDimmed = useCallback((v: VenueNode) => pinFilter !== 'all' && v.kind !== pinFilter, [pinFilter]);
 
@@ -671,27 +671,32 @@ export function NibiruMap2D({
         {/* Walking route: Apple Maps blue dots + distance/time pill */}
         {routeMeta && (
           <g style={{ pointerEvents: 'none' }}>
-            <path
-              d={routeMeta.path}
-              stroke="var(--raised)"
-              strokeWidth="7"
-              strokeDasharray="0.01 8"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <path
-              d={routeMeta.path}
-              stroke="var(--accent)"
-              strokeWidth="4.5"
-              strokeDasharray="0.01 8"
-              strokeLinecap="round"
-              fill="none"
-            />
+            {routeMeta.path && (
+              <>
+                <path
+                  d={routeMeta.path}
+                  stroke="var(--raised)"
+                  strokeWidth="7"
+                  strokeDasharray="0.01 8"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <path
+                  d={routeMeta.path}
+                  stroke="var(--accent)"
+                  strokeWidth="4.5"
+                  strokeDasharray="0.01 8"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <circle cx={routeMeta.toX} cy={routeMeta.toY} r={4 * invScale} fill="var(--accent)" stroke="var(--raised)" strokeWidth={1.5 * invScale} />
+              </>
+            )}
             <g transform={`translate(${routeMeta.pillX} ${routeMeta.pillY}) scale(${invScale})`}>
               <rect
-                x="-38"
+                x="-42"
                 y="-11"
-                width="76"
+                width="84"
                 height="22"
                 rx="11"
                 fill="var(--accent)"
@@ -704,7 +709,7 @@ export function NibiruMap2D({
                 fill="var(--accent-ink)"
                 style={{ fontFamily: 'var(--sans)', fontSize: 10, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
               >
-                {routeMeta.meters} m · {routeMeta.mins} min
+                {routeLabel(routeMeta)}
               </text>
             </g>
           </g>
@@ -950,6 +955,8 @@ export function NibiruMap2D({
           place={selectedPlace}
           live={live}
           from={userLocation}
+          routed={routePlace?.id === selectedPlace.id}
+          onRoute={() => routeToPlace(selectedPlace)}
           onClose={() => setSelectedPlace(null)}
           style={{ bottom: `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)` }}
         />

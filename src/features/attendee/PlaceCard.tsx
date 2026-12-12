@@ -1,24 +1,31 @@
 import type React from 'react';
-import { X } from 'lucide-react';
+import { Navigation, X } from 'lucide-react';
 import type { VenueLiveState } from '@/engine/types';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
 import { PLACE_ICON } from './MapPlaces2D';
-import { PLACE_KIND_LABEL, estimatePlaceWait, walkFromSvg, type MapPlace } from './place-queues';
+import { PLACE_KIND_LABEL, estimatePlaceWait, type MapPlace } from './place-queues';
+import { placeRoute } from './map-route';
 import './place-card.css';
 
 export interface PlaceCardProps {
   place: MapPlace;
   live: Record<string, VenueLiveState>;
-  from: { svgX: number; svgY: number };
+  from: { svgX: number; svgY: number; zoneId: string | null };
+  /** True while the map shows the route to this place. */
+  routed?: boolean;
+  /** Show the walking route to this exact place on the map. */
+  onRoute?: () => void;
   onClose: () => void;
   style?: React.CSSProperties;
 }
 
-/** Short card for a tapped place: name, wait and how far. */
-export function PlaceCard({ place, live, from, onClose, style }: PlaceCardProps) {
+/** Short card for a tapped place: name, wait, how far, and the route there. */
+export function PlaceCard({ place, live, from, routed = false, onRoute, onClose, style }: PlaceCardProps) {
   const Icon = PLACE_ICON[place.kind];
   const est = estimatePlaceWait(place, live);
-  const walk = walkFromSvg(place, from);
+  // Same numbers as the route the map draws to this place.
+  const walk = placeRoute(place, from);
+  const there = walk.status === 'here';
   return (
     <section className="place-card" role="dialog" aria-label={place.name} style={style}>
       <div className="place-card-head">
@@ -27,7 +34,8 @@ export function PlaceCard({ place, live, from, onClose, style }: PlaceCardProps)
         </span>
         <div className="place-card-meta">
           <span className="kicker">
-            {PLACE_KIND_LABEL[place.kind]} · <span className="num">{walk.meters} m · {walk.mins} min</span> pe jos
+            {PLACE_KIND_LABEL[place.kind]} ·{' '}
+            {there ? 'ești aici' : <><span className="num">{walk.meters} m · {walk.mins} min</span> pe jos</>}
           </span>
           <h2 className="place-card-name">{place.name}</h2>
         </div>
@@ -47,6 +55,24 @@ export function PlaceCard({ place, live, from, onClose, style }: PlaceCardProps)
       ) : (
         <p className="place-card-why">{place.kind === 'medical' || place.kind === 'info' || place.kind === 'police' ? 'Fără coadă.' : 'Nu avem încă date despre coada din zonă.'}</p>
       )}
+      {onRoute &&
+        (there ? (
+          <p className="place-card-why">Ești chiar lângă: nu e nevoie de traseu.</p>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={`qr-btn ${routed ? 'qr-btn-quiet' : 'qr-btn-primary'} place-card-route`}
+              onClick={onRoute}
+              aria-pressed={routed}
+              aria-label={`Arată traseul spre ${place.name} (${walk.meters} m)`}
+            >
+              <Navigation size={17} strokeWidth={2.2} aria-hidden="true" />
+              {routed ? 'Traseu afișat pe hartă' : `Arată traseul · ${walk.meters} m`}
+            </button>
+            {routed && <p className="place-card-why">Aleile spre acest loc nu sunt măsurate: linie dreaptă, distanță aproximativă.</p>}
+          </>
+        ))}
     </section>
   );
 }

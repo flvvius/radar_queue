@@ -170,9 +170,14 @@ const ICON_PX = 18;
 const PILL_H = 22;
 const SLOT_W = 84;
 const SLOT_H = 26;
+/** Close up, the space one single pill reserves (≤ 77 px wide for "12 min"). */
+const CLOSE_W = 80;
+const CLOSE_H = 24;
 /** Zoom (relative to the whole-site fit) where every queue gets its wait pill, and where names fill in. */
 const TIER1_AT = 1.45;
 const TIER2_AT = 2.4;
+/** From here every queue has its own pill, nothing is grouped (the map zooms to 10×; two group taps from 1.6× land here). */
+export const CLOSE_AT = 7;
 
 /** One wait pill: a single place, or several that sit too close to show apart. */
 interface Pill {
@@ -180,6 +185,8 @@ interface Pill {
   y: number;
   members: MapPlace[];
   showName: boolean;
+  /** Close up, when the pill had to move off its place: the real spot, joined by a leader line. */
+  anchor?: { x: number; y: number };
 }
 
 export interface PlaceGroupWait {
@@ -207,6 +214,148 @@ export function groupWait(members: MapPlace[], estimates: Map<string, PlaceEstim
 
 const waitText = (e: PlaceEstimate | null | undefined) => (!e ? '–' : e.waitMin === 0 ? 'liber' : `${e.waitMin} min`);
 
+
+export interface PlaceLayoutInput {
+  places: MapPlace[];
+  areaNames: Place[];
+  tier: 0 | 1 | 2;
+  /** Close zoom: every queue gets its own pill, none are grouped. */
+  close: boolean;
+  /** screen px per SVG unit */
+  k: number;
+  avoid: { x: number; y: number }[];
+  pinFilter: 'all' | VenueKind;
+  selectedPlaceId: string | null;
+  isQueueShown: (id: string) => boolean;
+}
+
+/** Where every pill, icon and name goes at one zoom. Pure: depends on zoom, never on live waits. */
+export function layoutMapPlaces({ places, areaNames, tier, close, k, avoid, pinFilter, selectedPlaceId, isQueueShown }: PlaceLayoutInput) {
+  const kk = k;
+  const u = 1 / kk; // SVG units per screen px
+  // Pin box in pin design units: the wait pill above, the venue name below.
+  const pu = pinScaleFor(kk);
+  const pinBoxes: Box[] = avoid.map((p) => ({ x0: p.x - 44 * pu, x1: p.x + 44 * pu, y0: p.y - 36 * pu, y1: p.y + 16 * pu }));
+  const allowed = pinFilter === 'all' ? null : FILTER_KINDS[pinFilter];
+  const visible = places.filter((p) => !allowed || allowed.has(p.kind) || ALWAYS.has(p.kind) || p.id === selectedPlaceId);
+  const selFirst = (a: MapPlace, b: MapPlace) => Number(b.id === selectedPlaceId) - Number(a.id === selectedPlaceId);
+
+  // 1. Every place with a queue gets a wait pill. A pill that would overlap one already placed
+  //    joins it instead, so each queue is always on the map with its wait, alone or in a group.
+  //    Places under a live pin join a pill hung just below that pin, so the pin never covers them.
+  //    Close up nothing joins: a pill that would overlap moves to the nearest free spot and keeps
+  //    a leader line to its real place, so every queue, even two stalls on one point, is tappable.
+  const pills: (Pill & { box: Box })[] = [];
+  const pinSlots = new Map<number, Pill & { box: Box }>();
+  if (tier >= 1) {
+    avoid.forEach((pt, i) => {
+      const at = (y: number) => ({ x0: pt.x - (SLOT_W / 2) * u, x1: pt.x + (SLOT_W / 2) * u, y0: y - (SLOT_H / 2) * u, y1: y + (SLOT_H / 2) * u });
+      // Below the pin, or above it when another pin sits right below.
+      let y = pinBoxes[i].y1 + (SLOT_H / 2 + 2) * u;
+      const clash = (b: Box) => pinBoxes.some((o, j) => j !== i && hit(o, b));
+      if (clash(at(y))) {
+        const up = pinBoxes[i].y0 - (SLOT_H / 2 + 2) * u;
+        if (!clash(at(up))) y = up;
+      }
+      const slot: Pill & { box: Box } = { x: pt.x, y, members: [], showName: false, box: at(y) };
+      pinSlots.set(i, slot);
+      if (!close) pills.push(slot);
+    });
+  }
+  const pilled = (p: MapPlace) => tier >= 1 && hasQueue(p.kind) && isQueueShown(p.id);
+  const queues = visible.filter(pilled).sort(selFirst);
+  for (const p of queues) {
+    const slotAt = (x: number, y: number) => ({ x0: x - (SLOT_W / 2) * u, x1: x + (SLOT_W / 2) * u, y0: y - (SLOT_H / 2) * u, y1: y + (SLOT_H / 2) * u });
+    // Right under a pin: join the pill hung below that pin (close up: start from that spot).
+    const under = pinBoxes.findIndex((b) => p.svgX > b.x0 && p.svgX < b.x1 && p.svgY > b.y0 && p.svgY < b.y1);
+    if (under >= 0 && !close) {
+      pinSlots.get(under)!.members.push(p);
+      continue;
+    }
+    // Near a pin: nudge the pill the shortest way clear of it.
+    let x = under >= 0 ? pinSlots.get(under)!.x : p.svgX;
+    let y = under >= 0 ? pinSlots.get(under)!.y : p.svgY;
+    const blocking = pinBoxes.find((b) => hit(b, slotAt(x, y)));
+    if (blocking) {
+      const moves = [
+        [0, blocking.y1 + (SLOT_H / 2) * u - y],
+        [0, blocking.y0 - (SLOT_H / 2) * u - y],
+        [blocking.x1 + (SLOT_W / 2) * u - x, 0],
+        [blocking.x0 - (SLOT_W / 2) * u - x, 0],
+      ].sort((m, n) => Math.hypot(m[0], m[1]) - Math.hypot(n[0], n[1]));
+      const ok = moves.find(([dx, dy]) => !pinBoxes.some((b) => hit(b, slotAt(x + dx, y + dy))));
+      if (ok) {
+        x += ok[0];
+        y += ok[1];
+      }
+    }
+    if (close) {
+      // A single pill is narrower than a group's slot: reserve just its own size.
+      const tight = (cx: number, cy: number) => ({ x0: cx - (CLOSE_W / 2) * u, x1: cx + (CLOSE_W / 2) * u, y0: cy - (CLOSE_H / 2) * u, y1: cy + (CLOSE_H / 2) * u });
+      const free = (bx: Box) => !pinBoxes.some((b) => hit(b, bx)) && !pills.some((q) => hit(q.box, bx));
+      if (!free(tight(x, y))) {
+        // Rings around the start, nearest first: the first free spot wins.
+        let best: [number, number] | null = null;
+        for (let ring = 1; ring <= 24 && !best; ring++) {
+          const steps = 6 * ring;
+          for (let s = 0; s < steps; s++) {
+            const a = Math.PI / 2 + (s / steps) * Math.PI * 2;
+            const cx = x + Math.cos(a) * ring * CLOSE_W * 0.4 * u;
+            const cy = y + Math.sin(a) * ring * CLOSE_H * 0.5 * u;
+            if (free(tight(cx, cy)) && (!best || Math.hypot(cx - p.svgX, cy - p.svgY) < Math.hypot(best[0] - p.svgX, best[1] - p.svgY))) best = [cx, cy];
+          }
+        }
+        if (best) [x, y] = best;
+      }
+      const moved = Math.hypot(x - p.svgX, y - p.svgY) > 6 * u;
+      pills.push({ x, y, members: [p], showName: false, box: tight(x, y), anchor: moved ? { x: p.svgX, y: p.svgY } : undefined });
+      continue;
+    }
+    const box = slotAt(x, y);
+    const into = pills.find((q) => hit(q.box, box));
+    if (into) into.members.push(p);
+    else pills.push({ x, y, members: [p], showName: false, box });
+  }
+  const taken: Box[] = [...pinBoxes, ...pills.filter((q) => q.members.length).map((q) => q.box)];
+
+  // 2. Plain icons: first aid, info, police always; gates and WC too when zoomed out.
+  const icons: MapPlace[] = [];
+  for (const p of [...visible].sort(selFirst)) {
+    if (pilled(p)) continue;
+    if (p.tier > tier && p.id !== selectedPlaceId) continue;
+    const half = (ICON_PX / 2) * u;
+    const icon = { x0: p.svgX - half, x1: p.svgX + half, y0: p.svgY - half, y1: p.svgY + half };
+    // Service points show under the pins; the rest only in free space.
+    const blockers = p.tier === 0 ? taken.slice(pinBoxes.length) : taken;
+    if (p.id !== selectedPlaceId && blockers.some((b) => hit(b, icon))) continue;
+    taken.push(icon);
+    icons.push(p);
+  }
+
+  // 3. Names under single pills where there is room: the selected one, the big stalls, then all up close.
+  for (const q of pills) {
+    if (q.members.length !== 1) continue;
+    const p = q.members[0];
+    if (!(p.id === selectedPlaceId || tier >= 2 || p.tier <= 1)) continue;
+    const hw = (textW(p.name, LABEL_PX) / 2 + 3) * u;
+    const box = { x0: q.x - hw, x1: q.x + hw, y0: q.box.y1, y1: q.box.y1 + 15 * u };
+    if (p.id !== selectedPlaceId && taken.some((b) => hit(b, box))) continue;
+    taken.push(box);
+    q.showName = true;
+  }
+
+  const names: Place[] = [];
+  for (const p of areaNames) {
+    if (p.tier > tier) continue;
+    const hw = (textW(p.text, LABEL_PX) / 2 + 3) * u;
+    const box = { x0: p.x - hw, x1: p.x + hw, y0: p.y - 10 * u, y1: p.y + 5 * u };
+    if (taken.some((b) => hit(b, box))) continue;
+    taken.push(box);
+    names.push(p);
+  }
+  return { pills: pills.filter((q) => q.members.length).map(({ box: _box, ...q }) => q), icons, names };
+}
+
 function MapPlaces2DImpl({
   site,
   places,
@@ -231,108 +380,12 @@ function MapPlaces2DImpl({
   // Re-run placement only when the zoom changes by a noticeable step.
   const kq = Math.round(Math.log2(Math.max(0.05, k)) * 6) / 6;
 
+  const close = level >= CLOSE_AT;
   // Placement depends on zoom only, never on the live waits, so pills do not jump on each tick.
-  const layout = useMemo(() => {
-    const kk = Math.pow(2, kq);
-    const u = 1 / kk; // SVG units per screen px
-    // Pin box in pin design units: the wait pill above, the venue name below.
-    const pu = pinScaleFor(kk);
-    const pinBoxes: Box[] = avoid.map((p) => ({ x0: p.x - 44 * pu, x1: p.x + 44 * pu, y0: p.y - 36 * pu, y1: p.y + 16 * pu }));
-    const allowed = pinFilter === 'all' ? null : FILTER_KINDS[pinFilter];
-    const visible = places.filter((p) => !allowed || allowed.has(p.kind) || ALWAYS.has(p.kind) || p.id === selectedPlaceId);
-    const selFirst = (a: MapPlace, b: MapPlace) => Number(b.id === selectedPlaceId) - Number(a.id === selectedPlaceId);
-
-    // 1. Every place with a queue gets a wait pill. A pill that would overlap one already placed
-    //    joins it instead, so each queue is always on the map with its wait, alone or in a group.
-    //    Places under a live pin join a pill hung just below that pin, so the pin never covers them.
-    const pills: (Pill & { box: Box })[] = [];
-    const pinSlots = new Map<number, Pill & { box: Box }>();
-    if (tier >= 1) {
-      avoid.forEach((pt, i) => {
-        const at = (y: number) => ({ x0: pt.x - (SLOT_W / 2) * u, x1: pt.x + (SLOT_W / 2) * u, y0: y - (SLOT_H / 2) * u, y1: y + (SLOT_H / 2) * u });
-        // Below the pin, or above it when another pin sits right below.
-        let y = pinBoxes[i].y1 + (SLOT_H / 2 + 2) * u;
-        const clash = (b: Box) => pinBoxes.some((o, j) => j !== i && hit(o, b));
-        if (clash(at(y))) {
-          const up = pinBoxes[i].y0 - (SLOT_H / 2 + 2) * u;
-          if (!clash(at(up))) y = up;
-        }
-        const slot: Pill & { box: Box } = { x: pt.x, y, members: [], showName: false, box: at(y) };
-        pinSlots.set(i, slot);
-        pills.push(slot);
-      });
-    }
-    const pilled = (p: MapPlace) => tier >= 1 && hasQueue(p.kind) && isQueueShown(p.id);
-    const queues = visible.filter(pilled).sort(selFirst);
-    for (const p of queues) {
-      const slotAt = (x: number, y: number) => ({ x0: x - (SLOT_W / 2) * u, x1: x + (SLOT_W / 2) * u, y0: y - (SLOT_H / 2) * u, y1: y + (SLOT_H / 2) * u });
-      // Right under a pin: join the pill hung below that pin.
-      const under = pinBoxes.findIndex((b) => p.svgX > b.x0 && p.svgX < b.x1 && p.svgY > b.y0 && p.svgY < b.y1);
-      if (under >= 0) {
-        pinSlots.get(under)!.members.push(p);
-        continue;
-      }
-      // Near a pin: nudge the pill the shortest way clear of it.
-      let x = p.svgX;
-      let y = p.svgY;
-      const blocking = pinBoxes.find((b) => hit(b, slotAt(x, y)));
-      if (blocking) {
-        const moves = [
-          [0, blocking.y1 + (SLOT_H / 2) * u - y],
-          [0, blocking.y0 - (SLOT_H / 2) * u - y],
-          [blocking.x1 + (SLOT_W / 2) * u - x, 0],
-          [blocking.x0 - (SLOT_W / 2) * u - x, 0],
-        ].sort((m, n) => Math.hypot(m[0], m[1]) - Math.hypot(n[0], n[1]));
-        const ok = moves.find(([dx, dy]) => !pinBoxes.some((b) => hit(b, slotAt(x + dx, y + dy))));
-        if (ok) {
-          x += ok[0];
-          y += ok[1];
-        }
-      }
-      const box = slotAt(x, y);
-      const into = pills.find((q) => hit(q.box, box));
-      if (into) into.members.push(p);
-      else pills.push({ x, y, members: [p], showName: false, box });
-    }
-    const taken: Box[] = [...pinBoxes, ...pills.filter((q) => q.members.length).map((q) => q.box)];
-
-    // 2. Plain icons: first aid, info, police always; gates and WC too when zoomed out.
-    const icons: MapPlace[] = [];
-    for (const p of [...visible].sort(selFirst)) {
-      if (pilled(p)) continue;
-      if (p.tier > tier && p.id !== selectedPlaceId) continue;
-      const half = (ICON_PX / 2) * u;
-      const icon = { x0: p.svgX - half, x1: p.svgX + half, y0: p.svgY - half, y1: p.svgY + half };
-      // Service points show under the pins; the rest only in free space.
-      const blockers = p.tier === 0 ? taken.slice(pinBoxes.length) : taken;
-      if (p.id !== selectedPlaceId && blockers.some((b) => hit(b, icon))) continue;
-      taken.push(icon);
-      icons.push(p);
-    }
-
-    // 3. Names under single pills where there is room: the selected one, the big stalls, then all up close.
-    for (const q of pills) {
-      if (q.members.length !== 1) continue;
-      const p = q.members[0];
-      if (!(p.id === selectedPlaceId || tier >= 2 || p.tier <= 1)) continue;
-      const hw = (textW(p.name, LABEL_PX) / 2 + 3) * u;
-      const box = { x0: q.x - hw, x1: q.x + hw, y0: q.box.y1, y1: q.box.y1 + 15 * u };
-      if (p.id !== selectedPlaceId && taken.some((b) => hit(b, box))) continue;
-      taken.push(box);
-      q.showName = true;
-    }
-
-    const names: Place[] = [];
-    for (const p of areaNames) {
-      if (p.tier > tier) continue;
-      const hw = (textW(p.text, LABEL_PX) / 2 + 3) * u;
-      const box = { x0: p.x - hw, x1: p.x + hw, y0: p.y - 10 * u, y1: p.y + 5 * u };
-      if (taken.some((b) => hit(b, box))) continue;
-      taken.push(box);
-      names.push(p);
-    }
-    return { pills: pills.filter((q) => q.members.length).map(({ box: _box, ...q }) => q), icons, names };
-  }, [places, areaNames, tier, kq, avoid, pinFilter, selectedPlaceId, isQueueShown]);
+  const layout = useMemo(
+    () => layoutMapPlaces({ places, areaNames, tier, close, k: Math.pow(2, kq), avoid, pinFilter, selectedPlaceId, isQueueShown }),
+    [places, areaNames, tier, close, kq, avoid, pinFilter, selectedPlaceId, isQueueShown],
+  );
 
   if (k <= 0) return null;
   const u = 1 / k;
@@ -400,6 +453,15 @@ function MapPlaces2DImpl({
           </g>
         );
       })}
+
+      {layout.pills.map((q) =>
+        q.anchor ? (
+          <g key={`a-${q.members[0].id}`} aria-hidden="true">
+            <line x1={q.x} y1={q.y} x2={q.anchor.x} y2={q.anchor.y} stroke="var(--ink)" strokeWidth={1.2 * u} opacity={0.55} />
+            <circle cx={q.anchor.x} cy={q.anchor.y} r={3 * u} fill="var(--ink)" stroke="var(--bg)" strokeWidth={1 * u} />
+          </g>
+        ) : null,
+      )}
 
       {layout.pills.map((q) => {
         const single = q.members.length === 1 ? q.members[0] : null;
