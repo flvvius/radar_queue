@@ -225,7 +225,9 @@ export class StaffStats {
       for (const x of samples) {
         if (x.kind !== 'counter' || x.metric !== metric || x.prev_at_ms === null) continue;
         if (Number(x.at_ms) - Number(x.prev_at_ms) <= GAP_MS) continue;
-        for (let t = Number(x.prev_at_ms) - (Number(x.prev_at_ms) % MIN) + MIN; t < Number(x.at_ms) - (Number(x.at_ms) % MIN); t += MIN) gapMinutes.add(t);
+        // only this day's minutes matter: a sample after a bad till clock (1970) must not walk decades
+        const from = Math.max(Number(x.prev_at_ms), startMs - MIN);
+        for (let t = from - (from % MIN) + MIN; t < Number(x.at_ms) - (Number(x.at_ms) % MIN); t += MIN) gapMinutes.add(t);
       }
     }
 

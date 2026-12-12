@@ -159,7 +159,7 @@ export class OpsAnalytics {
   }
 
   report(q: AnalyticsQuery, nowMs: number): AnalyticsReport {
-    const range: AnalyticsRange = q.range && q.range in ANALYTICS_RANGES ? (q.range as AnalyticsRange) : '1h';
+    const range: AnalyticsRange = q.range && Object.hasOwn(ANALYTICS_RANGES, q.range) ? (q.range as AnalyticsRange) : '1h';
     const stepMs = STEP_FOR[range];
     const toMs = Math.floor(nowMs / stepMs) * stepMs + stepMs; // end of the current interval
     const fromMs = toMs - ANALYTICS_RANGES[range];

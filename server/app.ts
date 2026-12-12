@@ -18,7 +18,7 @@ import { RealtimeTickets } from './realtime-tickets.js';
 import { randomBytes } from 'node:crypto';
 import { getFanSession } from './sessions.js';
 import { registerSocialRoutes } from './social.js';
-import { registerFanChatRoutes } from './fan-chat.js';
+import { clientIp, registerFanChatRoutes } from './fan-chat.js';
 import { registerStageSetRoutes } from './stage-sets.js';
 import { registerIncrementalityRoutes } from './incrementality.js';
 import { FlashActivations, registerFlashRoutes } from './flash-activations.js';
@@ -148,7 +148,7 @@ export async function buildApp(
   /** Operator or bar staff code (RADAR_OPS_CODE / RADAR_STAFF_CODES). Body { code, venueId? } */
   app.post('/api/session/login', async (req, reply) => {
     const b = body(req);
-    const r = sessions.checkCode(str(b.code), str(b.venueId), req.socket.remoteAddress ?? '');
+    const r = sessions.checkCode(str(b.code), str(b.venueId), clientIp(req));
     if (!r.ok) {
       reply.code(r.error === 'RATE_LIMITED' ? 429 : 401);
       return r;
@@ -343,7 +343,8 @@ export async function buildApp(
       const at = num(b.observedAtMs);
       staffStats.record({
         venueId,
-        atMs: at !== undefined && Number.isFinite(at) ? Math.min(at, nowMs + 5_000) : nowMs,
+        // a till clock far in the past (dead RTC, 1970) counts as now, not as a decades-long gap
+        atMs: at !== undefined && Number.isFinite(at) && at > nowMs - 18 * 3_600_000 ? Math.min(at, nowMs + 5_000) : nowMs,
         completedOrdersPerMin: num(b.completedOrdersPerMin),
         completedOrdersTotal: num(b.completedOrdersTotal),
         customersServedTotal: num(b.customersServedTotal),

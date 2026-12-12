@@ -17,6 +17,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { IssuedVoucher } from '../src/engine/types.js';
+import { MAX_PAUSE_MS } from '../src/engine/arrival-pause.js';
 import { sourceOfVoucher } from './settlement.js';
 import type { RadarDb } from './sqlite.js';
 
@@ -235,7 +236,9 @@ export class Rewards {
       this.db
         .prepare(`UPDATE reward_rallies SET status = 'released', held_cents = 0, updated_at_ms = ? WHERE rally_id = ? AND status = 'held'`)
         .run(nowMs, m.rally_id);
-    if (nowMs >= m.hold_until_ms || !Number.isFinite(scannedAtMs) || scannedAtMs > m.expires_at_ms) {
+    // The till already accepted this scan: it allows 30 s past expiry, and an arrival pause can
+    // extend the pass by up to MAX_PAUSE_MS after the roster froze expires_at_ms.
+    if (nowMs >= m.hold_until_ms || !Number.isFinite(scannedAtMs) || scannedAtMs > m.expires_at_ms + MAX_PAUSE_MS + 30_000) {
       release();
       return;
     }
@@ -266,6 +269,12 @@ export class Rewards {
       const cur = this.latestChallenge(fan);
       if (cur && cur.status !== 'released') return { ok: true, code: cur.code, expiresAtMs: Number(cur.expires_at_ms) };
       if (this.totals().availableCents < CHALLENGE_CENTS) return { ok: false, error: 'FUND_DEPLETED' };
+      // Open challenge holds may take at most half the fund, so a burst of fresh sessions
+      // (free to create) can't lock out rally bonuses for the 2 h a hold lasts.
+      const open = this.db
+        .prepare(`SELECT COALESCE(SUM(held_cents), 0) AS n FROM reward_challenges WHERE status = 'held'`)
+        .get() as { n: number };
+      if (Number(open.n) + CHALLENGE_CENTS > REWARD_CAP_CENTS / 2) return { ok: false, error: 'FUND_DEPLETED' };
       const code = newCode();
       const expiresAtMs = nowMs + CHALLENGE_TTL_MS;
       this.db

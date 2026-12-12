@@ -62,7 +62,10 @@ describe('rewards fund', () => {
     const db = new RadarDb(':memory:');
     const r = new Rewards(db);
     r.reserveRally([pass('v1', 'a'), pass('v2', 'b'), pass('v3', 'c')], T0);
-    r.recordRallyScan('v1', T0 + 20 * 60_000, T0 + 20 * 60_000);
+    // expiry 15 min + the 15 min arrival-pause allowance + 30 s till grace = 30.5 min
+    r.recordRallyScan('v1', T0 + 20 * 60_000, T0 + 20 * 60_000); // paused in line: still counts
+    expect(r.totals().heldCents).toBeGreaterThan(0);
+    r.recordRallyScan('v2', T0 + 31 * 60_000, T0 + 31 * 60_000);
     expect(r.totals()).toMatchObject({ heldCents: 0, bonusCents: 0, availableCents: 10_000 });
     expect(r.view('a', T0).pendingBonusCents).toBe(0);
     db.close();

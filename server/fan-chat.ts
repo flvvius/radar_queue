@@ -95,6 +95,15 @@ export function parseTurns(raw: unknown): ChatTurn[] | null {
   return turns;
 }
 
+/**
+ * The fan's address for rate limits. Behind Fly the socket is the proxy, so every fan would share
+ * one bucket; Fly's edge sets Fly-Client-IP itself. Elsewhere (local, tests) the socket is the client.
+ */
+export function clientIp(req: { headers: Record<string, string | string[] | undefined>; socket: { remoteAddress?: string } }): string {
+  const h = req.headers['fly-client-ip'];
+  return typeof h === 'string' && h.length > 0 && h.length <= 64 ? h : (req.socket.remoteAddress ?? '');
+}
+
 export function registerFanChatRoutes(app: FastifyInstance, deps: { snapshot: () => Pick<RadarWorldState, 'venues'> }) {
   const hits = new Map<string, number[]>();
   const limited = (ip: string) => {
@@ -102,7 +111,14 @@ export function registerFanChatRoutes(app: FastifyInstance, deps: { snapshot: ()
     const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
     recent.push(now);
     hits.set(ip, recent);
-    if (hits.size > 5_000) hits.clear();
+    if (hits.size > 5_000) {
+      // drop idle addresses first, then the oldest; never wipe everyone's count at once
+      for (const [k, v] of hits) if (now - (v[v.length - 1] ?? 0) >= 60_000) hits.delete(k);
+      for (const k of hits.keys()) {
+        if (hits.size <= 4_000) break;
+        hits.delete(k);
+      }
+    }
     return recent.length > 20;
   };
 
@@ -110,7 +126,7 @@ export function registerFanChatRoutes(app: FastifyInstance, deps: { snapshot: ()
     const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const turns = parseTurns(b.messages);
     if (!turns) return reply.code(400).send({ ok: false, error: 'BAD_MESSAGES' });
-    if (limited(req.ip)) return reply.code(429).send({ ok: false, error: 'RATE_LIMITED' });
+    if (limited(clientIp(req))) return reply.code(429).send({ ok: false, error: 'RATE_LIMITED' });
     const from = typeof b.fromVenueId === 'string' && VENUE_BY_ID[b.fromVenueId] ? b.fromVenueId : DEFAULT_FROM;
     const question = turns[turns.length - 1]!.content;
     // the app's language setting wins; 'auto' (or none) follows the fan's own words

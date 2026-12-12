@@ -51,6 +51,16 @@ describe('staff venue statistics (#45)', () => {
     expect(r.coverage.missing).toBeGreaterThanOrEqual(19);
   });
 
+  it('a till clock stuck at 1970 does not make the report walk decades of minutes', () => {
+    const s = fresh();
+    s.record({ venueId: 'sunset-bar', atMs: 0, completedOrdersTotal: 10 });
+    s.record({ venueId: 'sunset-bar', atMs: at(30), completedOrdersTotal: 14 });
+    const t0 = Date.now();
+    const r = s.report('sunset-bar', at(31), DAY);
+    expect(Date.now() - t0).toBeLessThan(500);
+    expect(r.basis).toBe('counter');
+  });
+
   it('rate only: estimate of orders from per-minute means, never a sum of snapshots', () => {
     const s = fresh();
     s.record({ venueId: 'sunset-bar', atMs: at(10) + 5_000, completedOrdersPerMin: 4 });

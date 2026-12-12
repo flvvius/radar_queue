@@ -123,7 +123,11 @@ export function createDemoLife(deps: DemoLifeDeps) {
 
   const friends = () => {
     const t = now();
-    for (const squad of Object.values(store.snapshot().squads)) {
+    const squads = store.snapshot().squads;
+    // forget squads that expired or were left, so the timers don't grow with every demo session
+    for (const key of nextMove.keys()) if (!squads[key.split('\u001f')[0]!]) nextMove.delete(key);
+    for (const id of nextPing.keys()) if (!squads[id]) nextPing.delete(id);
+    for (const squad of Object.values(squads)) {
       const real = squad.members.find((m) => !m.memberId.startsWith('demo-'));
       for (const m of squad.members) {
         if (!m.memberId.startsWith('demo-')) continue;
