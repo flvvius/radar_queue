@@ -105,3 +105,22 @@ describe('trip verdict: origin vs next-set stage (issue #14)', () => {
     expect(verdict.cta?.primary).toBe(true);
   });
 });
+
+describe('trip verdict: glance facts (issue #17)', () => {
+  it('names the destination, arrival and margin or shortfall for each outcome', () => {
+    const ok = verdictFor('nibiru-arena', 30);
+    expect(ok.verdict.key?.destinationId).toBe(ok.plans.bestFeasible?.venue.id);
+    expect(ok.verdict.key?.arriveLabel).toBe('Ajungi la Central Stage');
+    expect(ok.verdict.key?.status).toBe('Prinzi începutul');
+    expect(ok.verdict.key?.lateByMin).toBe(0);
+
+    const tight = verdictFor('nibiru-arena', 6).verdict.key;
+    expect(tight).toMatchObject({ destinationId: 'center-stage', tone: 'tight', marginLabel: 'fără marja de 2 min' });
+
+    const late = verdictFor('nibiru-arena', 4).verdict.key;
+    expect(late).toMatchObject({ tone: 'late', status: 'Ratezi începutul', lateByMin: 1, marginLabel: '~1 min întârziere' });
+
+    const atStage = verdictFor('center-stage', 10, 20).verdict.key;
+    expect(atStage).toMatchObject({ destinationId: 'center-stage', arriveLabel: 'Ești deja la Central Stage', arriveInMin: 0 });
+  });
+});

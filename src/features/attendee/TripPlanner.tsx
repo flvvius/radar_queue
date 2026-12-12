@@ -639,42 +639,130 @@ export function TripPlanner({
     );
   }
 
+  const key = verdictCopy.key;
+  const arriveClock = key ? (key.arriveInMin <= 1e-9 ? 'acum' : addMinutesToClock(simClockLabel, key.arriveInMin)) : null;
+  const arriveFigure = arriveClock ?? (key ? `în ${displayMinutes(key.arriveInMin)} min` : '');
+  // A skipped detour still colours by whether the fan makes the set when sent to the stage instead.
+  const verdictRec: VenueTripPlan['recommendation'] =
+    activePlan && activePlan.recommendation !== 'skip'
+      ? activePlan.recommendation
+      : key?.tone === 'ok'
+        ? 'stay'
+        : key?.tone === 'tight'
+          ? 'leave_now'
+          : 'skip';
+
+  const summary = (
+    <div className="tp-wz-answers" role="group" aria-label="Planul tău · apasă ca să schimbi">
+      {needAsked && (
+        <button type="button" className="tp-wz-answer" onClick={() => edit('need')}>
+          {needLabel}
+          <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+        </button>
+      )}
+      <button type="button" className="tp-wz-answer num" onClick={() => edit('set')}>
+        {setLabel}
+        <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+      </button>
+      <button type="button" className="tp-wz-answer" onClick={() => edit('from')}>
+        din {fromLabel}
+        <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+      </button>
+    </div>
+  );
+
   return (
     <section className="card tp-card" aria-label="Nu rata setul">
       <div key="result" className="tp-wz-pane" data-dir={direction}>
-        <div className="tp-wz-answers" role="group" aria-label="Răspunsurile tale · apasă ca să schimbi">
-          {needAsked && (
-            <button type="button" className="tp-wz-answer" onClick={() => edit('need')}>
-              {needLabel}
-              <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
-            </button>
+        <div className="tp-verdict" data-rec={verdictRec} role="status">
+          <div className="tp-verdict-head">
+            <span className="tp-wz-kicker">Recomandarea</span>
+            {activePlan?.isOfflineEstimate && <span className="tp-wz-meta num">fără conexiune</span>}
+          </div>
+          <h2 className="tp-verdict-title">
+            <span className="tp-verdict-glyph" aria-hidden="true">
+              {recGlyph(verdictRec)}
+            </span>
+            <span>{verdictCopy.title}</span>
+          </h2>
+          {key ? (
+            <dl className="tp-key num">
+              <div>
+                <dt>{key.arriveLabel}</dt>
+                <dd className="figure tp-key-fig">{arriveFigure}</dd>
+              </div>
+              <div data-tone={key.tone}>
+                <dt>{key.status}</dt>
+                <dd className="tp-key-margin">{key.marginLabel}</dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="tp-verdict-sub">{verdictCopy.sub}</p>
           )}
-          <button type="button" className="tp-wz-answer num" onClick={() => edit('set')}>
-            {setLabel}
-            <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
-          </button>
-          <button type="button" className="tp-wz-answer" onClick={() => edit('from')}>
-            din {fromLabel}
-            <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
-          </button>
         </div>
 
-        {activePlan ? (
-          <>
-            <div className="tp-verdict" data-rec={activePlan.recommendation} role="status">
-              <div className="tp-verdict-head">
-                <div className="tp-verdict-title">
-                  <span className="tp-verdict-glyph" aria-hidden="true">
-                    {recGlyph(activePlan.recommendation)}
-                  </span>
-                  <span>{verdictCopy.title}</span>
-                </div>
-                {activePlan.isOfflineEstimate && <span className="tp-wz-meta num">fără conexiune</span>}
-              </div>
-              <p className="tp-verdict-sub num">{verdictCopy.sub}</p>
-            </div>
+        {activePlan && cta && (
+          <div className="tp-actions">
+            <button
+              type="button"
+              className={`qr-btn ${cta.primary ? 'qr-btn-primary' : 'qr-btn-quiet'} tp-cta`}
+              onClick={() => onSelectVenueOnMap(cta.venueId)}
+            >
+              <Navigation size={15} strokeWidth={2.3} style={{ flexShrink: 0 }} />
+              <span>{cta.label}</span>
+            </button>
+            {activePlan.recommendation === 'stay' && (
+              <button
+                type="button"
+                className="qr-btn qr-btn-quiet tp-remind-btn num"
+                onClick={toggleReminder}
+                aria-label={reminderEndMs !== null ? 'Oprește memento-ul' : `Amintește-mi peste ${prefs.songDurationMin} min`}
+              >
+                <Bell size={14} strokeWidth={2.2} />
+                {reminderEndMs !== null ? formatCountdownSec(reminderLeftSec) : `Peste ${prefs.songDurationMin} min`}
+              </button>
+            )}
+          </div>
+        )}
 
-            {activePlan.available && (
+        {activePlan && (reminderEndMs !== null || reminderDone) && (
+          <div className="tp-remind-banner num" role="status">
+            {/* the countdown ticks every second: only the fixed text is announced */}
+            {reminderEndMs !== null ? (
+              <span>
+                Te anunț când să pleci spre {activePlan.venue.shortName}:{' '}
+                <span aria-hidden="true">{formatCountdownSec(reminderLeftSec)}</span>. Nu rezervă loc.
+              </span>
+            ) : (
+              <span>Piesa s-a terminat. Verifică ora de mai sus înainte să pleci.</span>
+            )}
+            <button
+              type="button"
+              className="qr-btn qr-btn-quiet"
+              style={{ height: 44, padding: '0 12px', fontSize: 13 }}
+              onClick={() => {
+                setReminderEndMs(null);
+                setReminderDone(false);
+              }}
+            >
+              Închide
+            </button>
+          </div>
+        )}
+
+        <div className="tp-summary">
+          <span className="tp-summary-label">Planul tău · apasă ca să schimbi</span>
+          {summary}
+        </div>
+
+        {key && (
+          <details className="tp-details">
+            <summary className="tp-wz-more">
+              De ce? Vezi calculul
+              <ChevronDown size={15} strokeWidth={2.4} aria-hidden="true" />
+            </summary>
+            <p className="tp-verdict-sub num">{verdictCopy.sub}</p>
+            {activePlan?.available && (
               <dl className="tp-wz-times num">
                 <div data-on={activePlan.recommendation === 'leave_now' ? 'true' : 'false'}>
                   <dt>Pleci acum</dt>
@@ -690,61 +778,17 @@ export function TripPlanner({
                 </div>
               </dl>
             )}
-
-            {cta && (
-              <div className="tp-actions">
-                <button
-                  type="button"
-                  className={`qr-btn ${cta.primary ? 'qr-btn-primary' : 'qr-btn-quiet'} tp-cta`}
-                  onClick={() => onSelectVenueOnMap(cta.venueId)}
-                >
-                  <Navigation size={15} strokeWidth={2.3} style={{ flexShrink: 0 }} />
-                  <span>{cta.label}</span>
-                </button>
-                {activePlan.recommendation === 'stay' && (
-                  <button
-                    type="button"
-                    className="qr-btn qr-btn-quiet tp-remind-btn num"
-                    onClick={toggleReminder}
-                    aria-label={reminderEndMs !== null ? 'Oprește memento-ul' : `Amintește-mi peste ${prefs.songDurationMin} min`}
-                  >
-                    <Bell size={14} strokeWidth={2.2} />
-                    {reminderEndMs !== null ? formatCountdownSec(reminderLeftSec) : `Peste ${prefs.songDurationMin} min`}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {(reminderEndMs !== null || reminderDone) && (
-              <div className="tp-remind-banner num" role="status">
-                {/* the countdown ticks every second: only the fixed text is announced */}
-                {reminderEndMs !== null ? (
-                  <span>
-                    Te anunț când să pleci spre {activePlan.venue.shortName}:{' '}
-                    <span aria-hidden="true">{formatCountdownSec(reminderLeftSec)}</span>. Nu rezervă loc.
-                  </span>
-                ) : (
-                  <span>Piesa s-a terminat. Verifică ora de mai sus înainte să pleci.</span>
-                )}
-                <button
-                  type="button"
-                  className="qr-btn qr-btn-quiet"
-                  style={{ height: 44, padding: '0 12px', fontSize: 13 }}
-                  onClick={() => {
-                    setReminderEndMs(null);
-                    setReminderDone(false);
-                  }}
-                >
-                  Închide
-                </button>
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="tp-verdict" data-rec="skip" role="status">
-            <div className="tp-verdict-title">{verdictCopy.title}</div>
-            <p className="tp-verdict-sub">{verdictCopy.sub}</p>
-          </div>
+            <div className="tp-wz-foot num">
+              <span>Calculat cu</span>
+              <button type="button" onClick={cycleBuffer} aria-label={`Marjă de siguranță ${prefs.safetyBufferMin} min, schimbă`}>
+                {prefs.safetyBufferMin} min marjă
+              </button>
+              <span aria-hidden="true">·</span>
+              <button type="button" onClick={cycleSongDuration} aria-label={`Piesă de ~${prefs.songDurationMin} min, schimbă durata estimată`}>
+                piesă de ~{prefs.songDurationMin} min
+              </button>
+            </div>
+          </details>
         )}
 
         {categoryPlans.length > 1 && (
@@ -785,17 +829,6 @@ export function TripPlanner({
             )}
           </>
         )}
-
-        <div className="tp-wz-foot num">
-          <span>Calculat cu</span>
-          <button type="button" onClick={cycleBuffer} aria-label={`Marjă de siguranță ${prefs.safetyBufferMin} min, schimbă`}>
-            {prefs.safetyBufferMin} min marjă
-          </button>
-          <span aria-hidden="true">·</span>
-          <button type="button" onClick={cycleSongDuration} aria-label={`Piesă de ~${prefs.songDurationMin} min, schimbă durata estimată`}>
-            piesă de ~{prefs.songDurationMin} min
-          </button>
-        </div>
       </div>
     </section>
   );

@@ -132,10 +132,11 @@ export const FEATURES: Feature[] = [
       'Suggests a bar that still fits when the chosen one doesn’t',
       'When nothing fits, says “Mergi direct la” the stage from wherever the fan is, warns if even that is late, and keeps “Rămâi” for fans already there',
       'Local reminder that re-checks live waits and holds no capacity',
+      'The answer leads with one recommendation and where to go, the time the fan reaches the stage and whether they make the start (spare minutes, at the limit or minutes late); then the go button, the editable plan (need, set, from) and the calculation on demand',
     ],
     missing: [],
-    updated: '2026-12-12',
-    where: ['src/features/attendee/TripPlanner.tsx', 'src/features/attendee/trip-verdict.ts'],
+    updated: '2026-12-13',
+    where: ['src/features/attendee/TripPlanner.tsx', 'src/features/attendee/trip-verdict.ts', 'src/features/attendee/trip.css'],
   },
   {
     id: 'my-schedule',
@@ -779,6 +780,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['dont-miss-show'],
+    text: 'The break planner answer reads at a glance: the recommendation and destination first, then arrival time and spare or missing minutes, the go button, and the calculation only on demand.',
+  },
   {
     date: '2026-12-13',
     features: ['ops-compact-layout'],
