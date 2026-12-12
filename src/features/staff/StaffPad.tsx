@@ -248,7 +248,7 @@ const SCOPED_CSS = `
 .sp-btn:not(.qr-btn) { font: inherit; color: inherit; }
 .sp-btn:active:not(:disabled) { transform: scale(0.96); }
 .sp-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.sp-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sp-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
 /* Header: large title over a scroll-edge fade, solid status capsule on the right */
 .sp-head {
@@ -345,14 +345,14 @@ const SCOPED_CSS = `
 /* Manual code: passcode slots + keypad */
 .sp-slots { position: relative; display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: var(--r-xl);
   background: var(--raised); box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow); transition: box-shadow 160ms ease; }
-.sp-slots:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent), var(--card-shadow); }
+.sp-slots:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-text) 60%, transparent), var(--card-shadow); }
 .sp-slots[data-locked="1"] { box-shadow: inset 0 0 0 2px var(--jam), var(--card-shadow); opacity: 0.6; }
 .sp-prefix { padding: 0 4px 0 8px; font-size: 22px; font-weight: 600; color: var(--muted); }
 .sp-slot { flex: 1; min-width: 0; height: 64px; border-radius: var(--r-md); display: grid; place-items: center;
   background: var(--fill-2); font-size: 32px; font-weight: 700; color: var(--ink);
   transition: box-shadow 160ms ease, background-color 160ms ease; }
 .sp-slot[data-ph="1"] { color: var(--muted); opacity: 0.4; }
-.sp-slots:focus-within .sp-slot[data-next="1"] { box-shadow: inset 0 0 0 2px var(--accent); background: var(--raised); }
+.sp-slots:focus-within .sp-slot[data-next="1"] { box-shadow: inset 0 0 0 2px var(--accent-text); background: var(--raised); }
 .sp-slot-char { animation: spCharIn 260ms var(--ease-spring) both; }
 .sp-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; margin: 0;
   font-size: 28px; background: transparent; color: transparent; caret-color: transparent; cursor: text; }
