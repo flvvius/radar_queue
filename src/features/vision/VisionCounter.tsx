@@ -204,8 +204,11 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
           detectionsRef.current = msg.detections;
           const now = Date.now();
           const counter = counterRef.current;
-          counter.addSample(countInZone(msg.detections, zoneRef.current), now);
-          emit(counter.maybeEmit(now));
+          // a zone with under 3 corners has no inside: counting it would report a false 0
+          if (zoneRef.current.length >= 3) {
+            counter.addSample(countInZone(msg.detections, zoneRef.current), now);
+            emit(counter.maybeEmit(now));
+          }
         }
       };
       worker.onerror = (e) => {
@@ -594,8 +597,13 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
             Oprește
           </button>
         )}
-        <button type="button" className={`vc-btn${editing ? ' is-on' : ''}`} onClick={() => setEditing((v) => !v)}>
-          {editing ? 'Gata' : 'Editează zona'}
+        <button
+          type="button"
+          className={`vc-btn${editing ? ' is-on' : ''}`}
+          disabled={editing && zone.length < 3}
+          onClick={() => setEditing((v) => !v)}
+        >
+          {editing ? (zone.length < 3 ? `Adaugă ${3 - zone.length} ${zone.length === 2 ? 'colț' : 'colțuri'}` : 'Gata') : 'Editează zona'}
         </button>
         {editing && (
           <button type="button" className="vc-btn" onClick={() => setZone([])}>

@@ -153,7 +153,10 @@ export function OpsCopilotDrawer() {
         }
         await approveCampaign();
       }
-      else if (a.type === 'TRIGGER_HEATWAVE') await runConductor('toggle_heatwave');
+      // a toggle: if someone switched the heatwave on meanwhile, "Aprob" must not turn it off
+      else if (a.type === 'TRIGGER_HEATWAVE') {
+        if (!state?.heatwaveActive) await runConductor('toggle_heatwave');
+      }
       else if (a.type === 'PAUSE_BROKEN_BAR') await setStaffVenueStatus(a.venueId ?? 'sunset-bar', 'paused_pos');
       else if (a.type === 'SWITCH_PROMENADE') await runConductor('set_mode', { mode: 'promenade' });
       setActionState('done');

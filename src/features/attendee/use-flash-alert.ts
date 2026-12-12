@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { IssuedVoucher } from '@/engine/types';
 import { postToHost } from '@/lib/host-bridge';
 import { countRo } from '@/lib/ro-plural';
+import { FLASH_KINDS, isRetiredFlashKind, type FlashKind } from '@/engine/flash-activations';
 
 /*
  * Tells a nearby fan once when a flash activation starts: an in-app notice on any tab, plus a
@@ -13,6 +14,7 @@ import { countRo } from '@/lib/ro-plural';
 
 interface FlashStart {
   id: string;
+  kind?: FlashKind;
   perkRo: string;
   sponsorName: string;
   spotVenueId: string;
@@ -46,7 +48,7 @@ function writeSeen(seen: Set<string>): void {
 /** Pure pick so it is easy to reason about: new, live, near and not full */
 export function newNearbyFlashes(items: FlashStart[], zoneId: string | null, seen: Set<string>, nowMs: number): FlashStart[] {
   if (!zoneId) return [];
-  return items.filter((a) => !seen.has(a.id) && a.endsAtMs > nowMs && a.slotsLeft > 0 && a.nearVenueIds.includes(zoneId));
+  return items.filter((a) => !seen.has(a.id) && !(a.kind && isRetiredFlashKind(a.kind)) && a.endsAtMs > nowMs && a.slotsLeft > 0 && a.nearVenueIds.includes(zoneId));
 }
 
 export function useFlashAlert(opts: {
@@ -80,7 +82,7 @@ export function useFlashAlert(opts: {
         writeSeen(seenRef.current);
         const a = fresh[0]!;
         const title = `Activare flash · ${a.sponsorName}`;
-        const body = `${a.perkRo} la ${a.spotName} · ${a.walkMin} min pe jos · ${countRo(a.slotsLeft, 'loc liber', 'locuri libere')}`;
+        const body = `${a.perkRo} la ${a.spotName} · ${a.walkMin} min pe jos · ${countRo(a.slotsLeft, (a.kind && FLASH_KINDS[a.kind]?.unitOneRo) || 'bucată', (a.kind && FLASH_KINDS[a.kind]?.unitManyRo) || 'bucăți')} în stoc`;
         alertRef.current(title, body, a.spotVenueId);
         postToHost({ type: 'qr:notify-request', payload: { kind: 'flash_activation', title, body, targetFeatureId: a.spotVenueId } });
         try {

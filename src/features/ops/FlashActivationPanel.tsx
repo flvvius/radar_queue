@@ -113,7 +113,14 @@ export function FlashActivationPanel() {
     if (autoJam) setJam((j) => (venues[j]?.severity === 'jam' ? j : autoJam));
   }, [autoJam]); // only when a new jam appears
 
-  const spots = useMemo(() => suggestSpots(venues, jam), [venues, jam]);
+  // only spots where this stock can be handed out (e.g. no sampling at a toilet block)
+  const spots = useMemo(
+    () => suggestSpots(venues, jam).filter((x) => {
+        const k = VENUE_BY_ID[x.venueId]?.kind;
+        return !!k && FLASH_KINDS[kind].spotKinds.includes(k);
+      }),
+    [venues, jam, kind],
+  );
   const spotId = spot && spots.some((s) => s.venueId === spot) ? spot : (spots[0]?.venueId ?? '');
 
   const deploy = async (body: Record<string, unknown>) => {
@@ -144,7 +151,7 @@ export function FlashActivationPanel() {
   return (
     <div className="ops-panel-scroll fa">
       <h2 className="ops-h2 text-display">Activări flash</h2>
-      <p className="ops-lede">O activare scurtă, plătită de sponsor, într-un loc liniștit lângă coadă. Fanii din apropiere iau un loc cu QR semnat.</p>
+      <p className="ops-lede">O activare scurtă, plătită de sponsor, într-un loc liniștit lângă coadă. Stocul e limitat fizic (doze, tricouri, printuri, sticle); fanii din apropiere rezervă câte una cu QR semnat.</p>
 
       {data && !data.ok && <p className="ops-note" role="alert">Doar pentru ops.</p>}
 
@@ -156,7 +163,7 @@ export function FlashActivationPanel() {
           </div>
           <p className="fa-meta">{s.reasonRo}</p>
           <p className="fa-meta num">
-            {countRo(s.slots, 'loc', 'locuri')} · {s.durationMin} min · {s.sponsorName} · max {fmtEur(s.costEur, 2)}
+            {countRo(s.slots, FLASH_KINDS[s.kind].unitOneRo, FLASH_KINDS[s.kind].unitManyRo)} · {s.durationMin} min · {s.sponsorName} · max {fmtEur(s.costEur, 2)}
           </p>
           <button
             type="button"
@@ -196,7 +203,7 @@ export function FlashActivationPanel() {
             f.jamVenueId !== jam && `coadă ${name(f.jamVenueId)} → ${name(jam)}`,
             f.spotVenueId !== spotId && `loc ${name(f.spotVenueId)} → ${name(spotId)}`,
             f.durationMin !== duration && `${f.durationMin} → ${duration} min`,
-            f.slots !== slots && `${f.slots} → ${slots} locuri`,
+            f.slots !== slots && `${f.slots} → ${slots} ${spec.unitManyRo}`,
           ].filter(Boolean);
           return (
             <p className="fa-meta" role="status">
@@ -233,7 +240,7 @@ export function FlashActivationPanel() {
         <label className="fa-field">
           <span>Loc</span>
           <select className="field" value={spotId} onChange={(e) => setSpot(e.target.value)} disabled={!spots.length}>
-            {spots.length === 0 && <option value="">Niciun loc liniștit la 4 min de mers</option>}
+            {spots.length === 0 && <option value="">Niciun loc potrivit liniștit la 4 min de mers</option>}
             {spots.map((x) => (
               <option key={x.venueId} value={x.venueId}>
                 {name(x.venueId)} · {x.walkMin} min de mers · {Math.round(x.waitMin)} min coadă
@@ -254,12 +261,12 @@ export function FlashActivationPanel() {
             />
           </label>
           <label className="fa-field">
-            <span>Locuri</span>
+            <span>Stoc ({spec.unitManyRo})</span>
             <input className="field num" type="number" min={1} max={FLASH_MAX_SLOTS} value={slots} onChange={(e) => setSlots(Number(e.target.value))} />
           </label>
         </div>
         <p className="fa-meta num">
-          {spec.perkRo} · {eur(spec.costPerSlotCents)} / loc · max {eur(spec.costPerSlotCents * (Number.isFinite(slots) ? slots : 0))}
+          {spec.perkRo} · {eur(spec.costPerSlotCents)} / {spec.unitOneRo} · max {eur(spec.costPerSlotCents * (Number.isFinite(slots) ? slots : 0))}
         </p>
         <button
           type="button"
@@ -291,14 +298,22 @@ export function FlashActivationPanel() {
         <ActivationRow key={a.id} a={a} serverNow={serverNow} />
       ))}
 
-      <EstimatNote>„Oameni mutați” și locurile „simulat” vin din simulator. Costul simulat nu se facturează.</EstimatNote>
+      <EstimatNote>„Oameni mutați” și rezervările „simulat” vin din simulator. Costul simulat nu se facturează.</EstimatNote>
     </div>
   );
 }
 
 function ActivationRow({ a, serverNow, onEnd, busy }: { a: OpsActivation; serverNow: number; onEnd?: () => void; busy?: boolean }) {
+  // ending is final (no restart): the first press arms it for 4 s, the second one ends it
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = window.setTimeout(() => setArmed(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [armed]);
   const l = a.ledger;
   const pct = Math.min(100, Math.round((a.committed / a.slots) * 100));
+  const unit = FLASH_KINDS[a.kind] ?? FLASH_KINDS.sampling;
   return (
     <section className="fa-card" aria-label={a.titleRo}>
       <div className="fa-top">
@@ -309,12 +324,12 @@ function ActivationRow({ a, serverNow, onEnd, busy }: { a: OpsActivation; server
         Trage din {name(a.jamVenueId)} · {a.walkMin} min de mers · {a.sponsorName}
         {a.fromSuggestion ? ' · din propunerea copilot' : ''}
       </p>
-      <div className="fa-meter" role="img" aria-label={`${a.committed} din ${countRo(a.slots, 'loc', 'locuri')} folosite`}>
+      <div className="fa-meter" role="img" aria-label={`${a.committed} din ${countRo(a.slots, unit.unitOneRo, unit.unitManyRo)} rezervate`}>
         <span style={{ width: `${pct}%` }} />
       </div>
       <dl className="fa-stats num">
         <div>
-          <dt>Locuri</dt>
+          <dt>Stoc ({unit.unitManyRo})</dt>
           <dd>
             {a.committed}/{a.slots}
           </dd>
@@ -349,8 +364,18 @@ function ActivationRow({ a, serverNow, onEnd, busy }: { a: OpsActivation; server
         </div>
       </dl>
       {onEnd && (
-        <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" disabled={busy} onClick={onEnd}>
-          Oprește acum
+        <button
+          type="button"
+          className="qr-btn qr-btn-quiet ops-btn-sm"
+          disabled={busy}
+          style={armed ? { color: 'var(--jam)' } : undefined}
+          onClick={() => {
+            if (!armed) return setArmed(true);
+            setArmed(false);
+            onEnd();
+          }}
+        >
+          {armed ? 'Confirmă oprirea (definitiv)' : 'Oprește acum'}
         </button>
       )}
     </section>

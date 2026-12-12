@@ -123,9 +123,9 @@ export function FlashActivationCard({
       else if (d.ok && d.pass) {
         merge([d.pass]);
         // the button that was pressed is replaced by the pass: say what happened
-        setAnnounce(`Ai un loc la ${d.pass.venueName}. Cod ${d.pass.shortCode}.`);
+        setAnnounce(`Oferta e rezervată la ${d.pass.venueName}. Cod ${d.pass.shortCode}.`);
       }
-      else setError(d.messageRo ?? 'Nu s-a putut lua un loc.');
+      else setError(d.messageRo ?? 'Nu s-a putut rezerva oferta.');
     } catch {
       setError('Fără conexiune. Încearcă din nou când revine rețeaua.');
     }
@@ -153,11 +153,14 @@ export function FlashActivationCard({
         // same policy as the server: walk from the fan's verified zone + buffer, never past the end
         const allowance = redeemAllowance(userZoneId, a.spotVenueId);
         const reachable = !!allowance && passExpiresAtSec(serverNow, a.endsAtMs, allowance) !== null;
+        const spec = FLASH_KINDS[a.kind];
+        const unitOne = spec?.unitOneRo ?? 'bucată';
+        const unitMany = spec?.unitManyRo ?? 'bucăți';
         return (
           <section key={a.id} className="fac" aria-label={`Activare flash: ${a.titleRo}`}>
             {pass ? (
               /* After the claim only the pass matters: venue, code and its own deadline. No offer clock. */
-              <div className="kicker">Locul tău · {a.sponsorName}</div>
+              <div className="kicker">Rezervarea ta · {a.sponsorName}</div>
             ) : (
               <div className="fac-top">
                 <div>
@@ -173,7 +176,7 @@ export function FlashActivationCard({
                     {mmss(a.endsAtMs - serverNow)}
                   </div>
                   <div className="fac-sub">până se încheie</div>
-                  <div className="fac-sub">{countRo(a.slotsLeft, 'loc liber', 'locuri libere')}</div>
+                  <div className="fac-sub">{countRo(a.slotsLeft, unitOne, unitMany)} în stoc</div>
                 </div>
               </div>
             )}
@@ -182,7 +185,7 @@ export function FlashActivationCard({
             ) : held ? (
               <p className="fac-note">
                 Ai deja un voucher activ la {held.venueName} (cod <span className="font-code">{held.shortCode}</span>). Folosește-l sau
-                lasă-l să expire, apoi poți lua un loc aici.
+                lasă-l să expire, apoi poți rezerva această ofertă.
               </p>
             ) : (
               <>
@@ -192,14 +195,14 @@ export function FlashActivationCard({
                   disabled={!isOnline || a.slotsLeft <= 0 || busy === a.id || !reachable}
                   onClick={() => void claim(a.id)}
                 >
-                  {a.slotsLeft <= 0 ? 'Nu mai sunt locuri' : !reachable ? 'Nu mai ajungi la timp' : busy === a.id ? 'Se rezervă…' : 'Ia un loc gratuit'}
+                  {a.slotsLeft <= 0 ? 'Stoc epuizat' : !reachable ? 'Nu mai ajungi la timp' : busy === a.id ? 'Se rezervă…' : (spec?.claimRo ?? 'Rezervă gratuit')}
                 </button>
                 {allowance && (
                   <p className="fac-note">
-                    {reachable ? allowanceCopyRo(allowance, 'la loc') : 'Activarea se încheie înainte să ajungi acolo, așa că nu-ți dăm un loc pe care nu-l poți folosi.'}
+                    {reachable ? allowanceCopyRo(allowance, 'la loc') : 'Activarea se încheie înainte să ajungi acolo, așa că nu-ți rezervăm ceva ce nu poți ridica.'}
                   </p>
                 )}
-                {!isOnline && <p className="fac-note">Ai nevoie de conexiune ca să iei un loc. Voucherul merge apoi și fără semnal.</p>}
+                {!isOnline && <p className="fac-note">Ai nevoie de conexiune ca să rezervi oferta. Voucherul merge apoi și fără semnal.</p>}
               </>
             )}
           </section>
@@ -207,7 +210,7 @@ export function FlashActivationCard({
       })}
       {orphanPasses.map((p) => (
         <section key={p.voucherId} className="fac" aria-label={`Voucher activare: ${p.venueName}`}>
-          <div className="kicker">Locul tău · {p.sponsorName}</div>
+          <div className="kicker">Rezervarea ta · {p.sponsorName}</div>
           <PassView pass={p} serverNow={serverNow} isOnline={isOnline} />
         </section>
       ))}

@@ -515,3 +515,93 @@
     background: var(--fill-2);
   }
 }
+
+/* Answer screen, glance-first (#17): verdict + arrival time + margin, then the action,
+   then the editable plan summary; the reasoning and assumptions open on demand. */
+.tp-verdict .tp-wz-kicker {
+  color: var(--body);
+}
+
+.tp-verdict-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.tp-key {
+  margin: 10px 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.tp-key > div {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--raised);
+}
+
+.tp-key dt {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--body);
+  overflow-wrap: anywhere;
+}
+
+.tp-key dd {
+  margin: 2px 0 0;
+  color: var(--ink);
+}
+
+.tp-key-fig {
+  font-size: 28px;
+  line-height: 1.05;
+}
+
+.tp-key-margin {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.tp-key > div[data-tone="ok"] .tp-key-margin {
+  color: var(--clear);
+}
+
+.tp-key > div[data-tone="tight"] .tp-key-margin {
+  color: var(--build);
+}
+
+.tp-key > div[data-tone="late"] .tp-key-margin {
+  color: var(--jam);
+}
+
+.tp-summary {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tp-summary-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--body);
+}
+
+.tp-details > summary {
+  list-style: none;
+}
+
+.tp-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tp-details[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.tp-details > .tp-verdict-sub {
+  margin-top: 4px;
+}

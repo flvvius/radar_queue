@@ -1337,6 +1337,10 @@ const LABEL_CSS = `
 .qrt-crowd{pointer-events:auto;position:absolute;right:0;bottom:100px;width:min(300px,46%);padding:10px 12px;border-radius:var(--r-md);display:grid;gap:8px;color:var(--body)}
 .qrt-crowd-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .qrt-crowd-title{font:700 13px/1.2 var(--sans);color:var(--ink)}
+.qrt-crowd-toggle{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 4px;margin:-2px -4px;border:0;border-radius:var(--r-xs);background:transparent;color:var(--muted);cursor:pointer}
+.qrt-crowd-body{display:grid;gap:8px}
+.qrt-crowd-body[hidden]{display:none}
+.qrt-crowd.is-folded{width:auto}
 .qrt-sim{font:700 12px/1 var(--sans);padding:3px 6px;border-radius:var(--r-xs);box-shadow:inset 0 0 0 1px var(--rule-strong);color:var(--body)}
 .qrt-hud .qrt-crowd-seg{background:var(--fill);padding:2px;border-radius:var(--r-sm)}
 .qrt-hud .qrt-crowd-seg>button{font:600 12.5px/1 var(--sans);height:30px;padding:0 10px}
@@ -1391,12 +1395,22 @@ const LAYER_NOTE: Record<CrowdLayer, string> = {
 function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLayer; onLayer: (l: CrowdLayer) => void }) {
   const peak = peakDensity(feed);
   const band = [...DENSITY_BANDS].reverse().find((b) => peak >= b.at) ?? DENSITY_BANDS[0];
+  const [open, setOpen] = useState(false);
   return (
-    <div className="qrt-crowd surface-sheet">
+    <div className={`qrt-crowd surface-sheet ${open ? '' : 'is-folded'}`}>
       <div className="qrt-crowd-head">
-        <span className="qrt-crowd-title">Densitate mulțime</span>
+        <button
+          type="button"
+          className="qrt-crowd-toggle"
+          aria-expanded={open}
+          aria-controls="qrt-crowd-body"
+          onClick={() => setOpen((o) => !o)}
+        >
+          <span aria-hidden="true">{open ? '▾' : '▸'}</span> <span className="qrt-crowd-title">Densitate mulțime</span>
+        </button>
         <span className="qrt-sim">date simulate</span>
       </div>
+      <div id="qrt-crowd-body" className="qrt-crowd-body" hidden={!open}>
       <div className="seg qrt-crowd-seg" role="group" aria-label="Strat hartă densitate">
         {CROWD_LAYERS.map((l) => (
           <button key={l.id} type="button" aria-pressed={layer === l.id} onClick={() => onLayer(l.id)}>
@@ -1426,6 +1440,7 @@ function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLay
       <div className="qrt-crowd-stats">
         ≈ {feed.peopleTotal.toLocaleString('ro-RO')} pers. · vârf {fmtDensity(peak)} pers/m² ({band.label}) · {feed.cameras.length} camere ·{' '}
         {feed.phonePingsPerMin.toLocaleString('ro-RO')} ping-uri/min · {LAYER_NOTE[layer]}
+      </div>
       </div>
     </div>
   );

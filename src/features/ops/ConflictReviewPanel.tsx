@@ -55,6 +55,13 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
   const [conflicts, setConflicts] = useState<ScanConflictItem[] | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  // voiding a scan cannot be undone: the first press arms it for 4 s
+  const [armedVoid, setArmedVoid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!armedVoid) return;
+    const t = window.setTimeout(() => setArmedVoid(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [armedVoid]);
   const [error, setError] = useState<string | null>(null);
 
   const loadSeq = useRef(0);
@@ -115,14 +122,17 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!res.ok || data?.ok === false) {
         throw new Error(
-          typeof data?.error === 'string' && data.error
-            ? data.error
-            : `HTTP ${res.status}`,
+          res.status === 404
+            ? 'Conflictul a fost deja rezolvat (poate din alt tab). Lista s-a actualizat.'
+            : res.status === 401 || res.status === 403
+              ? 'Sesiunea de ops a expirat. Intră din nou.'
+              : 'Nu am putut salva decizia. Încearcă din nou.',
         );
       }
       await loadConflicts();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Nu am putut salva rezoluția conflictului.');
+      void loadConflicts();
     } finally {
       setResolvingId(null);
     }
@@ -243,10 +253,14 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
                       type="button"
                       className="qr-btn crv-btn crv-btn-void"
                       disabled={resolvingId !== null}
-                      onClick={() => void handleResolve(item, 'void_duplicate')}
+                      onClick={() => {
+                        if (armedVoid !== item.id) return setArmedVoid(item.id);
+                        setArmedVoid(null);
+                        void handleResolve(item, 'void_duplicate');
+                      }}
                     >
                       <X size="1em" strokeWidth={2.4} aria-hidden="true" />
-                      Anulează dublura
+                      {armedVoid === item.id ? 'Confirmă anularea' : 'Anulează dublura'}
                     </button>
                   </div>
                 ) : (

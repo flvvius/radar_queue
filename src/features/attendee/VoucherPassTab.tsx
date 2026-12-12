@@ -6,6 +6,8 @@ import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } f
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import { VENUE_BY_ID, funderLineRo, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
+import { effectiveExpiresAtSec, isPausedAt } from '@/engine/arrival-pause';
+import { ArrivalPauseControl, useArrivalCheck, withArrivalPause } from './ArrivalPauseControl';
 import type { HostContext } from '@/lib/host-bridge';
 import {
   allocationDiscount,
@@ -205,7 +207,15 @@ export function VoucherPassTab({
     return () => window.clearInterval(id);
   }, []);
 
-  const currentVoucher = vouchers[selectedIdx] ?? null;
+  const listedVoucher = vouchers[selectedIdx] ?? null;
+  const arrival = useArrivalCheck(listedVoucher?.voucherId ?? null, listedVoucher?.status === 'claimed');
+  // Server-confirmed arrival pauses (#21) move the expiry; the client never freezes it alone.
+  const currentVoucher = useMemo(() => {
+    if (!listedVoucher) return null;
+    const v = withArrivalPause(listedVoucher, arrival.pause);
+    return v.arrivalPause ? { ...v, expiresAtSec: effectiveExpiresAtSec(v, nowSec * 1000) } : v;
+  }, [listedVoucher, arrival.pause, nowSec]);
+  const arrivalPaused = !!currentVoucher && isPausedAt(currentVoucher.arrivalPause, nowSec * 1000);
 
   const totalWindowSec = 900; // 15:00 standard voucher window
   const remainingSec = currentVoucher ? Math.max(0, currentVoucher.expiresAtSec - nowSec) : 0;
@@ -613,7 +623,7 @@ export function VoucherPassTab({
                       }}
                     >
                       <Timer size={17} />
-                      {isLive ? 'Expiră în' : isExpired ? 'Expirat' : 'Folosit la bar'}
+                      {isLive ? (arrivalPaused ? 'Pe pauză, mai ai' : 'Expiră în') : isExpired ? 'Expirat' : 'Folosit la bar'}
                     </span>
                     <span
                       className="num"
@@ -628,6 +638,7 @@ export function VoucherPassTab({
                     </span>
                   </div>
                 </div>
+                {isLive && <ArrivalPauseControl check={arrival} voucher={currentVoucher} nowMs={nowSec * 1000} />}
               </div>
 
               {!isLive && (

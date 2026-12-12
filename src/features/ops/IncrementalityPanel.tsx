@@ -242,7 +242,8 @@ export function IncrementalityPanel({
               <div>
                 <div className="inc-banner-title">Dovezi insuficiente</div>
                 <p className="inc-banner-text">
-                  {report.reason ||
+                  {/* the engine writes "RO / EN": show the Romanian half, without repeating the title */}
+                  {report.reason.split(' / ')[0].replace(/^Dovezi insuficiente:\s*/, '') ||
                     `Sunt necesare cel puțin ${fmtInt(report.minSamplePerArm)} alocări per grup înainte de a calcula costul per sosire incrementală.`}
                 </p>
               </div>

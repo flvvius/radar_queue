@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import type { IssuedVoucher, StaffOverrideBand, VenueOperationalStatus } from '@/engine/types';
 import { verifyVoucherOffline } from '@/engine/crypto-voucher';
+import { effectiveExpiresAtSec } from '@/engine/arrival-pause';
 import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
@@ -147,6 +148,13 @@ function keyFingerprint(hex: string): string {
 }
 
 /** Normalise what staff type: drop "NIB-", map Crockford look-alikes (O→0, I/L→1). */
+/** Manual wait report options; the estimator maps each to a wait inside its label (src/engine/imm-ekf.ts). */
+const WAIT_BANDS = [
+  { b: 'green', range: '0–5', word: 'Scurtă', glyph: '●', color: 'var(--clear)', bg: 'var(--clear-bg)' },
+  { b: 'amber', range: '6–14', word: 'Medie', glyph: '▲', color: 'var(--build)', bg: 'var(--build-bg)' },
+  { b: 'red', range: '15+', word: 'Lungă', glyph: '◆', color: 'var(--jam)', bg: 'var(--jam-bg)' },
+] as const;
+
 function normaliseShortCode(input: string): string {
   let s = input.toUpperCase().replace(/[^0-9A-Z]/g, '');
   if (s.startsWith('NIB')) s = s.slice(3);
@@ -234,7 +242,7 @@ function vibrate(pattern: number[]) {
 
 const SCOPED_CSS = `
 .sp-root { font-family: var(--sans); min-height: 100dvh; color: var(--ink); }
-.sp-col { max-width: 600px; margin: 0 auto; padding-bottom: calc(200px + env(safe-area-inset-bottom, 0px)); }
+.sp-col { max-width: 600px; margin: 0 auto; padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); }
 .sp-btn {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
@@ -381,7 +389,13 @@ const SCOPED_CSS = `
 .sp-pause[data-paused="0"] { background: var(--jam-fill); color: var(--on-status); }
 .sp-pause[data-paused="1"] { background: var(--clear-bg); color: var(--clear);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--clear) 45%, transparent); }
-.sp-bands { margin-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--r-sm); background: var(--fill-2); }
+.sp-wait > summary { list-style: none; }
+.sp-wait > summary::-webkit-details-marker { display: none; }
+.sp-wait-chev { flex-shrink: 0; color: var(--muted); transition: transform 180ms ease; }
+.sp-wait[open] .sp-wait-chev { transform: rotate(180deg); }
+.sp-wait-body { padding: 4px 12px 14px; }
+.sp-wait-clear { margin-top: 10px; width: 100%; height: 48px; font-size: 15px; }
+.sp-bands { margin-top: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--r-sm); background: var(--fill-2); }
 .sp-band { height: 56px; border-radius: var(--r-xs); display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 2px; line-height: 1.1; background: transparent; color: var(--ink); }
 .sp-band[aria-pressed="true"] { background: linear-gradient(var(--sp-tint), var(--sp-tint)), var(--raised); color: var(--sp-c);
@@ -625,6 +639,14 @@ export default function StaffPad() {
           res = verifyVoucherOffline(token, bar, pubKeyHex);
         } catch {
           res = { valid: false, code: 'BAD_FORMAT', messageRo: 'INVALID · Cod QR ilizibil' };
+        }
+        // Arrival pause (#21): the signed expiry is the issued one; the last server snapshot
+        // may show the fan waited at this counter, which moves the deadline (server-confirmed only).
+        const paused = res.code === 'EXPIRED' && res.payload
+          ? state?.vouchers.find((v) => v.voucherId === res.payload!.voucherId)
+          : undefined;
+        if (paused?.arrivalPause && res.payload && effectiveExpiresAtSec(paused, Date.now()) * 1000 > Date.now()) {
+          res = verifyVoucherOffline(token, bar, pubKeyHex, res.payload.expiresAtSec);
         }
         const verifyMs = performance.now() - t0;
         const p = res.payload;
@@ -1444,11 +1466,62 @@ export default function StaffPad() {
           </div>
         </section>
 
+        {/* ── 1b. Manual wait report ───────────────────────────────────── */}
+        <section className="sp-section" aria-label="Timp de așteptare raportat">
+          <details className="group sp-wait">
+            <summary className="sp-btn sp-row">
+              <span className="sp-tile" aria-hidden>
+                <Timer size={19} />
+              </span>
+              <span className="sp-row-text">
+                <span className="sp-row-title">Raportează timpul de așteptare</span>
+                <span className="sp-row-sub">
+                  {band === 'none' ? 'Automat · nu ai raportat nimic' : `Raportat de tine: ${WAIT_BANDS.find((x) => x.b === band)?.range} min`}
+                </span>
+              </span>
+              <ChevronDown size={18} className="sp-wait-chev" aria-hidden />
+            </summary>
+            <div className="sp-wait-body">
+              <p className="sp-foot" style={{ margin: '0 4px 10px' }}>
+                Cât așteaptă acum un client la coadă? Răspunsul tău se combină cu celelalte măsurători în timpul afișat fanilor.
+              </p>
+              <div role="group" aria-label="Timp de așteptare la coadă" className="sp-bands">
+                {WAIT_BANDS.map((x) => {
+                  const active = band === x.b;
+                  const vars: VarStyle = { '--sp-c': x.color, '--sp-tint': x.bg };
+                  return (
+                    <button
+                      key={x.b}
+                      type="button"
+                      aria-pressed={active}
+                      className="sp-btn sp-band"
+                      onClick={() => void pickBand(x.b)}
+                      style={vars}
+                    >
+                      <span className="num" style={{ fontSize: 16, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                        {active ? <Check size={14} strokeWidth={3.5} aria-hidden /> : <span aria-hidden style={{ color: x.color, fontSize: 11 }}>{x.glyph}</span>}
+                        {x.range} min
+                      </span>
+                      <span style={{ fontSize: 13, fontWeight: 600, opacity: active ? 1 : 0.75 }}>{x.word}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {band !== 'none' && (
+                <button type="button" className="sp-btn qr-btn qr-btn-quiet sp-wait-clear" onClick={() => void pickBand(band)}>
+                  <RefreshCw size={16} aria-hidden />
+                  <span>Revino la estimarea automată</span>
+                </button>
+              )}
+            </div>
+          </details>
+        </section>
+
         {/* ── 2. Pre-warm counter ───────────────────────────────────────── */}
         <section className="sp-section" aria-labelledby="sp-prewarm">
           <h2 id="sp-prewarm" className="sp-h2">
             <span className="sp-h2-main">Vin spre tine</span>
-            <span className="sp-h2-sub">Estimare din vouchere active, neconfirmată</span>
+            <span className="sp-h2-sub">Estimare, neconfirmată</span>
           </h2>
           <div className="card">
             {!prewarm.loaded ? (
@@ -1811,34 +1884,6 @@ export default function StaffPad() {
             <span>Pauză 10 min (fără gheață / POS)</span>
           )}
         </button>
-        <div role="group" aria-label="Coada acum la bar" className="sp-bands">
-          {(
-            [
-              { b: 'green', range: '0–5', word: 'Verde', glyph: '●', color: 'var(--clear)', bg: 'var(--clear-bg)' },
-              { b: 'amber', range: '6–14', word: 'Galben', glyph: '▲', color: 'var(--build)', bg: 'var(--build-bg)' },
-              { b: 'red', range: '15+', word: 'Roșu', glyph: '◆', color: 'var(--jam)', bg: 'var(--jam-bg)' },
-            ] as const
-          ).map((x) => {
-            const active = band === x.b;
-            const vars: VarStyle = { '--sp-c': x.color, '--sp-tint': x.bg };
-            return (
-              <button
-                key={x.b}
-                type="button"
-                aria-pressed={active}
-                className="sp-btn sp-band"
-                onClick={() => void pickBand(x.b)}
-                style={vars}
-              >
-                <span className="num" style={{ fontSize: 18, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
-                  {active ? <Check size={15} strokeWidth={3.5} aria-hidden /> : <span aria-hidden style={{ color: x.color, fontSize: 12 }}>{x.glyph}</span>}
-                  {x.range}
-                </span>
-                <span style={{ fontSize: 13, fontWeight: 600, opacity: active ? 1 : 0.75 }}>{x.word}</span>
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {/* ── 4. Full-screen verdict ─────────────────────────────────────── */}
