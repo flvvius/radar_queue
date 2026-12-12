@@ -2754,7 +2754,7 @@ export class RadarStore {
    * modelled line length (occupancy, not arrivals); wait, severity and the live forecast
    * refresh immediately. Pause / outage state is kept. Duplicates are no-ops.
    */
-  observeQueue(input: unknown): { ok: boolean; error?: string; duplicate?: boolean } {
+  observeQueue(input: unknown, opts: { deferRefresh?: boolean } = {}): { ok: boolean; error?: string; duplicate?: boolean } {
     const nowMs = this.now();
     const parsed = parseQueueObservation(input, nowMs, (id) => this.venues.get(id)?.node.kind === 'bar');
     if (!parsed.ok) return { ok: false, error: parsed.error };
@@ -2765,11 +2765,17 @@ export class RadarStore {
     this.observations.commit(obs, nowMs);
     this.applyQueueCount(obs, nowMs, true);
     this.planRevision++;
+    // A batch (offline outbox flush) refreshes once at the end via refreshAfterObservations.
+    if (!opts.deferRefresh) this.refreshAfterObservations();
+    return { ok: true };
+  }
+
+  /** Twin, campaign and snapshot refresh after one or more accepted queue counts. */
+  refreshAfterObservations(): void {
     this.runTwin();
     this.refreshCampaignLive(this.proposedCampaign);
     this.refreshCampaignLive(this.activeCampaign);
     this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
-    return { ok: true };
   }
 
   /**

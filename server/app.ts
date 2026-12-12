@@ -330,6 +330,7 @@ export async function buildApp(
       return { ok: false, error: 'EMPTY_BATCH', results: [] };
     }
     const results: Array<{ status: string; reason?: string; eventId?: string }> = [];
+    let accepted = 0;
     for (const raw of items.slice(0, 50)) {
       if (!raw || typeof raw !== 'object') {
         results.push({ status: 'rejected', reason: 'BAD_BODY' });
@@ -345,20 +346,26 @@ export async function buildApp(
       const kind = str(o.kind);
       const source = kind === 'manual_count' ? 'manual' : kind === 'camera_count' ? 'camera' : str(o.source);
       const observedAtMs = typeof o.observedAt === 'number' ? o.observedAt : Number(o.observedAtMs);
-      const r = store.observeQueue({
-        eventId,
-        venueId,
-        kind: 'queue_count',
-        source,
-        value: o.value,
-        observedAtMs,
-      });
+      const r = store.observeQueue(
+        {
+          eventId,
+          venueId,
+          kind: 'queue_count',
+          source,
+          value: o.value,
+          observedAtMs,
+        },
+        { deferRefresh: true },
+      );
+      if (r.ok && !r.duplicate) accepted++;
       if (r.ok) {
         results.push({ status: r.duplicate ? 'duplicate' : 'accepted', eventId });
       } else {
         results.push({ status: 'rejected', reason: r.error ?? 'REJECTED', eventId });
       }
     }
+    // One twin run for the whole batch, not one per count.
+    if (accepted > 0) store.refreshAfterObservations();
     return { ok: true, cursor: store.snapshot().planRevision ?? 0, results };
   });
 

@@ -73,6 +73,27 @@ describe('what-if isolation and approval revision', () => {
   });
 });
 
+describe('observation batch', () => {
+  it('applies every count and refreshes the twin once, not once per count', async () => {
+    const clock = { t: Date.UTC(2026, 11, 12, 21, 0) };
+    const { app, store: s } = await open(clock);
+    const cookie = await operator(app);
+    let runs = 0;
+    const orig = s.runTwin.bind(s);
+    s.runTwin = (h?: number) => (runs++, orig(h));
+    const observations = Array.from({ length: 5 }, (_, i) => ({
+      eventId: `batch-${i}`,
+      venueId: 'bar-nord',
+      kind: 'manual_count',
+      value: 10 + i,
+      observedAt: clock.t - (5 - i) * 1000,
+    }));
+    const res = await app.inject({ method: 'POST', url: '/api/v1/observations/batch', headers: { cookie }, payload: { observations }, ...LAN });
+    expect(res.json().results.map((r: { status: string }) => r.status)).toEqual(Array(5).fill('accepted'));
+    expect(runs).toBe(1);
+  });
+});
+
 describe('plan ledger', () => {
   it('contention: 100 claims vs 2 places; a party of 3 gets none; holds match passes', () => {
     const s = store();

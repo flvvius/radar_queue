@@ -508,13 +508,13 @@ export default function BridgeInspector() {
     );
   }, [log, query, dir]);
 
-  const logEndRef = useRef<HTMLDivElement>(null);
   const logBoxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = logBoxRef.current;
     if (!box) return;
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-    if (nearBottom) logEndRef.current?.scrollIntoView({ block: 'end' });
+    // Scroll only the log box: scrollIntoView would also move the page around it.
+    if (nearBottom) box.scrollTop = box.scrollHeight;
   }, [filtered.length]);
 
   const toggleRow = (id: string) =>
@@ -1240,7 +1240,6 @@ export default function BridgeInspector() {
                     </div>
                   );
                 })}
-                <div ref={logEndRef} />
               </div>
             ) : (
               <div className="bi-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
