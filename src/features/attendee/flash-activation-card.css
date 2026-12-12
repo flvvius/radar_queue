@@ -1,0 +1,21 @@
+/* Scoped to FlashActivationCard (.fac). Flat card; the pass sits on --paper so scanners read it. */
+.fac-wrap { display: grid; gap: 10px; margin-top: 10px; }
+.fac {
+  background: var(--raised); border: 1px solid var(--rule); border-radius: var(--r-md);
+  padding: 12px 14px; display: grid; gap: 10px;
+}
+.fac-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.fac-perk { font-size: 17px; font-weight: 700; color: var(--ink); margin-top: 2px; }
+.fac-where { font-size: 13px; color: var(--body); margin-top: 2px; }
+.fac-clock { text-align: right; flex: none; }
+.fac-figure { font-family: var(--display); font-weight: 800; font-size: 30px; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
+.fac-sub { font-size: 13px; color: var(--body); }
+.fac-btn { width: 100%; }
+.fac-note { margin: 0; font-size: 13px; color: var(--body); }
+.fac-done { margin: 0; font-size: 15px; font-weight: 650; color: var(--clear); }
+.fac-pass {
+  display: flex; gap: 14px; align-items: center; padding: 12px;
+  background: var(--paper); color: var(--paper-ink); border-radius: var(--r-xl);
+}
+.fac-pass .fac-sub { color: var(--paper-body); }
+.fac-code { font-size: 22px; font-weight: 700; letter-spacing: .04em; }

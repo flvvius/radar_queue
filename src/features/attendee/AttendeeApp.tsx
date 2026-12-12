@@ -32,6 +32,7 @@ import { VenueBottomSheet } from './VenueBottomSheet';
 import { QueueListTab } from './QueueListTab';
 import { FanChat } from './FanChat';
 import { VoucherPassTab } from './VoucherPassTab';
+import { FlashActivationCard } from './FlashActivationCard';
 import { SquadTab } from './SquadTab';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { CheckinLanding } from './CheckinLanding';
@@ -953,6 +954,7 @@ export default function AttendeeApp() {
                       estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
                       compact
                     />
+                    <FlashActivationCard userZoneId={userZoneId} isOnline={isOnline} />
                   </div>
                   <QueueListTab
                   live={live}
@@ -981,6 +983,7 @@ export default function AttendeeApp() {
                       estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
                       compact
                     />
+                    <FlashActivationCard userZoneId={userZoneId} isOnline={isOnline} />
                     {/* Only this fan's passes: a demo/ops session also receives everyone else's alerts. */}
                     {(state.affectedPassAlerts ?? []).filter((al) => myVouchers.some((v) => v.voucherId === al.voucherId)).map((al) => (
                       <div

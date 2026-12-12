@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { IssuedVoucher } from '@/engine/types';
+import { FLASH_KINDS, type FlashKind } from '@/engine/flash-activations';
+import { QrSvg } from '@/components/QrSvg';
+import './flash-activation-card.css';
+
+/*
+ * Fan card for a live flash activation near the fan's zone: countdown, slots left, walk time and
+ * a Claim that returns a signed pass. The pass is kept on the phone, so it shows (and scans) offline.
+ */
+
+interface FlashPublic {
+  id: string;
+  kind: FlashKind;
+  titleRo: string;
+  perkRo: string;
+  sponsorName: string;
+  spotVenueId: string;
+  spotName: string;
+  jamVenueId: string;
+  jamName: string;
+  walkMin: number;
+  endsAtMs: number;
+  slotsLeft: number;
+  nearVenueIds: string[];
+}
+
+const PASSES_KEY = 'qr_flash_passes';
+
+function readPasses(): IssuedVoucher[] {
+  try {
+    const raw = localStorage.getItem(PASSES_KEY);
+    const list = raw ? (JSON.parse(raw) as IssuedVoucher[]) : [];
+    return Array.isArray(list) ? list.filter((p) => p.expiresAtSec * 1000 > Date.now() - 10 * 60_000) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePasses(list: IssuedVoucher[]): void {
+  try {
+    localStorage.setItem(PASSES_KEY, JSON.stringify(list.slice(0, 10)));
+  } catch {
+    // private mode: the pass still shows until reload
+  }
+}
+
+function mmss(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export function FlashActivationCard({ userZoneId, isOnline }: { userZoneId: string | null; isOnline: boolean }) {
+  const [items, setItems] = useState<FlashPublic[]>([]);
+  const [passes, setPasses] = useState<IssuedVoucher[]>(readPasses);
+  const [skew, setSkew] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const merge = useCallback((incoming: IssuedVoucher[]) => {
+    if (!incoming.length) return;
+    setPasses((prev) => {
+      const byId = new Map(prev.map((p) => [p.voucherId, p]));
+      for (const p of incoming) byId.set(p.voucherId, p);
+      const next = [...byId.values()].sort((a, b) => b.issuedAtMs - a.issuedAtMs);
+      writePasses(next);
+      return next;
+    });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch('/api/flash');
+      const d = (await res.json()) as { ok: boolean; serverTimeMs?: number; activations?: FlashPublic[]; passes?: IssuedVoucher[] };
+      if (!d.ok) return;
+      setItems(d.activations ?? []);
+      if (d.serverTimeMs) setSkew(d.serverTimeMs - Date.now());
+      merge(d.passes ?? []);
+    } catch {
+      // offline: keep the last list and the stored passes
+    }
+  }, [merge]);
+
+  useEffect(() => {
+    if (isOnline) void refresh();
+    const t = setInterval(() => {
+      if (isOnline) void refresh();
+    }, 5000);
+    const c = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      clearInterval(t);
+      clearInterval(c);
+    };
+  }, [isOnline, refresh]);
+
+  const claim = async (id: string) => {
+    setBusy(id);
+    setError(null);
+    try {
+      const res = await fetch('/api/flash/claim', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ activationId: id }),
+      });
+      const d = (await res.json()) as { ok: boolean; pass?: IssuedVoucher; messageRo?: string };
+      if (d.ok && d.pass) merge([d.pass]);
+      else setError(d.messageRo ?? 'Nu s-a putut lua un loc.');
+    } catch {
+      setError('Fără conexiune. Încearcă din nou când revine rețeaua.');
+    }
+    setBusy(null);
+    void refresh();
+  };
+
+  const serverNow = now + skew;
+  const passFor = (id: string) => passes.find((p) => p.campaignId === `flash-${id}` && p.status !== 'expired');
+  const visible = items.filter((a) => a.endsAtMs > serverNow && (!userZoneId || a.nearVenueIds.includes(userZoneId) || passFor(a.id)));
+  // a pass outlives its activation for a few minutes: keep showing it until it expires
+  const orphanPasses = passes.filter(
+    (p) => p.status === 'claimed' && p.expiresAtSec * 1000 > serverNow && !visible.some((a) => p.campaignId === `flash-${a.id}`),
+  );
+  if (!visible.length && !orphanPasses.length) return null;
+
+  return (
+    <div className="fac-wrap">
+      {visible.map((a) => {
+        const pass = passFor(a.id);
+        return (
+          <section key={a.id} className="fac" aria-label={`Activare flash: ${a.titleRo}`}>
+            <div className="fac-top">
+              <div>
+                <div className="kicker">Activare flash · {a.sponsorName}</div>
+                <div className="fac-perk">{a.perkRo}</div>
+                <div className="fac-where">
+                  {FLASH_KINDS[a.kind]?.labelRo ?? a.titleRo} la {a.spotName} · {a.walkMin} min de mers de la {a.jamName}
+                </div>
+              </div>
+              <div className="fac-clock">
+                <div className="fac-figure num">{mmss(a.endsAtMs - serverNow)}</div>
+                <div className="fac-sub">{pass ? 'rămase' : `${a.slotsLeft} locuri`}</div>
+              </div>
+            </div>
+            {pass ? (
+              <PassView pass={pass} serverNow={serverNow} />
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="qr-btn qr-btn-accent fac-btn"
+                  disabled={!isOnline || a.slotsLeft <= 0 || busy === a.id}
+                  onClick={() => void claim(a.id)}
+                >
+                  {a.slotsLeft <= 0 ? 'Nu mai sunt locuri' : busy === a.id ? 'Se rezervă…' : 'Ia un loc gratuit'}
+                </button>
+                {!isOnline && <p className="fac-note">Ai nevoie de conexiune ca să iei un loc. Pasul merge apoi și offline.</p>}
+              </>
+            )}
+          </section>
+        );
+      })}
+      {orphanPasses.map((p) => (
+        <section key={p.voucherId} className="fac" aria-label={`Pas activare: ${p.venueName}`}>
+          <div className="kicker">Activare flash · {p.sponsorName}</div>
+          <div className="fac-perk">{p.venueName}</div>
+          <PassView pass={p} serverNow={serverNow} />
+        </section>
+      ))}
+      {error && (
+        <p className="fac-note" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PassView({ pass, serverNow }: { pass: IssuedVoucher; serverNow: number }) {
+  if (pass.status === 'redeemed') return <p className="fac-done">✓ Folosit. Distracție plăcută!</p>;
+  return (
+    <div className="fac-pass">
+      <QrSvg value={pass.qrPayload} size={132} label={`Pas ${pass.shortCode}`} />
+      <div>
+        <div className="fac-code font-code">{pass.shortCode}</div>
+        <div className="fac-sub">Arată codul la {pass.venueName}</div>
+        <div className="fac-sub num">Valabil încă {mmss(pass.expiresAtSec * 1000 - serverNow)}</div>
+      </div>
+    </div>
+  );
+}
