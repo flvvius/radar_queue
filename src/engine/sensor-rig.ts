@@ -291,6 +291,23 @@ function makePacket(s: SensorRuntime, t: VenueTruth, atMs: number, rand: () => n
   }
 }
 
+/**
+ * Move every timer and queued packet `dtMs` later. Called when an intentional sim pause
+ * ends, so the simulated fleet resumes where it stood instead of replaying the pause as
+ * a burst of late packets.
+ */
+export function shiftSensorRig(rig: SensorRigState, dtMs: number): void {
+  if (!(dtMs > 0)) return;
+  for (const s of rig.sensors) {
+    s.nextDueMs += dtMs;
+    if (s.downUntilMs > 0) s.downUntilMs += dtMs;
+    s.lastWindowStartMs += dtMs;
+    if (s.lastDeliveredAtMs !== null) s.lastDeliveredAtMs += dtMs;
+    s.buffer = s.buffer.map((p) => ({ ...p, observedAtMs: p.observedAtMs + dtMs }));
+  }
+  rig.inFlight = rig.inFlight.map((f) => ({ deliverAtMs: f.deliverAtMs + dtMs, packet: { ...f.packet, observedAtMs: f.packet.observedAtMs + dtMs } }));
+}
+
 /** Per-venue fleet status as the server sees it (last heard), for the ops view */
 export function summarizeSensorRig(rig: SensorRigState, nowMs: number): Map<string, VenueSensorSummary> {
   const out = new Map<string, VenueSensorSummary>();

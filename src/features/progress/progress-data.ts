@@ -429,6 +429,7 @@ export const FEATURES: Feature[] = [
     have: [
       'Timeline bar at the bottom of /ops: clock, pause, 1× / 5× / 20× / 60×, set ends and bar waves on a track, skip to the next one',
       'Skips replay the queue model step by step, so caps, ledger and budgets hold; forward only',
+      'Pausing does not age simulated sensor feeds: no false "telemetrie necunoscută" alerts or bars dropped from routes while paused, and no burst of stale warnings on resume; real feeds, closures and voucher expiry keep wall time',
       'Scenario switch: festival night (exit waves after each set) or daytime promenade (no concerts, quieter bars, busier food and water), with a one-line note of what changes',
     ],
     missing: [],
@@ -620,6 +621,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['sim-timeline', 'venue-status'],
+    text: 'Ops can pause the simulated night for as long as they like without healthy bars turning to "telemetrie necunoscută" or leaving the routes; real missed feeds still alert.',
+  },
   {
     date: '2026-12-12',
     features: ['live-waits', 'flash-activations'],

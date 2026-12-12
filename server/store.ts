@@ -58,6 +58,7 @@ import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-s
 import { RallyConsent, type RallyView } from './rally-consent.js';
 import {
   createSensorRig,
+  shiftSensorRig,
   stepSensorRig,
   summarizeSensorRig,
   type SensorRigState,
@@ -418,6 +419,10 @@ export class RadarStore {
   private simSpeed: number;
   private readonly defaultSimSpeed: number;
   private simPaused = false;
+  /** Wall time the operator paused the simulated timeline; null while it runs */
+  private simPausedAtMs: number | null = null;
+  /** Per venue, the health.lastTelemetryAtMs the simulated feed last wrote (the reset seed counts) */
+  private simTelemetryAtMs = new Map<string, number | null>();
   /** Set by any timeline action: the scheduled Arena set end then fires by itself */
   private timelineArmed = false;
   /** True while a timeline skip replays sim time (wall clock stands still) */
@@ -777,6 +782,7 @@ export class RadarStore {
 
   private resetVenues(): void {
     this.venues.clear();
+    this.simTelemetryAtMs.clear();
     for (const node of NIBIRU_VENUES) {
       const mu = node.serviceRatePerMin;
       // line wait at reset; the displayed wait adds the time at the counter
@@ -820,6 +826,7 @@ export class RadarStore {
         },
       };
       this.venues.set(node.id, sim);
+      this.simTelemetryAtMs.set(node.id, sim.health.lastTelemetryAtMs);
     }
   }
 
@@ -1094,10 +1101,44 @@ export class RadarStore {
       if (!Number.isFinite(speed) || speed < 1 || speed > 60) return { ok: false, error: 'BAD_SPEED' };
       this.simSpeed = speed;
     }
-    if (paused !== undefined) this.simPaused = paused;
+    if (paused !== undefined && paused !== this.simPaused) {
+      if (paused) this.simPausedAtMs = this.now();
+      else this.resumeSimFeeds(this.now());
+      this.simPaused = paused;
+    }
     this.timelineArmed = true;
     this.emitSnapshot();
     return { ok: true, sim: this.simTimeline() };
+  }
+
+  /**
+   * Venue health for screens and routing. While the operator has paused the timeline, a
+   * venue whose newest telemetry came from the simulated feed is judged at the pause
+   * moment: it neither ages into 'unknown' nor recovers. A real packet, a staff action or
+   * a manual pause / close keeps the wall clock, so genuine stale alerts still fire.
+   */
+  private healthOf(v: VenueSim, nowMs: number): VenueHealthStatus {
+    const p = this.simPausedAtMs;
+    const last = v.health.lastTelemetryAtMs;
+    const frozen = p !== null && last !== null && this.simTelemetryAtMs.get(v.node.id) === last;
+    return evaluateVenueHealth(v.health, frozen ? Math.min(nowMs, p) : nowMs);
+  }
+
+  /** End of an intentional pause: simulated feeds and sensor timers resume where they stood. */
+  private resumeSimFeeds(nowMs: number): void {
+    const p = this.simPausedAtMs;
+    this.simPausedAtMs = null;
+    if (p === null) return;
+    const dt = Math.max(0, nowMs - p);
+    if (dt === 0) return;
+    for (const v of this.venues.values()) {
+      const last = v.health.lastTelemetryAtMs;
+      if (last === null || this.simTelemetryAtMs.get(v.node.id) !== last) continue;
+      const shifted = Math.min(nowMs, last + dt);
+      v.health = { ...v.health, lastTelemetryAtMs: shifted };
+      this.simTelemetryAtMs.set(v.node.id, shifted);
+    }
+    if (this.sensorRig) shiftSensorRig(this.sensorRig, dt);
   }
 
   /**
@@ -2397,7 +2438,7 @@ export class RadarStore {
     );
     if (staffOverride) v.staffOverride = staffOverride;
     v.live.opStatus = opStatus;
-    v.live.healthStatus = evaluateVenueHealth(v.health, nowMs);
+    v.live.healthStatus = this.healthOf(v, nowMs);
     v.live.staffOverride = v.staffOverride;
     if (opStatus !== 'open') v.live.severity = 'paused';
     // kill switch: withdraw immediately and re-run the allocator now, not at the next tick
@@ -2888,7 +2929,7 @@ export class RadarStore {
     v.live = {
       ...v.live,
       lastObservation: { source: obs.source, observedAtMs: obs.observedAtMs, count: obs.value },
-      healthStatus: evaluateVenueHealth(v.health, nowMs),
+      healthStatus: this.healthOf(v, nowMs),
       waitMin,
       effectiveWaitMin,
       queueLengthEst: obs.value,
@@ -2911,12 +2952,15 @@ export class RadarStore {
     for (const p of stepSensorRig(rig, truth, nowMs, dtMs, this.sensorRand)) {
       const v = this.venues.get(p.venueId);
       if (!v) continue;
+      const seenAtMs = v.health.lastTelemetryAtMs;
       if (p.kind === 'pos') {
         const fault = p.posStatus === 'fault';
         v.health = applySensorPacket(v.health, { observedAtMs: p.observedAtMs, posOk: !fault, suspectedFault: fault }, nowMs);
+        if (v.health.lastTelemetryAtMs !== seenAtMs) this.simTelemetryAtMs.set(v.node.id, v.health.lastTelemetryAtMs);
         continue;
       }
       v.health = applySensorPacket(v.health, { observedAtMs: p.observedAtMs, hasTelemetry: true }, nowMs);
+      if (v.health.lastTelemetryAtMs !== seenAtMs) this.simTelemetryAtMs.set(v.node.id, v.health.lastTelemetryAtMs);
       if (p.kind !== 'queue_count') continue;
       const parsed = parseQueueObservation(
         { eventId: p.eventId, venueId: p.venueId, kind: 'queue_count', source: 'camera', value: p.value, observedAtMs: p.observedAtMs },
@@ -2975,7 +3019,7 @@ export class RadarStore {
     const venues: Record<string, VenueLiveState> = {};
     const healthStatuses: Record<string, VenueHealthStatus> = {};
     for (const [id, v] of this.venues) {
-      const hs = evaluateVenueHealth(v.health, nowMs);
+      const hs = this.healthOf(v, nowMs);
       v.live.healthStatus = hs;
       healthStatuses[id] = hs;
       venues[id] = v.live;
@@ -3153,6 +3197,7 @@ export class RadarStore {
     this.simSec = 0;
     this.simSpeed = this.defaultSimSpeed;
     this.simPaused = false;
+    this.simPausedAtMs = null;
     this.timelineArmed = false;
     this.mode = 'surge';
     this.surgeActive = false;
