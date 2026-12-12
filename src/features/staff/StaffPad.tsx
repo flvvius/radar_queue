@@ -1236,7 +1236,10 @@ export default function StaffPad() {
     const squads = Math.max(venue?.incomingSquadsCount ?? 0, squadsFromClaims, rallies);
     let cue: string;
     let level: 'calm' | 'soon' | 'now';
-    if (soon >= 6) {
+    if (!state) {
+      cue = 'Încă nu am date de la server. Lucrează normal.';
+      level = 'calm';
+    } else if (soon >= 6) {
       cue = 'Acum: gheață și pahare pe tejghea, încă un om la casă.';
       level = 'now';
     } else if (soon >= 2 || total >= 8) {

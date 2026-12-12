@@ -279,7 +279,9 @@ function PlanPanel() {
         <div className="ops-flight">
           <h2 className="ops-h2 text-display">Nicio campanie propusă.</h2>
           <p className="ops-lede">
-            Toate barurile sunt sub prag. AI-ul propune o campanie când prognoza T+15 trece de 15 min la un bar.
+            {state
+              ? 'Toate barurile sunt sub prag. AI-ul propune o campanie când prognoza T+15 trece de 15 min la un bar.'
+              : 'Încă nu am date de la server. Planul apare imediat ce vin.'}
           </p>
         </div>
         <TargetsTable state={state} />
@@ -633,8 +635,9 @@ export default function OpsDashboard() {
   const history = useKpiHistory(state, worst?.vs.effectiveWaitMin);
   const mode = state?.mode ?? 'surge';
   const scenario = SCENARIO[mode];
-  const headline =
-    worst && worst.vs.severity === 'jam'
+  const headline = !state
+    ? 'Aștept date live.'
+    : worst && worst.vs.severity === 'jam'
       ? `${worst.name} se umple.`
       : state?.activeCampaign?.status === 'active'
         ? 'Valul se împarte.'
@@ -881,7 +884,7 @@ export default function OpsDashboard() {
 
         {/* ------------------------------------------------- alert capsules */}
         <div className="ops-ribbon" role="status" aria-live="polite">
-          {alerts.length === 0 ? (
+          {!state ? null : alerts.length === 0 ? (
             <span className="ops-ribbon-item surface-sheet is-quiet">
               <span className="ops-ribbon-glyph" style={{ color: 'var(--clear)', background: 'var(--clear-bg)' }}>
                 ●

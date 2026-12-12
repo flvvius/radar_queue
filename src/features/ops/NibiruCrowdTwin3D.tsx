@@ -196,7 +196,8 @@ export function severityGlyph(sev: QueueSeverity | undefined): string {
 }
 
 export function severityVar(sev: QueueSeverity | undefined): string {
-  if (sev === 'paused' || sev === 'outage') return 'var(--muted)';
+  // no reading yet is not "liber": grey until the server sends one
+  if (sev === undefined || sev === 'paused' || sev === 'outage') return 'var(--muted)';
   if (sev === 'jam') return 'var(--jam)';
   if (sev === 'build') return 'var(--build)';
   return 'var(--clear)';
@@ -1238,7 +1239,7 @@ function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldSt
           if (v.kind === 'stage') return null;
           const vs = state?.venues[v.id];
           const stopped = isStopped(vs);
-          const key = stopped ? 'paused' : vs?.severity === 'jam' ? 'jam' : vs?.severity === 'build' ? 'build' : 'clear';
+          const key = stopped || !vs ? 'paused' : vs.severity === 'jam' ? 'jam' : vs?.severity === 'build' ? 'build' : 'clear';
           const warn = !!vs && !stopped && vs.waitVelocityPerMin > 0.4;
           const alloc = camp?.allocations.find((a) => a.venueId === v.id);
           const haloR = 22;
@@ -1284,7 +1285,7 @@ function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldSt
         }
         const vs = state?.venues[v.id];
         const stopped = isStopped(vs);
-        const key = stopped ? 'paused' : vs?.severity === 'jam' ? 'jam' : vs?.severity === 'build' ? 'build' : 'clear';
+        const key = stopped || !vs ? 'paused' : vs.severity === 'jam' ? 'jam' : vs?.severity === 'build' ? 'build' : 'clear';
         const alloc = camp?.allocations.find((a) => a.venueId === v.id);
         return (
           <text key={v.id} x={p.x} y={p.z - 12} textAnchor="middle" fontFamily="var(--sans)" fontSize={v.kind === 'bar' ? 13 : 11} fontWeight={600} fill={c.edge} style={{ paintOrder: 'stroke', stroke: 'var(--map-land)', strokeWidth: 3, strokeLinejoin: 'round', fontVariantNumeric: 'tabular-nums' }}>

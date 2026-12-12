@@ -512,7 +512,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   }, [applyServerSnapshot, flushOutboxNow, ownerKey]);
 
   const offlineAgeSec = Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000));
-  const isOnline = browserOnline && (connected || offlineAgeSec < 10) && !rawState?.simulatedOffline;
+  // the 10 s grace covers a reconnect; before any view arrived, only a live connection counts
+  const isOnline = browserOnline && (connected || (!!rawState && offlineAgeSec < 10)) && !rawState?.simulatedOffline;
 
   // Recover the queue when connectivity returns (incl. end of simulated offline), and keep
   // retrying while items are pending (retryable failures stop a flush early).
