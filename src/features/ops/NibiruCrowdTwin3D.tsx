@@ -837,7 +837,8 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
 
           const warn = !!vs && !stopped && vs.waitVelocityPerMin > 0.4;
           if (warn) {
-            const cyc = reduced ? 0.4 : (t * 0.6 + r.node.idx * 0.21) % 1;
+            // Static ring, not a looping pulse (DESIGN: no looping animation on signals).
+            const cyc = 0.4;
             const sc = r.size * 1.1 * (1 + cyc * 1.8);
             r.halo.scale.set(sc, sc, 1);
             r.haloMat.opacity = 0.8 * (1 - cyc);
@@ -1227,7 +1228,7 @@ function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldSt
           const key = stopped ? 'paused' : vs?.severity === 'jam' ? 'jam' : vs?.severity === 'build' ? 'build' : 'clear';
           const warn = !!vs && !stopped && vs.waitVelocityPerMin > 0.4;
           const alloc = camp?.allocations.find((a) => a.venueId === v.id);
-          const haloR = 16 + (prefersReducedMotion() ? 6 : (t * 14 + v.idx * 7) % 18);
+          const haloR = 22;
           return (
             <g key={v.id}>
               {warn && <circle cx={v.x_m} cy={v.z_m} r={haloR} fill="none" stroke={c.halo} strokeWidth={1.6} opacity={0.8} />}

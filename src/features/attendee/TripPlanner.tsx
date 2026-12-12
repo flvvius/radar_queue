@@ -111,6 +111,17 @@ function recGlyph(rec: VenueTripPlan['recommendation']): string {
   return '✕';
 }
 
+const REMINDER_KEY = 'qr_trip_reminder_end';
+function readReminderEnd(): number | null {
+  try {
+    const v = Number(sessionStorage.getItem(REMINDER_KEY));
+    // An elapsed reminder still fires once (the tick sees left <= 0 and shows „done”).
+    return Number.isFinite(v) && v > Date.now() - 10 * 60_000 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 export function TripPlanner({
   prefs,
   onUpdatePrefs,
@@ -126,9 +137,18 @@ export function TripPlanner({
   onCategoryChange,
 }: TripPlannerProps) {
   // Local-only reminder timer (consumes no capacity; re-quotes live state automatically).
-  const [reminderEndMs, setReminderEndMs] = useState<number | null>(null);
+  // Kept in sessionStorage so switching tabs (which unmounts this view) keeps it running.
+  const [reminderEndMs, setReminderEndMs] = useState<number | null>(() => readReminderEnd());
   const [reminderLeftSec, setReminderLeftSec] = useState<number>(0);
   const [reminderDone, setReminderDone] = useState(false);
+  useEffect(() => {
+    try {
+      if (reminderEndMs === null) sessionStorage.removeItem(REMINDER_KEY);
+      else sessionStorage.setItem(REMINDER_KEY, String(reminderEndMs));
+    } catch {
+      /* storage blocked: the reminder simply lives as long as this view */
+    }
+  }, [reminderEndMs]);
 
   // Device-local personal timetable ("Programul meu"), persisted only on this phone.
   const [schedule, setSchedule] = useState<PersonalScheduleState>(() => readPersonalSchedule());

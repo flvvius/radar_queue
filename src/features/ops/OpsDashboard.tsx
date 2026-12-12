@@ -540,6 +540,8 @@ export default function OpsDashboard() {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
+      // A report or other modal is open: its own keys only.
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (e.shiftKey && e.code === 'KeyG') {
         e.preventDefault();
         toggleView();

@@ -191,6 +191,17 @@ export function OpsCopilotDrawer() {
             onPointerDown={startTalk}
             onPointerUp={stopTalk}
             onPointerLeave={() => listening && stopTalk()}
+            onPointerCancel={stopTalk}
+            onKeyDown={(e) => {
+              if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                e.preventDefault();
+                startTalk();
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') stopTalk();
+            }}
+            onBlur={() => listening && stopTalk()}
             aria-pressed={listening}
             title="Ține apăsat și vorbește"
           >

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useModalFocus } from '../../lib/use-modal-focus';
 import { createPortal } from 'react-dom';
 import type { CampaignReport, CampaignReportSummary, SourceTotals } from '../../../server/campaign-reports';
 import { fmtInt } from './ops-format';
@@ -92,14 +93,11 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 function ReportSheet({ report: r, onClose }: { report: CampaignReport; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(dialogRef, onClose);
 
   return createPortal(
-    <div className="qr-report-root" role="dialog" aria-modal="true" aria-label="Raport arhivat">
+    <div ref={dialogRef} className="qr-report-root" role="dialog" aria-modal="true" aria-label="Raport arhivat">
       <div className="qr-report-wrap">
         <div className="qr-report-actions">
           <button type="button" className="qr-btn qr-btn-quiet" onClick={onClose}>

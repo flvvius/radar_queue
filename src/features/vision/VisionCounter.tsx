@@ -58,6 +58,7 @@ type CaptureSource = 'none' | 'clip' | 'webcam';
 
 export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const clipInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const workerRef = useRef<Worker | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -571,18 +572,20 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
             Clip demo: {clip.label}
           </button>
         ))}
-        <label className="vc-btn">
+        <button type="button" className="vc-btn" onClick={() => clipInputRef.current?.click()}>
           Clip de test
-          <input
-            type="file"
-            accept="video/*"
-            hidden
-            onChange={(e) => {
-              void startClip(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-        </label>
+        </button>
+        <input
+          ref={clipInputRef}
+          type="file"
+          accept="video/*"
+          hidden
+          tabIndex={-1}
+          onChange={(e) => {
+            void startClip(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
         <button type="button" className="vc-btn" onClick={() => void startWebcam()}>
           Folosește camera
         </button>

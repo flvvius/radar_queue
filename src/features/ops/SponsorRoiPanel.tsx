@@ -1,8 +1,9 @@
 import { RewardsSummary } from '@/features/rewards/Rewards';
+import { useModalFocus } from '../../lib/use-modal-focus';
 import { ReportArchive } from './ReportArchive';
 import { IncrementalityPanel } from './IncrementalityPanel';
 import { ConflictReviewPanel } from './ConflictReviewPanel';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileText, Printer, RefreshCw } from 'lucide-react';
 import {
@@ -86,13 +87,8 @@ function SponsorReport({ onClose }: { onClose: () => void }) {
     if (!snap && state) setSnap(buildSponsorReport(state));
   }, [snap, state]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(dialogRef, onClose);
 
   const hero = useMemo(() => {
     if (!snap) return null;
@@ -101,7 +97,7 @@ function SponsorReport({ onClose }: { onClose: () => void }) {
   }, [snap]);
 
   return createPortal(
-    <div className="qr-report-root" role="dialog" aria-modal="true" aria-label="Raport sponsori">
+    <div ref={dialogRef} className="qr-report-root" role="dialog" aria-modal="true" aria-label="Raport sponsori">
       <div className="qr-report-wrap">
         <div className="qr-report-actions">
           <button type="button" className="qr-btn qr-btn-float" onClick={onClose}>
