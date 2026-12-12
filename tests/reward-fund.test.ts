@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RadarDb } from '../server/sqlite';
-import { Rewards } from '../server/rewards';
+import { Rewards } from '../server/reward-fund';
 import type { IssuedVoucher } from '../src/engine/types';
 
 const T0 = 1_800_000_000_000;

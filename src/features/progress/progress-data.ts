@@ -153,7 +153,7 @@ export const FEATURES: Feature[] = [
     have: ['Groups of three or more earn 50 cents per member when every reserved pass is scanned', 'Late eligible scans count within 45 minutes and duplicate scans never pay twice'],
     missing: [],
     updated: '2026-12-12',
-    where: ['server/rewards.ts', 'src/features/rewards/Rewards.tsx'],
+    where: ['server/reward-fund.ts', 'src/features/rewards/Rewards.tsx'],
   },
   {
     id: 'zone-finder',
@@ -347,7 +347,7 @@ export const FEATURES: Feature[] = [
     have: ['Enroll for a demo credit and collect two distinct station stamps', 'Refill and photo staff confirm the code once each for a single one-euro credit'],
     missing: [],
     updated: '2026-12-12',
-    where: ['server/rewards.ts', 'src/features/rewards/Rewards.tsx'],
+    where: ['server/reward-fund.ts', 'src/features/rewards/Rewards.tsx'],
   },
   {
     id: 'incrementality',

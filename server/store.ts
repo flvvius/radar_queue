@@ -65,8 +65,8 @@ import {
 } from '../src/engine/water-filling.js';
 import { mulberry32, runDigitalTwin, TWIN_POLICIES, type TwinParams, type TwinRunResult } from '../src/engine/digital-twin.js';
 import { buildPreview, PREVIEW_HORIZON_MIN, type PreviewResult } from '../src/engine/preview.js';
-import { ObservationTracker, parseQueueObservation } from './observations.js';
-import { Rewards } from './rewards.js';
+import { ObservationTracker, parseQueueObservation } from './queue-observations.js';
+import { Rewards } from './reward-fund.js';
 import { CampaignReports } from './campaign-reports.js';
 import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine.js';
 import { RadarDb, type CheckinRow } from './sqlite.js';
