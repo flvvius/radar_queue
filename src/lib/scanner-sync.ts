@@ -44,7 +44,8 @@ export async function deliverOutboxItem(item: OutboxAction): Promise<DeliveryOut
       // a hung POST would hold the shared flush forever (staff sync stuck until reload)
       signal: timeoutSignal(12_000),
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...item.payload, clientTsMs: item.clientTsMs }),
+      // sentAtMs: the server moves this phone's timestamps onto its own clock (redeem, friction)
+      body: JSON.stringify({ ...item.payload, clientTsMs: item.clientTsMs, sentAtMs: Date.now() }),
     });
   } catch {
     await markOutboxAttempt(item.id, 'NETWORK').catch(() => {});

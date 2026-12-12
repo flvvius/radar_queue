@@ -751,7 +751,7 @@ export async function buildApp(
   /** Venue problem reports (POS down, stock out...) move outage odds and alerts: staff and ops only, never fans. */
   app.post('/api/friction', async (req, reply) => {
     const g = grantsOf(req);
-    const b = body(req);
+    const b = onServerClock(body(req));
     const venueId = str(b.venueId);
     if (!g || (!isOps(g) && !canStaffVenue(g, venueId))) return deny(reply, g);
     const clientTsMs = typeof b.clientTsMs === 'number' && Number.isFinite(b.clientTsMs) ? b.clientTsMs : undefined;
@@ -761,6 +761,19 @@ export async function buildApp(
   // ---------------- staff ----------------
 
   /** Staff redeem only from a signed QR payload or a rate-limited short code, never a bare voucher ID. */
+  /**
+   * A till's clock can be off. When it says when it sent the request (sentAtMs), move its own
+   * timestamps onto server time: a scan made 2 s before sending happened 2 s before now here.
+   */
+  function onServerClock(b: Body): Body {
+    const sent = b.sentAtMs;
+    if (typeof sent !== 'number' || !Number.isFinite(sent)) return b;
+    const delta = Date.now() - sent;
+    if (Math.abs(delta) > 86_400_000) return b;
+    const shift = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x + delta : x);
+    return { ...b, redeemedAtMs: shift(b.redeemedAtMs), clientTsMs: shift(b.clientTsMs) };
+  }
+
   function toRedeem(b: Body): RedeemRequest {
     return {
       voucherId: undefined,
@@ -775,7 +788,8 @@ export async function buildApp(
   }
 
   /** Venue scope + credential checks, then a staff-shaped (holder-free) result. */
-  function redeemAs(g: Grants | null, b: Body): RedeemResult {
+  function redeemAs(g: Grants | null, raw: Body): RedeemResult {
+    const b = onServerClock(raw);
     const req = toRedeem(b);
     if (!g || !(g.demo || g.venues.includes('*') || g.venues.includes(req.venueId))) {
       return { ok: false, error: 'VENUE_FORBIDDEN' };
