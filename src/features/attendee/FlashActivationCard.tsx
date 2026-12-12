@@ -104,8 +104,9 @@ export function FlashActivationCard({ userZoneId, isOnline }: { userZoneId: stri
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ activationId: id }),
       });
-      const d = (await res.json()) as { ok: boolean; pass?: IssuedVoucher; messageRo?: string };
-      if (d.ok && d.pass) merge([d.pass]);
+      const d = (await res.json().catch(() => null)) as { ok: boolean; pass?: IssuedVoucher; messageRo?: string } | null;
+      if (!d) setError('Serverul nu răspunde acum. Încearcă din nou.');
+      else if (d.ok && d.pass) merge([d.pass]);
       else setError(d.messageRo ?? 'Nu s-a putut lua un loc.');
     } catch {
       setError('Fără conexiune. Încearcă din nou când revine rețeaua.');

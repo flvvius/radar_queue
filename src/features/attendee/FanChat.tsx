@@ -31,6 +31,7 @@ const T = {
     send: 'Trimite',
     rateLimited: 'Prea multe întrebări într-un minut. Mai încearcă puțin mai târziu.',
     offlineHead: 'Offline · după ultimele cozi salvate:',
+    fallbackHead: 'Asistentul nu răspunde acum · după cozile de pe telefon:',
     switchTo: 'English',
   },
   en: {
@@ -49,6 +50,7 @@ const T = {
     send: 'Send',
     rateLimited: 'Too many questions in a minute. Try again shortly.',
     offlineHead: 'Offline · from the last saved queues:',
+    fallbackHead: 'The assistant is not answering · from the queues on this phone:',
     switchTo: 'Română',
   },
 } as const;
@@ -135,10 +137,12 @@ export function FanChat({
   };
 
   /** Same rules the server falls back to, over the waits cached on the phone. */
-  const localAnswer = (q: string): Msg => {
+  const localAnswer = (q: string, serverFailed = false): Msg => {
     const from = userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : DEFAULT_FROM;
     const r = rulesAnswer(venueTable({ venues: live }, from), q, from, locale);
-    return { role: 'assistant', content: `${t.offlineHead}\n${r.reply}`, venueIds: r.venueIds };
+    // Online but the server failed: don't call it "Offline".
+    const head = serverFailed ? t.fallbackHead : t.offlineHead;
+    return { role: 'assistant', content: `${head}\n${r.reply}`, venueIds: r.venueIds };
   };
 
   const send = async (text: string) => {
@@ -166,7 +170,7 @@ export function FanChat({
       if (data?.error === 'RATE_LIMITED') {
         setMsgs((m) => [...m, { role: 'assistant', content: t.rateLimited }]);
       } else if (!res.ok || !data?.ok || !data.reply) {
-        setMsgs((m) => [...m, localAnswer(q)]);
+        setMsgs((m) => [...m, localAnswer(q, true)]);
       } else {
         setMsgs((m) => [...m, { role: 'assistant', content: data.reply!, venueIds: data.venueIds ?? [] }]);
       }
