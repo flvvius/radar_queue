@@ -14,6 +14,9 @@ export default defineConfig({
       manifest: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff2,json}'],
+        // The camera counter's MediaPipe loaders and worker (~950 KB) only run on a prepared
+        // staff device that downloads the model online first: don't push them to every fan.
+        globIgnores: ['**/assets/vision_*', '**/assets/detector.worker-*'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
@@ -24,9 +27,13 @@ export default defineConfig({
         // cache them on first use so a prepared venue device keeps working offline.
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => (url.pathname.startsWith('/vision/') && !url.pathname.startsWith('/vision/demo/')) || url.pathname.endsWith('.wasm'),
+            urlPattern: ({ url }) =>
+              (url.pathname.startsWith('/vision/') && !url.pathname.startsWith('/vision/demo/')) ||
+              url.pathname.endsWith('.wasm') ||
+              url.pathname.startsWith('/assets/vision_') ||
+              url.pathname.startsWith('/assets/detector.worker-'),
             handler: 'CacheFirst',
-            options: { cacheName: 'vision-assets', expiration: { maxEntries: 8 } },
+            options: { cacheName: 'vision-assets', expiration: { maxEntries: 16 } },
           },
         ],
       },
