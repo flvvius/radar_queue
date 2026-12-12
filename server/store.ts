@@ -1,0 +1,1731 @@
+/**
+ * Authoritative in-memory state + tick loop for Queue Radar.
+ *
+ * Ground truth is a small fluid simulation of every Venue (POS taps, queues,
+ * stage pulses, Voucher walkers). The estimator (imm-ekf) only sees what a
+ * real deployment would see: tap velocity, the stage timetable prior, FLIK
+ * claim->redeem samples and the staff band. Everything it outputs is a
+ * Modelled figure; Claims and Redemptions are Live figures.
+ *
+ * Node is single-threaded and every mutation below is synchronous, so a Claim
+ * is atomic: the Cap check and the increment cannot interleave.
+ */
+import type {
+  CampaignAllocation,
+  FrictionCode,
+  ForecastPoint,
+  IssuedVoucher,
+  OperatingMode,
+  RadarWorldState,
+  SquadGroup,
+  SquadMember,
+  SquadPing,
+  StaffOverrideBand,
+  VenueLiveState,
+  VenueOperationalStatus,
+  VoucherCampaign,
+  WhatIfBranchSummary,
+  WhatIfParams,
+} from '../src/engine/types';
+import {
+  NIBIRU_VENUES,
+  SPONSOR_SEEDS,
+  STAGE_SCHEDULE,
+  TARGET_BAR_IDS,
+  VENUE_BY_ID,
+  walkMinBetween,
+  walkSecBetween,
+} from '../src/engine/nibiru-venues';
+import { barclaycardWalkAwayProb, computeWaveEconomics, runSponsorAuction } from '../src/engine/economics';
+import {
+  DEMO_ED25519_PUBLIC_KEY_HEX,
+  signVoucherPayload,
+  verifyPosterSig,
+  verifyVoucherOffline,
+} from '../src/engine/crypto-voucher';
+import {
+  createEstimatorState,
+  stageOutflowPrior,
+  stepEstimator,
+  type EstimatorState,
+} from '../src/engine/imm-ekf';
+import {
+  circuitBreakerTripped,
+  createDiscountStepper,
+  discountPctForTier,
+  stepDiscount,
+  waterFill,
+  type DiscountStepperState,
+} from '../src/engine/water-filling';
+import { mulberry32, runDigitalTwin, TWIN_POLICIES, type TwinRunResult } from '../src/engine/digital-twin';
+import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine';
+import { RadarDb, type CheckinRow } from './sqlite';
+
+// ------------------------------------------------------------------
+// Constants
+// ------------------------------------------------------------------
+
+export const ORIGIN_ID = 'bar-nord';
+export const VOUCHER_TTL_SEC = 15 * 60;
+export const CAMPAIGN_TTL_MS = 20 * 60_000;
+export const SQUAD_MAX = 8;
+const DEMO_CLOCK_START_MIN = 22 * 60 + 55; // 22:55
+const ARENA_SET_END_MIN = 23 * 60; // 23:00
+const CHECKIN_RATE_PER_MIN = 6;
+const SHORTCODE_LOOKUPS_PER_MIN = 12;
+const FRICTION_COOLDOWN_MS = 60_000;
+const SURGE_DEMO_CAP = 220;
+
+type Policy = WhatIfParams['policy'];
+
+export type ConductorAction =
+  | 'reset_calm'
+  | 'trigger_surge'
+  | 'approve_220'
+  | 'simulate_claims'
+  | 'toggle_heatwave'
+  | 'toggle_offline'
+  | 'simulate_broken_sunset'
+  | 'simulate_squad_rally'
+  | 'set_mode';
+
+export type ServerMessage =
+  | { type: 'SNAPSHOT'; state: RadarWorldState }
+  | { type: 'VOUCHER_PUSH'; toast: { title: string; body: string; venueId?: string } };
+
+export interface ClaimRequest {
+  deviceId: string;
+  venueId?: string;
+  partySize?: number;
+  squadId?: string;
+  idempotencyKey?: string;
+}
+
+export interface ClaimResult {
+  ok: boolean;
+  reason?: string;
+  voucher?: IssuedVoucher;
+  vouchers?: IssuedVoucher[];
+}
+
+export interface RedeemRequest {
+  voucherId?: string;
+  shortCode?: string;
+  qrPayload?: string;
+  venueId: string;
+  method?: 'ed25519_qr' | 'short_code';
+  redeemedAtMs?: number;
+  offline?: boolean;
+  clientTsMs?: number;
+}
+
+export interface RedeemResult {
+  ok: boolean;
+  error?: string;
+  duplicate?: boolean;
+  voucher?: IssuedVoucher;
+}
+
+export interface StoreOptions {
+  dbPath?: string;
+  /** Sim seconds per real second (default env SIM_SPEED or 6) */
+  simSpeed?: number;
+  tickMs?: number;
+  autoTick?: boolean;
+  seed?: number;
+  now?: () => number;
+}
+
+interface VenueSim {
+  node: (typeof NIBIRU_VENUES)[number];
+  est: EstimatorState;
+  trueQueue: number;
+  posOutage: boolean;
+  opStatus: VenueOperationalStatus;
+  staffOverride: StaffOverrideBand;
+  lastTaps: number;
+  lastDemand: number;
+  flikBuffer: number[];
+  flikTotal: number;
+  frictionEvents: Array<{ code: FrictionCode; atMs: number }>;
+  live: VenueLiveState;
+}
+
+interface Walker {
+  venueId: string;
+  arriveSimSec: number;
+}
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const SWATCHES = ['#E85D3A', '#3A8DE8', '#2FB67C', '#C24BD8', '#E8B93A', '#3AD0E8', '#8C6BE8', '#E83A7A'];
+
+// ------------------------------------------------------------------
+// Helpers
+// ------------------------------------------------------------------
+
+function round1(x: number): number {
+  return Math.round(x * 10) / 10;
+}
+function round2(x: number): number {
+  return Math.round(x * 100) / 100;
+}
+
+function bucharestParts(ms: number): { y: number; m: number; d: number; h: number; mi: number; s: number } {
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Bucharest',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const p: Record<string, number> = {};
+  for (const part of fmt.formatToParts(new Date(ms))) {
+    if (part.type !== 'literal') p[part.type] = Number(part.value);
+  }
+  return { y: p.year, m: p.month, d: p.day, h: p.hour, mi: p.minute, s: p.second };
+}
+
+/** Next 06:00 in Europe/Bucharest, as epoch ms */
+export function nextBucharest0600(nowMs: number): number {
+  const p = bucharestParts(nowMs);
+  const offset = Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(nowMs / 1000) * 1000;
+  let target = Date.UTC(p.y, p.m - 1, p.d, 6, 0, 0) - offset;
+  if (p.h >= 6) target += 86_400_000;
+  return target;
+}
+
+function clockLabel(totalMin: number): string {
+  const m = ((Math.floor(totalMin) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+function normalCdfSample(rand: () => number, mean: number): number {
+  // Poisson approx: N(mean, mean), clipped at 0
+  if (mean <= 0) return 0;
+  const u1 = Math.max(1e-9, rand());
+  const u2 = rand();
+  const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  return Math.max(0, mean + Math.sqrt(mean) * z);
+}
+
+function emptyFriction(): Record<FrictionCode, number> {
+  return { queue_surge: 0, stock_out: 0, heat_water: 0, pos_offline: 0 };
+}
+
+function baselineFactor(kind: string, mode: OperatingMode): number {
+  if (kind === 'bar') return mode === 'promenade' ? 0.35 : 0.5;
+  if (kind === 'food') return mode === 'promenade' ? 0.55 : 0.45;
+  if (kind === 'water') return 0.2;
+  if (kind === 'toilet') return 0.4;
+  return 0;
+}
+
+// ------------------------------------------------------------------
+// Store
+// ------------------------------------------------------------------
+
+export class RadarStore {
+  readonly db: RadarDb;
+  private readonly now: () => number;
+  private readonly simSpeed: number;
+  private readonly tickMs: number;
+  private rand: () => number;
+  private timer: NodeJS.Timeout | null = null;
+  private listeners = new Set<(msg: ServerMessage) => void>();
+
+  // world
+  private tick = 0;
+  private simSec = 0; // seconds since DEMO_CLOCK_START
+  private mode: OperatingMode = 'surge';
+  private surgeActive = false;
+  private setEndSimSec: number | null = null;
+  private ambientTempC = 27;
+  private heatwaveActive = false;
+  private simulatedOffline = false;
+  private lastAlertRo: string | null = null;
+  private venues = new Map<string, VenueSim>();
+  private walkers: Walker[] = [];
+
+  // campaigns & vouchers
+  private campNumSeq = 1;
+  private proposedCampaign: VoucherCampaign | null = null;
+  private activeCampaign: VoucherCampaign | null = null;
+  private stepper: DiscountStepperState = createDiscountStepper();
+  private claimTimesMs: number[] = [];
+  private vouchers = new Map<string, IssuedVoucher>();
+  private byShortCode = new Map<string, string>();
+  private idempotency = new Map<string, ClaimResult>();
+  private redeemedIds = new Set<string>();
+  private spentBySponsor: Record<string, number> = {};
+
+  // people
+  private squads = new Map<string, SquadGroup>();
+  private pings: SquadPing[] = [];
+  private checkins: CheckinRow[] = [];
+  private lastCheckinByDevice = new Map<string, CheckinRow>();
+  private checkinRate = new Map<string, number[]>();
+  private frictionCooldown = new Map<string, number>();
+  private shortCodeLookups = new Map<string, number[]>();
+
+  // modelled outputs
+  private observedHistory: Array<{ simMin: number; worst: number }> = [];
+  private twin: TwinRunResult | null = null;
+  private twinPinnedUntilMs = 0;
+  private whatIfSummary: Record<Policy, WhatIfBranchSummary>;
+  private forecast: ForecastPoint[] = [];
+  private pendingTimers = new Set<NodeJS.Timeout>();
+
+  constructor(opts: StoreOptions = {}) {
+    this.now = opts.now ?? Date.now;
+    this.simSpeed = opts.simSpeed ?? Number(process.env.SIM_SPEED ?? 6);
+    this.tickMs = opts.tickMs ?? 1000;
+    this.rand = mulberry32(opts.seed ?? 7);
+    this.db = new RadarDb(opts.dbPath);
+    this.resetVenues();
+    this.whatIfSummary = this.emptyWhatIf();
+    this.hydrate();
+    this.runTwin();
+    if (opts.autoTick ?? true) this.start();
+  }
+
+  // ---------------- lifecycle ----------------
+
+  start(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => this.step(this.tickMs / 1000), this.tickMs);
+    this.timer.unref?.();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    for (const t of this.pendingTimers) clearTimeout(t);
+    this.pendingTimers.clear();
+  }
+
+  close(): void {
+    this.stop();
+    this.db.close();
+  }
+
+  subscribe(fn: (msg: ServerMessage) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private emit(msg: ServerMessage): void {
+    for (const fn of this.listeners) {
+      try {
+        fn(msg);
+      } catch {
+        // a dead socket must not break the tick
+      }
+    }
+  }
+
+  private later(ms: number, fn: () => void): void {
+    const t = setTimeout(() => {
+      this.pendingTimers.delete(t);
+      fn();
+    }, ms);
+    t.unref?.();
+    this.pendingTimers.add(t);
+  }
+
+  private hydrate(): void {
+    const h = this.db.hydrate(this.now());
+    for (const v of h.vouchers) {
+      this.vouchers.set(v.voucherId, v);
+      this.byShortCode.set(v.shortCode, v.voucherId);
+    }
+    for (const r of h.redemptions) this.redeemedIds.add(r.voucherId);
+    for (const s of h.squads) this.squads.set(s.squadId, s);
+    for (const c of h.checkins) {
+      this.checkins.push(c);
+      this.lastCheckinByDevice.set(c.deviceId, c);
+    }
+    const live = h.campaigns.find((c) => c.status === 'active' || c.status === 'exhausted');
+    if (live && live.expiresAtMs > this.now()) {
+      this.activeCampaign = live;
+      this.campNumSeq = live.campNum + 1;
+    }
+  }
+
+  // ---------------- venues ----------------
+
+  private resetVenues(): void {
+    this.venues.clear();
+    for (const node of NIBIRU_VENUES) {
+      const mu = node.serviceRatePerMin;
+      const initialWait = node.kind === 'bar' ? 2 : node.kind === 'food' ? 3 : node.kind === 'toilet' ? 3 : node.kind === 'water' ? 0.5 : 0;
+      const sim: VenueSim = {
+        node,
+        est: createEstimatorState(initialWait, Math.max(1, mu)),
+        trueQueue: initialWait * mu,
+        posOutage: false,
+        opStatus: 'open',
+        staffOverride: 'none',
+        lastTaps: 0,
+        lastDemand: 0,
+        flikBuffer: [],
+        flikTotal: 0,
+        frictionEvents: [],
+        live: {
+          id: node.id,
+          waitMin: initialWait,
+          effectiveWaitMin: initialWait,
+          waitVelocityPerMin: 0,
+          posTapsPerMin: 0,
+          arrivalRatePerMin: 0,
+          serviceEfficiencyEta: 1,
+          outageProb: 0.02,
+          queueLengthEst: Math.round(initialWait * mu),
+          severity: 'clear',
+          opStatus: 'open',
+          staffOverride: 'none',
+          flikSamples: 0,
+          checkinCount15m: 0,
+          frictionCounts: emptyFriction(),
+          atRiskGmvEurPerHr: 0,
+          waitForecastT15NoAction: initialWait,
+          waitForecastT15Capped: initialWait,
+          incomingPrewarmCount: 0,
+          incomingPrewarmUnder3m: 0,
+          incomingSquadsCount: 0,
+        },
+      };
+      this.venues.set(node.id, sim);
+    }
+  }
+
+  private seedWait(id: string, waitMin: number): void {
+    const v = this.venues.get(id);
+    if (!v) return;
+    const mu = Math.max(1, v.node.serviceRatePerMin);
+    v.trueQueue = waitMin * mu;
+    v.est = createEstimatorState(waitMin, mu);
+    v.live.waitMin = waitMin;
+    v.live.effectiveWaitMin = waitMin;
+    v.live.queueLengthEst = Math.round(waitMin * mu);
+  }
+
+  private minutesSinceSetEnd(): number | null {
+    return this.setEndSimSec === null ? null : (this.simSec - this.setEndSimSec) / 60;
+  }
+
+  /** Stage-pulse arrivals/min at a venue (what both truth and the estimator prior use) */
+  private stageDemand(venueId: string): number {
+    const since = this.minutesSinceSetEnd();
+    if (since === null) return 0;
+    let rate = 0;
+    for (const st of STAGE_SCHEDULE) {
+      const w = st.spilloverWeights[venueId] ?? 0;
+      if (w <= 0) continue;
+      const offset = st.stageId === 'nibiru-arena' ? 0 : st.endOffsetMin - STAGE_SCHEDULE[0].endOffsetMin;
+      rate += stageOutflowPrior(since - offset, st.expectedExitCrowd, w, walkMinBetween(st.stageId, venueId));
+    }
+    return rate;
+  }
+
+  private baselineDemand(v: VenueSim): number {
+    let base = v.node.serviceRatePerMin * baselineFactor(v.node.kind, this.mode);
+    if (this.heatwaveActive) {
+      if (v.node.kind === 'water') base *= 3;
+      if (v.node.kind === 'bar') base *= 1.1;
+    }
+    return base;
+  }
+
+  // ---------------- tick ----------------
+
+  /** Advance the world by `realSec` seconds of wall time (sim runs simSpeed× faster) */
+  step(realSec = 1): void {
+    const dtSec = realSec * this.simSpeed;
+    const dtMin = dtSec / 60;
+    this.tick++;
+    this.simSec += dtSec;
+    const nowMs = this.now();
+
+    // walkers arriving this step (Voucher holders on the way to a Target bar)
+    const arrivingBy = new Map<string, number>();
+    this.walkers = this.walkers.filter((w) => {
+      if (w.arriveSimSec <= this.simSec) {
+        arrivingBy.set(w.venueId, (arrivingBy.get(w.venueId) ?? 0) + 1);
+        return false;
+      }
+      return true;
+    });
+
+    for (const v of this.venues.values()) {
+      if (v.node.kind === 'stage') continue;
+      const mu = v.node.serviceRatePerMin;
+      const prior = this.baselineDemand(v) + this.stageDemand(v.node.id);
+      const walkersHere = arrivingBy.get(v.node.id) ?? 0;
+
+      // ---- ground truth ----
+      const trueWait = v.trueQueue / Math.max(0.5, mu);
+      const arrivals = normalCdfSample(this.rand, prior * dtMin);
+      const joins = arrivals * (1 - barclaycardWalkAwayProb(trueWait)) + walkersHere;
+      const paused = v.opStatus !== 'open';
+      const muTrue = paused ? 0 : v.posOutage ? mu * 0.1 : mu;
+      const served = Math.min(v.trueQueue + joins, muTrue * dtMin);
+      v.trueQueue = Math.max(0, v.trueQueue + joins - served);
+      const taps = v.posOutage ? normalCdfSample(this.rand, mu * 0.03 * dtMin) / dtMin : served / dtMin;
+
+      // ---- estimator (sees taps, prior, FLIK, staff band) ----
+      const knownDemand = prior + walkersHere / dtMin;
+      const out = stepEstimator(v.est, {
+        dtMin,
+        posTapsPerMin: taps,
+        demandPerMin: knownDemand,
+        serviceRatePerMin: mu,
+        flikWaitSamples: v.flikBuffer.splice(0),
+        staffBand: v.staffOverride,
+      });
+      v.lastTaps = taps;
+      v.lastDemand = knownDemand;
+
+      const fr = emptyFriction();
+      v.frictionEvents = v.frictionEvents.filter((e) => nowMs - e.atMs < 15 * 60_000);
+      for (const e of v.frictionEvents) fr[e.code]++;
+
+      const severity = paused
+        ? 'paused'
+        : out.outageProb >= 0.5
+          ? 'outage'
+          : out.effectiveWaitMin >= 9
+            ? 'jam'
+            : out.effectiveWaitMin >= 5
+              ? 'build'
+              : 'clear';
+
+      v.live = {
+        ...v.live,
+        waitMin: out.waitMin,
+        effectiveWaitMin: out.effectiveWaitMin,
+        waitVelocityPerMin: out.waitVelocityPerMin,
+        posTapsPerMin: round1(taps),
+        arrivalRatePerMin: round1(knownDemand),
+        serviceEfficiencyEta: out.serviceEfficiencyEta,
+        outageProb: out.outageProb,
+        queueLengthEst: out.queueLengthEst,
+        severity,
+        opStatus: v.opStatus,
+        staffOverride: v.staffOverride,
+        flikSamples: v.flikTotal,
+        frictionCounts: fr,
+        atRiskGmvEurPerHr:
+          v.node.avgTicketEur > 0
+            ? computeWaveEconomics({
+                capSlots: 0,
+                redeemedCount: 0,
+                aovEur: v.node.avgTicketEur,
+                discountRate: 0.1,
+                discountCapEur: 1.5,
+                mediaFeePerRedeemEur: 0.5,
+                originDemandPerHour: knownDemand * 60,
+                originCapacityPerHour: mu * 60 * out.serviceEfficiencyEta,
+                originWaitMin: out.effectiveWaitMin,
+                destWaitMin: 0,
+                mode: this.mode,
+              }).atRiskOriginGmvPerHourEur
+            : 0,
+      };
+    }
+
+    this.expireVouchers(nowMs);
+    this.expireSquads(nowMs);
+    this.updatePrewarm(nowMs);
+    this.updateCheckinCounts(nowMs);
+    this.applyRules(nowMs);
+    this.maybeProposeCampaign(nowMs);
+    this.campaignControl(nowMs);
+
+    // history (per sim minute)
+    const simMin = Math.floor(this.simSec / 60);
+    const worst = this.worstBarWait();
+    const last = this.observedHistory[this.observedHistory.length - 1];
+    if (!last || last.simMin !== simMin) this.observedHistory.push({ simMin, worst });
+    else last.worst = worst;
+    if (this.observedHistory.length > 31) this.observedHistory.shift();
+
+    if (this.tick % 5 === 0 && nowMs > this.twinPinnedUntilMs) this.runTwin();
+    else this.rebuildForecast();
+
+    if (this.tick % 10 === 0) {
+      try {
+        const s = this.snapshot();
+        this.db.saveSnapshot(this.tick, JSON.stringify({ kpis: s.kpis, venues: s.venues, clock: s.simClockLabel }), nowMs);
+      } catch {
+        // persistence is best-effort for snapshots
+      }
+    }
+
+    this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
+  }
+
+  private worstBarWait(): number {
+    let worst = 0;
+    for (const v of this.venues.values()) {
+      if (v.node.kind === 'bar' && v.live.effectiveWaitMin > worst) worst = v.live.effectiveWaitMin;
+    }
+    return worst;
+  }
+
+  private expireVouchers(nowMs: number): void {
+    for (const v of this.vouchers.values()) {
+      if (v.state !== 'active' || v.expiresAtSec * 1000 > nowMs) continue;
+      v.state = 'expired';
+      const alloc = this.allocFor(v.campaignId, v.venueId);
+      if (alloc) {
+        alloc.claimed = Math.max(0, alloc.claimed - 1);
+        if (alloc.status === 'exhausted' && alloc.claimed < alloc.cap) alloc.status = 'active';
+      }
+      this.db.upsertVoucher(v);
+    }
+    const c = this.activeCampaign;
+    if (c && c.status !== 'expired' && c.expiresAtMs <= nowMs) {
+      c.status = 'expired';
+      this.db.upsertCampaign(c);
+    }
+  }
+
+  private expireSquads(nowMs: number): void {
+    for (const s of this.squads.values()) {
+      if (s.expiresAtMs <= nowMs) {
+        this.squads.delete(s.squadId);
+        this.db.deleteSquad(s.squadId);
+      } else if (s.activeRally && s.activeRally.expiresAtSec * 1000 <= nowMs) {
+        s.activeRally = undefined;
+      }
+    }
+    this.pings = this.pings.filter((p) => nowMs - p.sentAtMs < 10 * 60_000 && this.squads.has(p.squadId)).slice(-50);
+  }
+
+  private updatePrewarm(nowMs: number): void {
+    const counts = new Map<string, { all: number; u3: number; squads: Set<string> }>();
+    for (const v of this.vouchers.values()) {
+      if (v.state !== 'active') continue;
+      const etaMs = v.issuedAtMs + walkMinBetween(ORIGIN_ID, v.venueId) * 60_000 - nowMs;
+      const c = counts.get(v.venueId) ?? { all: 0, u3: 0, squads: new Set<string>() };
+      c.all++;
+      if (etaMs < 3 * 60_000) c.u3++;
+      if (v.squadId) c.squads.add(v.squadId);
+      counts.set(v.venueId, c);
+    }
+    for (const v of this.venues.values()) {
+      const c = counts.get(v.node.id);
+      v.live.incomingPrewarmCount = c?.all ?? 0;
+      v.live.incomingPrewarmUnder3m = c?.u3 ?? 0;
+      v.live.incomingSquadsCount = c?.squads.size ?? 0;
+    }
+  }
+
+  private updateCheckinCounts(nowMs: number): void {
+    this.checkins = this.checkins.filter((c) => nowMs - c.atMs < 6 * 3600_000);
+    const counts = new Map<string, number>();
+    for (const c of this.checkins) {
+      if (nowMs - c.atMs < 15 * 60_000) counts.set(c.zoneId, (counts.get(c.zoneId) ?? 0) + 1);
+    }
+    for (const v of this.venues.values()) v.live.checkinCount15m = counts.get(v.node.id) ?? 0;
+  }
+
+  /** Friction chips -> alerts; heat chips + temperature -> heatwave rule */
+  private applyRules(nowMs: number): void {
+    let heatChips = 0;
+    for (const v of this.venues.values()) {
+      const fr = v.live.frictionCounts;
+      heatChips += fr.heat_water;
+      if (fr.pos_offline >= 2 && v.est.outageProb < 0.6) {
+        // staff/fan reports raise the outage prior; the IMM still has to confirm from taps
+        v.est.outageProb = Math.min(0.6, v.est.outageProb + 0.15);
+      }
+    }
+    if (!this.heatwaveActive && (this.ambientTempC >= 30 || (heatChips >= 3 && this.ambientTempC >= 28))) {
+      this.heatwaveActive = true;
+      this.lastAlertRo = `Caniculă ${this.ambientTempC}°C · apă gratuită Lidl activată la punctele de hidratare`;
+    }
+    for (const v of this.venues.values()) {
+      if (v.node.kind !== 'bar') continue;
+      if (v.live.outageProb >= 0.5 && v.opStatus === 'open') {
+        const msg = `${v.node.shortName}: casele de marcat par blocate (P=${v.live.outageProb}). Verifică POS-ul.`;
+        if (this.lastAlertRo !== msg && !this.lastAlertRo?.startsWith(v.node.shortName)) this.lastAlertRo = msg;
+      }
+      const fr = v.live.frictionCounts;
+      if (fr.stock_out >= 2) this.lastAlertRo = `${v.node.shortName}: fanii raportează stoc epuizat (${fr.stock_out}).`;
+      else if (fr.queue_surge >= 3 && !this.lastAlertRo)
+        this.lastAlertRo = `${v.node.shortName}: ${fr.queue_surge} semnale de coadă de la fani.`;
+    }
+    void nowMs;
+  }
+
+  // ---------------- campaigns ----------------
+
+  private allocFor(campaignId: string, venueId: string): CampaignAllocation | undefined {
+    const c = this.activeCampaign?.campaignId === campaignId ? this.activeCampaign : null;
+    return c?.allocations.find((a) => a.venueId === venueId);
+  }
+
+  private targetIsOpen(id: string): boolean {
+    const v = this.venues.get(id);
+    return !!v && v.opStatus === 'open' && v.live.outageProb < 0.8;
+  }
+
+  /** Fans the Origin bar cannot serve within 9 min over the next 15 sim-min (backlog + forecast inflow) */
+  private originExcess(): number {
+    const o = this.venues.get(ORIGIN_ID);
+    if (!o) return 0;
+    const mu = o.node.serviceRatePerMin;
+    const backlog = Math.max(0, o.live.queueLengthEst - 9 * mu);
+    const since = this.minutesSinceSetEnd();
+    let inflow = 0;
+    for (let m = 0; m < 15; m++) {
+      let rate = this.baselineDemand(o);
+      if (since !== null) {
+        for (const st of STAGE_SCHEDULE) {
+          const w = st.spilloverWeights[ORIGIN_ID] ?? 0;
+          const offset = st.stageId === 'nibiru-arena' ? 0 : st.endOffsetMin - STAGE_SCHEDULE[0].endOffsetMin;
+          if (w > 0) rate += stageOutflowPrior(since + m - offset, st.expectedExitCrowd, w, walkMinBetween(st.stageId, ORIGIN_ID));
+        }
+      }
+      inflow += rate;
+    }
+    return Math.round(backlog + Math.max(0, inflow - 15 * mu));
+  }
+
+  private economicsParams() {
+    return this.mode === 'promenade'
+      ? { aov: 15, discountCap: 2.0, mediaFee: 0.75 }
+      : { aov: 12, discountCap: 1.5, mediaFee: 0.5 };
+  }
+
+  /** Water-fill preview over the current Target bars */
+  planPreview(totalFans?: number): CopilotPlanPreview | null {
+    const econ = this.economicsParams();
+    const excess = totalFans ?? Math.min(SURGE_DEMO_CAP, this.originExcess());
+    const plan = waterFill({
+      excessFans: excess,
+      targets: TARGET_BAR_IDS.map((id) => {
+        const v = this.venues.get(id)!;
+        return {
+          venueId: id,
+          waitMin: v.live.effectiveWaitMin,
+          serviceRatePerMin: v.node.serviceRatePerMin,
+          open: this.targetIsOpen(id),
+        };
+      }),
+      budgetEur: SURGE_DEMO_CAP * (econ.discountCap + econ.mediaFee),
+      costPerSlotEur: econ.discountCap + econ.mediaFee,
+    });
+    return {
+      originVenueId: ORIGIN_ID,
+      totalCap: plan.totalCap,
+      waterLevelMin: plan.waterLevelMin,
+      allocations: plan.allocations.map((a) => ({
+        venueId: a.venueId,
+        venueName: VENUE_BY_ID[a.venueId]?.name ?? a.venueId,
+        cap: a.cap,
+        expectedWaitBeforeMin: a.expectedWaitBeforeMin,
+        expectedWaitAfterMin: a.expectedWaitAfterMin,
+      })),
+    };
+  }
+
+  private buildCampaign(totalFans: number, nowMs: number): VoucherCampaign | null {
+    const plan = this.planPreview(totalFans);
+    if (!plan || plan.totalCap === 0) return null;
+    const econ = this.economicsParams();
+    const { winnerByVenue } = runSponsorAuction([...TARGET_BAR_IDS], this.spentBySponsor);
+    const pct = discountPctForTier(this.stepper.tier);
+    const allocations: CampaignAllocation[] = plan.allocations.map((a) => {
+      const sponsorName = winnerByVenue[a.venueId] ?? 'Ursus';
+      const seed = SPONSOR_SEEDS.find((s) => s.sponsorName === sponsorName);
+      return {
+        venueId: a.venueId,
+        venueName: a.venueName,
+        sponsorName,
+        cap: a.cap,
+        claimed: 0,
+        redeemed: 0,
+        discountPct: pct,
+        discountCapEur: seed?.discountCapEur ?? econ.discountCap,
+        discountTier: this.stepper.tier,
+        expectedWaitBeforeMin: a.expectedWaitBeforeMin,
+        expectedWaitAfterMin: a.expectedWaitAfterMin,
+        tripWaitMin: round1(walkMinBetween(ORIGIN_ID, a.venueId) + a.expectedWaitAfterMin),
+        status: 'proposed',
+      };
+    });
+    const first = allocations[0];
+    const campNum = this.campNumSeq++ & 0xffff;
+    return {
+      campaignId: `camp-${campNum}-${nowMs.toString(36)}`,
+      campNum,
+      originVenueId: ORIGIN_ID,
+      mode: this.mode,
+      status: 'proposed',
+      createdAtMs: nowMs,
+      expiresAtMs: nowMs + CAMPAIGN_TTL_MS,
+      totalCap: plan.totalCap,
+      budgetCeilingEur: round2(plan.totalCap * (econ.discountCap + econ.mediaFee)),
+      mediaFeePerRedeemEur: econ.mediaFee,
+      fanCopyRo: first
+        ? `${VENUE_BY_ID[ORIGIN_ID].shortName} e plin. La ${VENUE_BY_ID[first.venueId]?.shortName} aștepți ~${Math.max(1, Math.round(first.expectedWaitBeforeMin))} min · −${pct}% oferit de ${first.sponsorName}, valabil 15 min.`
+        : '',
+      allocations,
+    };
+  }
+
+  private maybeProposeCampaign(nowMs: number): void {
+    if (this.proposedCampaign || (this.activeCampaign && this.activeCampaign.status === 'active')) return;
+    const origin = this.venues.get(ORIGIN_ID);
+    if (!origin || origin.live.effectiveWaitMin < 9) return;
+    const excess = Math.min(SURGE_DEMO_CAP, this.originExcess());
+    if (excess < 20) return;
+    this.proposedCampaign = this.buildCampaign(excess, nowMs);
+  }
+
+  approveCampaign(forceCap?: number): { ok: boolean; reason?: string; campaign?: VoucherCampaign } {
+    const nowMs = this.now();
+    if (this.activeCampaign && this.activeCampaign.status === 'active') {
+      return { ok: true, campaign: this.activeCampaign, reason: 'ALREADY_ACTIVE' };
+    }
+    let c = this.proposedCampaign;
+    if (!c || (forceCap !== undefined && c.totalCap !== forceCap)) {
+      c = this.buildCampaign(forceCap ?? Math.max(SURGE_DEMO_CAP, this.originExcess()), nowMs);
+    }
+    if (!c) return { ok: false, reason: 'NO_OPEN_TARGETS' };
+    c.status = 'active';
+    c.createdAtMs = nowMs;
+    c.expiresAtMs = nowMs + CAMPAIGN_TTL_MS;
+    for (const a of c.allocations) a.status = 'active';
+    this.activeCampaign = c;
+    this.proposedCampaign = null;
+    this.stepper = { ...this.stepper, lowTicks: 0, highTicks: 0 };
+    this.claimTimesMs = [];
+    this.db.upsertCampaign(c);
+    const first = c.allocations[0];
+    this.lastAlertRo = `Campanie aprobată: ${c.allocations.map((a) => `${a.cap} ${VENUE_BY_ID[a.venueId]?.shortName}`).join(' / ')} = ${c.totalCap}`;
+    this.emit({
+      type: 'VOUCHER_PUSH',
+      toast: {
+        title: `Coadă scurtă la ${VENUE_BY_ID[first.venueId]?.shortName ?? first.venueName}`,
+        body: c.fanCopyRo,
+        venueId: first.venueId,
+      },
+    });
+    return { ok: true, campaign: c };
+  }
+
+  /**
+   * Re-run the allocator over the Campaign's remaining slots. Withdrawn /
+   * paused Target bars keep only what is already Claimed; the rest is
+   * water-filled over the open ones. Total never exceeds the approved Cap.
+   */
+  private rebalanceActiveCampaign(): void {
+    const c = this.activeCampaign;
+    if (!c || c.status !== 'active') return;
+    const open = c.allocations.filter((a) => a.status !== 'withdrawn');
+    for (const a of c.allocations) if (a.status === 'withdrawn') a.cap = a.claimed;
+    const frozen = c.allocations.filter((a) => a.status === 'withdrawn').reduce((s, a) => s + a.cap, 0);
+    const claimedOpen = open.reduce((s, a) => s + a.claimed, 0);
+    const remaining = Math.max(0, c.totalCap - frozen - claimedOpen);
+    const plan = waterFill({
+      excessFans: remaining,
+      targets: open.map((a) => {
+        const v = this.venues.get(a.venueId)!;
+        return {
+          venueId: a.venueId,
+          waitMin: v.live.effectiveWaitMin,
+          serviceRatePerMin: v.node.serviceRatePerMin,
+          open: true,
+        };
+      }),
+    });
+    for (const a of open) {
+      const p = plan.allocations.find((x) => x.venueId === a.venueId);
+      a.cap = a.claimed + (p?.cap ?? 0);
+      if (p) a.expectedWaitAfterMin = p.expectedWaitAfterMin;
+      a.status = a.claimed >= a.cap ? 'exhausted' : 'active';
+    }
+    this.db.upsertCampaign(c);
+  }
+
+  private campaignControl(nowMs: number): void {
+    const c = this.activeCampaign;
+    if (!c || c.status !== 'active') return;
+    let changed = false;
+    for (const a of c.allocations) {
+      const v = this.venues.get(a.venueId);
+      if (!v) continue;
+      const shouldWithdraw =
+        v.opStatus !== 'open' || circuitBreakerTripped(v.live.effectiveWaitMin) || v.live.outageProb >= 0.8;
+      if (shouldWithdraw && a.status !== 'withdrawn') {
+        a.status = 'withdrawn';
+        changed = true;
+        if (circuitBreakerTripped(v.live.effectiveWaitMin)) {
+          this.lastAlertRo = `Siguranță: ${v.node.shortName} a trecut de 9,5 min · retras din campanie, locurile rămase redistribuite.`;
+        }
+      } else if (
+        !shouldWithdraw &&
+        a.status === 'withdrawn' &&
+        v.live.effectiveWaitMin < 7 &&
+        v.opStatus === 'open'
+      ) {
+        a.status = 'active';
+        changed = true;
+      }
+    }
+    if (changed) this.rebalanceActiveCampaign();
+
+    // closed-loop discount every 10 ticks
+    if (this.tick % 10 === 0) {
+      const windowMs = 10 * this.tickMs;
+      this.claimTimesMs = this.claimTimesMs.filter((t) => nowMs - t < windowMs);
+      const claimPace = this.claimTimesMs.length / (windowMs / 60_000);
+      const committed = c.allocations.reduce((s, a) => s + a.claimed, 0);
+      const remainingMin = Math.max(1, (c.expiresAtMs - nowMs) / 60_000);
+      const neededPace = Math.max(0, c.totalCap - committed) / remainingMin;
+      if (neededPace > 0) {
+        const next = stepDiscount(this.stepper, claimPace, neededPace);
+        if (next.tier !== this.stepper.tier) {
+          const pct = discountPctForTier(next.tier);
+          for (const a of c.allocations) {
+            a.discountPct = pct;
+            a.discountTier = next.tier;
+          }
+          this.lastAlertRo = `Ritm revendicări ${round1(claimPace)}/min vs ${round1(neededPace)}/min necesar · reducere ajustată la −${pct}%`;
+          this.db.upsertCampaign(c);
+        }
+        this.stepper = next;
+      }
+    }
+
+    if (c.allocations.every((a) => a.status === 'exhausted' || a.status === 'withdrawn')) {
+      const anyLeft = c.allocations.some((a) => a.claimed < a.cap);
+      if (!anyLeft) {
+        c.status = 'exhausted';
+        this.db.upsertCampaign(c);
+      }
+    }
+  }
+
+  // ---------------- claims ----------------
+
+  private eligibleAllocations(): CampaignAllocation[] {
+    const c = this.activeCampaign;
+    if (!c || c.status !== 'active') return [];
+    return c.allocations
+      .filter((a) => a.status === 'active' && a.claimed < a.cap && this.targetIsOpen(a.venueId))
+      .sort((a, b) => {
+        const ra = (a.cap - a.claimed) / Math.max(1, a.cap);
+        const rb = (b.cap - b.claimed) / Math.max(1, b.cap);
+        return rb - ra || (a.venueId < b.venueId ? -1 : 1);
+      });
+  }
+
+  private issueVoucher(
+    c: VoucherCampaign,
+    a: CampaignAllocation,
+    deviceId: string,
+    partySize: number,
+    squadId: string | undefined,
+    nowMs: number,
+  ): IssuedVoucher {
+    const expiresAtSec = Math.floor(nowMs / 1000) + VOUCHER_TTL_SEC;
+    let signed = signVoucherPayload({
+      venueId: a.venueId,
+      campNum: c.campNum,
+      discountPct: a.discountPct,
+      expiresAtSec,
+      isSquadRally: !!squadId,
+    });
+    for (let i = 0; i < 4 && (this.vouchers.has(signed.voucherId) || this.byShortCode.has(signed.shortCode)); i++) {
+      signed = signVoucherPayload({
+        venueId: a.venueId,
+        campNum: c.campNum,
+        discountPct: a.discountPct,
+        expiresAtSec,
+        isSquadRally: !!squadId,
+      });
+    }
+    const v: IssuedVoucher = {
+      voucherId: signed.voucherId,
+      campaignId: c.campaignId,
+      campNum: c.campNum,
+      venueId: a.venueId,
+      venueIdx: signed.venueIdx,
+      venueName: a.venueName,
+      sponsorName: a.sponsorName,
+      discountPct: a.discountPct,
+      discountCapEur: a.discountCapEur,
+      shortCode: signed.shortCode,
+      qrPayload: signed.qrPayload,
+      issuedAtMs: nowMs,
+      expiresAtSec,
+      partySize,
+      squadId,
+      state: 'active',
+      claimedByDeviceId: deviceId,
+    };
+    this.vouchers.set(v.voucherId, v);
+    this.byShortCode.set(v.shortCode, v.voucherId);
+    this.db.upsertVoucher(v);
+    // the fan leaves the Origin queue and walks to the Target bar
+    const origin = this.venues.get(ORIGIN_ID);
+    if (origin && origin.trueQueue >= 1) origin.trueQueue -= 1;
+    this.walkers.push({ venueId: a.venueId, arriveSimSec: this.simSec + walkSecBetween(ORIGIN_ID, a.venueId) });
+    this.claimTimesMs.push(nowMs);
+    return v;
+  }
+
+  /** Atomic Claim: Cap check and increment happen in one synchronous block */
+  claim(req: ClaimRequest): ClaimResult {
+    const nowMs = this.now();
+    if (req.idempotencyKey) {
+      const prev = this.idempotency.get(req.idempotencyKey);
+      if (prev) return prev;
+    }
+    const remember = (r: ClaimResult) => {
+      if (req.idempotencyKey) {
+        this.idempotency.set(req.idempotencyKey, r);
+        if (this.idempotency.size > 5000) {
+          const first = this.idempotency.keys().next().value;
+          if (first !== undefined) this.idempotency.delete(first);
+        }
+      }
+      return r;
+    };
+    if (!req.deviceId) return { ok: false, reason: 'MISSING_DEVICE' };
+    const c = this.activeCampaign;
+    if (!c || c.status !== 'active' || c.expiresAtMs <= nowMs) return remember({ ok: false, reason: 'NO_ACTIVE_CAMPAIGN' });
+
+    if (req.squadId) return remember(this.claimRally(c, req, nowMs));
+
+    // one live Voucher per device per Campaign
+    for (const v of this.vouchers.values()) {
+      if (v.campaignId === c.campaignId && v.claimedByDeviceId === req.deviceId && v.state === 'active' && !v.squadId) {
+        return remember({ ok: true, voucher: v, reason: 'ALREADY_CLAIMED' });
+      }
+    }
+
+    const eligible = this.eligibleAllocations();
+    let a = req.venueId ? eligible.find((x) => x.venueId === req.venueId) : undefined;
+    if (!a) a = eligible[0];
+    if (!a) return remember({ ok: false, reason: 'SOLD_OUT' });
+    if (a.claimed + 1 > a.cap) return remember({ ok: false, reason: 'SOLD_OUT' });
+    a.claimed += 1;
+    if (a.claimed >= a.cap) a.status = 'exhausted';
+    const voucher = this.issueVoucher(c, a, req.deviceId, 1, undefined, nowMs);
+    this.db.upsertCampaign(c);
+    return remember({ ok: true, voucher, reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined });
+  }
+
+  /** Squad rally: k seats all-or-nothing, spillover to the next eligible bar */
+  private claimRally(c: VoucherCampaign, req: ClaimRequest, nowMs: number): ClaimResult {
+    const squad = this.squads.get(req.squadId!);
+    if (!squad) return { ok: false, reason: 'SQUAD_NOT_FOUND' };
+    if (squad.activeRally) {
+      const existing = [...this.vouchers.values()].filter(
+        (v) => v.squadId === squad.squadId && v.state === 'active' && v.campaignId === c.campaignId,
+      );
+      if (existing.length) {
+        return { ok: true, reason: 'RALLY_ACTIVE', voucher: existing[0], vouchers: existing };
+      }
+    }
+    const k = Math.max(1, Math.min(SQUAD_MAX, req.partySize ?? squad.members.length));
+    const eligible = this.eligibleAllocations().sort((x, y) => {
+      if (req.venueId) {
+        if (x.venueId === req.venueId) return -1;
+        if (y.venueId === req.venueId) return 1;
+      }
+      const wx = this.venues.get(x.venueId)?.live.effectiveWaitMin ?? 99;
+      const wy = this.venues.get(y.venueId)?.live.effectiveWaitMin ?? 99;
+      return wx - wy;
+    });
+    const a = eligible.find((x) => x.cap - x.claimed >= k);
+    if (!a) return { ok: false, reason: 'NOT_ENOUGH_SEATS' };
+    a.claimed += k;
+    if (a.claimed >= a.cap) a.status = 'exhausted';
+    const members = squad.members.slice(0, k);
+    const vouchers: IssuedVoucher[] = [];
+    for (let i = 0; i < k; i++) {
+      const owner = members[i]?.memberId ?? req.deviceId;
+      vouchers.push(this.issueVoucher(c, a, owner, k, squad.squadId, nowMs));
+    }
+    // initiator's voucher first
+    vouchers.sort((x, y) => (x.claimedByDeviceId === req.deviceId ? -1 : y.claimedByDeviceId === req.deviceId ? 1 : 0));
+    squad.activeRally = {
+      rallyId: `rally-${nowMs.toString(36)}`,
+      targetVenueId: a.venueId,
+      targetVenueName: a.venueName,
+      seatsReserved: k,
+      discountPct: a.discountPct,
+      sponsorName: a.sponsorName,
+      expiresAtSec: vouchers[0].expiresAtSec,
+      initiatedBy: squad.members.find((m) => m.memberId === req.deviceId)?.displayName ?? 'Squad',
+    };
+    this.db.upsertSquad(squad);
+    this.db.upsertCampaign(c);
+    return {
+      ok: true,
+      voucher: vouchers[0],
+      vouchers,
+      reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined,
+    };
+  }
+
+  // ---------------- redemption ----------------
+
+  private shortCodeAllowed(venueId: string, nowMs: number): boolean {
+    const arr = (this.shortCodeLookups.get(venueId) ?? []).filter((t) => nowMs - t < 60_000);
+    if (arr.length >= SHORTCODE_LOOKUPS_PER_MIN) {
+      this.shortCodeLookups.set(venueId, arr);
+      return false;
+    }
+    arr.push(nowMs);
+    this.shortCodeLookups.set(venueId, arr);
+    return true;
+  }
+
+  redeem(req: RedeemRequest): RedeemResult {
+    const nowMs = this.now();
+    if (!req.venueId) return { ok: false, error: 'MISSING_VENUE' };
+    let voucherId = req.voucherId?.toLowerCase();
+
+    if (req.qrPayload) {
+      const ver = verifyVoucherOffline(req.qrPayload, req.venueId, DEMO_ED25519_PUBLIC_KEY_HEX, Math.floor(nowMs / 1000) + 86_400);
+      if (!ver.valid && ver.code !== 'EXPIRED') return { ok: false, error: ver.code };
+      voucherId = ver.payload?.voucherId ?? voucherId;
+    }
+    if (!voucherId && req.shortCode) {
+      if (!this.shortCodeAllowed(req.venueId, nowMs)) return { ok: false, error: 'RATE_LIMITED' };
+      const code = req.shortCode.toUpperCase().replace(/\s+/g, '');
+      const norm = code.startsWith('NIB-') ? code : `NIB-${code.replace(/^NIB/, '')}`;
+      voucherId = this.byShortCode.get(norm);
+      if (!voucherId) return { ok: false, error: 'NOT_FOUND' };
+    }
+    if (!voucherId) return { ok: false, error: 'MISSING_VOUCHER' };
+    const v = this.vouchers.get(voucherId);
+    if (!v) return { ok: false, error: 'NOT_FOUND' };
+    if (v.venueId !== req.venueId) return { ok: false, error: 'WRONG_VENUE', voucher: v };
+
+    // dedupe: offline batches may replay the same Redemption
+    if (v.state === 'redeemed_online' || v.state === 'redeemed_offline' || this.redeemedIds.has(v.voucherId)) {
+      return { ok: true, duplicate: true, voucher: v };
+    }
+    const redeemedAtMs = Math.min(nowMs, req.redeemedAtMs ?? req.clientTsMs ?? nowMs);
+    // a Voucher shown before it expired counts even if the till synced later (grace 30 s)
+    if (redeemedAtMs > v.expiresAtSec * 1000 + 30_000) {
+      if (v.state === 'active') {
+        v.state = 'expired';
+        const alloc = this.allocFor(v.campaignId, v.venueId);
+        if (alloc) alloc.claimed = Math.max(0, alloc.claimed - 1);
+        this.db.upsertVoucher(v);
+      }
+      return { ok: false, error: 'EXPIRED', voucher: v };
+    }
+
+    const alloc = this.allocFor(v.campaignId, v.venueId);
+    if (v.state === 'expired' && alloc) {
+      // slot was given back on expiry; an offline redemption inside the window reclaims it
+      alloc.claimed += 1;
+    }
+    const offline = !!req.offline || (req.redeemedAtMs !== undefined && nowMs - req.redeemedAtMs > 5_000);
+    v.state = offline ? 'redeemed_offline' : 'redeemed_online';
+    v.redeemedAtMs = redeemedAtMs;
+    this.redeemedIds.add(v.voucherId);
+    if (alloc) alloc.redeemed += 1;
+    const econ = this.economicsParams();
+    const discountEur = Math.min(econ.aov * (v.discountPct / 100), v.discountCapEur);
+    this.spentBySponsor[v.sponsorName] = (this.spentBySponsor[v.sponsorName] ?? 0) + discountEur + econ.mediaFee;
+
+    // FLIK sample: claim->redeem minus walking time = queue wait at the Target bar
+    const venue = this.venues.get(v.venueId);
+    if (venue) {
+      const sample = (redeemedAtMs - v.issuedAtMs) / 60_000 * this.simSpeed - walkMinBetween(ORIGIN_ID, v.venueId);
+      if (sample >= 0 && sample < 45) {
+        venue.flikBuffer.push(sample);
+        venue.flikTotal += 1;
+      }
+    }
+
+    this.db.upsertVoucher(v);
+    this.db.insertRedemption({
+      voucherId: v.voucherId,
+      venueId: v.venueId,
+      method: req.method ?? (req.shortCode ? 'short_code' : 'ed25519_qr'),
+      offline,
+      redeemedAtMs,
+      syncedAtMs: nowMs,
+    });
+    if (this.activeCampaign) this.db.upsertCampaign(this.activeCampaign);
+    return { ok: true, voucher: v };
+  }
+
+  redeemBatch(items: RedeemRequest[]): { ok: boolean; results: RedeemResult[] } {
+    const results = items.map((i) => this.redeem(i));
+    return { ok: true, results };
+  }
+
+  // ---------------- staff ----------------
+
+  setVenueStatus(venueId: string, opStatus: VenueOperationalStatus, staffOverride?: StaffOverrideBand): { ok: boolean; error?: string } {
+    const v = this.venues.get(venueId);
+    if (!v) return { ok: false, error: 'UNKNOWN_VENUE' };
+    v.opStatus = opStatus;
+    if (staffOverride) v.staffOverride = staffOverride;
+    v.live.opStatus = opStatus;
+    v.live.staffOverride = v.staffOverride;
+    if (opStatus !== 'open') v.live.severity = 'paused';
+    // kill switch: withdraw immediately and re-run the allocator now, not at the next tick
+    const c = this.activeCampaign;
+    if (c && c.status === 'active') {
+      const a = c.allocations.find((x) => x.venueId === venueId);
+      if (a) {
+        a.status = opStatus === 'open' ? (a.claimed >= a.cap ? 'exhausted' : 'active') : 'withdrawn';
+        this.rebalanceActiveCampaign();
+      }
+    }
+    if (opStatus !== 'open') this.lastAlertRo = `${v.node.shortName} pus pe pauză de staff (${opStatus}).`;
+    return { ok: true };
+  }
+
+  // ---------------- squads ----------------
+
+  private newJoinCode(): string {
+    for (;;) {
+      let s = '';
+      for (let i = 0; i < 6; i++) s += CROCKFORD[Math.floor(this.rand() * 32)];
+      if (![...this.squads.values()].some((q) => q.joinCode === s)) return s;
+    }
+  }
+
+  private makeMember(deviceId: string, displayName: string, idx: number): SquadMember {
+    const origin = VENUE_BY_ID[ORIGIN_ID];
+    return {
+      memberId: deviceId,
+      displayName: (displayName || 'Prieten').slice(0, 24),
+      swatch: SWATCHES[idx % SWATCHES.length],
+      lastZoneId: origin.id,
+      lastZoneName: origin.shortName,
+      source: 'self_confirm',
+      checkedInAtMs: this.now(),
+    };
+  }
+
+  createSquad(deviceId: string, displayName: string, ageBand?: string): { ok: boolean; error?: string; squad?: SquadGroup } {
+    if (!deviceId) return { ok: false, error: 'MISSING_DEVICE' };
+    if (ageBand === 'under16') return { ok: false, error: 'AGE_GATE_16' };
+    const existing = [...this.squads.values()].find((s) => s.members.some((m) => m.memberId === deviceId));
+    if (existing) return { ok: true, squad: existing };
+    const nowMs = this.now();
+    const squad: SquadGroup = {
+      squadId: `sq-${nowMs.toString(36)}-${Math.floor(this.rand() * 1e6).toString(36)}`,
+      joinCode: this.newJoinCode(),
+      createdAtMs: nowMs,
+      expiresAtMs: nextBucharest0600(nowMs),
+      members: [this.makeMember(deviceId, displayName, 0)],
+    };
+    this.squads.set(squad.squadId, squad);
+    this.db.upsertSquad(squad);
+    return { ok: true, squad };
+  }
+
+  joinSquad(deviceId: string, joinCode: string, displayName: string, ageBand?: string): { ok: boolean; error?: string; squad?: SquadGroup } {
+    if (!deviceId) return { ok: false, error: 'MISSING_DEVICE' };
+    if (ageBand === 'under16') return { ok: false, error: 'AGE_GATE_16' };
+    const code = (joinCode || '').toUpperCase().trim();
+    const squad = [...this.squads.values()].find((s) => s.joinCode === code);
+    if (!squad) return { ok: false, error: 'NOT_FOUND' };
+    if (squad.members.some((m) => m.memberId === deviceId)) return { ok: true, squad };
+    if (squad.members.length >= SQUAD_MAX) return { ok: false, error: 'SQUAD_FULL' };
+    squad.members.push(this.makeMember(deviceId, displayName, squad.members.length));
+    this.db.upsertSquad(squad);
+    return { ok: true, squad };
+  }
+
+  leaveSquad(deviceId: string, squadId: string): { ok: boolean } {
+    const squad = this.squads.get(squadId);
+    if (!squad) return { ok: true };
+    squad.members = squad.members.filter((m) => m.memberId !== deviceId);
+    if (squad.members.length === 0) {
+      this.squads.delete(squadId);
+      this.db.deleteSquad(squadId);
+    } else {
+      this.db.upsertSquad(squad);
+    }
+    return { ok: true };
+  }
+
+  pingMember(squadId: string, targetMemberId: string, fromName: string): { ok: boolean; error?: string } {
+    const squad = this.squads.get(squadId);
+    if (!squad) return { ok: false, error: 'SQUAD_NOT_FOUND' };
+    if (!squad.members.some((m) => m.memberId === targetMemberId)) return { ok: false, error: 'NOT_A_MEMBER' };
+    const nowMs = this.now();
+    const recent = this.pings.find(
+      (p) => p.squadId === squadId && p.targetMemberId === targetMemberId && nowMs - p.sentAtMs < 10_000,
+    );
+    if (recent) return { ok: true };
+    this.pings.push({
+      id: `ping-${nowMs.toString(36)}-${this.pings.length}`,
+      squadId,
+      fromName: (fromName || 'Prieten').slice(0, 24),
+      targetMemberId,
+      sentAtMs: nowMs,
+    });
+    return { ok: true };
+  }
+
+  // ---------------- check-ins & friction ----------------
+
+  checkin(body: {
+    deviceId: string;
+    zoneId: string;
+    posterId?: string;
+    sig?: string;
+    squadId?: string;
+    source?: string;
+    clientTsMs?: number;
+  }): { ok: boolean; error?: string } {
+    const nowMs = this.now();
+    const { deviceId, zoneId } = body;
+    if (!deviceId || !zoneId) return { ok: false, error: 'MISSING_FIELDS' };
+    const zone = VENUE_BY_ID[zoneId];
+    if (!zone) return { ok: false, error: 'UNKNOWN_ZONE' };
+    let source: SquadMember['source'] = 'self_confirm';
+    if (body.posterId || body.sig) {
+      if (!verifyPosterSig(zoneId, body.posterId ?? '', body.sig ?? '')) return { ok: false, error: 'BAD_SIGNATURE' };
+      source = 'qr_poster';
+    } else if (body.source === 'voucher_claim' || body.source === 'voucher_redeem' || body.source === 'pos_tap') {
+      source = body.source;
+    }
+
+    const atMs = Math.min(nowMs, body.clientTsMs ?? nowMs);
+    // rate limit per device
+    const times = (this.checkinRate.get(deviceId) ?? []).filter((t) => nowMs - t < 60_000);
+    if (times.length >= CHECKIN_RATE_PER_MIN) return { ok: false, error: 'RATE_LIMITED' };
+    times.push(nowMs);
+    this.checkinRate.set(deviceId, times);
+
+    // impossible travel: faster than 2× walking speed between zones
+    const last = this.lastCheckinByDevice.get(deviceId);
+    if (last && last.zoneId !== zoneId && atMs >= last.atMs) {
+      const minSec = walkSecBetween(last.zoneId, zoneId) * 0.5;
+      if ((atMs - last.atMs) / 1000 < minSec) return { ok: false, error: 'IMPOSSIBLE_TRAVEL' };
+    }
+
+    const row: CheckinRow = {
+      id: `ci-${atMs.toString(36)}-${deviceId}`.slice(0, 64),
+      deviceId,
+      zoneId,
+      squadId: body.squadId ?? null,
+      source,
+      atMs,
+    };
+    this.checkins.push(row);
+    if (!last || atMs >= last.atMs) this.lastCheckinByDevice.set(deviceId, row);
+    this.db.insertCheckin(row);
+
+    // squad location = zone of the last check-in (only for members of that squad)
+    for (const s of this.squads.values()) {
+      if (body.squadId && s.squadId !== body.squadId) continue;
+      const m = s.members.find((x) => x.memberId === deviceId);
+      if (m && atMs >= m.checkedInAtMs - 1000) {
+        m.lastZoneId = zone.id;
+        m.lastZoneName = zone.shortName;
+        m.source = source;
+        m.checkedInAtMs = atMs;
+        this.db.upsertSquad(s);
+      }
+    }
+    return { ok: true };
+  }
+
+  friction(body: { deviceId: string; venueId: string; code: FrictionCode }): { ok: boolean; error?: string } {
+    const nowMs = this.now();
+    const v = this.venues.get(body.venueId);
+    if (!v) return { ok: false, error: 'UNKNOWN_VENUE' };
+    const codes: FrictionCode[] = ['queue_surge', 'stock_out', 'heat_water', 'pos_offline'];
+    if (!codes.includes(body.code)) return { ok: false, error: 'BAD_CODE' };
+    const key = `${body.deviceId}|${body.venueId}|${body.code}`;
+    const last = this.frictionCooldown.get(key);
+    if (last && nowMs - last < FRICTION_COOLDOWN_MS) return { ok: true };
+    this.frictionCooldown.set(key, nowMs);
+    v.frictionEvents.push({ code: body.code, atMs: nowMs });
+    v.live.frictionCounts = { ...v.live.frictionCounts, [body.code]: v.live.frictionCounts[body.code] + 1 };
+    return { ok: true };
+  }
+
+  // ---------------- digital twin & forecast ----------------
+
+  private emptyWhatIf(): Record<Policy, WhatIfBranchSummary> {
+    const e = (policy: Policy): WhatIfBranchSummary => ({
+      policy,
+      originPeakWaitMin: 0,
+      originEndWaitMin: 0,
+      targetMaxWaitMin: 0,
+      herdingOccurred: false,
+      redemptions: 0,
+      directVerifiedGmvEur: 0,
+      netIncrementalGmvEur: 0,
+      sponsorSpendEur: 0,
+      directRoas: 0,
+      netRoas: 0,
+      lostGmvEur: 0,
+      waitsByVenue: {},
+    });
+    return { NO_ACTION: e('NO_ACTION'), MAP_ONLY: e('MAP_ONLY'), CAPPED_VOUCHERS: e('CAPPED_VOUCHERS') };
+  }
+
+  private twinInputs() {
+    const initialQueues: Record<string, number> = {};
+    const baseline: Record<string, number> = {};
+    for (const id of ['bar-nord', ...TARGET_BAR_IDS]) {
+      const v = this.venues.get(id)!;
+      initialQueues[id] = v.live.queueLengthEst;
+      baseline[id] = this.baselineDemand(v);
+    }
+    const since = this.minutesSinceSetEnd();
+    const broken = [...this.venues.values()].find((v) => v.node.kind === 'bar' && (v.posOutage || v.live.outageProb >= 0.5));
+    return {
+      initialQueues,
+      baselineArrivalsPerMin: baseline,
+      minutesSinceSetEnd: since === null ? -999 : since,
+      brokenVenueId: broken?.node.id ?? null,
+      ambientTempC: this.ambientTempC,
+      aovEur: this.economicsParams().aov,
+      // same crowd as the live stage prior: 1,900 exits × 22% to bars ≈ 0.21 of 2,000 agents
+      barGoerShare: 0.21,
+    };
+  }
+
+  runTwin(params?: Partial<Omit<WhatIfParams, 'policy'>>, horizonMin = 20): TwinRunResult {
+    const base = this.twinInputs();
+    const capPlan =
+      this.activeCampaign && this.activeCampaign.status === 'active'
+        ? Object.fromEntries(
+            this.activeCampaign.allocations.map((a) => [
+              a.venueId,
+              a.status === 'withdrawn' || a.venueId === (params?.brokenVenueId ?? base.brokenVenueId)
+                ? 0
+                : Math.max(0, a.cap - a.claimed),
+            ]),
+          )
+        : undefined;
+    const r = runDigitalTwin({
+      ...base,
+      horizonMin,
+      setDelayMin: params?.setDelayMin ?? 0,
+      ambientTempC: params?.ambientTempC ?? base.ambientTempC,
+      brokenVenueId: params?.brokenVenueId !== undefined ? params.brokenVenueId : base.brokenVenueId,
+      capPlan,
+    });
+    this.twin = r;
+    this.whatIfSummary = {
+      NO_ACTION: r.branches.NO_ACTION.summary,
+      MAP_ONLY: r.branches.MAP_ONLY.summary,
+      CAPPED_VOUCHERS: r.branches.CAPPED_VOUCHERS.summary,
+    };
+    for (const v of this.venues.values()) {
+      const na = r.branches.NO_ACTION.waitSeries[v.node.id];
+      const cv = r.branches.CAPPED_VOUCHERS.waitSeries[v.node.id];
+      v.live.waitForecastT15NoAction = na ? (na[15] ?? na[na.length - 1]) : v.live.effectiveWaitMin;
+      v.live.waitForecastT15Capped = cv ? (cv[15] ?? cv[cv.length - 1]) : v.live.effectiveWaitMin;
+    }
+    this.rebuildForecast();
+    return r;
+  }
+
+  /** Ops what-if: pinned for 30 s so the auto-refresh does not overwrite it */
+  whatIf(params: Omit<WhatIfParams, 'policy'>): { summary: Record<Policy, WhatIfBranchSummary>; elapsedMs: number } {
+    const r = this.runTwin(
+      {
+        setDelayMin: Math.max(0, Math.min(30, Number(params.setDelayMin) || 0)),
+        ambientTempC: Math.max(24, Math.min(38, Number(params.ambientTempC) || this.ambientTempC)),
+        brokenVenueId: params.brokenVenueId && VENUE_BY_ID[params.brokenVenueId] ? params.brokenVenueId : null,
+      },
+      15,
+    );
+    this.twinPinnedUntilMs = this.now() + 30_000;
+    return { summary: this.whatIfSummary, elapsedMs: r.elapsedMs };
+  }
+
+  copilotContext(): CopilotContext {
+    return {
+      state: this.snapshot(),
+      runWhatIf: (p) => {
+        const r = runDigitalTwin({ ...this.twinInputs(), ...p, horizonMin: 15 });
+        return {
+          NO_ACTION: r.branches.NO_ACTION.summary,
+          MAP_ONLY: r.branches.MAP_ONLY.summary,
+          CAPPED_VOUCHERS: r.branches.CAPPED_VOUCHERS.summary,
+        };
+      },
+      previewPlan: () => this.planPreview(),
+    };
+  }
+
+  private rebuildForecast(): void {
+    const nowSimMin = this.simSec / 60;
+    const pts: ForecastPoint[] = [];
+    const hist = this.observedHistory;
+    const currentMin = Math.floor(nowSimMin);
+    for (let off = -30; off <= 0; off++) {
+      const h = hist.find((x) => x.simMin === currentMin + off);
+      if (!h && off !== 0) continue;
+      pts.push({
+        minuteOffset: off,
+        label: clockLabel(DEMO_CLOCK_START_MIN + currentMin + off),
+        observedMin: h ? h.worst : this.worstBarWait(),
+        noActionMin: off === 0 ? this.worstBarWait() : null,
+        mapOnlyMin: off === 0 ? this.worstBarWait() : null,
+        cappedVouchersMin: off === 0 ? this.worstBarWait() : null,
+      });
+    }
+    const t = this.twin;
+    for (let off = 1; off <= 20; off++) {
+      pts.push({
+        minuteOffset: off,
+        label: clockLabel(DEMO_CLOCK_START_MIN + currentMin + off),
+        observedMin: null,
+        noActionMin: t?.branches.NO_ACTION.worstSeries[off] ?? null,
+        mapOnlyMin: t?.branches.MAP_ONLY.worstSeries[off] ?? null,
+        cappedVouchersMin: t?.branches.CAPPED_VOUCHERS.worstSeries[off] ?? null,
+      });
+    }
+    this.forecast = pts;
+  }
+
+  // ---------------- snapshot ----------------
+
+  snapshot(): RadarWorldState {
+    const nowMs = this.now();
+    const venues: Record<string, VenueLiveState> = {};
+    for (const [id, v] of this.venues) venues[id] = v.live;
+
+    const all = [...this.vouchers.values()];
+    const redeemed = all.filter((v) => v.state === 'redeemed_online' || v.state === 'redeemed_offline');
+    const offlineRedeemed = redeemed.filter((v) => v.state === 'redeemed_offline').length;
+    const econ = this.economicsParams();
+    const c = this.activeCampaign;
+    const origin = this.venues.get(ORIGIN_ID)!;
+    const avgPct = redeemed.length ? redeemed.reduce((s, v) => s + v.discountPct, 0) / redeemed.length : 10;
+    const target = c?.allocations[0] ? this.venues.get(c.allocations[0].venueId) : undefined;
+    const e = computeWaveEconomics({
+      capSlots: c?.totalCap ?? 0,
+      redeemedCount: redeemed.length,
+      aovEur: econ.aov,
+      discountRate: avgPct / 100,
+      discountCapEur: econ.discountCap,
+      mediaFeePerRedeemEur: econ.mediaFee,
+      originDemandPerHour: origin.live.arrivalRatePerMin * 60,
+      originCapacityPerHour: origin.node.serviceRatePerMin * 60,
+      originWaitMin: origin.live.effectiveWaitMin,
+      destWaitMin: target?.live.effectiveWaitMin ?? 3,
+      mode: this.mode,
+    });
+    const atRisk = Object.values(venues).reduce((s, v) => s + v.atRiskGmvEurPerHr, 0);
+    const fansShifted = all.filter((v) => v.state !== 'expired').length;
+    const { bids } = runSponsorAuction([...TARGET_BAR_IDS], this.spentBySponsor);
+
+    const visibleVouchers = all
+      .filter((v) => v.state !== 'expired' || nowMs - v.expiresAtSec * 1000 < 30 * 60_000)
+      .sort((a, b) => b.issuedAtMs - a.issuedAtMs)
+      .slice(0, 600);
+
+    return {
+      tick: this.tick,
+      serverTimeMs: nowMs,
+      simClockLabel: clockLabel(DEMO_CLOCK_START_MIN + this.simSec / 60),
+      mode: this.mode,
+      surgeActive: this.surgeActive,
+      ambientTempC: this.ambientTempC,
+      heatwaveActive: this.heatwaveActive,
+      simulatedOffline: this.simulatedOffline,
+      ed25519PublicKeyHex: DEMO_ED25519_PUBLIC_KEY_HEX,
+      venues,
+      forecast: this.forecast,
+      proposedCampaign: this.proposedCampaign,
+      activeCampaign: this.activeCampaign,
+      vouchers: visibleVouchers,
+      squads: Object.fromEntries(this.squads),
+      pings: this.pings,
+      sponsorAuction: bids,
+      whatIfSummary: this.whatIfSummary,
+      kpis: {
+        worstWaitMin: this.worstBarWait(),
+        atRiskGmvEurPerHr: Math.round(atRisk),
+        directVerifiedGmvEur: e.directVerifiedGmvEur,
+        netIncrementalGmvEur: e.netIncrementalDirectGmvEur,
+        sponsorDiscountSpendEur: e.sponsorDiscountSpendEur,
+        mediaFeeRevenueEur: e.mediaFeeRevenueEur,
+        totalSponsorSpendEur: e.totalSponsorSpendEur,
+        directRoasAllIn: e.directRoasAllIn,
+        netRoasAllIn: e.netIncrementalRoasAllIn,
+        allInCpaEur: e.allInCpaEur,
+        verifiedRedemptions: redeemed.length,
+        offlineVerifiedRedemptions: offlineRedeemed,
+        fansShifted,
+        modeled: true,
+      },
+      lastAlertRo: this.lastAlertRo,
+    };
+  }
+
+  // ---------------- demo conductor ----------------
+
+  conductor(action: ConductorAction | string, extra: Record<string, unknown> = {}): { ok: boolean; error?: string } {
+    switch (action) {
+      case 'reset_calm':
+        this.resetCalm();
+        return { ok: true };
+      case 'trigger_surge':
+        this.triggerSurge();
+        return { ok: true };
+      case 'approve_220': {
+        if (!this.surgeActive) this.triggerSurge();
+        const r = this.approveCampaign(SURGE_DEMO_CAP);
+        return { ok: r.ok, error: r.ok ? undefined : r.reason };
+      }
+      case 'simulate_claims':
+        this.simulateClaims(Number(extra.count ?? 40), Number(extra.durationMs ?? 12_000));
+        return { ok: true };
+      case 'toggle_heatwave':
+        this.heatwaveActive = !this.heatwaveActive;
+        this.ambientTempC = this.heatwaveActive ? 34 : 27;
+        this.lastAlertRo = this.heatwaveActive
+          ? 'Caniculă 34°C · apă gratuită Lidl la toate punctele de hidratare'
+          : 'Caniculă dezactivată';
+        return { ok: true };
+      case 'toggle_offline':
+        this.simulatedOffline = !this.simulatedOffline;
+        return { ok: true };
+      case 'simulate_broken_sunset': {
+        const v = this.venues.get('sunset-bar')!;
+        v.posOutage = !v.posOutage;
+        if (v.posOutage && v.trueQueue < 25) v.trueQueue += 25; // fans keep coming while tills are down
+        this.lastAlertRo = v.posOutage ? null : 'Sunset Bar: POS repornit.';
+        return { ok: true };
+      }
+      case 'simulate_squad_rally':
+        return this.simulateSquadRally();
+      case 'set_mode': {
+        const m = extra.mode === 'promenade' ? 'promenade' : 'surge';
+        this.mode = m;
+        if (m === 'promenade') {
+          this.surgeActive = false;
+          this.setEndSimSec = null;
+          this.proposedCampaign = null;
+        }
+        return { ok: true };
+      }
+      default:
+        return { ok: false, error: 'UNKNOWN_ACTION' };
+    }
+  }
+
+  private resetCalm(): void {
+    for (const t of this.pendingTimers) clearTimeout(t);
+    this.pendingTimers.clear();
+    this.simSec = 0;
+    this.mode = 'surge';
+    this.surgeActive = false;
+    this.setEndSimSec = null;
+    this.ambientTempC = 27;
+    this.heatwaveActive = false;
+    this.simulatedOffline = false;
+    this.lastAlertRo = null;
+    this.walkers = [];
+    this.proposedCampaign = null;
+    this.activeCampaign = null;
+    this.stepper = createDiscountStepper();
+    this.claimTimesMs = [];
+    this.vouchers.clear();
+    this.byShortCode.clear();
+    this.idempotency.clear();
+    this.redeemedIds.clear();
+    this.spentBySponsor = {};
+    this.observedHistory = [];
+    this.twinPinnedUntilMs = 0;
+    for (const s of this.squads.values()) s.activeRally = undefined;
+    this.db.resetCampaignData();
+    this.resetVenues();
+    this.runTwin();
+  }
+
+  /** Headliner just ended at 23:00: Bar Nord jams, Target bars still calm */
+  private triggerSurge(): void {
+    this.mode = 'surge';
+    this.surgeActive = true;
+    const setEndSim = (ARENA_SET_END_MIN - DEMO_CLOCK_START_MIN) * 60;
+    // jump the clock to 2 sim-min after the set ended so the pulse is already flowing
+    this.simSec = Math.max(this.simSec, setEndSim + 120);
+    this.setEndSimSec = this.simSec - 120;
+    this.observedHistory = [];
+    this.seedWait('bar-nord', 11.5);
+    this.seedWait('sunset-bar', 2.0);
+    this.seedWait('beer-garden', 4.6);
+    this.seedWait('motans-bar', 5.4);
+    this.seedWait('food-court', 6);
+    this.lastAlertRo = 'Headliner terminat la 23:00 · Bar Nord se aglomerează';
+    this.proposedCampaign = null;
+    if (!this.activeCampaign || this.activeCampaign.status !== 'active') {
+      this.proposedCampaign = this.buildCampaign(SURGE_DEMO_CAP, this.now());
+    }
+    this.runTwin();
+  }
+
+  private simulateClaims(count: number, durationMs: number): void {
+    if (!this.activeCampaign || this.activeCampaign.status !== 'active') {
+      if (!this.surgeActive) this.triggerSurge();
+      this.approveCampaign(SURGE_DEMO_CAP);
+    }
+    const n = Math.max(1, Math.min(200, Math.floor(count)));
+    const gap = Math.max(20, Math.floor(durationMs / n));
+    for (let i = 0; i < n; i++) {
+      this.later(i * gap, () => {
+        const deviceId = `sim-${Math.floor(this.rand() * 1e9).toString(36)}`;
+        const r = this.claim({ deviceId, idempotencyKey: `${deviceId}-${i}` });
+        if (!r.ok || !r.voucher) return;
+        const voucher = r.voucher;
+        // ~70% redeem within a few seconds; a third of those through an offline till
+        if (this.rand() < 0.7) {
+          const offline = this.rand() < 0.3;
+          const delay = 3_000 + Math.floor(this.rand() * 9_000);
+          this.later(delay, () => {
+            const at = this.now() - (offline ? 4_000 : 0);
+            this.redeem({ voucherId: voucher.voucherId, venueId: voucher.venueId, method: 'ed25519_qr', redeemedAtMs: at, offline });
+          });
+        }
+      });
+    }
+  }
+
+  private simulateSquadRally(): { ok: boolean; error?: string } {
+    if (!this.activeCampaign || this.activeCampaign.status !== 'active') {
+      if (!this.surgeActive) this.triggerSurge();
+      this.approveCampaign(SURGE_DEMO_CAP);
+    }
+    let squad = [...this.squads.values()].find((s) => s.joinCode === 'DEMO42');
+    if (!squad) {
+      const created = this.createSquad('demo-ana', 'Ana');
+      if (!created.squad) return { ok: false, error: created.error };
+      squad = created.squad;
+      squad.joinCode = 'DEMO42';
+      for (const [id, nm] of [
+        ['demo-radu', 'Radu'],
+        ['demo-ioana', 'Ioana'],
+        ['demo-mihai', 'Mihai'],
+      ]) {
+        this.joinSquad(id, 'DEMO42', nm);
+      }
+    }
+    squad.activeRally = undefined;
+    const r = this.claim({ deviceId: squad.members[0].memberId, squadId: squad.squadId, venueId: 'sunset-bar' });
+    return { ok: r.ok, error: r.reason && !r.ok ? r.reason : undefined };
+  }
+}
