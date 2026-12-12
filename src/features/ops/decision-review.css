@@ -1,0 +1,84 @@
+/* Scoped to DecisionReviewPage (.dr). Flat Board UI: opaque surfaces, 1px rules, tabular figures. */
+
+.dr {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+  color: var(--ink);
+  background: var(--bg);
+  min-height: 100dvh;
+  font-family: var(--sans);
+  font-size: 15px;
+}
+.dr .dr-top { display: flex; align-items: center; gap: 12px; }
+.dr .dr-top h1 { margin: 0; }
+.dr .dr-lede { color: var(--body); margin: 8px 0 16px; }
+.dr .dr-warn { color: var(--jam); }
+.dr .dr-warn a { color: inherit; }
+.dr .dr-subtle { color: var(--body); font-size: 13px; }
+.dr .dr-kicker { display: block; font-size: 13px; font-weight: 650; color: var(--body); margin: 0 0 4px; }
+.dr .dr-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 16px;
+}
+.dr .dr-bar select {
+  font-size: 16px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--r-sm, 10px);
+  border: 1px solid var(--rule-strong);
+  background: var(--raised);
+  color: var(--ink);
+}
+.dr .dr-empty { color: var(--body); padding: 16px 0; }
+.dr .dr-card {
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-md, 14px);
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+.dr .dr-card[data-status='abandoned'],
+.dr .dr-card[data-status='preview'] { background: var(--bg); }
+.dr .dr-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dr .dr-time { font-size: 22px; margin-right: 10px; font-variant-numeric: tabular-nums; }
+.dr .dr-tag {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 2px 8px;
+  margin-right: 6px;
+  border-radius: var(--r-xs, 6px);
+  background: var(--fill);
+  color: var(--ink);
+}
+.dr .dr-tag[data-status='approved'] { background: var(--clear-bg); color: var(--clear); }
+.dr .dr-tag[data-state='unresolved'] { background: var(--build-bg); color: var(--build); }
+.dr .dr-terms { margin: 8px 0 4px; }
+.dr .dr-rationale { margin: 0 0 8px; color: var(--body); font-size: 13px; }
+.dr .dr-note { color: var(--body); margin: 6px 0 0; }
+.dr .dr-split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 12px 0; }
+.dr .dr-split dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.dr .dr-split dt { color: var(--body); font-size: 13px; }
+.dr .dr-split dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.dr .dr-modelled { font-style: italic; }
+.dr .dr-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.dr .dr-table th, .dr .dr-table td { padding: 6px 8px; border-top: 1px solid var(--rule); text-align: left; }
+.dr .dr-table th { color: var(--body); font-weight: 650; }
+.dr .dr-table .num { text-align: right; white-space: nowrap; }
+.dr .dr-flags { list-style: none; padding: 0; margin: 12px 0 0; }
+.dr .dr-flags li { border-left: 3px solid var(--build); padding: 6px 10px; margin-bottom: 6px; background: var(--build-bg); }
+.dr .dr-suggest { color: var(--body); font-size: 13px; }
+.dr .dr-notes { margin: 10px 0 0; padding-left: 18px; color: var(--body); font-size: 13px; }
+.dr .dr-foot { margin-top: 24px; }
+
+@media (max-width: 640px) {
+  .dr .dr-split { grid-template-columns: 1fr; }
+  .dr .dr-table { display: block; overflow-x: auto; }
+}

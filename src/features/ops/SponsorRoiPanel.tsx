@@ -303,6 +303,9 @@ export function SponsorRoiPanel() {
             refreshTick={state ? Math.floor(state.tick / 15) : undefined}
           />
           <ConflictReviewPanel refreshTick={state ? Math.floor(state.tick / 15) : undefined} />
+          <p className="spr-meta">
+            <a href="/ops/review">Revizuire decizii pe zi de festival →</a> ce am aprobat și ce s-a întâmplat după.
+          </p>
           <ReportArchive />
 
           {p.sections.map((s) => (

@@ -10,6 +10,7 @@ import AttendeeApp from './features/attendee/AttendeeApp';
 type PageModule = { default: () => ReactNode };
 const pages = import.meta.glob<PageModule>([
   './features/ops/OpsDashboard.tsx',
+  './features/ops/DecisionReviewPage.tsx',
   './features/staff/StaffPad.tsx',
   './features/bridge/BridgeInspector.tsx',
   './features/progress/ProgressPage.tsx',
@@ -24,6 +25,7 @@ function lazyPage(path: string, label: string) {
 }
 
 const OpsDashboard = lazyPage('./features/ops/OpsDashboard.tsx', '/ops');
+const DecisionReviewPage = lazyPage('./features/ops/DecisionReviewPage.tsx', '/ops/review');
 const StaffPad = lazyPage('./features/staff/StaffPad.tsx', '/staff');
 const BridgeInspector = lazyPage('./features/bridge/BridgeInspector.tsx', '/bridge');
 const ProgressPage = lazyPage('./features/progress/ProgressPage.tsx', '/progress');
@@ -53,11 +55,11 @@ function NotBuilt({ label }: { label: string }) {
   );
 }
 
-type Route = 'attendee' | 'ops' | 'staff' | 'bridge' | 'progress';
+type Route = 'attendee' | 'ops' | 'ops-review' | 'staff' | 'bridge' | 'progress';
 
 function routeFor(pathname: string): Route {
-  const first = pathname.split('/').filter(Boolean)[0] ?? '';
-  if (first === 'ops') return 'ops';
+  const [first = '', second = ''] = pathname.split('/').filter(Boolean);
+  if (first === 'ops') return second === 'review' ? 'ops-review' : 'ops';
   if (first === 'staff') return 'staff';
   if (first === 'bridge') return 'bridge';
   if (first === 'progress') return 'progress';
@@ -155,6 +157,7 @@ export function App() {
       <RouteErrorBoundary>
         <Suspense fallback={<RouteFallback />}>
           {route === 'ops' && <OpsDashboard />}
+          {route === 'ops-review' && <DecisionReviewPage />}
           {route === 'staff' && <StaffPad />}
           {route === 'bridge' && <BridgeInspector />}
           {route === 'attendee' && <AttendeeApp />}

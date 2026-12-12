@@ -484,6 +484,15 @@ export async function buildApp(
     return { ok: true, reports: store.reports.list() };
   });
 
+  /** Ops decision review for one festival operating day (default: today's) */
+  app.get('/api/ops/decision-review', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    const day = (req.query as { day?: string }).day;
+    if (day !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return reply.code(400).send({ ok: false, error: 'BAD_DAY' });
+    return { ok: true, ...store.decisions.review(day, Date.now()) };
+  });
+
   app.get('/api/ops/reports/:campaignId', async (req, reply) => {
     const g = grantsOf(req);
     if (!isOps(g)) return deny(reply, g);

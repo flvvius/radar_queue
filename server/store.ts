@@ -100,6 +100,7 @@ import { buildPreview, PREVIEW_HORIZON_MIN, type PreviewResult } from '../src/en
 import { ObservationTracker, parseQueueObservation, type QueueObservation } from './queue-observations.js';
 import { Rewards } from './reward-fund.js';
 import { CampaignReports } from './campaign-reports.js';
+import { DecisionLog } from './decision-log.js';
 import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine.js';
 import { RadarDb, type CheckinRow } from './sqlite.js';
 import { LedgerConflict, PlanLedger, effectPrefix } from './ledger.js';
@@ -415,6 +416,9 @@ export class RadarStore {
   private planRevision = 1;
   readonly rewards: Rewards;
   readonly reports: CampaignReports;
+  /** Ops decision review: suggestions, approvals with a frozen baseline, venue wait samples */
+  readonly decisions: DecisionLog;
+  private lastProposalId: string | null = null;
   private readonly receipts: ScanReceipts;
   private readonly now: () => number;
   private simSpeed: number;
@@ -510,6 +514,7 @@ export class RadarStore {
     this.plan.rebuildBalances();
     this.rewards = new Rewards(this.db);
     this.reports = new CampaignReports(this.db);
+    this.decisions = new DecisionLog(this.db, (id) => VENUE_BY_ID[id]?.name ?? id);
     this.crypto = createVoucherCrypto(this.db);
     this.resetVenues();
     this.sensorRand = mulberry32((opts.seed ?? 7) ^ 0x5e75);
@@ -907,6 +912,7 @@ export class RadarStore {
     this.updateCheckinCounts(nowMs);
     this.applyRules(nowMs);
     this.maybeProposeCampaign(nowMs);
+    this.syncDecisionLog(nowMs);
     this.campaignControl(nowMs);
     this.crowdStep(dtMin);
     this.recordHistory();
@@ -921,6 +927,10 @@ export class RadarStore {
       try {
         const s = this.snapshot();
         this.db.saveSnapshot(this.tick, JSON.stringify({ kpis: s.kpis, venues: s.venues, clock: s.simClockLabel }), nowMs);
+        this.decisions.sample(
+          nowMs,
+          Object.values(s.venues).map((v) => ({ venueId: v.id, waitMin: v.effectiveWaitMin, queueLen: v.queueLengthEst })),
+        );
       } catch {
         // persistence is best-effort for snapshots
       }
@@ -1489,6 +1499,27 @@ export class RadarStore {
     };
   }
 
+  /** Real ms of the T+15 sim-minute forecast horizon (sim runs `simSpeed`× faster) */
+  private forecastHorizonMs(): number {
+    return (15 * 60_000) / Math.max(1, this.simSpeed);
+  }
+
+  /** Log each new copilot suggestion; one replaced or dropped without approval is abandoned */
+  private syncDecisionLog(nowMs: number): void {
+    const p = this.proposedCampaign;
+    const id = p?.campaignId ?? null;
+    if (id === this.lastProposalId) return;
+    try {
+      if (this.lastProposalId && this.activeCampaign?.campaignId !== this.lastProposalId) {
+        this.decisions.abandon(this.lastProposalId, nowMs);
+      }
+      if (p) this.decisions.suggest(p, nowMs, this.forecastHorizonMs());
+    } catch {
+      // best-effort, like snapshots
+    }
+    this.lastProposalId = id;
+  }
+
   private maybeProposeCampaign(nowMs: number): void {
     if (this.proposedCampaign || (this.activeCampaign && this.activeCampaign.status === 'active')) return;
     const origin = this.venues.get(ORIGIN_ID);
@@ -1538,6 +1569,11 @@ export class RadarStore {
     this.stepper = { ...this.stepper, lowTicks: 0, highTicks: 0 };
     this.claimTimesMs = [];
     this.db.upsertCampaign(c);
+    try {
+      this.decisions.approve(c, nowMs, this.forecastHorizonMs());
+    } catch {
+      // the review log never blocks an approval
+    }
     // funded passes: every place at its maximum liability (discount cap + media fee)
     const maxHold = Math.max(0, ...c.allocations.map((a) => holdCents(a.discountCapEur, c.mediaFeePerRedeemEur)));
     this.plan.ensureBudget(c.campaignId, c.totalCap * maxHold);
@@ -3227,7 +3263,9 @@ export class RadarStore {
       this.receipts.reset();
       this.rewards.reset();
       this.reports.reset();
+      this.decisions.reset();
     });
+    this.lastProposalId = null;
     this.db.clearVenueStatuses();
     this.planRevision++;
     this.resetVenues();
