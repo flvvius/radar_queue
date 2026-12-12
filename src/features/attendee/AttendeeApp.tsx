@@ -15,7 +15,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import type { FrictionCode, SquadGroup, VenueKind } from '@/engine/types';
+import type { SquadGroup, VenueKind } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween } from '@/engine/nibiru-venues';
 import { fetchDemoPosterPath } from './demo-poster';
 import { displayWait, FAN_ZONES, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
@@ -498,13 +498,6 @@ export default function AttendeeApp() {
     setTab('squad');
   }, []);
 
-  const sendFriction = useCallback(
-    (venueId: string, code: FrictionCode) => {
-      void radar.sendFrictionPulse(venueId, code);
-    },
-    [radar],
-  );
-
   const walletOpen = useCallback(
     (venueId: string, shortCode: string) => {
       const sent = postToHost({
@@ -940,7 +933,6 @@ export default function AttendeeApp() {
                     }}
                     onOpenSquadRally={openSquadRally}
                     onRouteOnly={routeOnly}
-                    onSendFriction={sendFriction}
                     onSelectVenue={selectVenue}
                   />
                 </>

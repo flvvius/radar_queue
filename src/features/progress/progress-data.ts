@@ -50,9 +50,9 @@ export const FEATURES: Feature[] = [
     id: 'live-waits',
     area: 'Fan app',
     title: 'Live queue map and waits',
-    what: 'Fans see every bar on a map and list with its wait, and report when a wait looks wrong.',
+    what: 'Fans see every bar on a map and list with its wait.',
     status: 'done',
-    have: ['2D map and list with wait badges', 'Filters, friction reports, heatwave water links', 'Poster check-in landing'],
+    have: ['2D map and list with wait badges', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
     missing: [],
     updated: '2026-12-12',
     where: ['src/features/attendee/'],
@@ -461,6 +461,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['live-waits'],
+    text: 'Fans no longer see a "report a problem" button on venues; staff and ops keep their reporting tools.',
+  },
   {
     date: '2026-12-12',
     features: ['live-feeds'],

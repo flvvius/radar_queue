@@ -1,8 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Navigation, Ticket, Users } from 'lucide-react';
+import { ChevronDown, ChevronUp, Navigation, Ticket, Users } from 'lucide-react';
 import type {
   CampaignAllocation,
-  FrictionCode,
   QueueSeverity,
   SquadGroup,
   VenueLiveState,
@@ -40,18 +39,10 @@ export interface VenueBottomSheetProps {
   /** Multi-member squads navigate to the Squad consent flow instead of claiming immediately. */
   onOpenSquadRally?: (venueId: string) => void;
   onRouteOnly: (venueId: string) => void;
-  onSendFriction: (venueId: string, code: FrictionCode) => void;
   onSelectVenue: (venueId: string) => void;
   /** Reports the sheet's visible height so the map can frame Venues above it. */
   onHeightChange?: (px: number) => void;
 }
-
-const FRICTION_CHIPS: Array<{ code: FrictionCode; label: string }> = [
-  { code: 'queue_surge', label: 'Coadă lungă' },
-  { code: 'stock_out', label: 'Fără gheață' },
-  { code: 'heat_water', label: 'Cald / Apă' },
-  { code: 'pos_offline', label: 'POS picat' },
-];
 
 /** Tiles and buttons inside the sheet use the control radius. */
 const TILE_R = 'var(--r-sm)';
@@ -106,14 +97,11 @@ export function VenueBottomSheet({
   onClaimSquadRally,
   onOpenSquadRally,
   onRouteOnly,
-  onSendFriction,
   onSelectVenue,
   onHeightChange,
 }: VenueBottomSheetProps) {
   // Start at the peek so the whole map is visible; a tap on a Venue opens the sheet.
   const [collapsed, setCollapsed] = useState(true);
-  const [sentFriction, setSentFriction] = useState<Record<string, number>>({});
-  const [showFriction, setShowFriction] = useState(false);
   const [dragY, setDragY] = useState(0);
   const dragRef = useRef<{ startY: number; id: number } | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
@@ -244,16 +232,6 @@ export function VenueBottomSheet({
       .slice(0, 3);
     return { mode: 'calm', nearby };
   }, [selectedVenueId, userZoneId, live, activeCampaign]);
-
-  const frictionVenue: VenueNode | null =
-    (selectedVenueId ? VENUE_BY_ID[selectedVenueId] : null) ??
-    (decision.mode === 'redirect' ? decision.origin : decision.mode === 'single' ? decision.venue : null);
-
-  const handleFriction = (code: FrictionCode) => {
-    if (!frictionVenue) return;
-    onSendFriction(frictionVenue.id, code);
-    setSentFriction((prev) => ({ ...prev, [`${frictionVenue.id}:${code}`]: Date.now() }));
-  };
 
   const isUnder16 = ageBand === 'under16';
 
@@ -649,67 +627,6 @@ export function VenueBottomSheet({
             </ul>
           ) : null}
 
-          {/* 1-tap friction pulse */}
-          {frictionVenue && frictionVenue.kind !== 'stage' && (
-            <div style={{ marginTop: 12 }}>
-              <button
-                type="button"
-                className="qr-btn"
-                aria-expanded={showFriction}
-                onClick={() => setShowFriction((v) => !v)}
-                style={{
-                  height: 36,
-                  minHeight: 36,
-                  padding: '0 2px',
-                  gap: 4,
-                  background: 'transparent',
-                  color: 'var(--muted)',
-                  fontSize: 14,
-                  fontWeight: 600,
-                }}
-              >
-                Semnalează o problemă la {frictionVenue.shortName}
-                {showFriction ? <ChevronUp size={15} strokeWidth={2.4} /> : <ChevronDown size={15} strokeWidth={2.4} />}
-              </button>
-              {showFriction && (
-              <div
-                className="no-scrollbar"
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  overflowX: 'auto',
-                  margin: '0 -16px',
-                  padding: '0 16px',
-                }}
-              >
-                {FRICTION_CHIPS.map((chip) => {
-                  const key = `${frictionVenue.id}:${chip.code}`;
-                  const wasSent = Boolean(sentFriction[key] && Date.now() - sentFriction[key] < 12000);
-                  return (
-                    <button
-                      key={chip.code}
-                      type="button"
-                      onClick={() => handleFriction(chip.code)}
-                      className="chip qr-btn"
-                      aria-pressed={wasSent}
-                      style={{
-                        flex: 'none',
-                        height: 40,
-                        padding: '0 16px',
-                        fontSize: 14,
-                        background: wasSent ? 'var(--clear-bg)' : 'var(--fill)',
-                        color: wasSent ? 'var(--clear)' : 'var(--ink)',
-                      }}
-                    >
-                      {wasSent && <Check size={14} strokeWidth={2.6} />}
-                      {wasSent ? 'Trimis' : chip.label}
-                    </button>
-                  );
-                })}
-              </div>
-              )}
-            </div>
-          )}
         </div>
       )}
     </section>
