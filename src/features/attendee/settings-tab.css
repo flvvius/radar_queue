@@ -1,0 +1,17 @@
+/* Setări tab (#25). Local to this feature; reuses the global .seg control with phone-sized targets. */
+.st-root {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  background: var(--bg);
+  padding: calc(var(--head-h) + 16px) 16px calc(var(--dock-h) + 24px);
+  -webkit-overflow-scrolling: touch;
+}
+.st-lede { margin: 0 0 16px; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.st-row { background: var(--raised); border-radius: var(--r-md); padding: 14px; margin-bottom: 12px; }
+.st-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.st-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--ink); }
+.st-value { min-width: 0; color: var(--muted); font-size: 13px; font-weight: 600; text-align: right; }
+.st-seg { display: flex; width: 100%; }
+.st-seg > button { flex: 1 1 0; min-width: 0; height: 44px; font-size: 15px; }
+.st-note { margin: 8px 0 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }

@@ -3,7 +3,7 @@
 /* ---- 2D map surface: drag to pan, wheel/pinch to zoom, keys when focused */
 .qrt-map2d{touch-action:none;cursor:grab;outline:none;user-select:none;-webkit-user-select:none}
 .qrt-map2d.is-dragging{cursor:grabbing}
-.qrt-map2d:focus-visible{box-shadow:inset 0 0 0 3px var(--ink);border-radius:var(--r-md)}
+.qrt-map2d:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
 
 /* ---- bottom row: presets (3D) or zoom (2D) on the left, legend toggle on the right */
 .qrt-hud-bottom{position:absolute;left:0;right:0;bottom:0;height:40px;display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
@@ -54,10 +54,15 @@
 /* ---- density card */
 .qrt-crowd{border-radius:var(--r-md);padding:10px 12px;display:grid;gap:8px;color:var(--body)}
 .qrt-crowd-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
-.qrt-crowd-title{font:700 13px/1.2 var(--sans);color:var(--ink);margin-right:auto}
+.qrt-crowd-toggle{margin:-3px auto -3px -5px;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 6px 0 4px;border:0;border-radius:var(--r-xs);
+  background:transparent;color:var(--muted);cursor:pointer}
+.qrt-crowd-toggle:hover{background:var(--fill)}
+.qrt-crowd-title{font:700 13px/1.2 var(--sans);color:var(--ink)}
+.qrt-crowd.is-folded{align-self:flex-end;max-width:100%}
+.qrt-crowd-layer{font-weight:700;color:var(--ink)}
+.qrt-crowd-body{display:grid;gap:8px}
+.qrt-crowd-body[hidden]{display:none}
 .qrt-sim{flex:none;font:700 11.5px/1 var(--sans);padding:4px 7px;border-radius:var(--r-xs);box-shadow:inset 0 0 0 1px var(--rule-strong);color:var(--body);white-space:nowrap}
-.qrt-crowd-more{flex:none;display:inline-flex;align-items:center;gap:3px;height:26px;padding:0 8px;border:0;border-radius:var(--r-xs);
-  background:var(--fill);color:var(--ink);font:600 12px/1 var(--sans);cursor:pointer;white-space:nowrap}
 .qrt-hud .qrt-crowd-seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:2px;background:var(--fill);padding:2px;border-radius:var(--r-sm)}
 .qrt-hud .qrt-crowd-seg>button{font:600 12.5px/1 var(--sans);height:30px;padding:0 6px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qrt-hud .qrt-crowd-seg>button[aria-pressed="true"]{box-shadow:inset 0 0 0 1.5px var(--ink);font-weight:700}
@@ -78,9 +83,7 @@
 .qrt-band-tag.is-2{box-shadow:inset 0 0 0 1.5px var(--build)}
 .qrt-band-tag.is-3{box-shadow:inset 0 0 0 2px var(--jam);text-transform:uppercase;letter-spacing:.02em}
 
-.qrt-crowd-details{display:grid;gap:8px}
-.qrt-crowd-details[hidden]{display:none}
-.qrt-bands{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;font:500 12px/1.25 var(--sans)}
+.qrt-bands{margin:4px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;font:500 12px/1.25 var(--sans)}
 .qrt-bands li{display:flex;align-items:center;gap:6px;min-width:0}
 .qrt-band-sw{flex:none;width:16px;height:10px;border-radius:2px;box-shadow:inset 0 0 0 1px var(--rule)}
 .qrt-band-name{color:var(--ink);font-weight:600}
@@ -94,9 +97,10 @@
 .qrt-crowd-stats dd.num,.qrt-crowd-stats dd .num{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
 .qrt-crowd-note{margin:0;font:500 11.5px/1.3 var(--sans);color:var(--muted)}
 
-/* Short laptop screens: tighter card; details fold behind "Detalii". */
+/* Short laptop screens: tighter cards; the density card also folds to one line (#34). */
 @media (max-height:820px){
-  .qrt-crowd{gap:6px;padding:8px 10px}
+  .qrt-crowd,.qrt-crowd-body{gap:6px}
+  .qrt-crowd{padding:8px 10px}
   .qrt-legend-panel{padding:8px 10px;gap:6px 12px}
 }
 /* Narrow map column: a slimmer side stack; entries wrap inside their group, never truncate. */

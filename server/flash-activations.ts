@@ -22,6 +22,7 @@ import {
   FLASH_CAMP_NUM_BASE,
   FLASH_ERROR_RO,
   FLASH_KINDS,
+  isRetiredFlashKind,
   FLASH_MAX_WALK_MIN,
   FLASH_REDEEM_GRACE_MS,
   budgetCapFor,
@@ -218,7 +219,7 @@ export class FlashActivations {
   publicView(): FlashPublicView[] {
     const nowMs = this.now();
     return this.list()
-      .filter((a) => a.status === 'live' && a.endsAtMs > nowMs)
+      .filter((a) => a.status === 'live' && a.endsAtMs > nowMs && !isRetiredFlashKind(a.kind))
       .map((a) => ({
         id: a.id,
         kind: a.kind,

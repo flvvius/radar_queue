@@ -420,8 +420,8 @@ const ANCHORS: Anchor[] = [
   { venueId: 'beer-garden', featureIds: ['nib-162'], name: 'Berăria Nibiru by Ursus', shortName: 'Beer Garden' },
   { venueId: 'motans-bar', featureIds: ['nib-191'], name: 'Red Bull Bar', shortName: 'Red Bull Bar' },
   { venueId: 'food-court', featureIds: ['nib-284', 'nib-285'], name: 'KFC / Taco Bell', shortName: 'KFC / Taco Bell' },
-  { venueId: 'water-sud', featureIds: ['nib-298'], name: 'Apă · Poarta 2', shortName: 'Apă Poarta 2' },
-  { venueId: 'water-center', featureIds: ['nib-053'], name: 'Apă · LIDL', shortName: 'Apă LIDL' },
+  { venueId: 'water-sud', featureIds: ['nib-298'], name: 'Stație de apă · Poarta 2', shortName: 'Stație de apă · Poarta 2' },
+  { venueId: 'water-center', featureIds: ['nib-053'], name: 'Stație de apă · LIDL', shortName: 'Stație de apă · LIDL' },
   { venueId: 'wc-promenada', featureIds: ['nib-129'], name: 'Toalete · WC Est', shortName: 'WC Est' },
 ];
 const featById = new Map(official.filter((f) => f.properties.id).map((f) => [f.properties.id as string, f]));

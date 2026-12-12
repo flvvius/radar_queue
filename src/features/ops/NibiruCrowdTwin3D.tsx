@@ -1,5 +1,5 @@
 import { Component, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, ListTree, Maximize, Minus, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, ListTree, Maximize, Minus, Plus } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { QueueSeverity, RadarWorldState, VenueLiveState, VenueNode } from '@/engine/types';
@@ -26,7 +26,7 @@ import {
 import { createCrowdLayer3D, declutterLabels, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
 import { sitePois, type SitePoi } from './twin/site-pois';
 import { buildRoutes, createWalkers, type Walkers, crowdSpeedShare, densityAt, frameSeconds, placeOnPath, simRate, stepWalkers } from './twin/walkers';
-import { countRo, nounRo } from '@/lib/ro-plural';
+import { countRo } from '@/lib/ro-plural';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, fitCam, panBy, viewBoxFor, wheelFactor, zoomAt, type Cam2D } from './twin/camera-2d';
 import './twin/map-controls.css';
 
@@ -1515,91 +1515,82 @@ function bandSwatch(i: number): CSSProperties {
   };
 }
 
-function shortScreen(): boolean {
-  try {
-    return window.matchMedia('(max-height: 820px)').matches;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Density layer switch, scale in people/m² and the feed totals (#30). Always marked simulated.
- * Short screens start with the details folded; one press shows bands and every total.
+ * Folded by default (#34): the head still names the selected layer and the peak, so the
+ * card stays informative while it leaves the map free.
  */
 function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLayer; onLayer: (l: CrowdLayer) => void }) {
   const peak = peakDensity(feed);
   const bandIdx = DENSITY_BANDS.reduce((acc, b, i) => (peak >= b.at ? i : acc), 0);
   const band = DENSITY_BANDS[bandIdx];
-  const [more, setMore] = useState(() => !shortScreen());
+  const [open, setOpen] = useState(false);
   const people = feed.peopleTotal.toLocaleString('ro-RO');
   const pings = feed.phonePingsPerMin.toLocaleString('ro-RO');
   const cams = feed.cameras.length;
+  const layerLabel = CROWD_LAYERS.find((l) => l.id === layer)?.label ?? layer;
   return (
-    <section className="qrt-crowd surface-sheet" aria-labelledby="qrt-crowd-title">
+    <section className={`qrt-crowd surface-sheet ${open ? '' : 'is-folded'}`} aria-label="Densitate mulțime">
       <div className="qrt-crowd-head">
-        <span id="qrt-crowd-title" className="qrt-crowd-title">
-          Densitate mulțime
-        </span>
-        <span className="qrt-sim">date simulate</span>
-        <button
-          type="button"
-          className="qrt-crowd-more"
-          aria-expanded={more}
-          aria-controls="qrt-crowd-details"
-          onClick={() => setMore((m) => !m)}
-        >
-          {more ? 'Mai puțin' : 'Detalii'}
-          {more ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+        <button type="button" className="qrt-crowd-toggle" aria-expanded={open} aria-controls="qrt-crowd-body" onClick={() => setOpen((o) => !o)}>
+          {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+          <span className="qrt-crowd-title">Densitate mulțime</span>
         </button>
+        <span className="qrt-sim">date simulate</span>
       </div>
-      <div className="seg qrt-crowd-seg" role="group" aria-label="Strat hartă densitate">
-        {CROWD_LAYERS.map((l) => (
-          <button key={l.id} type="button" aria-pressed={layer === l.id} onClick={() => onLayer(l.id)}>
-            {l.label}
-          </button>
-        ))}
-      </div>
-      {layer !== 'off' ? (
-        <div className="qrt-ramp">
-          <div className="qrt-ramp-unit">
-            <span>Scală</span>
-            <span>pers/m²</span>
-          </div>
-          <div className="qrt-ramp-bar" style={{ background: RAMP_CSS }} aria-hidden="true">
-            {TICKS.slice(1).map((v) => (
-              <span key={v} className="qrt-ramp-notch" style={{ left: `${(v / DENSITY_MAX) * 100}%` }} />
-            ))}
-          </div>
-          <div className="qrt-ramp-ticks" aria-hidden="true">
-            {TICKS.map((v) => (
-              <span key={v} style={{ left: `${(v / DENSITY_MAX) * 100}%` }} className={v === 0 ? 'is-first' : undefined}>
-                {v}
-              </span>
-            ))}
-            <span className="is-last" style={{ left: '100%' }}>
-              {DENSITY_MAX}+
-            </span>
-          </div>
-        </div>
-      ) : (
-        <p className="qrt-crowd-off">Hartă de densitate oprită · cozile și oamenii rămân pe hartă</p>
+      {!open && (
+        <p className="qrt-crowd-key">
+          <span className="qrt-crowd-layer">{layerLabel}</span>
+          {layer !== 'off' && (
+            <>
+              {' · '}vârf <span className="num">{fmtDensity(peak)}</span> pers/m² <span className={`qrt-band-tag is-${bandIdx}`}>{band.label}</span>
+            </>
+          )}
+        </p>
       )}
-      <p className="qrt-crowd-key">
-        <span className="num">≈ {people}</span> pers. · vârf <span className="num">{fmtDensity(peak)}</span> pers/m²{' '}
-        <span className={`qrt-band-tag is-${bandIdx}`}>{band.label}</span>
-      </p>
-      <div id="qrt-crowd-details" className="qrt-crowd-details" hidden={!more}>
-        <ul className="qrt-bands" aria-label="Praguri densitate, pers/m²">
-          {DENSITY_BANDS.map((b, i) => (
-            <li key={b.label} className={i === bandIdx ? 'is-peak' : undefined}>
-              <span className="qrt-band-sw" style={bandSwatch(i)} aria-hidden="true" />
-              <span className="qrt-band-name">{b.label}</span>
-              <span className="qrt-band-range num">{BAND_RANGE[i]}</span>
-              {i === bandIdx && <span className="qrt-band-peak">vârf</span>}
-            </li>
+      <div id="qrt-crowd-body" className="qrt-crowd-body" hidden={!open}>
+        <div className="seg qrt-crowd-seg" role="group" aria-label="Strat hartă densitate">
+          {CROWD_LAYERS.map((l) => (
+            <button key={l.id} type="button" aria-pressed={layer === l.id} onClick={() => onLayer(l.id)}>
+              {l.label}
+            </button>
           ))}
-        </ul>
+        </div>
+        {layer !== 'off' ? (
+          <div className="qrt-ramp">
+            <div className="qrt-ramp-unit">
+              <span>Scală</span>
+              <span>pers/m²</span>
+            </div>
+            <div className="qrt-ramp-bar" style={{ background: RAMP_CSS }} aria-hidden="true">
+              {TICKS.slice(1).map((v) => (
+                <span key={v} className="qrt-ramp-notch" style={{ left: `${(v / DENSITY_MAX) * 100}%` }} />
+              ))}
+            </div>
+            <div className="qrt-ramp-ticks" aria-hidden="true">
+              {TICKS.map((v) => (
+                <span key={v} style={{ left: `${(v / DENSITY_MAX) * 100}%` }} className={v === 0 ? 'is-first' : undefined}>
+                  {v}
+                </span>
+              ))}
+              <span className="is-last" style={{ left: '100%' }}>
+                {DENSITY_MAX}+
+              </span>
+            </div>
+            <ul className="qrt-bands" aria-label="Praguri densitate, pers/m²">
+              {DENSITY_BANDS.map((b, i) => (
+                <li key={b.label} className={i === bandIdx ? 'is-peak' : undefined}>
+                  <span className="qrt-band-sw" style={bandSwatch(i)} aria-hidden="true" />
+                  <span className="qrt-band-name">{b.label}</span>
+                  <span className="qrt-band-range num">{BAND_RANGE[i]}</span>
+                  {i === bandIdx && <span className="qrt-band-peak">vârf</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="qrt-crowd-off">Hartă de densitate oprită · cozile și oamenii rămân pe hartă</p>
+        )}
         <dl className="qrt-crowd-stats">
           <div>
             <dt>Oameni pe sit</dt>
@@ -1608,7 +1599,7 @@ function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLay
           <div>
             <dt>Vârf densitate</dt>
             <dd>
-              <span className="num">{fmtDensity(peak)}</span> pers/m²
+              <span className="num">{fmtDensity(peak)}</span> pers/m² · {band.label}
             </dd>
           </div>
           <div>
@@ -1717,7 +1708,7 @@ function MapControls2D({ cam, onCam }: { cam: Cam2D; onCam: (c: Cam2D) => void }
       <button type="button" className="qrt-zoom-btn" aria-label="Micșorează harta" title="Micșorează (−)" disabled={cam.k <= MIN_ZOOM} onClick={() => zoom(1 / ZOOM_STEP)}>
         <Minus size={16} aria-hidden="true" />
       </button>
-      <span className="qrt-zoom-k num" aria-live="polite" aria-atomic="true">
+      <span className="qrt-zoom-k num">
         <span className="sr-only">Zoom </span>
         {fmtZoom(cam.k)}
       </span>

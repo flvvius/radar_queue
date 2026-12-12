@@ -1,8 +1,9 @@
 /**
  * Flash activation: a short-lived, sponsor-paid thing at a quiet spot near a
- * jam (sampling, DJ pop-up, merch drop, photo booth, water and shade) with a
- * fixed number of slots. A fan Claims a slot and gets a signed pass; staff at
- * the spot Redeem it. Pure logic, shared by the server and the UI.
+ * jam (sampling, merch drop, photo prints, chilled water) with a fixed stock of
+ * physical items. A fan Claims one item and gets a signed pass; staff at the spot
+ * Redeem it. Pure logic, shared by the server and the UI. Only goods with a real
+ * stock are offered: a public attraction (a DJ set, a stage) never sells access.
  *
  * Money is integer cents. A slot costs the sponsor `costPerSlotCents` once,
  * held at Claim, settled at Redeem, released on Expiry. Observed passes are
@@ -10,10 +11,13 @@
  * reported apart.
  */
 import { NIBIRU_VENUES, SPONSOR_SEEDS, VENUE_BY_ID, walkMinBetween } from './nibiru-venues.js';
-import type { VenueLiveState } from './types.js';
+import type { VenueLiveState, VenueNode } from './types.js';
+
+type VenueKind = VenueNode['kind'];
 import { ACTIVE_PASS_RO } from './active-pass.js';
 import { redeemExpiresAtSec, type RedeemAllowance } from './redemption-window.js';
 
+/** 'dj' is retired (no credible seat limit at an open performance); it stays so old activations and passes still read */
 export type FlashKind = 'sampling' | 'dj' | 'merch' | 'photo' | 'water';
 export type FlashStatus = 'live' | 'ended';
 export type FlashSource = 'observed' | 'simulation';
@@ -26,18 +30,48 @@ export interface FlashKindSpec {
   costPerSlotCents: number;
   /** Relative pull on the jammed line (simulation only) */
   appeal: number;
+  /** The limited stock, singular / plural (e.g. doză / doze) */
+  unitOneRo: string;
+  unitManyRo: string;
+  /** Claim button, e.g. „Ia o doză gratuită” */
+  claimRo: string;
+  /** Venue kinds where this stock can be handed out */
+  spotKinds: VenueKind[];
+  /** No longer offered: refused on deploy and hidden from fans; kept to read history */
+  retired?: true;
 }
 
 /** Sponsors come from SPONSOR_SEEDS; no alcohol sponsor (activations reach under-18 fans too) */
 export const FLASH_KINDS: Record<FlashKind, FlashKindSpec> = {
-  sampling: { labelRo: 'Degustare gratuită', perkRo: 'Doză gratuită Red Bull', sponsorName: 'Red Bull', costPerSlotCents: 90, appeal: 0.9 },
-  dj: { labelRo: 'DJ surpriză', perkRo: 'Set DJ de 20 min, intrare în față', sponsorName: 'Red Bull', costPerSlotCents: 40, appeal: 0.8 },
-  merch: { labelRo: 'Merch gratuit', perkRo: 'Tricou ediție limitată', sponsorName: 'BT Pay', costPerSlotCents: 250, appeal: 1 },
-  photo: { labelRo: 'Cabină foto', perkRo: 'Poză printată gratuit', sponsorName: 'BT Pay', costPerSlotCents: 80, appeal: 0.6 },
-  water: { labelRo: 'Apă și umbră', perkRo: 'Apă rece gratuită, la umbră', sponsorName: 'Lidl CSR', costPerSlotCents: 40, appeal: 1 },
+  sampling: {
+    labelRo: 'Degustare gratuită', perkRo: 'Doză gratuită Red Bull', sponsorName: 'Red Bull', costPerSlotCents: 90, appeal: 0.9,
+    unitOneRo: 'doză', unitManyRo: 'doze', claimRo: 'Ia o doză gratuită', spotKinds: ['bar', 'food'],
+  },
+  dj: {
+    labelRo: 'DJ surpriză (retras)', perkRo: 'Ofertă retrasă', sponsorName: 'Red Bull', costPerSlotCents: 40, appeal: 0,
+    unitOneRo: 'loc', unitManyRo: 'locuri', claimRo: 'Indisponibil', spotKinds: [], retired: true,
+  },
+  merch: {
+    labelRo: 'Merch gratuit', perkRo: 'Tricou ediție limitată', sponsorName: 'BT Pay', costPerSlotCents: 250, appeal: 1,
+    unitOneRo: 'tricou', unitManyRo: 'tricouri', claimRo: 'Ia un tricou gratuit', spotKinds: ['bar', 'food'],
+  },
+  photo: {
+    labelRo: 'Cabină foto', perkRo: 'Poză printată gratuit', sponsorName: 'BT Pay', costPerSlotCents: 80, appeal: 0.6,
+    unitOneRo: 'print', unitManyRo: 'printuri', claimRo: 'Ia un print gratuit', spotKinds: ['bar', 'food'],
+  },
+  water: {
+    labelRo: 'Apă rece gratuită', perkRo: 'Sticlă de apă rece gratuită', sponsorName: 'Lidl CSR', costPerSlotCents: 40, appeal: 1,
+    unitOneRo: 'sticlă', unitManyRo: 'sticle', claimRo: 'Ia o sticlă gratuită', spotKinds: ['water', 'bar', 'food'],
+  },
 };
 
-export const FLASH_KIND_IDS = Object.keys(FLASH_KINDS) as FlashKind[];
+/** Kinds ops can still deploy (retired kinds are left out) */
+export const FLASH_KIND_IDS = (Object.keys(FLASH_KINDS) as FlashKind[]).filter((k) => !FLASH_KINDS[k].retired);
+
+/** Is this kind a retired one (or unknown)? */
+export function isRetiredFlashKind(kind: string): boolean {
+  return !Object.hasOwn(FLASH_KINDS, kind) || FLASH_KINDS[kind as FlashKind].retired === true;
+}
 export const FLASH_MAX_WALK_MIN = 4;
 export const FLASH_MIN_DURATION_MIN = 5;
 export const FLASH_MAX_DURATION_MIN = 30;
@@ -113,7 +147,7 @@ export type FlashClaimRefusal = 'ENDED' | 'SOLD_OUT' | 'BUDGET_EXHAUSTED' | 'SIM
 
 /** One decision for every Claim; the server repeats the slot and budget checks in SQL */
 export function claimRefusal(a: FlashActivation, l: FlashLedger, source: FlashSource, nowMs: number): FlashClaimRefusal | null {
-  if (a.status !== 'live' || nowMs >= a.endsAtMs) return 'ENDED';
+  if (a.status !== 'live' || nowMs >= a.endsAtMs || isRetiredFlashKind(a.kind)) return 'ENDED';
   const used = committedSlots(l);
   if (used + 1 > a.slots) return 'SOLD_OUT';
   if (source === 'simulation') return used + 1 > a.slots - simReserveSlots(a.slots) ? 'SIM_RESERVE' : null;
@@ -157,6 +191,8 @@ export interface FlashDeployInput {
 
 export type FlashDeployError =
   | 'BAD_KIND'
+  | 'RETIRED_KIND'
+  | 'BAD_PAIRING'
   | 'BAD_VENUE'
   | 'SAME_VENUE'
   | 'TOO_FAR'
@@ -170,23 +206,25 @@ export type FlashDeployError =
 
 export const FLASH_ERROR_RO: Record<FlashDeployError | FlashClaimRefusal | 'NOT_FOUND' | 'NO_SESSION' | 'STORE_UNAVAILABLE' | 'ACTIVE_PASS', string> = {
   BAD_KIND: 'Tip de activare necunoscut.',
+  RETIRED_KIND: 'Acest tip de ofertă a fost retras. Alege degustare, merch, print foto sau apă.',
+  BAD_PAIRING: 'Oferta aleasă nu se poate da în acest loc.',
   BAD_VENUE: 'Loc necunoscut.',
   SAME_VENUE: 'Activarea trebuie să fie în alt loc decât coada blocată.',
   TOO_FAR: `Locul e la mai mult de ${FLASH_MAX_WALK_MIN} min de mers de coadă.`,
   SPOT_CLOSED: 'Locul ales e închis sau în pauză.',
   BAD_DURATION: `Durata trebuie să fie între ${FLASH_MIN_DURATION_MIN} și ${FLASH_MAX_DURATION_MIN} min.`,
-  BAD_SLOTS: `Locurile trebuie să fie între 1 și ${FLASH_MAX_SLOTS}.`,
+  BAD_SLOTS: `Cantitatea trebuie să fie între 1 și ${FLASH_MAX_SLOTS}.`,
   BAD_SPONSOR: 'Sponsor necunoscut.',
   SPOT_BUSY: 'Există deja o activare live în acest loc.',
   TOO_MANY_LIVE: `Cel mult ${FLASH_MAX_LIVE} activări live în același timp.`,
   NO_BUDGET: 'Sponsorul nu mai are buget pentru această activare.',
   ENDED: 'Activarea s-a încheiat.',
-  SOLD_OUT: 'Nu mai sunt locuri.',
-  SIM_RESERVE: 'Locuri rezervate pentru telefoane reale.',
-  WALK_TOO_LONG: 'Activarea se încheie înainte să ajungi acolo. Nu ți-am dat un loc pe care nu-l poți folosi.',
+  SOLD_OUT: 'Stocul s-a terminat.',
+  SIM_RESERVE: 'Stoc rezervat pentru telefoane reale.',
+  WALK_TOO_LONG: 'Activarea se încheie înainte să ajungi acolo. Nu ți-am rezervat ceva ce nu poți ridica.',
   BUDGET_EXHAUSTED: 'Bugetul activării s-a terminat.',
   NOT_FOUND: 'Activarea nu există.',
-  NO_SESSION: 'Deschide aplicația din nou ca să iei un loc.',
+  NO_SESSION: 'Deschide aplicația din nou ca să rezervi oferta.',
   STORE_UNAVAILABLE: 'Serverul nu a putut salva. Încearcă din nou.',
   ACTIVE_PASS: ACTIVE_PASS_RO,
 };
@@ -199,9 +237,11 @@ export function validateDeploy(
   live: Pick<FlashActivation, 'spotVenueId' | 'status'>[],
 ): FlashDeployError | null {
   if (!Object.hasOwn(FLASH_KINDS, input.kind)) return 'BAD_KIND'; // not 'constructor' and friends
+  if (FLASH_KINDS[input.kind].retired) return 'RETIRED_KIND';
   const jam = VENUE_BY_ID[input.jamVenueId];
   const spot = VENUE_BY_ID[input.spotVenueId];
   if (!jam || !spot || spot.kind === 'stage') return 'BAD_VENUE';
+  if (!FLASH_KINDS[input.kind].spotKinds.includes(spot.kind)) return 'BAD_PAIRING';
   if (jam.id === spot.id) return 'SAME_VENUE';
   if (walkMinBetween(jam.id, spot.id) > FLASH_MAX_WALK_MIN) return 'TOO_FAR';
   if (venues[spot.id]?.opStatus !== 'open') return 'SPOT_CLOSED';
@@ -264,7 +304,16 @@ export interface FlashSuggestion {
   reasonRo: string;
 }
 
-/** Copilot proposal: the jam, the best spot, a kind that fits (water in a heatwave) and slots sized to a third of the line */
+/** The stock that fits a spot: water in a heatwave or at a water point, sampling at a bar or food stand, else none */
+export function flashKindForSpot(spotKind: VenueKind | undefined, heatwaveActive = false): FlashKind | null {
+  if (!spotKind) return null;
+  if (heatwaveActive && FLASH_KINDS.water.spotKinds.includes(spotKind)) return 'water';
+  if (FLASH_KINDS.sampling.spotKinds.includes(spotKind)) return 'sampling';
+  if (FLASH_KINDS.water.spotKinds.includes(spotKind)) return 'water';
+  return null;
+}
+
+/** Copilot proposal: the jam, the best spot with a stock that fits it (water in a heatwave) and slots sized to a third of the line */
 export function suggestFlashActivation(
   input: { venues: Record<string, VenueView | undefined>; heatwaveActive?: boolean },
   live: Pick<FlashActivation, 'spotVenueId' | 'status' | 'jamVenueId'>[] = [],
@@ -273,9 +322,11 @@ export function suggestFlashActivation(
   if (!jamVenueId) return null;
   if (live.some((a) => a.status === 'live' && a.jamVenueId === jamVenueId)) return null;
   const busy = new Set(live.filter((a) => a.status === 'live').map((a) => a.spotVenueId));
-  const spot = suggestSpots(input.venues, jamVenueId).find((s) => !busy.has(s.venueId));
+  const spot = suggestSpots(input.venues, jamVenueId).find(
+    (s) => !busy.has(s.venueId) && flashKindForSpot(VENUE_BY_ID[s.venueId]?.kind, input.heatwaveActive) !== null,
+  );
   if (!spot) return null;
-  const kind: FlashKind = input.heatwaveActive ? 'water' : VENUE_BY_ID[spot.venueId]?.kind === 'bar' ? 'sampling' : 'dj';
+  const kind = flashKindForSpot(VENUE_BY_ID[spot.venueId]?.kind, input.heatwaveActive)!;
   const jam = input.venues[jamVenueId]!;
   const slots = Math.max(10, Math.min(80, Math.round(jam.queueLengthEst * 0.35)));
   const spec = FLASH_KINDS[kind];

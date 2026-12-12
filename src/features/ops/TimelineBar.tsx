@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Play, SkipForward } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pause, Play, SkipForward } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
 import { nounRo } from '@/lib/ro-plural';
 import './TimelineBar.css';
@@ -29,6 +29,8 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
   const crowd = state?.crowd;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Compact by default: clock, play/pause and speed; the track, skip and feed totals fold away.
+  const [details, setDetails] = useState(false);
   const barRef = useRef<HTMLElement | null>(null);
   const shown = !!sim;
 
@@ -69,7 +71,7 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
   const pct = (min: number) => `${Math.min(100, Math.max(0, (min / view.span) * 100))}%`;
 
   return (
-    <section ref={barRef} className="tl-bar surface-sheet" aria-label="Cronologie simulată">
+    <section ref={barRef} className={`tl-bar surface-sheet ${details ? '' : 'is-compact'}`} aria-label="Cronologie simulată">
       <div className="tl-clock">
         <span className="tl-tag">Simulat</span>
         <span className="tl-time num">{sim.clockLabel}</span>
@@ -96,64 +98,79 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
         </div>
       </div>
 
-      <div className="tl-track" role="img" aria-label={`Ora simulată ${sim.clockLabel}; ${sim.marks.length} marcaje`}>
-        <div className="tl-rail" />
-        <div className="tl-fill" style={{ width: pct(view.now) }} />
-        {sim.marks.map((m) => {
-          const past = m.atSimMin <= view.now + 0.05;
-          return (
-            <span
-              key={`${m.label}-${m.atSimMin}`}
-              className={`tl-mark ${past ? 'is-past' : ''} ${view.next === m ? 'is-next' : ''}`}
-              style={{ left: pct(m.atSimMin) }}
-              title={`${fmtClock(view.base + m.atSimMin)} · ${m.label}`}
-            />
-          );
-        })}
-        <span className="tl-head" style={{ left: pct(view.now) }} />
-        {sim.marks.length === 0 && <span className="tl-empty">Fără concerte în acest scenariu · niciun val programat</span>}
-      </div>
-
       <button
         type="button"
-        className="qr-btn tl-skip"
-        disabled={off || !view.next}
-        onClick={() => view.next && run(skipSim(view.next.atSimMin))}
-        title={view.next ? `Sari la ${fmtClock(view.base + view.next.atSimMin)}` : undefined}
+        className="tl-icon tl-more"
+        aria-expanded={details}
+        aria-controls="tl-details"
+        aria-label={details ? 'Ascunde detaliile cronologiei' : 'Arată detaliile cronologiei'}
+        title={details ? 'Ascunde detaliile' : 'Detalii: marcaje, salt, oameni, ping-uri, camere'}
+        onClick={() => setDetails((d) => !d)}
       >
-        <SkipForward size={15} aria-hidden="true" />
-        <span className="tl-skip-text">
-          {view.next ? (
-            <>
-              <span className="num">{fmtClock(view.base + view.next.atSimMin)}</span> {view.next.label}
-            </>
-          ) : (
-            'Niciun marcaj înainte'
-          )}
-        </span>
+        {details ? <ChevronLeft size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
       </button>
 
-      {err ? (
+      <div className="tl-details" id="tl-details" hidden={!details}>
+        <div className="tl-track" role="img" aria-label={`Ora simulată ${sim.clockLabel}; ${sim.marks.length} marcaje`}>
+          <div className="tl-rail" />
+          <div className="tl-fill" style={{ width: pct(view.now) }} />
+          {sim.marks.map((m) => {
+            const past = m.atSimMin <= view.now + 0.05;
+            return (
+              <span
+                key={`${m.label}-${m.atSimMin}`}
+                className={`tl-mark ${past ? 'is-past' : ''} ${view.next === m ? 'is-next' : ''}`}
+                style={{ left: pct(m.atSimMin) }}
+                title={`${fmtClock(view.base + m.atSimMin)} · ${m.label}`}
+              />
+            );
+          })}
+          <span className="tl-head" style={{ left: pct(view.now) }} />
+          {sim.marks.length === 0 && <span className="tl-empty">Fără concerte în acest scenariu · niciun val programat</span>}
+        </div>
+
+        <button
+          type="button"
+          className="qr-btn tl-skip"
+          disabled={off || !view.next}
+          onClick={() => view.next && run(skipSim(view.next.atSimMin))}
+          title={view.next ? `Sari la ${fmtClock(view.base + view.next.atSimMin)}` : undefined}
+        >
+          <SkipForward size={15} aria-hidden="true" />
+          <span className="tl-skip-text">
+            {view.next ? (
+              <>
+                <span className="num">{fmtClock(view.base + view.next.atSimMin)}</span> {view.next.label}
+              </>
+            ) : (
+              'Niciun marcaj înainte'
+            )}
+          </span>
+        </button>
+
+        {crowd ? (
+          <dl className="tl-feed" aria-label="Flux mulțime simulat: ping-uri de telefon și camere fixe fuzionate într-o grilă de densitate">
+            <div>
+              <dt>oameni</dt>
+              <dd className="num">{nf.format(crowd.peopleTotal)}</dd>
+            </div>
+            <div>
+              <dt>ping-uri/min</dt>
+              <dd className="num">{nf.format(crowd.phonePingsPerMin)}</dd>
+            </div>
+            <div>
+              <dt>{nounRo(crowd.cameras.length, 'cameră', 'camere')}</dt>
+              <dd className="num">{nf.format(crowd.cameras.length)}</dd>
+            </div>
+          </dl>
+        ) : (
+          <span className="tl-feed-off">Flux mulțime oprit</span>
+        )}
+      </div>
+      {err && (
         <span className="tl-err" role="alert">
           {err}
         </span>
-      ) : crowd ? (
-        <dl className="tl-feed" aria-label="Flux mulțime simulat: pinguri de telefon și camere fixe fuzionate într-o grilă de densitate">
-          <div>
-            <dt>oameni</dt>
-            <dd className="num">{nf.format(crowd.peopleTotal)}</dd>
-          </div>
-          <div>
-            <dt>ping-uri/min</dt>
-            <dd className="num">{nf.format(crowd.phonePingsPerMin)}</dd>
-          </div>
-          <div>
-            <dt>{nounRo(crowd.cameras.length, 'cameră', 'camere')}</dt>
-            <dd className="num">{nf.format(crowd.cameras.length)}</dd>
-          </div>
-        </dl>
-      ) : (
-        <span className="tl-feed-off">Flux mulțime oprit</span>
       )}
     </section>
   );

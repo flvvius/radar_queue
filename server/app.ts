@@ -529,6 +529,25 @@ export async function buildApp(
     return { ok: true, report };
   });
 
+  // Arrival pause (#21): the pass owner's opt-in GPS fix. The fix is judged and dropped; nothing is shared.
+  const arrivalLastMs = new Map<string, number>();
+  app.post('/api/vouchers/arrival', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
+    const b = body(req);
+    const t = Date.now();
+    if (t - (arrivalLastMs.get(g.fanId) ?? 0) < 4_000) {
+      reply.code(429);
+      return { ok: false, error: 'RATE_LIMITED' };
+    }
+    arrivalLastMs.set(g.fanId, t);
+    if (arrivalLastMs.size > 20_000) arrivalLastMs.clear();
+    const n = (x: unknown) => (typeof x === 'number' ? x : NaN);
+    const r = store.reportArrival(g.fanId, str(b.voucherId), { lat: n(b.lat), lng: n(b.lng), accuracyM: n(b.accuracyM) });
+    if (!r.ok) reply.code(r.error === 'NOT_FOUND' ? 404 : 409);
+    return r;
+  });
+
   app.post('/api/vouchers/claim', async (req, reply) => {
     const g = fanOf(req, reply);
     if (!g) return noSession;
