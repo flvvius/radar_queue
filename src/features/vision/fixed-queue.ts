@@ -86,6 +86,29 @@ export function demoClipActionLabel(clip: Pick<DemoClip, 'label' | 'actionLabel'
   return clip.actionLabel ?? `Clip demo: ${clip.label}`;
 }
 
+/**
+ * Pure policy for the dedicated local vision detector worker: allow only same-origin
+ * GET reads (bundled model/WASM assets) and block outbound or non-GET analytics calls
+ * such as MediaPipe's internal POST to odml.pa.googleapis.com/v1/log.
+ */
+export function isAllowedLocalWorkerFetch(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  workerOrigin: string,
+): boolean {
+  if (!workerOrigin || workerOrigin === 'null') return false;
+  const isReq = typeof Request !== 'undefined' && input instanceof Request;
+  const method = (init?.method ?? (isReq ? input.method : 'GET')).toUpperCase();
+  if (method !== 'GET') return false;
+  const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  try {
+    const parsed = new URL(rawUrl, workerOrigin);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === workerOrigin;
+  } catch {
+    return false;
+  }
+}
+
 export function clonePolygon(zone: Polygon): Polygon {
   return zone.map((p) => ({ x: p.x, y: p.y }));
 }

@@ -183,9 +183,39 @@
 .vc-demo-panel {
   display: grid;
   gap: 8px;
-  padding: 14px 12px 12px;
+  padding: 12px 10px 10px;
   border-radius: var(--r-md);
   background: var(--raised-2);
+}
+
+.vc-demo-actions {
+  gap: 6px;
+}
+
+.vc-demo-stats {
+  gap: 6px 8px;
+}
+.vc-demo-stats .vc-num {
+  font-size: 20px;
+}
+
+.vc-demo-meta {
+  display: grid;
+  gap: 2px;
+}
+
+.vc-sources {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.vc-sources-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .vc-demo-head {
@@ -272,6 +302,12 @@
 }
 
 @media (max-width: 480px) {
+  .vc-stage.is-demo-active {
+    max-height: 44vh;
+    width: auto;
+    max-width: 100%;
+    margin-inline: auto;
+  }
   .vc-refs-grid {
     grid-template-columns: 1fr;
   }

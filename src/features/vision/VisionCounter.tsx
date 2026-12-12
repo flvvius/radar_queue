@@ -26,11 +26,8 @@ import {
 import { DemoTape } from '@/components/DemoTape';
 import './vision.css';
 
-/** Bundled model first; Google's model bucket only if the local copy is missing. */
-const MODEL_URLS = [
-  `${import.meta.env.BASE_URL}vision/efficientdet_lite0.tflite`,
-  'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite',
-];
+/** Bundled same-origin model only; the dedicated vision worker stays offline. */
+const MODEL_URLS = [`${import.meta.env.BASE_URL}vision/efficientdet_lite0.tflite`];
 
 const DEFAULT_ZONE: Polygon = [
   { x: 0.25, y: 0.35 },
@@ -670,6 +667,64 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
   const hasSubZone = !isFullFrameZone(zone);
   const refState = demoClip?.referenceCounts ? activeReferenceAt(demoClip.referenceCounts, clipTimeSec) : { active: null, next: null };
 
+  const sourcePicker = (
+    <>
+      <DemoTape inline label="clipuri" className="vc-tape">
+        {clips.map((clip) => (
+          <button
+            key={clip.id}
+            type="button"
+            className={`vc-btn${demoClip?.id === clip.id ? ' is-on' : ''}`}
+            aria-pressed={demoClip?.id === clip.id}
+            onClick={() => void startClip(undefined, clip)}
+          >
+            {demoClipActionLabel(clip)}
+          </button>
+        ))}
+        <button type="button" className="vc-btn" onClick={() => clipInputRef.current?.click()}>
+          Clip de test
+        </button>
+        <input
+          ref={clipInputRef}
+          type="file"
+          accept="video/*"
+          hidden
+          tabIndex={-1}
+          onChange={(e) => {
+            void startClip(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+      </DemoTape>
+      <button type="button" className="vc-btn" onClick={() => void startWebcam()}>
+        Folosește camera
+      </button>
+    </>
+  );
+
+  const zoneControls = (
+    <>
+      <button
+        type="button"
+        className={`vc-btn${editing ? ' is-on' : ''}`}
+        disabled={editing && zone.length < 3}
+        onClick={() => setEditing((v) => !v)}
+      >
+        {editing ? (zone.length < 3 ? `Adaugă ${3 - zone.length} ${zone.length === 2 ? 'colț' : 'colțuri'}` : 'Gata') : 'Editează zona'}
+      </button>
+      {editing && (
+        <button type="button" className="vc-btn" onClick={() => setZone([])}>
+          Șterge zona
+        </button>
+      )}
+      {fixedZoneModified && demoClip && (
+        <button type="button" className="vc-btn" onClick={() => setZone(clonePolygon(demoClip.zone))}>
+          Resetează zona fixă
+        </button>
+      )}
+    </>
+  );
+
   return (
     <section className="vc-card" aria-label="Numărător coadă cu cameră">
       <header className="vc-head">
@@ -686,7 +741,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
         )}
       </header>
 
-      <div className="vc-stage" style={{ aspectRatio: String(aspect) }}>
+      <div className={`vc-stage${isDemoMode ? ' is-demo-active' : ''}`} style={{ aspectRatio: String(aspect) }}>
         <video
           ref={videoRef}
           className="vc-video"
@@ -745,168 +800,82 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
         )}
       </div>
 
-      {source !== 'none' && hasSubZone && (
-        <div className="vc-legend" aria-label="Legendă chenare locale">
-          <span className="vc-legend-item">
-            <span className="vc-swatch is-in" aria-hidden="true" />
-            În zona fixă (numărat)
-          </span>
-          <span className="vc-legend-item">
-            <span className="vc-swatch is-out" aria-hidden="true" />
-            În afara zonei (trecători excluși)
-          </span>
-        </div>
-      )}
-
-      <div className="vc-row">
-        <DemoTape inline label="clipuri" className="vc-tape">
-          {clips.map((clip) => (
-            <button
-              key={clip.id}
-              type="button"
-              className={`vc-btn${demoClip?.id === clip.id ? ' is-on' : ''}`}
-              aria-pressed={demoClip?.id === clip.id}
-              onClick={() => void startClip(undefined, clip)}
-            >
-              {demoClipActionLabel(clip)}
-            </button>
-          ))}
-          <button type="button" className="vc-btn" onClick={() => clipInputRef.current?.click()}>
-            Clip de test
-          </button>
-          <input
-            ref={clipInputRef}
-            type="file"
-            accept="video/*"
-            hidden
-            tabIndex={-1}
-            onChange={(e) => {
-              void startClip(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-        </DemoTape>
-        <button type="button" className="vc-btn" onClick={() => void startWebcam()}>
-          Folosește camera
-        </button>
-        {activeOrStarting && (
-          <button type="button" className="vc-btn" onClick={() => stopSource()}>
-            Oprește
-          </button>
-        )}
-        <button
-          type="button"
-          className={`vc-btn${editing ? ' is-on' : ''}`}
-          disabled={editing && zone.length < 3}
-          onClick={() => setEditing((v) => !v)}
-        >
-          {editing ? (zone.length < 3 ? `Adaugă ${3 - zone.length} ${zone.length === 2 ? 'colț' : 'colțuri'}` : 'Gata') : 'Editează zona'}
-        </button>
-        {editing && (
-          <button type="button" className="vc-btn" onClick={() => setZone([])}>
-            Șterge zona
-          </button>
-        )}
-        {fixedZoneModified && demoClip && (
-          <button type="button" className="vc-btn" onClick={() => setZone(clonePolygon(demoClip.zone))}>
-            Resetează zona fixă
-          </button>
-        )}
-      </div>
-      {editing && (
-        <p className="vc-hint">Atinge pentru a adăuga colțuri. Trage un colț ca să îl muți. Numărarea folosește baza picioarelor fiecărei persoane.</p>
-      )}
-
-      {isDemoMode ? (
-        <dl className="vc-stats">
-          <div>
-            <dt>În zonă (demo)</dt>
-            <dd className="vc-num">{live && med !== null ? Math.round(med) : '–'}</dd>
-          </div>
-          <div>
-            <dt>Excluși (afară)</dt>
-            <dd>{live && outsideCount !== null ? outsideCount : '–'}</dd>
-          </div>
-          <div>
-            <dt>Ref. manuală</dt>
-            <dd>{refState.active ? refState.active.inQueueApprox : demoClip.manualCount}</dd>
-          </div>
-          <div>
-            <dt>Timp clip</dt>
-            <dd>
-              {formatClipTime(clipTimeSec, isFixedDemo)}
-              {clipDurationSec !== null ? ` / ${formatClipTime(clipDurationSec, isFixedDemo)}` : ''}
-            </dd>
-          </div>
-        </dl>
-      ) : (
+      {isDemoMode && demoClip ? (
         <>
-          <dl className="vc-stats">
-            <div>
-              <dt>În coadă</dt>
-              <dd className="vc-num">{live && med !== null ? Math.round(med) : '–'}</dd>
+          {/* Compact playback controls and core stats sit right under the video on mobile. */}
+          <DemoTape label="redare" className="vc-demo-panel">
+            <div className="vc-demo-head">
+              <strong>{demoClip.label}</strong>
+              <span className="vc-demo-status" role="status" aria-live="polite">
+                {starting === 'clip'
+                  ? 'Se încarcă…'
+                  : clipEnded
+                    ? 'Terminat'
+                    : clipPaused
+                      ? 'În pauză'
+                      : 'Rulează'}
+              </span>
             </div>
-            <div>
-              <dt>Eroare</dt>
-              <dd>{err === null ? 'Necalibrat' : `${Math.round(err * 100)}%`}</dd>
+            <div className="vc-row vc-demo-actions">
+              {source === 'clip' && !clipEnded && (
+                <button type="button" className="vc-btn" onClick={togglePauseClip}>
+                  {clipPaused ? 'Continuă' : 'Pauză'}
+                </button>
+              )}
+              {source === 'clip' && (
+                <button
+                  type="button"
+                  className={`vc-btn${clipEnded ? ' is-primary' : ''}`}
+                  onClick={() => void replayClip(0)}
+                >
+                  {clipEnded ? 'Reia clipul' : 'Reia'}
+                </button>
+              )}
+              <button type="button" className="vc-btn" onClick={() => stopSource()}>
+                Oprește
+              </button>
             </div>
-            <div>
-              <dt>Fals pozitiv (gol)</dt>
-              <dd>{isolatorRef.current.liveCounter.stats.emptySceneChecks ? isolatorRef.current.liveCounter.stats.emptySceneFalsePositives : '–'}</dd>
-            </div>
-            <div>
-              <dt>Vârstă eșantion</dt>
-              <dd>{age === null ? '–' : `${age} s`}</dd>
-            </div>
-          </dl>
-          {live && q.reasons.length > 0 && (
-            <p className="vc-hint">Semnal slab: {q.reasons.map((r) => WEAK_REASON_RO[r]).join(', ')}</p>
-          )}
-        </>
-      )}
+            <dl className="vc-stats vc-demo-stats">
+              <div>
+                <dt>În zonă</dt>
+                <dd className="vc-num">{live && med !== null ? Math.round(med) : '–'}</dd>
+              </div>
+              <div>
+                <dt>Excluși</dt>
+                <dd>{live && outsideCount !== null ? outsideCount : '–'}</dd>
+              </div>
+              <div>
+                <dt>Ref. aprox.</dt>
+                <dd>{refState.active ? refState.active.inQueueApprox : demoClip.manualCount}</dd>
+              </div>
+              <div>
+                <dt>Timp</dt>
+                <dd>
+                  {formatClipTime(clipTimeSec, isFixedDemo)}
+                  {clipDurationSec !== null ? ` / ${formatClipTime(clipDurationSec, isFixedDemo)}` : ''}
+                </dd>
+              </div>
+            </dl>
+            <p className="vc-hint">Doar local · exclus din telemetria live.</p>
+            {detector === 'loading' && <p className="vc-hint">Se încarcă detectorul…</p>}
+          </DemoTape>
 
-      {demoClip && (
-        <DemoTape label="exemplu demo" className="vc-demo-panel">
-          <div className="vc-demo-head">
-            <strong>{demoClipActionLabel(demoClip)}</strong>
-            <span className="vc-demo-status" role="status" aria-live="polite">
-              {starting === 'clip'
-                ? 'Se încarcă…'
-                : clipEnded
-                  ? 'Terminat · gata de reluare'
-                  : clipPaused
-                    ? 'În pauză'
-                    : 'Rulează local'}
-            </span>
-          </div>
-          <p className="vc-hint">
-            Cifrele demo rămân doar pe acest dispozitiv și sunt excluse din telemetria live și Ops.
-          </p>
-          {demoClip.zoneNote && <p className="vc-hint">{demoClip.zoneNote}</p>}
-          <div className="vc-row">
-            {source === 'clip' && !clipEnded && (
-              <button type="button" className="vc-btn" onClick={togglePauseClip}>
-                {clipPaused ? 'Continuă' : 'Pauză'}
-              </button>
-            )}
-            {source === 'clip' && (
-              <button
-                type="button"
-                className={`vc-btn${clipEnded ? ' is-primary' : ''}`}
-                onClick={() => void replayClip(0)}
-              >
-                {clipEnded ? 'Reia clipul' : 'Reia de la 0:00'}
-              </button>
-            )}
-            <button type="button" className="vc-btn" onClick={() => stopSource()}>
-              Oprește exemplul
-            </button>
-          </div>
+          {source !== 'none' && hasSubZone && (
+            <div className="vc-legend" aria-label="Legendă chenare locale">
+              <span className="vc-legend-item">
+                <span className="vc-swatch is-in" aria-hidden="true" />
+                În zona fixă (numărat)
+              </span>
+              <span className="vc-legend-item">
+                <span className="vc-swatch is-out" aria-hidden="true" />
+                În afara zonei (excluși)
+              </span>
+            </div>
+          )}
+
           {demoClip.referenceCounts && demoClip.referenceCounts.length > 0 && (
             <div className="vc-refs">
-              <p className="vc-refs-title">
-                Repere manuale la secunde exacte (aproximative din cauza ocluziei · fără pretenție de acuratețe)
-              </p>
+              <p className="vc-refs-title">Repere manuale (aprox., ocluzie · fără pretenție de acuratețe)</p>
               <div className="vc-refs-grid" role="group" aria-label="Repere manuale pe secunde">
                 {demoClip.referenceCounts.map((pt) => {
                   const isActive = refState.active?.atSec === pt.atSec;
@@ -930,43 +899,105 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
               {refState.active && <p className="vc-hint">{refState.active.note}</p>}
             </div>
           )}
-          <p className="vc-hint">
-            Sursă: {demoClip.credit} · {demoClip.licence}
-            {!demoClip.referenceCounts?.length && ` · numărat manual: ${demoClip.manualCount} persoane vizibile`}.
-          </p>
-        </DemoTape>
-      )}
 
-      {!isDemoMode && (
-        <form
-          className="vc-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submitManual(Number(manual));
-          }}
-        >
-          <input
-            className="vc-input"
-            type="number"
-            min={0}
-            inputMode="numeric"
-            placeholder="Număr manual"
-            value={manual}
-            onChange={(e) => setManual(e.target.value)}
-            aria-label="Număr manual persoane în coadă"
-          />
-          <button type="submit" className="vc-btn is-primary" disabled={manual === ''}>
-            {live ? 'Calibrează' : 'Trimite cifra'}
-          </button>
-          {live && (
-            <button type="button" className="vc-btn" onClick={() => submitManual(0)}>
-              Zonă goală
-            </button>
+          <div className="vc-demo-meta">
+            {demoClip.zoneNote && <p className="vc-hint">{demoClip.zoneNote}</p>}
+            <p className="vc-hint">
+              Sursă: {demoClip.credit} · {demoClip.licence}
+              {!demoClip.referenceCounts?.length && ` · numărat manual: ${demoClip.manualCount} persoane vizibile`}.
+            </p>
+          </div>
+
+          <div className="vc-sources">
+            <div className="vc-row">{zoneControls}</div>
+            {editing && (
+              <p className="vc-hint">Atinge pentru a adăuga colțuri. Trage un colț ca să îl muți. Numărarea folosește baza picioarelor fiecărei persoane.</p>
+            )}
+            <p className="vc-sources-label">Alte surse</p>
+            <div className="vc-row">{sourcePicker}</div>
+          </div>
+        </>
+      ) : (
+        <>
+          {source !== 'none' && hasSubZone && (
+            <div className="vc-legend" aria-label="Legendă chenare locale">
+              <span className="vc-legend-item">
+                <span className="vc-swatch is-in" aria-hidden="true" />
+                În zona fixă (numărat)
+              </span>
+              <span className="vc-legend-item">
+                <span className="vc-swatch is-out" aria-hidden="true" />
+                În afara zonei (excluși)
+              </span>
+            </div>
           )}
-        </form>
+
+          <div className="vc-row">
+            {sourcePicker}
+            {activeOrStarting && (
+              <button type="button" className="vc-btn" onClick={() => stopSource()}>
+                Oprește
+              </button>
+            )}
+            {zoneControls}
+          </div>
+          {editing && (
+            <p className="vc-hint">Atinge pentru a adăuga colțuri. Trage un colț ca să îl muți. Numărarea folosește baza picioarelor fiecărei persoane.</p>
+          )}
+
+          <dl className="vc-stats">
+            <div>
+              <dt>În coadă</dt>
+              <dd className="vc-num">{live && med !== null ? Math.round(med) : '–'}</dd>
+            </div>
+            <div>
+              <dt>Eroare</dt>
+              <dd>{err === null ? 'Necalibrat' : `${Math.round(err * 100)}%`}</dd>
+            </div>
+            <div>
+              <dt>Fals pozitiv (gol)</dt>
+              <dd>{isolatorRef.current.liveCounter.stats.emptySceneChecks ? isolatorRef.current.liveCounter.stats.emptySceneFalsePositives : '–'}</dd>
+            </div>
+            <div>
+              <dt>Vârstă eșantion</dt>
+              <dd>{age === null ? '–' : `${age} s`}</dd>
+            </div>
+          </dl>
+          {live && q.reasons.length > 0 && (
+            <p className="vc-hint">Semnal slab: {q.reasons.map((r) => WEAK_REASON_RO[r]).join(', ')}</p>
+          )}
+
+          <form
+            className="vc-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitManual(Number(manual));
+            }}
+          >
+            <input
+              className="vc-input"
+              type="number"
+              min={0}
+              inputMode="numeric"
+              placeholder="Număr manual"
+              value={manual}
+              onChange={(e) => setManual(e.target.value)}
+              aria-label="Număr manual persoane în coadă"
+            />
+            <button type="submit" className="vc-btn is-primary" disabled={manual === ''}>
+              {live ? 'Calibrează' : 'Trimite cifra'}
+            </button>
+            {live && (
+              <button type="button" className="vc-btn" onClick={() => submitManual(0)}>
+                Zonă goală
+              </button>
+            )}
+          </form>
+
+          {detector === 'loading' && <p className="vc-hint">Se încarcă detectorul…</p>}
+        </>
       )}
 
-      {detector === 'loading' && <p className="vc-hint">Se încarcă detectorul…</p>}
       {detector === 'failed' && (
         <p className="vc-hint">Detectorul nu s-a putut încărca ({detectorError}). Folosește numărarea manuală.</p>
       )}
