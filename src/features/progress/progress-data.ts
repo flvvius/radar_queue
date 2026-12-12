@@ -285,10 +285,11 @@ export const FEATURES: Feature[] = [
       'Switch to the 2D view when WebGL is unavailable',
       'See gates, first aid, WC, help desk, rides and zones labelled on the real site map',
       'People show as outlined dots that stand out from roads in Noapte and Zi',
+      'Walkers keep to the real paths at a 75 m/min pace in simulated time, slow down in dense crowds, follow 1×–60×, pause and skips, and never leap after a hidden tab (2D and 3D)',
     ],
     missing: ['Individual animated walkers remain illustrative'],
     updated: '2026-12-12',
-    where: ['src/features/ops/NibiruCrowdTwin3D.tsx', 'src/features/ops/twin/site-pois.ts'],
+    where: ['src/features/ops/NibiruCrowdTwin3D.tsx', 'src/features/ops/twin/site-pois.ts', 'src/features/ops/twin/walkers.ts'],
   },
   {
     id: 'ops-crowd-heatmap',
@@ -621,6 +622,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['twin-3d'],
+    text: 'Ops sees people on the twin walk the real paths at a realistic pace for the chosen playback speed, slow down near crowded bars and no longer fly across buildings.',
+  },
   {
     date: '2026-12-12',
     features: ['sim-timeline', 'venue-status'],

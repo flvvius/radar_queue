@@ -24,6 +24,7 @@ import {
 } from './twin/crowd-feed';
 import { createCrowdLayer3D, declutterLabels, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
 import { sitePois, type SitePoi } from './twin/site-pois';
+import { buildRoutes, createWalkers, type Walkers, crowdSpeedShare, densityAt, frameSeconds, placeOnPath, simRate, stepWalkers } from './twin/walkers';
 import { countRo } from '@/lib/ro-plural';
 
 /*
@@ -237,49 +238,6 @@ const PRESET_LABELS = ['1 · Ansamblu', '2 · Arena → BAR 13', '3 · Baruri ț
 
 const ATTRIBUTION =
   'Hartă: nibiru.net/harta · © OpenStreetMap (ODbL) · relief Copernicus GLO-30 · imagine EOX Sentinel-2 cloudless 2017 (CC BY 4.0) · Main Stage: harta Beach, Please! 2026';
-
-/* --------------------------------------------------------------- polyline */
-
-interface Polyline {
-  pts: { x: number; z: number }[];
-  cum: number[];
-  length: number;
-}
-
-function makePolyline(pts: { x: number; z: number }[]): Polyline {
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) {
-    cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
-  }
-  return { pts, cum, length: cum[cum.length - 1] || 1 };
-}
-
-function samplePolyline(p: Polyline, d: number, out: { x: number; z: number }): void {
-  const dd = Math.max(0, Math.min(p.length, d));
-  let i = 1;
-  while (i < p.cum.length - 1 && p.cum[i] < dd) i++;
-  const seg = p.cum[i] - p.cum[i - 1] || 1;
-  const f = (dd - p.cum[i - 1]) / seg;
-  out.x = p.pts[i - 1].x + (p.pts[i].x - p.pts[i - 1].x) * f;
-  out.z = p.pts[i - 1].z + (p.pts[i].z - p.pts[i - 1].z) * f;
-}
-
-const flatPts = (f: number[]) => {
-  const out: { x: number; z: number }[] = [];
-  for (let i = 0; i < f.length; i += 2) out.push({ x: f[i], z: f[i + 1] });
-  return out;
-};
-
-/** Route 0 = Arena -> BAR 13. Routes 1..3 = Arena -> BAR 13 -> Target bar, along the real paths. */
-function buildRoutes() {
-  const legA = flatPts(SITE_ROUTES.arenaToOrigin ?? []);
-  const routes: { id: string; line: Polyline }[] = [{ id: 'bar-nord', line: makePolyline(legA) }];
-  for (const id of TARGET_IDS) {
-    const legB = flatPts(SITE_ROUTES[id] ?? []).slice(1);
-    routes.push({ id, line: makePolyline([...legA, ...legB]) });
-  }
-  return { routes, legALength: routes[0].line.length };
-}
 
 /* ----------------------------------------------------------- 3D helpers */
 
@@ -588,20 +546,18 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
     let appliedLayer: CrowdLayer | null = null;
 
     /* ---------- flow particles along the real paths */
-    const { routes, legALength } = buildRoutes();
+    const { routes, legALength } = buildRoutes(TARGET_IDS);
     // [0, AMBIENT): people from the phone pings; [AMBIENT, N): flow along the real paths.
     const AMBIENT = 600;
     const N = AMBIENT + 580;
     const pingCur = new Float32Array(AMBIENT * 2);
-    const pingTo = new Float32Array(AMBIENT * 2);
     let pingCount = 0;
     const pos = new Float32Array(N * 3);
     const col = new Float32Array(N * 3);
     const size = new Float32Array(N);
-    const route = new Uint8Array(N);
-    const dist = new Float32Array(N);
-    const speed = new Float32Array(N);
-    const lateral = new Float32Array(N);
+    // Route walkers in simulated time (twin/walkers.ts); walker k draws as point AMBIENT + k.
+    const walkers = createWalkers(N - AMBIENT, routes[0].line.length, Math.random);
+    const respawned = new Uint8Array(N - AMBIENT);
     const pGeo = geo(new THREE.BufferGeometry());
     pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     pGeo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
@@ -626,23 +582,14 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
     };
 
     let weightSig = '';
-    for (let i = AMBIENT; i < N; i++) {
-      route[i] = 0;
-      dist[i] = Math.random() * routes[0].line.length;
-      speed[i] = (1.0 + Math.random() * 0.6) * (reduced ? 0 : 1);
-      lateral[i] = (Math.random() - 0.5) * 5;
-    }
+    // Each feed is a fresh sample of phone positions: ping i is not the same person as
+    // ping i before, so dots snap to the new sample instead of gliding across the site.
     const setPings = (feed: CrowdFeed) => {
       const n = Math.min(AMBIENT, feed.pings.length);
       for (let i = 0; i < n; i++) {
         const p = feed.pings[i];
-        pingTo[i * 2] = p.x_m;
-        pingTo[i * 2 + 1] = p.z_m;
-        // new dots appear where they are; known dots glide to the next sample
-        if (i >= pingCount || reduced) {
-          pingCur[i * 2] = p.x_m;
-          pingCur[i * 2 + 1] = p.z_m;
-        }
+        pingCur[i * 2] = p.x_m;
+        pingCur[i * 2 + 1] = p.z_m;
       }
       pingCount = n;
     };
@@ -740,6 +687,8 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
       try {
         const gap = now - last;
         const dt = Math.min(0.05, gap / 1000);
+        // Walkers use the real gap (any frame rate) but nothing after a pause/background.
+        const walkSec = frameSeconds(gap);
         last = now;
 
         // fps watchdog; ignore pauses (hidden tab) and the warm-up. Drop shadows first.
@@ -917,21 +866,20 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
         if (wSig !== weightSig) {
           // Campaign changed: fans still on the Arena -> BAR 13 leg choose again now.
           weightSig = wSig;
-          for (let i = AMBIENT; i < N; i++) {
-            if (route[i] === 0 || dist[i] < legALength) route[i] = pickRoute(weights);
+          for (let k = 0; k < walkers.n; k++) {
+            if (walkers.dir[k] > 0 && (walkers.route[k] === 0 || walkers.dist[k] < legALength)) walkers.route[k] = pickRoute(weights);
           }
         }
         const stoppedRoute = routes.map((rt) => rt.id !== 'bar-nord' && (isStopped(s?.venues[rt.id]) || !weights.some((x) => x.id === rt.id)));
         crowdColor.set(sev.people);
         peelColor.set(sev.peel);
-        const glide = reduced ? 1 : Math.min(1, dt * 1.2);
         for (let i = 0; i < AMBIENT; i++) {
           if (i >= pingCount) {
             size[i] = 0;
             continue;
           }
-          const x = (pingCur[i * 2] += (pingTo[i * 2] - pingCur[i * 2]) * glide);
-          const z = (pingCur[i * 2 + 1] += (pingTo[i * 2 + 1] - pingCur[i * 2 + 1]) * glide);
+          const x = pingCur[i * 2];
+          const z = pingCur[i * 2 + 1];
           pos[i * 3] = x;
           pos[i * 3 + 1] = H(x, z) + 1.3;
           pos[i * 3 + 2] = z;
@@ -940,37 +888,31 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
           col[i * 3 + 2] = crowdColor.b;
           size[i] = 1.9;
         }
-        for (let i = AMBIENT; i < N; i++) {
-          let ri = route[i];
-          // Peel-offs headed for a bar that paused or left the Campaign:
-          // still on the shared leg -> switch target; past BAR 13 -> respawn.
-          if (ri !== 0 && stoppedRoute[ri]) {
-            if (dist[i] < legALength) ri = pickRoute(weights);
-            else {
-              ri = 0;
-              dist[i] = 0;
-            }
-            route[i] = ri;
-          }
-          const line = routes[ri].line;
-          dist[i] += speed[i] * dt * 14;
-          if (dist[i] >= line.length) {
-            dist[i] = Math.random() * 6;
-            route[i] = pickRoute(weights);
-            lateral[i] = (Math.random() - 0.5) * 5;
-          }
-          samplePolyline(routes[route[i]].line, dist[i], tmp);
-          const x = tmp.x + lateral[i];
-          const z = tmp.z - lateral[i] * 0.6;
+        const feedNow = crowdRef.current;
+        stepWalkers(walkers, reduced ? 0 : walkSec * simRate(s), {
+          routes,
+          legALength,
+          stoppedRoute,
+          pickRoute: () => pickRoute(weights),
+          slowAt: (x, z) => crowdSpeedShare(densityAt(feedNow, x, z)),
+          rand: Math.random,
+        }, respawned);
+        for (let k = 0; k < walkers.n; k++) {
+          const i = AMBIENT + k;
+          const ri = walkers.route[k];
+          placeOnPath(routes[ri].line, walkers.dist[k], walkers.lateral[k], tmp);
+          const x = tmp.x;
+          const z = tmp.z;
           pos[i * 3] = x;
           pos[i * 3 + 1] = H(x, z) + 1.1;
           pos[i * 3 + 2] = z;
-          const peeling = route[i] !== 0 && dist[i] > legALength * 0.85;
+          const peeling = ri !== 0 && walkers.dist[k] > legALength * 0.85;
           const c = peeling ? peelColor : crowdColor;
           col[i * 3] = c.r;
           col[i * 3 + 1] = c.g;
           col[i * 3 + 2] = c.b;
-          size[i] = peeling ? 2.8 : 2.1;
+          // A walker who just arrived and restarted at the Arena skips one frame (no streak).
+          size[i] = respawned[k] ? 0 : peeling ? 2.8 : 2.1;
         }
         pGeo.attributes.position.needsUpdate = true;
         pGeo.attributes.aColor.needsUpdate = true;
@@ -1174,46 +1116,76 @@ const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink
 function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldState | null; palette: TwinPalette; site: SiteModel | null; crowd: CrowdFeed; layer: CrowdLayer }) {
   const pois = useMemo(() => (site ? sitePois(site) : []), [site]);
   const heatSig = feedSig(crowd, layer);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (prefersReducedMotion()) return;
-    // Animate only while the page is visible: a hidden projector tab shouldn't re-render the SVG 12× a second.
-    const id = window.setInterval(() => {
-      if (!document.hidden) setTick((n) => n + 1);
-    }, 85);
-    return () => window.clearInterval(id);
-  }, []);
+  const [, setTick] = useState(0);
   const c = palette;
   const sev = palette;
-  const { routes, legALength } = useMemo(() => buildRoutes(), []);
+  const { routes, legALength } = useMemo(() => buildRoutes(TARGET_IDS), []);
   const weights = peelWeights(state);
   const camp = state?.activeCampaign?.status === 'active' ? state.activeCampaign : null;
   const festivalOn = state?.mode === 'surge';
-  const t = tick * 0.085;
 
-  const dots: { x: number; z: number; peel: boolean }[] = [];
-  const DOTS = 140;
-  const tmp = { x: 0, z: 0 };
-  for (let i = 0; i < DOTS; i++) {
-    // Deterministic share: first ~55 % of dots peel off when a Campaign runs.
-    let ri = 0;
-    if (weights.length && i % 20 < 11) {
-      const total = weights.reduce((s, x) => s + x.w, 0);
-      let r = ((i * 0.618) % 1) * total;
-      let id = weights[0].id;
-      for (const x of weights) {
-        r -= x.w;
-        if (r <= 0) {
-          id = x.id;
-          break;
+  // Same walkers as 3D: simulated time, real path distances, no catch-up after a hidden tab.
+  const live = useRef({ state, crowd, weights });
+  live.current = { state, crowd, weights };
+  const walk = useRef<{ w: Walkers; last: number; respawned: Uint8Array; rand: () => number } | null>(null);
+  if (!walk.current) {
+    let seed = 0x2d0191;
+    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    walk.current = { w: createWalkers(140, routes[0].line.length, rand), last: 0, respawned: new Uint8Array(140), rand };
+  }
+  const pick2D = (ws: { id: string; w: number }[], rand: () => number): number => {
+    if (ws.length === 0 || rand() < 0.45) return 0;
+    const total = ws.reduce((sum, x) => sum + x.w, 0);
+    let r = rand() * total;
+    for (const x of ws) {
+      r -= x.w;
+      if (r <= 0) return Math.max(0, routes.findIndex((rt) => rt.id === x.id));
+    }
+    return Math.max(0, routes.findIndex((rt) => rt.id === ws[ws.length - 1].id));
+  };
+  const weightSig = useRef('');
+  useEffect(() => {
+    if (prefersReducedMotion()) return;
+    const W = walk.current!;
+    W.last = performance.now();
+    // ~12 fps while visible; a hidden projector tab neither re-renders nor accumulates time.
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      const gap = now - W.last;
+      W.last = now;
+      if (document.hidden) return;
+      const { state: st, crowd: feed, weights: ws } = live.current;
+      const sig = ws.map((x) => x.id).join(',');
+      if (sig !== weightSig.current) {
+        weightSig.current = sig;
+        for (let k = 0; k < W.w.n; k++) {
+          if (W.w.dir[k] > 0 && (W.w.route[k] === 0 || W.w.dist[k] < legALength)) W.w.route[k] = pick2D(ws, W.rand);
         }
       }
-      ri = routes.findIndex((rt) => rt.id === id);
-    }
-    const line = routes[ri].line;
-    const d = (((i * 0.618) % 1) * line.length + t * 18) % line.length;
-    samplePolyline(line, d, tmp);
-    dots.push({ x: tmp.x, z: tmp.z, peel: ri !== 0 && d > legALength * 0.85 });
+      const stoppedRoute = routes.map((rt) => rt.id !== 'bar-nord' && (isStopped(st?.venues[rt.id]) || !ws.some((x) => x.id === rt.id)));
+      stepWalkers(W.w, frameSeconds(gap) * simRate(st), {
+        routes,
+        legALength,
+        stoppedRoute,
+        pickRoute: () => pick2D(ws, W.rand),
+        slowAt: (x, z) => crowdSpeedShare(densityAt(feed, x, z)),
+        rand: W.rand,
+      }, W.respawned);
+      setTick((n) => n + 1);
+    }, 85);
+    return () => window.clearInterval(id);
+    // routes/legALength are memoised once; pick2D reads only its arguments and routes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const dots: { x: number; z: number; peel: boolean }[] = [];
+  const tmp = { x: 0, z: 0 };
+  const W = walk.current;
+  for (let k = 0; k < W.w.n; k++) {
+    if (W.respawned[k]) continue;
+    const ri = W.w.route[k];
+    placeOnPath(routes[ri].line, W.w.dist[k], W.w.lateral[k], tmp);
+    dots.push({ x: tmp.x, z: tmp.z, peel: ri !== 0 && W.w.dist[k] > legALength * 0.85 });
   }
 
   const rallies = Object.values(state?.squads ?? {}).filter((q) => q.activeRally);
