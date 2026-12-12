@@ -295,32 +295,26 @@ export function VenueBottomSheet({
   const discount = redirect ? allocationDiscount(redirect.alloc, activeCampaign) : null;
   const slotsLeft = redirect?.alloc ? Math.max(0, redirect.alloc.cap - redirect.alloc.claimed) : null;
   const canClaim = Boolean(redirect?.alloc && discount && !isUnder16 && !isUnder18AtBar && targetLive?.opStatus === 'open');
+  const realDiscount = canClaim && discount && discount.pct > 0 ? discount : null;
+  const discountLabel = realDiscount ? t.L(`Reducere ${realDiscount.pct}%`, `${realDiscount.pct}% off`) : null;
   const isMultiMemberSquad = squad !== null && squad.members.length > 1;
   const canSquadRally =
     canClaim && squad !== null && (isMultiMemberSquad ? Boolean(onOpenSquadRally) : isOnline);
   // Same net result that made the redirect eligible; null means no savings claim.
   const savedMin = redirect?.estimate.displayMin ?? null;
   const squadSeats = squad ? Math.min(8, squad.members.length) : 0;
+  const redirectWalkLabel = redirect
+    ? t.L(
+        `Mers: ${t.dist(redirect.walkM)} · ${redirect.walkMin} min`,
+        `Walk: ${t.dist(redirect.walkM)} · ${redirect.walkMin} min`,
+      )
+    : null;
 
   // ---- Peek line ----
   let peekKicker = t.L('Lângă tine', 'Near you');
   let peekTitle: React.ReactNode = t.L('Cozi scurte în jur', 'Short queues around');
   let peekBadge: React.ReactNode = null;
-  if (redirect) {
-    peekKicker = discount ? `${t.L('Mai liber', 'Less busy')} · −${discount.pct}%` : t.L('Mai liber', 'Less busy');
-    peekTitle = (
-      <>
-        {redirect.origin.shortName}{' '}
-        <span className="num" style={{ color: sevColor(redirect.fromSeverity) }}>
-          {redirect.fromWait}
-        </span>{' '}
-        → {redirect.target.shortName}{' '}
-        <span className="num" style={{ color: sevColor(redirect.toSeverity) }}>
-          {redirect.toWait} min
-        </span>
-      </>
-    );
-  } else if (single) {
+  if (single) {
     peekKicker = KIND_KICKER[single.venue.kind];
     peekTitle = <PlaceWithDistance name={single.venue.shortName} walkM={single.walkM} t={t} />;
     if (singleLive && single.venue.kind !== 'stage') {
@@ -353,10 +347,7 @@ export function VenueBottomSheet({
       ? single.venue.name
       : t.L('Cele mai scurte cozi lângă tine', 'Shortest queues near you');
   const headSub = redirect
-    ? t.L(
-        `${redirect.origin.shortName} e ${redirect.fromSeverity === 'jam' ? 'plin' : 'aglomerat'} · ${t.dist(redirect.walkM)} · ${redirect.walkMin} min de mers`,
-        `${redirect.origin.shortName} is ${redirect.fromSeverity === 'jam' ? 'packed' : 'busy'} · ${t.dist(redirect.walkM)} · ${redirect.walkMin} min walk`,
-      )
+    ? redirectWalkLabel
     : single
       ? [
           KIND_KICKER[single.venue.kind],
@@ -380,7 +371,7 @@ export function VenueBottomSheet({
   return (
     <section
       ref={sheetRef}
-      aria-label="Detalii punct selectat"
+      aria-label={t.L('Detalii punct selectat', 'Selected place details')}
       className="surface-sheet animate-sheet-in no-scrollbar"
       style={{
         position: 'absolute',
@@ -438,39 +429,160 @@ export function VenueBottomSheet({
 
       {collapsed ? (
         /* Collapsed peek */
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            padding: 0,
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div className="kicker">{peekKicker}</div>
-            <div
+        redirect ? (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: 0,
+            }}
+          >
+            <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                <span className="kicker">{t.L('Recomandat · mai liber', 'Recommended · less busy')}</span>
+                {discountLabel && (
+                  <span
+                    className="num"
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: 'var(--accent-ink)',
+                      background: 'var(--accent)',
+                      padding: '2px 7px',
+                      borderRadius: 'var(--r-xs)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {discountLabel}
+                  </span>
+                )}
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'baseline',
+                  gap: '2px 6px',
+                  fontSize: 15.5,
+                  fontWeight: 700,
+                  letterSpacing: '-0.015em',
+                  color: 'var(--ink)',
+                  lineHeight: 1.25,
+                }}
+              >
+                <span style={{ overflowWrap: 'anywhere' }}>{redirect.target.shortName}</span>
+                <span aria-hidden="true" style={{ color: 'var(--muted)', fontWeight: 500 }}>
+                  ·
+                </span>
+                <span className="num" style={{ color: sevColor(redirect.toSeverity), fontWeight: 750, whiteSpace: 'nowrap' }}>
+                  <span aria-hidden="true">{sevGlyph(redirect.toSeverity)} </span>
+                  {t.L(`${redirect.toWait} min la coadă`, `${redirect.toWait} min queue`)}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'baseline',
+                  gap: '2px 5px',
+                  fontSize: 13,
+                  fontWeight: 500,
+                  color: 'var(--body)',
+                  lineHeight: 1.3,
+                }}
+              >
+                <span style={{ overflowWrap: 'anywhere' }}>
+                  {t.L('Față de', 'Vs')} {redirect.origin.shortName}
+                </span>
+                <span aria-hidden="true" style={{ color: 'var(--muted)' }}>
+                  ·
+                </span>
+                <span className="num" style={{ color: sevColor(redirect.fromSeverity), fontWeight: 650, whiteSpace: 'nowrap' }}>
+                  <span aria-hidden="true">{sevGlyph(redirect.fromSeverity)} </span>
+                  {t.L(`${redirect.fromWait} min la coadă`, `${redirect.fromWait} min queue`)}
+                </span>
+              </div>
+              <div
+                className="num"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'baseline',
+                  gap: '2px 6px',
+                  fontSize: 12.5,
+                  fontWeight: 550,
+                  color: 'var(--muted)',
+                  lineHeight: 1.3,
+                }}
+              >
+                <span>{redirectWalkLabel}</span>
+                {savedMin !== null && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span style={{ color: 'var(--clear)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      {t.L(`Câștigi ${savedMin} min`, `Save ${savedMin} min`)}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              aria-expanded={false}
+              aria-label={t.L('Deschide detalii', 'Open details')}
+              className="qr-btn qr-btn-quiet"
               style={{
-                marginTop: 2,
-                fontSize: 17,
+                minHeight: 44,
+                height: 44,
+                padding: '0 10px 0 12px',
+                gap: 4,
+                fontSize: 13,
                 fontWeight: 650,
-                letterSpacing: '-0.02em',
-                color: 'var(--ink)',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
+                flexShrink: 0,
               }}
             >
-              {peekTitle}
+              <span>{t.L('Detalii', 'Details')}</span>
+              <ChevronUp size={16} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: 0,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div className="kicker">{peekKicker}</div>
+              <div
+                style={{
+                  marginTop: 2,
+                  fontSize: 17,
+                  fontWeight: 650,
+                  letterSpacing: '-0.02em',
+                  color: 'var(--ink)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {peekTitle}
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {peekBadge}
+              <RoundIconButton label={t.L('Deschide detalii', 'Open details')} onClick={() => setCollapsed(false)}>
+                <ChevronUp size={18} strokeWidth={2.4} />
+              </RoundIconButton>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            {peekBadge}
-            <RoundIconButton label="Deschide detalii" onClick={() => setCollapsed(false)}>
-              <ChevronUp size={18} strokeWidth={2.4} />
-            </RoundIconButton>
-          </div>
-        </div>
+        )
       ) : (
         <div>
           {/* Header: Apple Maps place card */}
@@ -484,6 +596,11 @@ export function VenueBottomSheet({
             }}
           >
             <div style={{ minWidth: 0, paddingTop: 2 }}>
+              {redirect && (
+                <div className="kicker" style={{ marginBottom: 4 }}>
+                  {t.L('Recomandat · mai liber', 'Recommended · less busy')}
+                </div>
+              )}
               <h2 ref={headingRef} tabIndex={-1} className="text-title" style={{ margin: 0, fontSize: 26, color: 'var(--ink)', textWrap: 'balance', outline: 'none' }}>
                 {headTitle}
               </h2>
@@ -499,14 +616,67 @@ export function VenueBottomSheet({
             </div>
           </div>
 
+          {/* Structured queue comparison: recommended destination first, units on both waits */}
+          {redirect && (
+            <div
+              style={{
+                marginTop: 12,
+                borderRadius: TILE_R,
+                background: 'var(--bg)',
+                boxShadow: 'inset 0 0 0 1px var(--rule)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '4px 10px',
+                  padding: '10px 12px',
+                  boxShadow: 'inset 3px 0 0 var(--clear)',
+                }}
+              >
+                <span style={{ fontSize: 15.5, fontWeight: 750, color: 'var(--ink)', overflowWrap: 'anywhere' }}>
+                  {redirect.target.shortName}
+                </span>
+                <span className="num" style={{ fontSize: 15, fontWeight: 750, color: sevColor(redirect.toSeverity), whiteSpace: 'nowrap' }}>
+                  <span aria-hidden="true">{sevGlyph(redirect.toSeverity)} </span>
+                  {t.L(`${redirect.toWait} min la coadă`, `${redirect.toWait} min queue`)}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '4px 10px',
+                  padding: '9px 12px',
+                  borderTop: '1px solid var(--rule)',
+                }}
+              >
+                <span style={{ fontSize: 14, fontWeight: 550, color: 'var(--body)', overflowWrap: 'anywhere' }}>
+                  {redirect.origin.shortName}
+                </span>
+                <span className="num" style={{ fontSize: 14, fontWeight: 650, color: sevColor(redirect.fromSeverity), whiteSpace: 'nowrap' }}>
+                  <span aria-hidden="true">{sevGlyph(redirect.fromSeverity)} </span>
+                  {t.L(`${redirect.fromWait} min la coadă`, `${redirect.fromWait} min queue`)}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Sponsor discount from the live Allocation */}
-          {canClaim && discount && redirect && (
+          {realDiscount && discountLabel && redirect && (
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
+                flexWrap: 'wrap',
                 gap: 8,
-                marginTop: 12,
+                marginTop: 10,
                 fontSize: 14,
                 color: 'var(--body)',
               }}
@@ -515,7 +685,7 @@ export function VenueBottomSheet({
                 className="num"
                 style={{
                   fontWeight: 700,
-                  fontSize: 14,
+                  fontSize: 13.5,
                   color: 'var(--accent-ink)',
                   background: 'var(--accent)',
                   height: 26,
@@ -524,12 +694,13 @@ export function VenueBottomSheet({
                   alignItems: 'center',
                   borderRadius: 'var(--r-xs)',
                   flexShrink: 0,
+                  whiteSpace: 'nowrap',
                 }}
               >
-                −{discount.pct}%
+                {discountLabel}
               </span>
               <span className="num" style={{ lineHeight: 1.35, minWidth: 0 }}>
-                {t.L('plafonat la', 'capped at')} {discount.capRon} RON · {funderLineRo(redirect.alloc?.sponsorName, t.locale)}
+                {t.L('plafonat la', 'capped at')} {realDiscount.capRon} RON · {funderLineRo(redirect.alloc?.sponsorName, t.locale)}
                 {slotsLeft !== null ? ` · ${t.count(slotsLeft, ['loc', 'locuri'], ['spot left', 'spots left'])}` : ''}
               </span>
             </div>
@@ -655,11 +826,11 @@ export function VenueBottomSheet({
 
           {/* Info grid: rounded stat tiles */}
           {redirect ? (
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
               <StatTile
-                label={t.L('Coadă', 'Queue')}
-                value={<WaitValue sev={redirect.toSeverity} min={redirect.toWait} />}
-                foot={redirect.target.shortName}
+                label={t.L('Mers pe jos', 'Walk')}
+                value={<Figure n={String(redirect.walkMin)} unit="min" />}
+                foot={t.dist(redirect.walkM)}
               />
               <StatTile
                 label={t.L('Câștigi', 'You save')}
@@ -670,14 +841,7 @@ export function VenueBottomSheet({
                     color={savedMin !== null ? 'var(--clear)' : 'var(--ink)'}
                   />
                 }
-                foot={
-                  <>
-                    {redirect.origin.shortName} {t.L('acum', 'now')}{' '}
-                    <span style={{ color: sevColor(redirect.fromSeverity), whiteSpace: 'nowrap' }}>
-                      {sevGlyph(redirect.fromSeverity)} {redirect.fromWait} min
-                    </span>
-                  </>
-                }
+                foot={t.L('economie netă (cu mers)', 'net savings (incl. walk)')}
               />
             </div>
           ) : decision.mode === 'calm' && decision.nearby.length > 0 ? (
@@ -792,6 +956,7 @@ function RoundIconButton({
           borderRadius: 8,
           display: 'grid',
           placeItems: 'center',
+          background: 'var(--fill)',
           color: 'var(--ink)',
         }}
       >
@@ -886,18 +1051,16 @@ function Figure({
   n,
   unit,
   color = 'var(--ink)',
-  small = false,
 }: {
   n: React.ReactNode;
   unit?: string;
   color?: string;
-  small?: boolean;
 }) {
   return (
     <span
       className="figure"
       style={{
-        fontSize: small ? 20 : 26,
+        fontSize: 26,
         lineHeight: 1,
         color,
         whiteSpace: 'nowrap',
@@ -910,29 +1073,6 @@ function Figure({
         </small>
       )}
     </span>
-  );
-}
-
-/** Wait figure in its state colour with the shape glyph. */
-function WaitValue({ sev, min }: { sev: QueueSeverity; min: number }) {
-  const color = sevColor(sev);
-  const t = useFanPrefs();
-  if (sev === 'paused' || sev === 'outage') {
-    return <Figure n={`✕ ${sev === 'paused' ? t.L('Pauză', 'Paused') : t.L('Defect', 'Down')}`} color={color} small />;
-  }
-  return (
-    <Figure
-      n={
-        <>
-          <span style={{ fontSize: 12, marginRight: 4, verticalAlign: 3 }} aria-hidden="true">
-            {sevGlyph(sev)}
-          </span>
-          {min}
-        </>
-      }
-      unit="min"
-      color={color}
-    />
   );
 }
 
