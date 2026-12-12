@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp, type BuiltApp } from '../server/app';
 import type { IssuedVoucher, RadarWorldState } from '../src/engine/types';
+import { createSessionManager, type Grants } from '../server/session';
 
 const CODES: Record<string, string> = { 'sunset-bar': '1111', 'beer-garden': '2222', 'motans-bar': '3333' };
 const LAN = { remoteAddress: '192.168.1.50' };
@@ -189,5 +190,20 @@ describe('sessions and role-scoped access', () => {
       ...LAN,
     });
     expect(r.json()).toMatchObject({ ok: true, voucher: { redeemedVia: 'online' } });
+  });
+});
+
+describe('staff and ops session lifetime', () => {
+  it('a rotated code or a finished shift ends staff rights, not the fan identity', () => {
+    let t = Date.UTC(2026, 6, 10, 20, 0, 0);
+    const env = { RADAR_SESSION_SECRET: 'test-secret', RADAR_STAFF_CODES: 'sunset-bar:1111', RADAR_OPS_CODE: 'ops-1' } as NodeJS.ProcessEnv;
+    const a = createSessionManager({ env, now: () => t });
+    const cookie = (g: Grants) => a.cookie(g, false).split(';')[0];
+    const staff = cookie({ fanId: 'fan-abcdef', ops: false, venues: ['sunset-bar'], demo: false });
+    expect(a.read({ cookie: staff })).toMatchObject({ venues: ['sunset-bar'] });
+    const rotated = createSessionManager({ env: { ...env, RADAR_STAFF_CODES: 'sunset-bar:2222' }, now: () => t });
+    expect(rotated.read({ cookie: staff })).toEqual({ fanId: 'fan-abcdef', ops: false, venues: [], demo: false });
+    t += 17 * 3600_000;
+    expect(a.read({ cookie: staff })).toMatchObject({ fanId: 'fan-abcdef', venues: [] });
   });
 });

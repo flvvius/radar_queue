@@ -22,6 +22,7 @@ import type { ArrivalList } from '../src/engine/arrival-estimates.js';
 
 export const SESSION_COOKIE = 'qr_session';
 const MAX_AGE_SEC = 30 * 24 * 3600;
+const PRIV_MAX_AGE_SEC = 16 * 3600; // one festival shift
 const RESERVED_ID = /^(sim-|crowd-|demo-|staff-demo)/;
 const DEVICE_ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
 
@@ -49,6 +50,9 @@ interface TokenBody {
   s?: string[];
   d?: 1;
   exp: number;
+  /** staff/ops grants: fingerprint of the codes that grant them, and their own (shorter) expiry */
+  k?: string;
+  pe?: number;
 }
 
 const b64u = (b: Buffer | string) => Buffer.from(b).toString('base64url');
@@ -121,11 +125,28 @@ export function createSessionManager(opts: SessionManagerOptions = {}) {
 
   const mac = (body: string) => crypto.createHmac('sha256', secret).update(body).digest('base64url');
 
+  /**
+   * Staff and ops rights live only while the codes behind them are unchanged and for one shift:
+   * rotating a code in RADAR_OPS_CODE / RADAR_STAFF_CODES ends those sessions without touching fan IDs.
+   */
+  const privKey = (ops: boolean, venues: string[]) =>
+    mac(
+      JSON.stringify([
+        'priv',
+        ops ? opsCode : '',
+        venues.map((v) => staffCodes.filter((c) => c.venue === v || c.venue === '*').map((c) => c.code).sort()),
+      ]),
+    ).slice(0, 16);
+
   function encode(g: Grants): string {
     const t: TokenBody = { v: 1, f: g.fanId, exp: Math.floor(now() / 1000) + MAX_AGE_SEC };
     if (g.ops) t.o = 1;
     if (g.venues.length) t.s = g.venues;
     if (g.demo) t.d = 1;
+    if ((g.ops || g.venues.length) && !g.demo) {
+      t.k = privKey(g.ops, g.venues);
+      t.pe = Math.floor(now() / 1000) + PRIV_MAX_AGE_SEC;
+    }
     const body = b64u(JSON.stringify(t));
     return `${body}.${mac(body)}`;
   }
@@ -139,12 +160,17 @@ export function createSessionManager(opts: SessionManagerOptions = {}) {
     try {
       const t = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as TokenBody;
       if (t.v !== 1 || typeof t.f !== 'string' || !t.f || t.exp * 1000 < now()) return null;
-      return {
-        fanId: t.f,
-        ops: t.o === 1,
-        venues: Array.isArray(t.s) ? t.s.filter((x) => typeof x === 'string') : [],
-        demo: t.d === 1,
-      };
+      let ops = t.o === 1;
+      let venues = Array.isArray(t.s) ? t.s.filter((x) => typeof x === 'string') : [];
+      if ((ops || venues.length) && t.d !== 1) {
+        const stale = t.k !== privKey(ops, venues) || typeof t.pe !== 'number' || t.pe * 1000 < now();
+        if (stale) {
+          // the fan identity survives; only the staff/ops rights end
+          ops = false;
+          venues = [];
+        }
+      }
+      return { fanId: t.f, ops, venues, demo: t.d === 1 };
     } catch {
       return null;
     }
