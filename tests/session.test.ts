@@ -173,4 +173,21 @@ describe('sessions and role-scoped access', () => {
     const status = await app.inject({ method: 'POST', url: '/api/staff/status', headers: h, payload: { venueId: other, opStatus: 'paused_manual' }, ...LAN });
     expect(status.statusCode).toBe(403);
   });
+
+  it('staff redeem: a till whose clock is 10 min behind still scans online', async () => {
+    const { app, store } = await setup();
+    store.conductor('approve_220');
+    const f = await fan(app, 'dev-eeeeee99');
+    const v = (await app.inject({ method: 'POST', url: '/api/vouchers/claim', headers: { cookie: f.cookie }, payload: {}, ...LAN })).json().voucher as IssuedVoucher;
+    const login = await app.inject({ method: 'POST', url: '/api/session/login', payload: { code: CODES[v.venueId], venueId: v.venueId }, ...LAN });
+    const tillNow = Date.now() - 10 * 60_000;
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/staff/redeem',
+      headers: { cookie: cookieOf(login) },
+      payload: { qrPayload: v.qrPayload, venueId: v.venueId, eventId: 'scan-skew-1', scannerSeq: 1, redeemedAtMs: tillNow, sentAtMs: tillNow },
+      ...LAN,
+    });
+    expect(r.json()).toMatchObject({ ok: true, voucher: { redeemedVia: 'online' } });
+  });
 });

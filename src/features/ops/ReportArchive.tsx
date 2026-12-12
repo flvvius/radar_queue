@@ -27,7 +27,7 @@ const ROWS: Array<[keyof SourceTotals, string, boolean]> = [
   ['redeemed', 'Scanate la casă', false],
   ['redeemedOffline', '  din care offline', false],
   ['expired', 'Expirate nefolosite', false],
-  ['outstanding', 'Încă deschise la cutoff', false],
+  ['outstanding', 'Încă deschise la închidere', false],
   ['heldCents', 'Rezervat (neîncasat)', true],
   ['settledCents', 'Decontat (model coș)', true],
   ['reviewCount', 'În verificare (neplătite)', false],
@@ -117,7 +117,7 @@ function ReportSheet({ report: r, onClose }: { report: CampaignReport; onClose: 
           <h1>{r.campaign.sponsors.join(' · ') || r.campaignId}</h1>
           <p className="lede">
             Campania {r.campaignId} · {when(r.campaign.createdAtMs)} – {when(r.campaign.expiresAtMs)} · reducere{' '}
-            {r.campaign.discountPct}% · cutoff {when(r.cutoffMs)} · înghețat {when(r.frozenAtMs)}.{' '}
+            {r.campaign.discountPct}% · închis {when(r.cutoffMs)} · înghețat {when(r.frozenAtMs)}.{' '}
             {r.status === 'provisional'
               ? 'Versiune provizorie: scanările offline sincronizate după expirare apar doar în versiunea finală.'
               : `Versiune finală: include ${fmtInt(r.lateObservedScans)} scanări observate sincronizate după expirare.`}
@@ -165,7 +165,7 @@ function ReportSheet({ report: r, onClose }: { report: CampaignReport; onClose: 
                 <thead>
                   <tr>
                     <th>Locație</th>
-                    <th className="num">Claim-uri obs.</th>
+                    <th className="num">Revendicări obs.</th>
                     <th className="num">Scanări obs.</th>
                     <th className="num">Decontat obs.</th>
                     <th className="num">Scanări simulate</th>
@@ -250,7 +250,7 @@ export function ReportArchive() {
           <tr>
             <th>Campanie</th>
             <th>Versiune</th>
-            <th>Cutoff</th>
+            <th>Închis</th>
             <th className="num">Scanări obs.</th>
             <th className="num">Decontat obs.</th>
             <th className="num">Rezervat obs.</th>
