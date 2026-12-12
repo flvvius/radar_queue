@@ -1334,8 +1334,8 @@ const LABEL_CSS = `
 .qrt-name{font-weight:600;letter-spacing:-0.012em}
 .qrt-wait{font-family:var(--num);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-0.01em}
 .qrt-sub{font:500 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;color:var(--muted);margin-top:2px}
-.qrt-stage{background:transparent;box-shadow:none;padding:0;
-  font:700 13px/1 var(--display);letter-spacing:-0.01em;color:var(--muted);text-shadow:0 0 6px var(--bg),0 0 2px var(--bg)}
+.qrt-stage{background:var(--raised);box-shadow:inset 0 0 0 1px var(--rule);padding:3px 8px 4px;border-radius:var(--r-xs);
+  font:700 13px/1.2 var(--display);letter-spacing:-0.01em;color:var(--body)}
 .qrt-hide{opacity:0!important}
 .qrt-label-minor{font-size:13px;opacity:.94}
 .qrt-hud{pointer-events:none;z-index:10}
@@ -1350,12 +1350,13 @@ const LABEL_CSS = `
   font-size:12.5px;font-weight:500;color:var(--body);white-space:nowrap}
 .qrt-legend-t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .qrt-attrib{position:absolute;right:0;top:14px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font:500 12px/1.2 var(--sans);color:var(--muted);text-align:right;pointer-events:auto}
+  font:500 12px/1.2 var(--sans);color:var(--body);text-align:right;pointer-events:auto;
+  background:var(--raised);padding:2px 6px;border-radius:var(--r-xs)}
 .qrt-poi{position:absolute;left:0;top:0;white-space:nowrap;display:flex;align-items:center;gap:4px;padding:2px 7px 3px;border-radius:var(--r-xs);
   background:var(--raised);box-shadow:inset 0 0 0 1px var(--rule);font:500 12px/1.2 var(--sans);color:var(--body);will-change:transform;transition:opacity 200ms ease}
 .qrt-poi-mark{font-weight:800;color:var(--ink)}
 .qrt-poi-gate,.qrt-poi-medical{font-weight:700;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
-.qrt-poi-zone,.qrt-poi-landmark{background:transparent;box-shadow:none;padding:0;font-weight:600;color:var(--body);text-shadow:0 0 3px var(--bg),0 0 1px var(--bg)}
+.qrt-poi-zone,.qrt-poi-landmark{box-shadow:none;font-weight:600;color:var(--body)}
 .qrt-poi-wc{padding:1px 5px;font-size:12px}
 .qrt-cam{position:absolute;left:0;top:0;white-space:nowrap;padding:2px 6px;border-radius:var(--r-xs);background:var(--ink);color:var(--bg);
   font:700 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;will-change:transform;transition:opacity 200ms ease}

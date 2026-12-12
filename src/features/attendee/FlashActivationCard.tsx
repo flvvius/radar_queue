@@ -138,8 +138,12 @@ export function FlashActivationCard({ userZoneId, isOnline }: { userZoneId: stri
                 </div>
               </div>
               <div className="fac-clock">
-                <div className="fac-figure num">{mmss(a.endsAtMs - serverNow)}</div>
-                <div className="fac-sub">{pass ? 'rămase' : countRo(a.slotsLeft, 'loc', 'locuri')}</div>
+                {/* mm:ss alone reads like a time of day: say it's what's left. */}
+                <div className="fac-figure num" aria-label={`Timp rămas ${mmss(a.endsAtMs - serverNow)}`}>
+                  {mmss(a.endsAtMs - serverNow)}
+                </div>
+                <div className="fac-sub">timp rămas</div>
+                {!pass && <div className="fac-sub">{countRo(a.slotsLeft, 'loc liber', 'locuri libere')}</div>}
               </div>
             </div>
             {pass ? (
