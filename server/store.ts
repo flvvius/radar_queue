@@ -679,7 +679,37 @@ export class RadarStore {
   /** Observed Claims need sponsor headroom for every Voucher's maximum liability */
   private hasHeadroom(a: CampaignAllocation, count: number, source: EventSource): boolean {
     if (source !== 'observed') return true;
-    return this.ledger.availableCents(a.sponsorName) >= count * holdCents(a.discountCapEur, this.economicsParams().mediaFee);
+    return this.sponsorAvailableCents(a.sponsorName) >= count * holdCents(a.discountCapEur, this.economicsParams().mediaFee);
+  }
+
+  // ---------------- hooks for other incentives (server/flash-activations.ts) ----------------
+
+  /** Observed sponsor money reserved outside this ledger (flash activations), in cents */
+  private sponsorHeldElsewhere: (sponsorName: string) => number = () => 0;
+
+  setSponsorHoldsElsewhere(fn: (sponsorName: string) => number): void {
+    this.sponsorHeldElsewhere = fn;
+  }
+
+  /** Observed sponsor budget left after Voucher holds, settlements and other incentives' reservations */
+  sponsorAvailableCents(sponsorName: string): number {
+    return this.ledger.availableCents(sponsorName) - this.sponsorHeldElsewhere(sponsorName);
+  }
+
+  /**
+   * Simulated crowd response to another incentive: up to `n` fans leave `fromId`'s line
+   * (known exactly, like a Claim) and a `joinShare` of them walk on to `toId`'s queue.
+   */
+  shiftCrowd(fromId: string, toId: string, n: number, joinShare = 0): number {
+    const from = this.venues.get(fromId);
+    if (!from || !this.venues.has(toId)) return 0;
+    const moved = Math.max(0, Math.min(Math.floor(n), Math.floor(from.trueQueue)));
+    if (!moved) return 0;
+    from.trueQueue -= moved;
+    this.departures.set(fromId, (this.departures.get(fromId) ?? 0) + moved);
+    const joiners = Math.round(moved * joinShare);
+    for (let i = 0; i < joiners; i++) this.walkers.push({ venueId: toId, arriveSimSec: this.simSec + walkSecBetween(fromId, toId) });
+    return moved;
   }
 
   // ---------------- venues ----------------

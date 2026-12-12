@@ -17,7 +17,9 @@ import { RealtimeTickets } from './realtime-tickets.js';
 import { randomBytes } from 'node:crypto';
 import { getFanSession } from './sessions.js';
 import { registerSocialRoutes } from './social.js';
+import { registerFanChatRoutes } from './fan-chat.js';
 import { registerIncrementalityRoutes } from './incrementality.js';
+import { FlashActivations, registerFlashRoutes } from './flash-activations.js';
 import {
   canStaffVenue,
   createSessionManager,
@@ -44,6 +46,7 @@ export async function buildApp(
   opts: { serveStatic?: boolean; storeOptions?: StoreOptions; env?: NodeJS.ProcessEnv } = {},
 ): Promise<BuiltApp> {
   const store = new RadarStore(opts.storeOptions);
+  const flash = new FlashActivations(store);
   const sessions = createSessionManager({ env: opts.env });
   const tickets = new RealtimeTickets();
   const allowedOrigins = new Set(((opts.env ?? process.env).RADAR_WEB_ORIGINS ?? 'https://queues.live')
@@ -636,7 +639,8 @@ export async function buildApp(
     }
     if (!req.qrPayload && !req.shortCode) return { ok: false, error: 'QR_OR_CODE_REQUIRED' };
     req.receipt = { principal: g.fanId, eventId: b.eventId, scannerSeq: b.scannerSeq, redeemedAtMs: b.redeemedAtMs };
-    const r = store.redeem(req);
+    // flash activation passes share the token format; anything else falls through to Vouchers
+    const r = flash.redeem(req) ?? store.redeem(req);
     if (!r.voucher) return r;
     if (r.error === 'WRONG_VENUE' || !canStaffVenue(g, r.voucher.venueId)) {
       const { voucher: _drop, ...rest } = r;
@@ -689,6 +693,7 @@ export async function buildApp(
   // ---------------- feature modules ----------------
   // social: voluntary zone sharing + member inbox (no equivalent elsewhere); fan identity from the cookie
   registerSocialRoutes(app, { db: store.db.db, now: () => Date.now(), getSession: getFanSession });
+  registerFanChatRoutes(app, { snapshot: () => store.snapshot() });
   // incrementality: deterministic squad A/B split + independent arrivals + honest "insufficient evidence" guard
   registerIncrementalityRoutes(app, {
     db: store.db.db,
@@ -715,6 +720,9 @@ export async function buildApp(
       };
     },
   });
+
+  // flash activations: short-lived sponsor activations near a jam (own module)
+  registerFlashRoutes(app, { flash, store, grantsOf });
 
   // ---------------- static PWA ----------------
 
