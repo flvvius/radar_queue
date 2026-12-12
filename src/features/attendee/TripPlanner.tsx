@@ -449,7 +449,10 @@ export function TripPlanner({
 
   const pickMinutes = (m: number) => {
     pauseScheduleFollow();
-    onUpdatePrefs({ deadlineMode: 'minutes', deadlineMin: m, deadlineClock: null });
+    // "in 20 min" becomes a clock time, so it counts down instead of staying 20 min forever
+    const clock = addMinutesToClock(simClockLabel, m);
+    if (clock) onUpdatePrefs({ deadlineMode: 'clock', deadlineMin: m, deadlineClock: clock });
+    else onUpdatePrefs({ deadlineMode: 'minutes', deadlineMin: m, deadlineClock: null });
     advanceFrom('minutes');
   };
 

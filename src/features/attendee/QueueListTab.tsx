@@ -30,6 +30,7 @@ import {
 import {
   DEFAULT_TRIP_PREFS,
   displayMinutes,
+  minutesBetweenClocks,
   planVenuesForDeadline,
   resolveDeadlineMinutes,
   sanitizeTripPrefs,
@@ -315,7 +316,10 @@ export function QueueListTab({
   // Fresh live data needs no label; only stale, offline or unsent state earns a line.
   const showFreshness = !isOnline || offlineAgeSec > 60 || pendingOutboxCount > 0;
 
-  const nextStageEnd = STAGE_SCHEDULE[0];
+  // the next set that has not ended yet (the first entry is 23:00, already past later in the night)
+  const nextStageEnd = simClockLabel
+    ? STAGE_SCHEDULE.find((s) => (minutesBetweenClocks(simClockLabel, s.endClock) ?? 0) > 0) ?? null
+    : STAGE_SCHEDULE[0];
 
   const best = shortest[0]?.st ? shortest[0] : undefined;
   const rest = best ? shortest.slice(1) : shortest;
@@ -469,7 +473,9 @@ export function QueueListTab({
               <div className="num" style={{ marginTop: 4, fontSize: 15, color: 'var(--body)' }}>
                 {best.walkM > 0
                   ? `${t.dist(best.walkM)} · ${Math.max(1, Math.round(best.walkM / 75))} min ${t.L('pe jos', 'walk')}`
-                  : t.L('ești aici', 'you are here')}
+                  : userZoneId
+                    ? t.L('ești aici', 'you are here')
+                    : t.L('nu știm încă unde ești', 'we don’t know where you are yet')}
               </div>
             </div>
             <BigWait st={best.st} />
@@ -492,7 +498,9 @@ export function QueueListTab({
         </button>
       ) : filter === 'activation' ? null : serviceVenues.length > 0 ? (
         <div className="card" style={{ marginTop: 20, padding: 16, fontSize: 15, color: 'var(--body)' }}>
-          {t.L(`Nicio coadă măsurată acum în ${filterLabel}.`, `No measured queue in ${filterLabel} right now.`)}
+          {avoidNext15.length > 0
+            ? t.L(`Toate cozile din ${filterLabel} sunt mari acum. Le vezi mai jos, la „De evitat”.`, `Every ${filterLabel} queue is long right now. See them below, under “Avoid”.`)
+            : t.L(`Nicio coadă măsurată acum în ${filterLabel}.`, `No measured queue in ${filterLabel} right now.`)}
         </div>
       ) : (
         <p style={{ margin: '20px 2px 0', fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
@@ -624,7 +632,7 @@ export function QueueListTab({
 
       {/* Board: every other open point, shortest first */}
       {rest.length > 0 && (
-        <Section title={t.L('Mai departe', 'Further away')} trailing={<span className="num">{t.count(rest.length, ['punct', 'puncte'], ['spot', 'spots'])}</span>}>
+        <Section title={t.L('Alte cozi', 'Other queues')} trailing={<span className="num">{t.count(rest.length, ['punct', 'puncte'], ['spot', 'spots'])}</span>}>
           {rest.map(({ v, st, walkM, alloc }) => {
             // Trip tags only while the planner is open; the plain list stays name, distance, wait.
             const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id], t) : null;
@@ -661,7 +669,7 @@ export function QueueListTab({
       {avoidNext15.length > 0 && (
         <Section
           title={t.L('De evitat în următoarele 15 min', 'Avoid in the next 15 min')}
-          trailing={<span className="num">{t.L('final set', 'set ends')} {nextStageEnd.endClock}</span>}
+          trailing={nextStageEnd ? <span className="num">{t.L('final set', 'set ends')} {nextStageEnd.endClock}</span> : undefined}
         >
           {avoidNext15.map(({ v, st, walkM }) => {
             // Trip tags only while the planner is open; the plain list stays name, distance, wait.
@@ -675,7 +683,7 @@ export function QueueListTab({
               meta={
                 <>
                 <span className="num">
-                  {v.id === 'bar-nord'
+                  {v.id === 'bar-nord' && nextStageEnd
                     ? t.L(`Scena principală · ${t.dist(walkM)} · val la ${nextStageEnd.endClock}`, `Main stage · ${t.dist(walkM)} · rush at ${nextStageEnd.endClock}`)
                     : st?.opStatus === 'paused_ice'
                       ? `${t.dist(walkM)} · ${t.L('pauză reîncărcare gheață', 'ice restock pause')}`

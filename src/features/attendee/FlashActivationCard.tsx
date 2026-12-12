@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useRadar } from '@/lib/radar-client';
 import type { IssuedVoucher } from '@/engine/types';
 import { FLASH_KINDS, passExpiresAtSec, type FlashKind } from '@/engine/flash-activations';
 import { activePassOf } from '@/engine/active-pass';
@@ -65,7 +66,10 @@ export function FlashActivationCard({
   heldPass?: IssuedVoucher | null;
 }) {
   const [items, setItems] = useState<FlashPublic[]>([]);
-  const [passes, setPasses] = useState<IssuedVoucher[]>(readPasses);
+  const [storedPasses, setPasses] = useState<IssuedVoucher[]>(readPasses);
+  // the store is per phone: another identity's pass (logout, new session) is not this fan's
+  const { deviceId } = useRadar();
+  const passes = storedPasses.filter((p) => !p.claimedByDeviceId || p.claimedByDeviceId === deviceId);
   const [skew, setSkew] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState<string | null>(null);
