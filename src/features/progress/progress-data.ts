@@ -87,10 +87,10 @@ export const FEATURES: Feature[] = [
       'The map line stops at that approach, with no segment into the building; the end dot stays hollow while the entrance is unverified',
       'Tapping any named stall, bar, WC or gate routes along the paths to its nearest reachable side (official front side when the map gives one), and the card, line and summary share one distance and time with a note on how sure the entrance is',
       'Drawn routes never cut through a building or slip between two at a corner, and a list of every place is routed with one search per starting point',
+      'The Start drum preview card shows the hollow end dot and the written note on how sure the entrance is',
     ],
     missing: [
       'No entrance is field-verified yet: every door is an official facing hint or an estimate (field checks listed in entrances.json)',
-      'The Start drum preview card shows the hollow end dot but not yet the written entrance note',
     ],
     updated: '2026-12-13',
     where: ['site-data/sources/entrances.json', 'scripts/site-entrances.ts', 'src/features/attendee/entrance-route.ts', 'src/features/attendee/map-route.ts', 'tests/site-entrances.test.ts', 'tests/map-route.test.ts'],
@@ -871,6 +871,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['festival-app-bridge'],
+    text: 'In the festival app, Radar\'s top section switcher gives each section its full label width instead of cutting it, keeps the voucher count beside Vouchere and shows icons only on wide screens; browsing the map drops an unstarted route preview but never a walk in progress.',
+  },
   {
     date: '2026-12-13',
     features: ['walk-navigation'],

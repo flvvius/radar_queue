@@ -1,24 +1,32 @@
 /*
  * Inside the festival app the host owns the one bottom bar (Lineup · Radar · Wallet · Bilete).
  * Radar's own sections sit in this compact switcher above the content instead of a second dock.
+ * Every label and the voucher count stay whole: each section takes its content width and shares
+ * the spare room, icons appear only when the bar is wide enough, and a narrow bar scrolls sideways
+ * rather than cutting a label.
  */
 .qa-sections {
+  container-type: inline-size;
   height: 48px;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
   padding: 0 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: var(--bg);
   box-shadow: inset 0 -1px 0 var(--rule);
 }
+.qa-sections::-webkit-scrollbar { display: none; }
 .qa-section {
   position: relative;
-  min-width: 0;
+  flex: 1 0 auto;
+  min-width: 44px;
   min-height: 44px;
+  align-self: center;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 0 2px;
+  gap: 4px;
+  padding: 0 6px;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -28,13 +36,12 @@
   cursor: pointer;
   transition: color 120ms ease;
 }
-.qa-section > span { overflow: hidden; text-overflow: ellipsis; }
-.qa-section > svg { flex-shrink: 0; }
+.qa-section > svg { display: none; flex-shrink: 0; }
 .qa-section::after {
   content: "";
   position: absolute;
   left: 50%;
-  bottom: 0;
+  bottom: -2px;
   width: 32px;
   height: 2px;
   margin-left: -16px;
@@ -46,6 +53,7 @@
 .qa-section:active { background: var(--fill-2); }
 .qa-section:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -4px; border-radius: 8px; }
 .qa-section-count {
+  flex-shrink: 0;
   min-width: 17px;
   height: 17px;
   padding: 0 5px;
@@ -57,10 +65,13 @@
   font: 700 12px/1 var(--sans);
   font-variant-numeric: tabular-nums;
 }
-/* Narrow phones: labels only, so all five sections and the badge stay readable. */
-@media (max-width: 379px) {
-  .qa-section > svg { display: none; }
-  .qa-section { font-size: 12.5px; gap: 3px; }
+/* Phones up to ~360 px: slightly smaller text and padding, still 44 px targets. */
+@container (max-width: 360px) {
+  .qa-section { font-size: 12.5px; padding: 0 4px; gap: 3px; }
+}
+/* Icons only where all five labels, the icons and the count fit side by side. */
+@container (min-width: 480px) {
+  .qa-section > svg { display: block; }
 }
 :root[data-brand="beach-please"] .qa-section { font-weight: 800; }
 :root[data-brand="beach-please"] .qa-section[aria-current="page"] svg { color: var(--accent-text); }
