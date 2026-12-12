@@ -101,7 +101,7 @@ export interface RadarContextValue {
   ) => Promise<void>;
 
   // Ops & Demo Conductor actions
-  approveCampaign: () => Promise<void>;
+  approveCampaign: (fixedEurTier?: 0 | 1 | 2 | 3) => Promise<void>;
   runConductor: (
     action:
       | 'reset_calm'
@@ -728,12 +728,17 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   );
 
   /** Approves exactly the offer on screen; the server answers 409 if it is gone or changed. */
-  const approveCampaign = useCallback(async () => {
+  const approveCampaign = useCallback(async (fixedEurTier?: 0 | 1 | 2 | 3) => {
     if (!isOnline) throw new Error('Aprobarea are nevoie de conexiune la server. Reîncearcă după reconectare.');
     const offer = rawState?.proposedCampaign;
     if (!offer) throw new Error('Nu există nicio ofertă propusă de aprobat.');
-    await postOps('/api/ops/approve', { campaignId: offer.campaignId, cap: offer.totalCap, inputRevision: rawState?.planRevision });
-  }, [isOnline, postOps, rawState?.proposedCampaign]);
+    await postOps('/api/ops/approve', {
+      campaignId: offer.campaignId,
+      cap: offer.totalCap,
+      inputRevision: rawState?.planRevision,
+      ...(fixedEurTier !== undefined ? { fixedEurTier } : {}),
+    });
+  }, [isOnline, postOps, rawState?.proposedCampaign, rawState?.planRevision]);
 
   const runConductor = useCallback(
     async (

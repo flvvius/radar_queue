@@ -1,0 +1,207 @@
+/* OfflineReadinessBanner: flat "Board" styling, local to the component. Tokens from src/styles/tokens.css. */
+
+.orb {
+  display: block;
+  width: 100%;
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow: hidden;
+}
+
+.orb[data-status="ready"] {
+  background: var(--raised);
+  border-color: var(--rule);
+}
+
+.orb[data-status="partial"] {
+  background: var(--build-bg);
+  border-color: var(--rule-strong);
+}
+
+.orb[data-status="offline"] {
+  background: var(--jam-bg);
+  border-color: var(--rule-strong);
+}
+
+.orb-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.orb--compact .orb-bar {
+  min-height: 36px;
+  padding: 6px 10px;
+}
+
+.orb-bar:active {
+  background: var(--raised-2);
+}
+
+.orb-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.orb-glyph {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.orb[data-status="ready"] .orb-glyph {
+  color: var(--clear);
+}
+
+.orb[data-status="partial"] .orb-glyph {
+  color: var(--build);
+}
+
+.orb[data-status="offline"] .orb-glyph {
+  color: var(--jam);
+}
+
+.orb-summary {
+  min-width: 0;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.orb--compact .orb-summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.orb-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.orb-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  color: var(--body);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.orb-tag--warn {
+  background: var(--build-bg);
+  color: var(--build);
+}
+
+.orb-tag--pending {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.orb-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  transition: transform 140ms var(--ease-out);
+}
+
+.orb-chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.orb-offline-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--rule);
+  background: var(--raised);
+  color: var(--body);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.orb--compact .orb-offline-note {
+  padding: 5px 10px;
+}
+
+.orb-checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+  background: var(--raised);
+}
+
+.orb-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.orb-check-row + .orb-check-row {
+  border-top: 1px solid var(--rule);
+}
+
+.orb-check-label {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.orb-check-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.orb-state-glyph {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.orb-state-glyph[data-tone="ok"] {
+  color: var(--clear);
+}
+
+.orb-state-glyph[data-tone="warn"] {
+  color: var(--build);
+}
+
+.orb-state-glyph[data-tone="bad"] {
+  color: var(--jam);
+}

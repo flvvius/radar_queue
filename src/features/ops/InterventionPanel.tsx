@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { RadarWorldState } from '@/engine/types';
+import { useRadar } from '@/lib/radar-client';
 import {
   DEFAULT_INTERVENTION_ASSUMPTIONS as D,
   INTERVENTION_HORIZON_MIN,
@@ -24,9 +25,19 @@ function costCell(o: InterventionOutcome) {
   return `${fmtEur(o.costEur)} / max ${fmtEur(o.maxLiabilityEur)}`;
 }
 
+const TIER_EUR_FOR_ID: Partial<Record<InterventionOutcome['id'], 0 | 1 | 2 | 3>> = {
+  free: 0,
+  eur1: 1,
+  eur2: 2,
+  eur3: 3,
+};
+
 export function InterventionPanel({ state }: { state: RadarWorldState }) {
+  const { approveCampaign, isOnline } = useRadar();
   const [uplift, setUplift] = useState(D.responseUplift);
   const [target, setTarget] = useState(D.targetWaitMin);
+  const [applying, setApplying] = useState(false);
+  const [applyMsg, setApplyMsg] = useState<string | null>(null);
   const a = useMemo(() => ({ responseUplift: uplift, targetWaitMin: target }), [uplift, target]);
   const ev = useMemo(() => evaluateInterventions(state, a), [state, a]);
   const sens = useMemo(() => interventionSensitivity(state, a), [state, a]);
@@ -34,6 +45,31 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
   if (!ev) return <div className="ops-empty">Niciun bar în snapshotul live.</div>;
   const pick = ev.outcomes.find((o) => o.id === ev.selectedId)!;
   const base = ev.outcomes[0];
+  const recommendedTier = TIER_EUR_FOR_ID[pick.id];
+  const canApplyTier =
+    recommendedTier !== undefined &&
+    state.proposedCampaign?.status === 'proposed' &&
+    isOnline &&
+    !applying;
+  const accuracy = state.forecastAccuracy;
+
+  const handleApplyTier = async () => {
+    if (recommendedTier === undefined) return;
+    setApplying(true);
+    setApplyMsg(null);
+    try {
+      await approveCampaign(recommendedTier);
+      setApplyMsg(
+        recommendedTier === 0
+          ? 'Campanie aprobată cu direcții gratuite (€0).'
+          : `Campanie aprobată cu prag fix -€${recommendedTier}.`,
+      );
+    } catch (err) {
+      setApplyMsg(err instanceof Error ? err.message : 'Aprobarea a eșuat.');
+    } finally {
+      setApplying(false);
+    }
+  };
 
   return (
     <section className="iv" aria-label="Recomandare intervenție">
@@ -56,6 +92,23 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
           {ev.originName} la T+{INTERVENTION_HORIZON_MIN}: <b>{fmtMin(pick.originEndWaitMin)}</b> (fără acțiune{' '}
           {fmtMin(base.originEndWaitMin)}) · {fmtInt(pick.netMinutesSaved)} min-fan salvate nete · cost {costCell(pick)}
         </div>
+        {recommendedTier !== undefined && state.proposedCampaign?.status === 'proposed' && (
+          <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="qr-btn qr-btn-accent ops-btn-sm"
+              disabled={!canApplyTier}
+              onClick={() => void handleApplyTier()}
+            >
+              {applying
+                ? 'Se aprobă…'
+                : recommendedTier === 0
+                  ? 'Aprobă direcții gratuite (€0)'
+                  : `Aprobă prag recomandat (-€${recommendedTier})`}
+            </button>
+            {applyMsg && <span className="iv-dim">{applyMsg}</span>}
+          </div>
+        )}
       </div>
 
       <div className="ops-controls iv-controls">
@@ -125,6 +178,29 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
           </span>
         ))}
       </div>
+
+      {accuracy && (
+        <div className="iv-sens" aria-label="Acuratețe prognoză vs. observat">
+          <span className="iv-sens-k">Acuratețe observată</span>
+          {accuracy.status === 'ready' && accuracy.maeMin !== null ? (
+            <>
+              <span className="iv-chip">
+                MAE {accuracy.maeMin.toFixed(1)} min · bias {accuracy.biasMin !== null && accuracy.biasMin >= 0 ? '+' : ''}
+                {accuracy.biasMin?.toFixed(1)} min ({accuracy.sampleCount} observații)
+              </span>
+              {accuracy.perVenue.slice(0, 3).map((pv) => (
+                <span key={pv.venueId} className="iv-chip">
+                  {pv.venueId}: ±{pv.maeMin.toFixed(1)}m (n={pv.sampleCount})
+                </span>
+              ))}
+            </>
+          ) : (
+            <span className="iv-chip">
+              Date insuficiente ({accuracy.sampleCount}/{accuracy.minSamples} măsurători de coadă)
+            </span>
+          )}
+        </div>
+      )}
 
       <details className="iv-assume">
         <summary>Ipoteze și model</summary>

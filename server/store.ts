@@ -49,7 +49,17 @@ import {
 import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher.js';
 import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-secrets.js';
 import { RallyConsent, type RallyView } from './rally-consent.js';
-import { ScanReceipts, type ScanReceiptInput } from './scan-receipts.js';
+import { ScanReceipts, type ScanConflictItem, type ScanConflictResolution, type ScanReceiptInput } from './scan-receipts.js';
+import {
+  applySensorPacket,
+  applyStaffStatus,
+  createVenueHealth,
+  evaluateVenueHealth,
+  findAffectedActivePasses,
+  type VenueHealthRecord,
+  type VenueOperationalStatus as VenueHealthStatus,
+} from '../src/engine/venue-health.js';
+import { ForecastAccuracyTracker } from '../src/engine/forecast-accuracy.js';
 import {
   createEstimatorState,
   effectiveWait,
@@ -189,6 +199,7 @@ interface VenueSim {
   trueQueue: number;
   posOutage: boolean;
   opStatus: VenueOperationalStatus;
+  health: VenueHealthRecord;
   staffOverride: StaffOverrideBand;
   lastTaps: number;
   lastDemand: number;
@@ -396,6 +407,7 @@ export class RadarStore {
   /** Squad Rally pre-claim consent (memory only) */
   private rallyConsent = new RallyConsent();
   private readonly observations = new ObservationTracker();
+  private readonly accuracy = new ForecastAccuracyTracker();
 
   // modelled outputs
   private observedHistory: Array<{ simMin: number; originWait: number }> = [];
@@ -483,6 +495,12 @@ export class RadarStore {
       const v = this.venues.get(row.venueId);
       if (!v) continue;
       v.opStatus = row.opStatus as VenueOperationalStatus;
+      v.health = applyStaffStatus(
+        v.health,
+        v.opStatus === 'closed' ? 'closed' : v.opStatus === 'open' ? 'open' : 'paused',
+        row.updatedAtMs ?? this.now(),
+        v.opStatus,
+      );
       v.staffOverride = (row.staffOverride ?? 'none') as StaffOverrideBand;
       v.live.opStatus = v.opStatus;
       v.live.staffOverride = v.staffOverride;
@@ -617,6 +635,7 @@ export class RadarStore {
         trueQueue: lineWait * mu,
         posOutage: false,
         opStatus: 'open',
+        health: createVenueHealth(node.id, this.now()),
         staffOverride: 'none',
         lastTaps: 0,
         lastDemand: 0,
@@ -1109,7 +1128,10 @@ export class RadarStore {
     this.planRevision++;
   }
 
-  approveCampaign(forceCap?: number): { ok: boolean; reason?: string; campaign?: VoucherCampaign } {
+  approveCampaign(
+    forceCap?: number,
+    fixedEurTier?: 0 | 1 | 2 | 3,
+  ): { ok: boolean; reason?: string; campaign?: VoucherCampaign } {
     const nowMs = this.now();
     if (this.activeCampaign && this.activeCampaign.status === 'active') {
       return { ok: true, campaign: this.activeCampaign, reason: 'ALREADY_ACTIVE' };
@@ -1119,6 +1141,23 @@ export class RadarStore {
       c = this.buildCampaign(forceCap ?? Math.max(SURGE_DEMO_CAP, this.originExcess()), nowMs);
     }
     if (!c) return { ok: false, reason: 'NO_OPEN_TARGETS' };
+    if (fixedEurTier !== undefined && [0, 1, 2, 3].includes(fixedEurTier)) {
+      const pct = fixedEurTier === 0 ? 0 : Math.min(25, Math.round((fixedEurTier / Math.max(1, this.economicsParams().aov)) * 100));
+      const capRon = eurToRon(fixedEurTier);
+      c.discountPct = pct;
+      c.discountCapEur = fixedEurTier;
+      c.discountCapRon = capRon;
+      for (const a of c.allocations) {
+        a.discountPct = pct;
+        a.discountCapEur = fixedEurTier;
+        a.discountCapRon = capRon;
+      }
+      const firstAlloc = c.allocations[0];
+      c.fanCopyRo =
+        fixedEurTier === 0
+          ? `Direcții gratuite: coadă mai scurtă la ${VENUE_BY_ID[firstAlloc.venueId]?.shortName ?? firstAlloc.venueName}.`
+          : `-${fixedEurTier} € (${fmtRon(capRon)} lei) la ${VENUE_BY_ID[firstAlloc.venueId]?.shortName ?? firstAlloc.venueName} · ofertă limitată`;
+    }
     c.status = 'active';
     c.createdAtMs = nowMs;
     c.expiresAtMs = nowMs + CAMPAIGN_TTL_MS;
@@ -1652,6 +1691,7 @@ export class RadarStore {
     if (v.status === 'redeemed' || this.redeemedIds.has(v.voucherId)) {
       const verdict = receipt ? this.receipts.classify(receipt) : 'legacy';
       if (verdict === 'conflict') {
+        if (receipt) this.receipts.recordConflict({ ...receipt, shortCode: v.shortCode }, nowMs);
         return { ok: false, error: 'ALREADY_REDEEMED', status: 'conflict', outcome: 'rejected', voucher: v };
       }
       return { ok: true, duplicate: true, voucher: v, outcome: 'duplicate',
@@ -1869,14 +1909,22 @@ export class RadarStore {
   setVenueStatus(venueId: string, opStatus: VenueOperationalStatus, staffOverride?: StaffOverrideBand): { ok: boolean; error?: string } {
     const v = this.venues.get(venueId);
     if (!v) return { ok: false, error: 'UNKNOWN_VENUE' };
+    const nowMs = this.now();
     try {
-      this.db.upsertVenueStatus({ venueId, opStatus, staffOverride: staffOverride ?? v.staffOverride, updatedAtMs: this.now() });
+      this.db.upsertVenueStatus({ venueId, opStatus, staffOverride: staffOverride ?? v.staffOverride, updatedAtMs: nowMs });
     } catch {
       return { ok: false, error: 'STORE_UNAVAILABLE' };
     }
     v.opStatus = opStatus;
+    v.health = applyStaffStatus(
+      v.health,
+      opStatus === 'closed' ? 'closed' : opStatus === 'open' ? 'open' : 'paused',
+      nowMs,
+      opStatus,
+    );
     if (staffOverride) v.staffOverride = staffOverride;
     v.live.opStatus = opStatus;
+    v.live.healthStatus = evaluateVenueHealth(v.health, nowMs);
     v.live.staffOverride = v.staffOverride;
     if (opStatus !== 'open') v.live.severity = 'paused';
     // kill switch: withdraw immediately and re-run the allocator now, not at the next tick
@@ -1890,8 +1938,80 @@ export class RadarStore {
     }
     this.syncSlots(this.activeCampaign);
     this.planRevision++;
-    if (opStatus !== 'open') this.lastAlertRo = `${v.node.shortName} pus pe pauză de staff (${opStatus}).`;
+    if (opStatus === 'closed') this.lastAlertRo = `${v.node.shortName} închis de staff.`;
+    else if (opStatus !== 'open') this.lastAlertRo = `${v.node.shortName} pus pe pauză de staff (${opStatus}).`;
     return { ok: true };
+  }
+
+  listScanConflicts(): ScanConflictItem[] {
+    return this.receipts.listConflicts();
+  }
+
+  resolveScanConflict(id: string, resolution: ScanConflictResolution): boolean {
+    return this.receipts.resolveConflict(id, resolution, this.now());
+  }
+
+  /** Live feed: ingest real POS / completed-order telemetry without ever reopening a paused or closed venue. */
+  ingestTerminalFeed(input: {
+    venueId: string;
+    completedOrdersPerMin?: number;
+    posStatus?: 'ok' | 'fault';
+    observedAtMs?: number;
+  }): { ok: boolean; error?: string; healthStatus?: VenueHealthStatus } {
+    const v = this.venues.get(input.venueId);
+    if (!v || v.node.kind !== 'bar') return { ok: false, error: 'UNKNOWN_VENUE' };
+    const nowMs = this.now();
+    const atMs = typeof input.observedAtMs === 'number' && Number.isFinite(input.observedAtMs) ? input.observedAtMs : nowMs;
+    const fault = input.posStatus === 'fault';
+    v.health = applySensorPacket(
+      v.health,
+      { observedAtMs: atMs, posOk: input.posStatus === 'ok', suspectedFault: fault, hasTelemetry: true },
+      nowMs,
+    );
+    const status = evaluateVenueHealth(v.health, nowMs);
+    v.live.healthStatus = status;
+    // Never overwrite a manually paused or closed bar from a sensor packet
+    if (v.opStatus === 'open') {
+      if (typeof input.completedOrdersPerMin === 'number' && Number.isFinite(input.completedOrdersPerMin) && input.completedOrdersPerMin >= 0) {
+        const clamped = Math.min(60, input.completedOrdersPerMin);
+        v.lastTaps = clamped;
+        v.live.posTapsPerMin = round1(clamped);
+        v.est.tapsEma = clamped;
+        if (clamped > 0 && v.node.serviceRatePerMin > 0) {
+          v.est.eta = Math.max(0.4, Math.min(1.25, clamped / v.node.serviceRatePerMin));
+        }
+      }
+      if (fault) {
+        v.posOutage = true;
+        v.est.outageProb = Math.max(v.est.outageProb, 0.85);
+        v.live.outageProb = v.est.outageProb;
+        v.live.severity = 'outage';
+      } else if (input.posStatus === 'ok' && status === 'open') {
+        v.posOutage = false;
+        v.est.outageProb = Math.min(v.est.outageProb, 0.1);
+        v.live.outageProb = v.est.outageProb;
+      }
+    }
+    this.planRevision++;
+    this.runTwin();
+    this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
+    return { ok: true, healthStatus: status };
+  }
+
+  /** Live feed: shift the stage set end when a set finishes early/late so the demand wave moves immediately. */
+  reportSetEnd(input: { delayMin?: number; actualSetEndSimSec?: number }): { ok: boolean; setEndSimSec: number } {
+    const baseEnd = (ARENA_SET_END_MIN - DEMO_CLOCK_START_MIN) * 60;
+    const next =
+      typeof input.actualSetEndSimSec === 'number' && Number.isFinite(input.actualSetEndSimSec)
+        ? Math.max(0, input.actualSetEndSimSec)
+        : Math.max(0, (this.setEndSimSec ?? baseEnd) + Math.round((input.delayMin ?? 0) * 60));
+    this.setEndSimSec = next;
+    this.planRevision++;
+    this.runTwin();
+    this.refreshCampaignLive(this.proposedCampaign);
+    this.refreshCampaignLive(this.activeCampaign);
+    this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
+    return { ok: true, setEndSimSec: next };
   }
 
   // ---------------- squads ----------------
@@ -2245,6 +2365,8 @@ export class RadarStore {
     this.observations.commit(obs, nowMs);
 
     const v = this.venues.get(obs.venueId)!;
+    const prevPredictedWait = v.live.effectiveWaitMin;
+    v.health = applySensorPacket(v.health, { observedAtMs: obs.observedAtMs, hasTelemetry: true }, nowMs);
     const mu = Math.max(0.1, v.node.serviceRatePerMin);
     const st = v.est;
     // same effective service rate the estimator uses to turn a line into a wait
@@ -2258,9 +2380,17 @@ export class RadarStore {
     const counter = counterMinOf(v.node);
     const waitMin = round1(lineMin + counter);
     const effectiveWaitMin = round1(effectiveWait(lineMin, st.dW) + counter);
+    this.accuracy.record({
+      venueId: obs.venueId,
+      predictedWaitMin: prevPredictedWait,
+      observedWaitMin: waitMin,
+      observedAtMs: obs.observedAtMs,
+      source: obs.source,
+    });
     v.live = {
       ...v.live,
       lastObservation: { source: obs.source, observedAtMs: obs.observedAtMs, count: obs.value },
+      healthStatus: evaluateVenueHealth(v.health, nowMs),
       waitMin,
       effectiveWaitMin,
       queueLengthEst: obs.value,
@@ -2270,6 +2400,7 @@ export class RadarStore {
     };
     const last = this.observedHistory[this.observedHistory.length - 1];
     if (last && last.simMin === Math.floor(this.simSec / 60)) last.originWait = this.venues.get(ORIGIN_ID)!.live.effectiveWaitMin;
+    this.planRevision++;
     this.runTwin();
     this.refreshCampaignLive(this.proposedCampaign);
     this.refreshCampaignLive(this.activeCampaign);
@@ -2316,9 +2447,29 @@ export class RadarStore {
     this.refreshCampaignLive(this.proposedCampaign);
     this.refreshCampaignLive(this.activeCampaign);
     const venues: Record<string, VenueLiveState> = {};
-    for (const [id, v] of this.venues) venues[id] = v.live;
+    const healthStatuses: Record<string, VenueHealthStatus> = {};
+    for (const [id, v] of this.venues) {
+      const hs = evaluateVenueHealth(v.health, nowMs);
+      v.live.healthStatus = hs;
+      healthStatuses[id] = hs;
+      venues[id] = v.live;
+    }
 
     const all = [...this.vouchers.values()];
+    const affectedPassAlerts = findAffectedActivePasses(
+      all
+        .filter((v) => v.campaignId !== STAFF_DEMO_CAMPAIGN_ID)
+        .map((v) => ({
+          id: v.voucherId,
+          shortCode: v.shortCode,
+          targetVenueId: v.venueId,
+          status: v.status,
+          deviceId: v.claimedByDeviceId,
+          expiresAt: v.expiresAtSec * 1000,
+        })),
+      healthStatuses,
+      nowMs,
+    );
     // staff demo tokens are not fan Vouchers: keep them out of Live figures
     const real = all.filter((v) => v.campaignId !== STAFF_DEMO_CAMPAIGN_ID);
     // observed money and counts exclude the store's own synthetic crowd / conductor / demo squad
@@ -2398,6 +2549,8 @@ export class RadarStore {
       },
       lastAlertRo: this.lastAlertRo,
       planRevision: this.planRevision,
+      affectedPassAlerts,
+      forecastAccuracy: this.accuracy.report(),
     };
   }
 

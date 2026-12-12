@@ -11,12 +11,19 @@ import './squad-inbox.css';
 
 const MAX_AGE_MS = 30 * 60_000;
 const POLL_MS = 5000;
+const TICK_MS = 5000;
 const TOAST_MS = 6000;
+const MAX_PENDING = 50;
+const MAX_HISTORY = 100;
+const MAX_SEEN = 500;
+const INBOX_PAGE_SIZE = 200;
+const MAX_INBOX_PAGES = 10;
 const LS = {
   cursor: 'qr_social_cursor',
   seen: 'qr_social_seen',
   pending: 'qr_social_pending',
   view: 'qr_social_view',
+  history: 'qr_social_history',
 };
 
 interface Member {
@@ -50,17 +57,27 @@ interface InboxEntry {
   pseudonym: string;
   zoneId: string | null;
   observedAtMs: number;
+  ageMs?: number;
   toast: boolean;
 }
-interface Toast {
+interface CheckinAlert {
   id: string;
+  seq: number;
+  squadId: string;
+  memberKey: string;
+  pseudonym: string;
+  zoneId: string;
   text: string;
+  /** Client-anchored observation time for local age display and 30-min expiry. */
   observedAtMs: number;
+  /** Raw server observation time for comparing against server removal events. */
+  serverObservedAtMs: number;
 }
 
 export interface SquadInboxProps {
   apiBase?: string;
   authHeader: () => Record<string, string>;
+  onInviteRotated?: (squadId: string, inviteCode: string, inviteExpiresAtMs: number) => void;
 }
 
 function load<T>(key: string, fallback: T): T {
@@ -84,9 +101,25 @@ const zoneLabel = (id: string | null) => FAN_ZONES.find((z) => z.id === id)?.nam
 
 function ago(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return 'acum';
+  if (s < 5) return 'acum';
+  if (s < 60) return `acum ${s} s`;
   const m = Math.floor(s / 60);
   return m < 60 ? `acum ${m} min` : `acum ${Math.floor(m / 60)} h`;
+}
+
+function formatClockTime(ms: number): string {
+  try {
+    return new Date(ms).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function formatInviteExpiry(expiresAtMs: number, nowMs: number): string {
+  const clock = formatClockTime(expiresAtMs);
+  if (expiresAtMs <= nowMs) return clock ? `expirat (${clock})` : 'expirat';
+  const remMin = Math.max(1, Math.ceil((expiresAtMs - nowMs) / 60_000));
+  return clock ? `expiră la ${clock} (în ${remMin} min)` : `expiră în ${remMin} min`;
 }
 
 const newId = () =>
@@ -94,18 +127,22 @@ const newId = () =>
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-export function SquadInbox({ apiBase = '/api/v1/social', authHeader }: SquadInboxProps) {
+export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRotated }: SquadInboxProps) {
   const [view, setView] = useState<SquadView | null>(() => load<SquadView | null>(LS.view, null));
   const [pending, setPending] = useState<Pending[]>(() => load<Pending[]>(LS.pending, []));
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [toasts, setToasts] = useState<CheckinAlert[]>([]);
+  const [history, setHistory] = useState<CheckinAlert[]>(() => load<CheckinAlert[]>(LS.history, []));
   const [online, setOnline] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [inviteRotatedAtMs, setInviteRotatedAtMs] = useState<number | null>(null);
   const [form, setForm] = useState({ pseudonym: '', code: '' });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const authRef = useRef(authHeader);
   authRef.current = authHeader;
+  const onInviteRotatedRef = useRef(onInviteRotated);
+  onInviteRotatedRef.current = onInviteRotated;
 
   const api = useCallback(
     async (method: string, path: string, body?: unknown) => {
@@ -130,13 +167,25 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader }: SquadInbo
     save(LS.pending, p);
   }, []);
 
+  const setHistoryPersist = useCallback((updater: CheckinAlert[] | ((prev: CheckinAlert[]) => CheckinAlert[])) => {
+    setHistory((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      save(LS.history, next);
+      return next;
+    });
+  }, []);
+
   const forgetSquad = useCallback(() => {
     setViewPersist(null);
     setPendingPersist([]);
+    setHistoryPersist([]);
+    setToasts([]);
     setInviteCode(null);
+    setInviteRotatedAtMs(null);
     save(LS.cursor, null);
     save(LS.seen, null);
-  }, [setPendingPersist, setViewPersist]);
+    save(LS.history, null);
+  }, [setHistoryPersist, setPendingPersist, setViewPersist]);
 
   const sync = useCallback(async () => {
     try {
@@ -160,36 +209,117 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader }: SquadInbo
         setOnline(true);
         return;
       }
-      const v = await api('GET', `/squads/${squadId}`);
-      if (v.status === 200) setViewPersist(v.json.squad as SquadView);
+      let latestView = load<SquadView | null>(LS.view, null);
+      const v = await api('GET', `/squads/${encodeURIComponent(squadId)}`);
+      if (v.status === 200) {
+        latestView = v.json.squad as SquadView;
+        setViewPersist(latestView);
+      }
 
-      // 3) Inbox: show each event once, never for muted recipients.
-      const cursor = load<number>(LS.cursor, 0);
-      const inbox = await api('GET', `/inbox?after=${cursor}`);
-      if (inbox.status === 200) {
-        const seen = new Set(load<string[]>(LS.seen, []));
-        const fresh: Toast[] = [];
-        for (const e of (inbox.json.entries ?? []) as InboxEntry[]) {
-          if (seen.has(e.eventId)) continue;
-          seen.add(e.eventId);
-          if (e.kind === 'checkin' && e.toast) {
-            fresh.push({ id: e.eventId, text: `${e.pseudonym} · ${zoneLabel(e.zoneId)}`, observedAtMs: e.observedAtMs });
+      // 3) Inbox: replay every distinct eventId in chronological order without collapsing
+      //    multiple check-ins from the same friend, while respecting mute suppression.
+      let cursor = load<number>(LS.cursor, 0);
+      const collected: InboxEntry[] = [];
+      for (let page = 0; page < MAX_INBOX_PAGES; page++) {
+        const inbox = await api('GET', `/inbox?after=${cursor}`);
+        if (inbox.status !== 200) break;
+        const pageEntries = (inbox.json.entries ?? []) as InboxEntry[];
+        collected.push(...pageEntries);
+        const nextCursor = typeof inbox.json.cursor === 'number' ? inbox.json.cursor : cursor;
+        cursor = nextCursor;
+        if (pageEntries.length < INBOX_PAGE_SIZE || pageEntries.length === 0) break;
+      }
+
+      const receivedAtMs = Date.now();
+      const seen = new Set(load<string[]>(LS.seen, []));
+      const freshToasts: CheckinAlert[] = [];
+      const freshHistory: CheckinAlert[] = [];
+      const removedBefore = new Map<string, number>();
+      const isMuted = Boolean(latestView?.me.muted);
+
+      const ordered = [...collected].sort((a, b) => a.seq - b.seq || a.observedAtMs - b.observedAtMs);
+      for (const e of ordered) {
+        if (!e.eventId || seen.has(e.eventId)) continue;
+        seen.add(e.eventId);
+
+        if (e.kind === 'removal') {
+          const prev = removedBefore.get(e.memberKey) ?? -Infinity;
+          removedBefore.set(e.memberKey, Math.max(prev, e.observedAtMs));
+          continue;
+        }
+
+        if (e.kind === 'checkin' && e.zoneId) {
+          const displayObservedAtMs =
+            typeof e.ageMs === 'number' && Number.isFinite(e.ageMs)
+              ? receivedAtMs - Math.max(0, e.ageMs)
+              : e.observedAtMs;
+          if (receivedAtMs - displayObservedAtMs > MAX_AGE_MS) continue;
+
+          const alert: CheckinAlert = {
+            id: e.eventId,
+            seq: e.seq,
+            squadId: e.squadId,
+            memberKey: e.memberKey,
+            pseudonym: e.pseudonym,
+            zoneId: e.zoneId,
+            text: `${e.pseudonym} · ${zoneLabel(e.zoneId)}`,
+            observedAtMs: displayObservedAtMs,
+            serverObservedAtMs: e.observedAtMs,
+          };
+          freshHistory.push(alert);
+          if (e.toast && !isMuted) {
+            freshToasts.push(alert);
           }
         }
-        save(LS.seen, [...seen].slice(-300));
-        save(LS.cursor, inbox.json.cursor ?? cursor);
-        if (fresh.length) setToasts((t) => [...t, ...fresh].slice(-3));
       }
+
+      save(LS.seen, [...seen].slice(-MAX_SEEN));
+      save(LS.cursor, cursor);
+
+      const isKept = (item: CheckinAlert) => {
+        if (item.squadId !== squadId) return false;
+        if (receivedAtMs - item.observedAtMs > MAX_AGE_MS) return false;
+        const cut = removedBefore.get(item.memberKey);
+        if (cut !== undefined && item.serverObservedAtMs <= cut) return false;
+        return true;
+      };
+
+      const mergeByEventId = (prev: CheckinAlert[], incoming: CheckinAlert[], limit?: number): CheckinAlert[] => {
+        const map = new Map<string, CheckinAlert>();
+        for (const item of prev) {
+          if (isKept(item)) map.set(item.id, item);
+        }
+        for (const item of incoming) {
+          if (isKept(item) && !map.has(item.id)) map.set(item.id, item);
+        }
+        const sorted = [...map.values()].sort(
+          (a, b) => a.seq - b.seq || a.observedAtMs - b.observedAtMs,
+        );
+        return limit ? sorted.slice(-limit) : sorted;
+      };
+
+      if (freshHistory.length > 0 || removedBefore.size > 0) {
+        setHistoryPersist((prev) => mergeByEventId(prev, freshHistory, MAX_HISTORY));
+      }
+
+      if (isMuted) {
+        setToasts([]);
+      } else if (freshToasts.length > 0 || removedBefore.size > 0) {
+        // Keep every replayed event in chronological order (no truncation or per-friend collapsing).
+        setToasts((prev) => mergeByEventId(prev, freshToasts));
+      }
+
+      setNowMs(receivedAtMs);
       setOnline(true);
     } catch {
       setOnline(false);
     }
-  }, [api, forgetSquad, setPendingPersist, setViewPersist]);
+  }, [api, forgetSquad, setHistoryPersist, setPendingPersist, setViewPersist]);
 
   useEffect(() => {
     void sync();
     const poll = window.setInterval(() => void sync(), POLL_MS);
-    const tick = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    const tick = window.setInterval(() => setNowMs(Date.now()), TICK_MS);
     const onOnline = () => void sync();
     window.addEventListener('online', onOnline);
     return () => {
@@ -199,11 +329,12 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader }: SquadInbo
     };
   }, [sync]);
 
+  const headToastId = toasts[0]?.id ?? null;
   useEffect(() => {
-    if (!toasts.length) return;
+    if (!headToastId) return;
     const id = window.setTimeout(() => setToasts((t) => t.slice(1)), TOAST_MS);
     return () => window.clearTimeout(id);
-  }, [toasts]);
+  }, [headToastId]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -223,6 +354,7 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader }: SquadInbo
       if (r.status !== 200) throw new Error();
       forgetSquad();
       setInviteCode(r.json.inviteCode);
+      setInviteRotatedAtMs(null);
       setViewPersist(r.json.squad);
     });
 
@@ -240,9 +372,10 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader }: SquadInbo
   const patchMe = (patch: { sharing?: boolean; muted?: boolean }) =>
     run(async () => {
       if (!view) return;
-      const r = await api('PATCH', `/squads/${view.squadId}/me`, patch);
+      const r = await api('PATCH', `/squads/${encodeURIComponent(view.squadId)}/me`, patch);
       if (r.status !== 200) throw new Error();
       setViewPersist(r.json.squad);
+      if (patch.muted === true) setToasts([]);
       // A sharing change starts a new epoch; queued check-ins from the old one are void.
       if (patch.sharing !== undefined) setPendingPersist([]);
     });
@@ -250,29 +383,53 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader }: SquadInbo
   const leave = () =>
     run(async () => {
       if (!view) return;
-      await api('DELETE', `/squads/${view.squadId}/me`);
+      await api('DELETE', `/squads/${encodeURIComponent(view.squadId)}/me`);
       forgetSquad();
     });
 
   const rotateInvite = () =>
     run(async () => {
       if (!view) return;
-      const r = await api('POST', `/squads/${view.squadId}/invite`);
-      if (r.status === 200) setInviteCode(r.json.inviteCode);
+      const r = await api('POST', `/squads/${encodeURIComponent(view.squadId)}/invite`);
+      if (r.status !== 200 || typeof r.json.inviteCode !== 'string') {
+        setError('Nu am putut revoca codul de invitație. Încearcă din nou.');
+        return;
+      }
+      const nextCode = r.json.inviteCode as string;
+      const nextExpiresAtMs =
+        typeof r.json.inviteExpiresAtMs === 'number' ? r.json.inviteExpiresAtMs : view.inviteExpiresAtMs;
+      setInviteCode(nextCode);
+      setInviteRotatedAtMs(Date.now());
+      setViewPersist({ ...view, inviteExpiresAtMs: nextExpiresAtMs });
+      onInviteRotatedRef.current?.(view.squadId, nextCode, nextExpiresAtMs);
     });
 
   const checkIn = (zoneId: string) => {
     if (!view?.me.sharing) return;
-    const item: Pending = { eventId: newId(), squadId: view.squadId, zoneId, observedAtMs: Date.now(), epoch: view.me.epoch };
-    // Newest wins: an older queued check-in would be superseded anyway.
-    setPendingPersist([item]);
+    const now = Date.now();
+    const item: Pending = {
+      eventId: newId(),
+      squadId: view.squadId,
+      zoneId,
+      observedAtMs: now,
+      epoch: view.me.epoch,
+    };
+    // Preserve every distinct offline check-in in chronological order for /checkins/batch replay.
+    const existing = load<Pending[]>(LS.pending, []).filter(
+      (p) => p.squadId === view.squadId && p.epoch === view.me.epoch && now - p.observedAtMs <= MAX_AGE_MS,
+    );
+    setPendingPersist([...existing, item].slice(-MAX_PENDING));
     void sync();
   };
 
+  const visibleToasts = view?.me.muted
+    ? []
+    : toasts.filter((t) => nowMs - t.observedAtMs <= MAX_AGE_MS);
+
   const toastLayer = (
     <div className="sqi-toasts" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className="sqi-toast" role="status">
+      {visibleToasts.map((t) => (
+        <div key={t.id} className="sqi-toast" role="status" data-event-id={t.id}>
           <span className="sqi-toast-text">{t.text}</span>
           <span className="sqi-age num">{ago(nowMs - t.observedAtMs)}</span>
         </div>
@@ -317,6 +474,9 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader }: SquadInbo
 
   const others = view.members.filter((m) => !m.isMe);
   const myPending = pending.filter((p) => p.squadId === view.squadId && nowMs - p.observedAtMs <= MAX_AGE_MS);
+  const recentCheckins = history.filter(
+    (h) => h.squadId === view.squadId && nowMs - h.observedAtMs <= MAX_AGE_MS,
+  );
 
   return (
     <section className="sqi" aria-label="Zone prieteni">
@@ -386,13 +546,48 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader }: SquadInbo
         })}
       </ul>
 
-      <div className="sqi-row">
-        <button type="button" className="sqi-btn" disabled={busy} onClick={() => void rotateInvite()}>
-          {inviteCode ? 'Cod nou' : 'Arată cod invitație'}
-        </button>
-        {inviteCode && <span className="sqi-codeout num">{inviteCode}</span>}
+      {recentCheckins.length > 0 && (
+        <div className="sqi-card" aria-label="Istoric check-in-uri primite">
+          <div className="sqi-label">Activitate check-in</div>
+          <ul className="sqi-list">
+            {recentCheckins.map((item) => (
+              <li key={item.id} className="sqi-row" style={{ justifyContent: 'space-between' }} data-event-id={item.id}>
+                <span className="sqi-toast-text">{item.text}</span>
+                <span className="sqi-age num">{ago(nowMs - item.observedAtMs)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="sqi-card" aria-label="Invitație grup">
+        <div className="sqi-label">Cod invitație</div>
+        <div className="sqi-row">
+          <button
+            type="button"
+            className="sqi-btn"
+            disabled={busy}
+            aria-label="Revocă codul de invitație"
+            onClick={() => void rotateInvite()}
+          >
+            Revocă codul de invitație
+          </button>
+          {inviteCode && <span className="sqi-codeout num">{inviteCode}</span>}
+        </div>
+        {inviteCode && (
+          <p className="sqi-note num">
+            Cod activ: <strong>{inviteCode}</strong> · {formatInviteExpiry(view.inviteExpiresAtMs, nowMs)}
+          </p>
+        )}
+        {inviteRotatedAtMs !== null && (
+          <p className="sqi-note" role="status">
+            Codul vechi a fost revocat și nu mai funcționează. Grupul a rămas neschimbat.
+          </p>
+        )}
+        <p className="sqi-note">
+          Revocarea generează un cod nou (valabil 2 h) și anulează imediat codul anterior, fără a înlocui grupul.
+        </p>
       </div>
-      <p className="sqi-note">Un cod nou îl anulează pe cel vechi. Codul expiră în 2 h.</p>
 
       <button type="button" className="sqi-btn sqi-btn-danger" disabled={busy} onClick={() => void leave()}>
         Ieși din grup

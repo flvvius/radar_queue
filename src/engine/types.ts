@@ -4,7 +4,30 @@ export type VenueOperationalStatus =
   | 'open'
   | 'paused_ice'
   | 'paused_pos'
-  | 'paused_manual';
+  | 'paused_manual'
+  | 'closed';
+
+export type VenueHealthStatus = 'open' | 'unknown' | 'suspected_fault' | 'paused' | 'closed';
+
+export interface AffectedPassAlertView {
+  voucherId: string;
+  shortCode: string;
+  venueId: string;
+  venueStatus: Exclude<VenueHealthStatus, 'open'>;
+  holderDeviceId: string;
+  expiresAt: number;
+  message: string;
+}
+
+export interface ForecastAccuracyView {
+  sampleCount: number;
+  maeMin: number | null;
+  biasMin: number | null;
+  status: 'ready' | 'insufficient_data';
+  minSamples: number;
+  perVenue: Array<{ venueId: string; sampleCount: number; maeMin: number; biasMin: number }>;
+  lastSampleAtMs: number | null;
+}
 
 export type QueueSeverity = 'clear' | 'build' | 'jam' | 'outage' | 'paused';
 
@@ -65,6 +88,8 @@ export interface VenueLiveState {
   incomingSquadsCount: number;
   isOfflineEstimate?: boolean;
   lastObservation?: { source: 'manual' | 'camera'; observedAtMs: number; count: number };
+  /** 5-state operational health: open | unknown | suspected_fault | paused | closed */
+  healthStatus?: VenueHealthStatus;
 }
 
 export interface CampaignAllocation {
@@ -312,4 +337,8 @@ export interface RadarWorldState {
   lastAlertRo: string | null;
   /** Input revision of the approvable plan; /api/ops/approve may send it as inputRevision */
   planRevision?: number;
+  /** Active passes targeting a bar that is paused, closed, faulted or unknown (session-scoped) */
+  affectedPassAlerts?: AffectedPassAlertView[];
+  /** Observed-vs-predicted forecast wait accuracy (MAE & bias) */
+  forecastAccuracy?: ForecastAccuracyView;
 }

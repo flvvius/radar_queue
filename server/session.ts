@@ -292,7 +292,19 @@ export function filterState(
     }
   }
   const pings = state.pings.filter((p) => mySquads.has(p.squadId) && p.targetMemberId === fanId);
-  return { ...state, vouchers, squads, pings };
+  const rawAlerts = state.affectedPassAlerts ?? [];
+  const affectedPassAlerts = rawAlerts
+    .filter((a) => {
+      if (fanId && a.holderDeviceId === fanId) return true;
+      if (staff && g && canStaffVenue(g, a.venueId)) return true;
+      return ops;
+    })
+    .map((a) => {
+      if (fanId && a.holderDeviceId === fanId) return a;
+      if (staff && g && canStaffVenue(g, a.venueId)) return { ...a, holderDeviceId: '' };
+      return { ...a, holderDeviceId: '', shortCode: '' };
+    });
+  return { ...state, vouchers, squads, pings, affectedPassAlerts };
 }
 
 /** Claim result: only the caller's own pass(es), never a squad mate's token. */

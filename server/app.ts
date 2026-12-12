@@ -17,6 +17,7 @@ import { RealtimeTickets } from './realtime-tickets.js';
 import { randomBytes } from 'node:crypto';
 import { getFanSession } from './sessions.js';
 import { registerSocialRoutes } from './social.js';
+import { registerIncrementalityRoutes } from './incrementality.js';
 import {
   canStaffVenue,
   createSessionManager,
@@ -240,8 +241,57 @@ export async function buildApp(
       reply.code(409);
       return withState({ ok: false, reason: 'STALE_PROPOSAL', code: 'stale_plan' }, g);
     }
-    const r = store.approveCampaign();
+    const tierRaw = b.fixedEurTier;
+    const fixedEurTier =
+      tierRaw === 0 || tierRaw === 1 || tierRaw === 2 || tierRaw === 3 ? (tierRaw as 0 | 1 | 2 | 3) : undefined;
+    const r = store.approveCampaign(undefined, fixedEurTier);
     return withState({ ok: r.ok, reason: r.reason }, g);
+  });
+
+  app.get('/api/ops/scan-conflicts', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    return { ok: true, conflicts: store.listScanConflicts() };
+  });
+
+  app.post('/api/ops/scan-conflicts/:id/resolve', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    const id = str((req.params as Record<string, unknown>)?.id);
+    const res = str(body(req).resolution);
+    if (res !== 'keep_original' && res !== 'void_duplicate') {
+      reply.code(400);
+      return { ok: false, error: 'INVALID_RESOLUTION' };
+    }
+    const ok = store.resolveScanConflict(id, res);
+    if (!ok) reply.code(404);
+    return { ok, conflicts: store.listScanConflicts() };
+  });
+
+  app.post('/api/ops/terminal-feed', async (req, reply) => {
+    const g = grantsOf(req);
+    const b = body(req);
+    const venueId = str(b.venueId);
+    if (!isOps(g) && !canStaffVenue(g, venueId)) return deny(reply, g);
+    const r = store.ingestTerminalFeed({
+      venueId,
+      completedOrdersPerMin: typeof b.completedOrdersPerMin === 'number' ? b.completedOrdersPerMin : undefined,
+      posStatus: b.posStatus === 'fault' ? 'fault' : b.posStatus === 'ok' ? 'ok' : undefined,
+      observedAtMs: typeof b.observedAtMs === 'number' ? b.observedAtMs : undefined,
+    });
+    if (!r.ok) reply.code(400);
+    return withState(r, g);
+  });
+
+  app.post('/api/ops/set-end', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    const b = body(req);
+    const r = store.reportSetEnd({
+      delayMin: typeof b.delayMin === 'number' ? b.delayMin : undefined,
+      actualSetEndSimSec: typeof b.actualSetEndSimSec === 'number' ? b.actualSetEndSimSec : undefined,
+    });
+    return withState(r, g);
   });
 
   app.post('/api/ops/observations', async (req, reply) => {
@@ -602,7 +652,7 @@ export async function buildApp(
     const g = grantsOf(req);
     const b = body(req);
     if (!canStaffVenue(g, str(b.venueId))) return deny(reply, g, 'VENUE_FORBIDDEN');
-    const allowed: VenueOperationalStatus[] = ['open', 'paused_ice', 'paused_pos', 'paused_manual'];
+    const allowed: VenueOperationalStatus[] = ['open', 'paused_ice', 'paused_pos', 'paused_manual', 'closed'];
     const op = b.opStatus as VenueOperationalStatus;
     const bands: StaffOverrideBand[] = ['none', 'green', 'amber', 'red'];
     if (!allowed.includes(op) || (b.staffOverride !== undefined && !bands.includes(b.staffOverride as StaffOverrideBand))) {
@@ -616,6 +666,32 @@ export async function buildApp(
   // ---------------- feature modules ----------------
   // social: voluntary zone sharing + member inbox (no equivalent elsewhere); fan identity from the cookie
   registerSocialRoutes(app, { db: store.db.db, now: () => Date.now(), getSession: getFanSession });
+  // incrementality: deterministic squad A/B split + independent arrivals + honest "insufficient evidence" guard
+  registerIncrementalityRoutes(app, {
+    db: store.db.db,
+    now: () => Date.now(),
+    canReadOps: (req) => isOps(grantsOf(req)),
+    canDemo: (req) => sessions.canDemo(grantsOf(req)),
+    getSubjectId: (req) => {
+      const g = grantsOf(req);
+      if (!g) return null;
+      const snap = store.snapshot();
+      const sq = Object.values(snap.squads).find((s) => s.members.some((m) => m.memberId === g.fanId));
+      return sq ? sq.squadId : g.fanId;
+    },
+    getMetrics: () => {
+      const snap = store.snapshot();
+      const c = snap.activeCampaign ?? snap.proposedCampaign;
+      const noAction = snap.whatIfSummary.NO_ACTION?.originPeakWaitMin ?? 0;
+      const capped = snap.whatIfSummary.CAPPED_VOUCHERS?.originPeakWaitMin ?? 0;
+      return {
+        activeCampaignId: c?.campaignId ?? 'default',
+        settledOfferCostCents: Math.round((snap.kpis.sponsorDiscountSpendEur ?? 0) * 100),
+        modeledMinutesSaved: Math.max(0, Math.round((noAction - capped) * Math.max(1, snap.kpis.fansShifted || 1))),
+        shiftedPurchases: snap.kpis.verifiedRedemptions ?? 0,
+      };
+    },
+  });
 
   // ---------------- static PWA ----------------
 

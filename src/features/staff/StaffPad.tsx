@@ -44,6 +44,7 @@ import {
 } from '@/lib/outbox-db';
 import { setOutboxHold } from '@/lib/scanner-sync';
 import { cachedSessionView } from '@/features/session/session-client';
+import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // StaffPad (/staff): bar staff redeem vouchers on a phone, one-handed, wet
@@ -1354,6 +1355,17 @@ export default function StaffPad() {
           </h1>
           <ConnBadge offline={offline} airplane={airplane} netOnline={netOnline} />
         </header>
+
+        <div style={{ marginTop: 8 }}>
+          <OfflineReadinessBanner
+            surface="staff"
+            offline={offline}
+            lastSyncMs={state ? Date.now() - radar.offlineAgeSec * 1000 : null}
+            keysReady={Boolean(pubKeyHex)}
+            pendingCount={pending}
+            compact
+          />
+        </div>
 
         <section className="sp-section" aria-label="Barul tău și conexiunea">
           <div role="radiogroup" aria-label="Barul tău" className="sp-bars">

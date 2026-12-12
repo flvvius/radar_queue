@@ -10,6 +10,7 @@ import { CameraPanel } from '../vision/CameraPanel';
 import { derivePreviewState, PREVIEW_POLICY_LABEL, type ActivePreview } from './preview-view';
 import { SponsorRoiPanel } from './SponsorRoiPanel';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
+import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 
 /*
@@ -74,18 +75,44 @@ function buildAlerts(state: RadarWorldState | null, isOnline: boolean): Alert[] 
   }
   for (const v of NIBIRU_VENUES) {
     const vs = state.venues[v.id];
-    if (!vs || !stopped(vs)) continue;
+    if (!vs) continue;
+    if (vs.healthStatus === 'unknown' && vs.opStatus === 'open') {
+      out.push({
+        id: `unk-${v.id}`,
+        glyph: '▲',
+        tone: 'build',
+        text: `${v.shortName}: telemetrie necunoscută (>3 min fără date) · scos din rutele noi până la confirmare`,
+      });
+      continue;
+    }
+    if (!stopped(vs) && vs.healthStatus !== 'closed') continue;
     const why =
-      vs.severity === 'outage' || vs.opStatus === 'paused_pos'
-        ? 'POS căzut'
-        : vs.opStatus === 'paused_ice'
-          ? 'fără gheață'
-          : 'pus pe pauză de Staff';
+      vs.opStatus === 'closed' || vs.healthStatus === 'closed'
+        ? 'închis'
+        : vs.severity === 'outage' || vs.opStatus === 'paused_pos' || vs.healthStatus === 'suspected_fault'
+          ? 'POS căzut'
+          : vs.opStatus === 'paused_ice'
+            ? 'fără gheață'
+            : 'pus pe pauză de Staff';
     out.push({
       id: `out-${v.id}`,
       glyph: '✕',
       tone: 'jam',
       text: `${v.shortName}: ${why} · scos din campanie, fanii sunt trimiși la celelalte baruri`,
+    });
+  }
+  const passAlerts = state.affectedPassAlerts ?? [];
+  if (passAlerts.length > 0) {
+    const byVenue = new Map<string, number>();
+    for (const a of passAlerts) byVenue.set(a.venueId, (byVenue.get(a.venueId) ?? 0) + 1);
+    const summary = [...byVenue.entries()]
+      .map(([vid, n]) => `${n} la ${VENUE_BY_ID[vid]?.shortName ?? vid}`)
+      .join(', ');
+    out.push({
+      id: 'affected-passes',
+      glyph: '◆',
+      tone: 'jam',
+      text: `${passAlerts.length} permise active vizează baruri indisponibile (${summary}) · fondurile rămân rezervate până la reconciliere`,
     });
   }
   if (state.simulatedOffline || !isOnline) {
@@ -432,7 +459,7 @@ function TargetsTable({ state }: { state: RadarWorldState | null }) {
 
 export default function OpsDashboard() {
   const radar = useRadar();
-  const { state, theme, toggleTheme, runConductor, connected, isOnline } = radar;
+  const { state, theme, toggleTheme, runConductor, connected, isOnline, offlineAgeSec } = radar;
   const [view, setView] = useState<TwinView>('3d');
   const [fallbackReason, setFallbackReason] = useState<TwinFallbackReason | null>(null);
   const [preset, setPreset] = useState(0);
@@ -732,6 +759,14 @@ export default function OpsDashboard() {
 
         {/* ------------------------------------------------------ side panel */}
         <main className="ops-right surface-sheet">
+          <div style={{ padding: '6px 10px 0' }}>
+            <OfflineReadinessBanner
+              surface="ops"
+              offline={!isOnline || !connected}
+              lastSyncMs={state ? Date.now() - offlineAgeSec * 1000 : null}
+              compact
+            />
+          </div>
           <nav className="seg ops-tabs" role="tablist" aria-label="Panouri">
             {TABS.map((t) => (
               <button

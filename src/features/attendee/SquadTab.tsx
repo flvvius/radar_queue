@@ -18,6 +18,7 @@ import { QrSvg } from '@/components/QrSvg';
 import type { HostContext } from '@/lib/host-bridge';
 import { zoneOfVenue } from './fan-format';
 import { RallyApproval } from './RallyApproval';
+import { SquadInbox } from './SquadInbox';
 import {
   CHECKIN_MAX_AGE_MS,
   clearSquadLocalState,
@@ -1142,6 +1143,24 @@ export function SquadTab({
               </div>
             </>
           )}
+
+          {/* Private revocable-invite squad & full multi-check-in replay inbox */}
+          <details style={{ marginTop: 22 }}>
+            <summary
+              style={{
+                cursor: 'pointer',
+                fontSize: 13,
+                fontWeight: 600,
+                color: 'var(--muted)',
+                padding: '8px 2px',
+              }}
+            >
+              Cod invitație revocabil &amp; istoric complet check-in
+            </summary>
+            <div style={{ marginTop: 8 }}>
+              <SquadInbox authHeader={() => ({})} />
+            </div>
+          </details>
 
           {/* Leave and delete (destructive) */}
           <button

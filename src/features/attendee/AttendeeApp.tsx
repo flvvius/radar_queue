@@ -31,6 +31,7 @@ import { VenueBottomSheet } from './VenueBottomSheet';
 import { QueueListTab } from './QueueListTab';
 import { VoucherPassTab } from './VoucherPassTab';
 import { SquadTab } from './SquadTab';
+import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { CheckinLanding } from './CheckinLanding';
 import {
   SquadActivity,
@@ -944,7 +945,19 @@ export default function AttendeeApp() {
                 </>
               )}
               {tab === 'queues' && (
-                <QueueListTab
+                <>
+                  <div style={{ padding: 'calc(var(--head-h) + 4px) 16px 0' }}>
+                    <OfflineReadinessBanner
+                      surface="fan"
+                      offline={!isOnline}
+                      lastSyncMs={state ? Date.now() - offlineAgeSec * 1000 : null}
+                      cachedPassCount={myVouchers.length}
+                      pendingCount={pendingOutboxCount}
+                      estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
+                      compact
+                    />
+                  </div>
+                  <QueueListTab
                   live={live}
                   activeCampaign={activeCampaign}
                   category={category}
@@ -957,9 +970,40 @@ export default function AttendeeApp() {
                   onOpenDemoQrCheckin={demoPosterOk ? () => void openDemoPoster() : undefined}
                   onFlushOutbox={() => void radar.flushOutboxNow()}
                 />
+                </>
               )}
               {tab === 'vouchers' && (
-                <VoucherPassTab
+                <>
+                  <div style={{ padding: 'calc(var(--head-h) + 4px) 16px 0' }}>
+                    <OfflineReadinessBanner
+                      surface="fan"
+                      offline={!isOnline}
+                      lastSyncMs={state ? Date.now() - offlineAgeSec * 1000 : null}
+                      cachedPassCount={myVouchers.length}
+                      pendingCount={pendingOutboxCount}
+                      estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
+                      compact
+                    />
+                    {(state.affectedPassAlerts ?? []).map((al) => (
+                      <div
+                        key={al.voucherId}
+                        role="alert"
+                        style={{
+                          marginTop: 8,
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          border: '1px solid var(--jam)',
+                          background: 'var(--jam-bg)',
+                          color: 'var(--ink)',
+                          fontSize: 13,
+                          fontWeight: 600,
+                        }}
+                      >
+                        ▲ {al.message}
+                      </div>
+                    ))}
+                  </div>
+                  <VoucherPassTab
                   vouchers={myVouchers}
                   live={live}
                   activeCampaign={activeCampaign}
@@ -972,9 +1016,22 @@ export default function AttendeeApp() {
                   onWalletOpen={walletOpen}
                   onBackToMap={() => setTab('map')}
                 />
+                </>
               )}
               {tab === 'squad' && (
-                <SquadTab
+                <>
+                  <div style={{ padding: 'calc(var(--head-h) + 4px) 16px 0' }}>
+                    <OfflineReadinessBanner
+                      surface="fan"
+                      offline={!isOnline}
+                      lastSyncMs={state ? Date.now() - offlineAgeSec * 1000 : null}
+                      cachedPassCount={myVouchers.length}
+                      pendingCount={pendingOutboxCount}
+                      estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
+                      compact
+                    />
+                  </div>
+                  <SquadTab
                   squad={mySquad}
                   pings={state.pings}
                   live={live}
@@ -1023,6 +1080,7 @@ export default function AttendeeApp() {
                     }
                   }}
                 />
+                </>
               )}
             </>
           )}
