@@ -216,8 +216,18 @@ export class SocialService {
       .run(squadId, subjectId, sha(`${squadId}:${subjectId}`).slice(0, 12), pseudonym, epoch, this.now());
   }
 
+  /** Expired squads leave no trace: their members, check-ins and inbox rows go with them. */
+  private purgeExpired(nowMs: number): void {
+    const gone = `SELECT squad_id FROM social_squads WHERE expires_ms <= ?`;
+    for (const t of ['social_members', 'social_checkins', 'social_inbox']) {
+      this.db.prepare(`DELETE FROM ${t} WHERE squad_id IN (${gone})`).run(nowMs);
+    }
+    this.db.prepare('DELETE FROM social_squads WHERE expires_ms <= ?').run(nowMs);
+  }
+
   createSquad(subjectId: string, pseudonym: string) {
     const nowMs = this.now();
+    this.purgeExpired(nowMs);
     const squadId = `ss-${nowMs.toString(36)}-${randomInt(1e9).toString(36)}`;
     return this.tx(() => {
       this.db

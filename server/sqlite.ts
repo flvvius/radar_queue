@@ -285,6 +285,12 @@ export class RadarDb {
     this.db.prepare('DELETE FROM squads WHERE squad_id = ?').run(squadId);
   }
 
+  /** Check-ins are personal location data: drop rows older than `beforeMs`, or every row of one Squad. */
+  purgeCheckins(beforeMs: number, squadId?: string): void {
+    if (squadId) this.db.prepare('DELETE FROM checkins WHERE squad_id = ?').run(squadId);
+    this.db.prepare('DELETE FROM checkins WHERE at_ms <= ?').run(beforeMs);
+  }
+
   insertCheckin(c: CheckinRow): void {
     this.db
       .prepare('INSERT OR IGNORE INTO checkins (id, device_id, zone_id, squad_id, source, at_ms) VALUES (?, ?, ?, ?, ?, ?)')

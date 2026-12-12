@@ -1197,6 +1197,11 @@ export class RadarStore {
       if (s.expiresAtMs <= nowMs) {
         this.squads.delete(s.squadId);
         this.db.deleteSquad(s.squadId);
+        try {
+          this.db.purgeCheckins(nowMs - 6 * 3600_000, s.squadId);
+        } catch {
+          // the 6 h purge catches it later
+        }
         this.rallyConsent.clear(s.squadId);
         continue;
       }
@@ -1239,8 +1244,20 @@ export class RadarStore {
     }
   }
 
+  private lastCheckinPurgeMs = 0;
+
   private updateCheckinCounts(nowMs: number): void {
     this.checkins = this.checkins.filter((c) => nowMs - c.atMs < 6 * 3600_000);
+    // Keep location history no longer on disk than in memory (6 h), checked once a minute.
+    if (nowMs - this.lastCheckinPurgeMs > 60_000) {
+      this.lastCheckinPurgeMs = nowMs;
+      for (const [id, c] of this.lastCheckinByDevice) if (nowMs - c.atMs >= 6 * 3600_000) this.lastCheckinByDevice.delete(id);
+      try {
+        this.db.purgeCheckins(nowMs - 6 * 3600_000);
+      } catch {
+        // storage hiccup: retry next minute
+      }
+    }
     const counts = new Map<string, number>();
     for (const c of this.checkins) {
       if (nowMs - c.atMs < 15 * 60_000) counts.set(c.zoneId, (counts.get(c.zoneId) ?? 0) + 1);
@@ -1799,7 +1816,7 @@ export class RadarStore {
       return r;
     };
     if (!req.deviceId) return { ok: false, reason: 'MISSING_DEVICE' };
-    if (req.squadId) this.ensureDemoCampaign(req.squadId);
+    if (req.squadId) this.ensureDemoCampaign(req.squadId, req.deviceId);
     const c = this.activeCampaign;
     if (!c || c.status !== 'active' || c.expiresAtMs <= nowMs) return remember({ ok: false, reason: 'NO_ACTIVE_CAMPAIGN' });
     // 18+ at alcohol venues: a 16-17 fan keeps free directions but gets no bar voucher (not remembered: the band may change)
@@ -1946,12 +1963,12 @@ export class RadarStore {
   }
 
   rallyView(fanId: string, squadId: string): RallyView {
-    this.ensureDemoCampaign(squadId);
+    this.ensureDemoCampaign(squadId, fanId);
     return this.rallyConsent.view(this.rallySquad(squadId), fanId, this.activeCampaign, this.now());
   }
 
   rallyConfirm(fanId: string, squadId: string, params: { venueId: string; fromZoneId?: string; quoteId?: string }): RallyView {
-    this.ensureDemoCampaign(squadId);
+    this.ensureDemoCampaign(squadId, fanId);
     const squad = this.rallySquad(squadId);
     const nowMs = this.now();
     const v = this.rallyConsent.confirm(squad, fanId, this.activeCampaign, params, nowMs);
@@ -2004,10 +2021,11 @@ export class RadarStore {
     return { ok: true, added };
   }
 
-  /** A Squad with mock friends is a demo Squad: keep a Campaign running for it. */
-  private ensureDemoCampaign(squadId: string): void {
+  /** A Squad with mock friends is a demo Squad: keep a Campaign running for it (only a member's request counts). */
+  private ensureDemoCampaign(squadId: string, fanId?: string): void {
     const squad = this.squads.get(squadId);
     if (!squad || !squad.members.some((m) => isDemoFriend(m.memberId))) return;
+    if (fanId !== undefined && !squad.members.some((m) => m.memberId === fanId)) return;
     const c = this.activeCampaign;
     if (c && c.status === 'active' && c.expiresAtMs > this.now()) return;
     if (c && c.status === 'active') {
