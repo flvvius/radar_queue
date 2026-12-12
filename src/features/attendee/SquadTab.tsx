@@ -833,6 +833,7 @@ export function SquadTab({
                 borderRadius: 'var(--r-lg)',
                 background: 'var(--build-bg)',
                 display: 'flex',
+                flexWrap: 'wrap',
                 alignItems: 'center',
                 gap: 12,
               }}
@@ -849,7 +850,7 @@ export function SquadTab({
               >
                 <Bell size={16} />
               </span>
-              <span style={{ flex: 1, minWidth: 0, fontSize: 14, lineHeight: 1.35, color: 'var(--ink)' }}>
+              <span style={{ flex: '1 1 150px', minWidth: 0, fontSize: 14, lineHeight: 1.35, color: 'var(--ink)' }}>
                 <strong style={{ fontWeight: 600 }}>
                   {recentSquadPings[recentSquadPings.length - 1].fromName}
                 </strong>{' '}
@@ -860,7 +861,7 @@ export function SquadTab({
                 className="qr-btn qr-btn-quiet"
                 disabled={checkingInSelf}
                 onClick={() => void handleManualCheckin(userZoneId ?? 'bar-nord')}
-                style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
+                style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0, marginLeft: 'auto' }}
               >
                 {t.L('Confirmă', 'Confirm')} {zoneName(userZoneId ?? 'bar-nord', t.L('zona', 'zone'))}
               </button>
