@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, BadgeEuro, Footprints, Timer, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { OperatingMode, RadarWorldState, VenueLiveState } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
@@ -7,7 +8,7 @@ import { NibiruCrowdTwin3D, severityGlyph, severityVar, type TwinFallbackReason,
 import { ForecastWhatIfPanel } from './ForecastWhatIfPanel';
 import { SponsorRoiPanel } from './SponsorRoiPanel';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
-import { Estimat, fmtEurK, fmtInt, fmtMin, fmtX } from './ops-format';
+import { Estimat, fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 
 /*
  * Ops command center for the 16:9 stage projector (1920×1080 and 1280×720).
@@ -91,6 +92,117 @@ function buildAlerts(state: RadarWorldState | null, isOnline: boolean): Alert[] 
   return out;
 }
 
+
+/* ------------------------------------------------------------ KPI tiles */
+
+type KpiKey = 'wait' | 'risk' | 'gmv' | 'fans';
+const HISTORY_LEN = 48;
+const HISTORY_STEP_MS = 4000;
+const EMPTY_HISTORY: Record<KpiKey, number[]> = { wait: [], risk: [], gmv: [], fans: [] };
+
+/** Client-side rolling history (one sample every ~4 s) so each KPI tile can draw a sparkline. */
+function useKpiHistory(state: RadarWorldState | null, worstWait: number | undefined): Record<KpiKey, number[]> {
+  const [hist, setHist] = useState(EMPTY_HISTORY);
+  const lastAt = useRef(0);
+  const t = state?.serverTimeMs;
+  useEffect(() => {
+    if (!state || t === undefined) return;
+    const reset = t < lastAt.current;
+    if (!reset && lastAt.current && t - lastAt.current < HISTORY_STEP_MS) return;
+    lastAt.current = t;
+    const k = state.kpis;
+    const sample: Record<KpiKey, number | undefined> = {
+      wait: k?.worstWaitMin ?? worstWait,
+      risk: k?.atRiskGmvEurPerHr,
+      gmv: k?.directVerifiedGmvEur,
+      fans: k?.fansShifted,
+    };
+    setHist((h) => {
+      const out = { ...EMPTY_HISTORY };
+      for (const key of Object.keys(sample) as KpiKey[]) {
+        const v = sample[key];
+        const prev = reset ? [] : h[key];
+        out[key] = typeof v === 'number' && Number.isFinite(v) ? [...prev, v].slice(-HISTORY_LEN) : prev;
+      }
+      return out;
+    });
+    // Sample on server ticks only; `state` and `worstWait` are read from the same render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t]);
+  return hist;
+}
+
+function Sparkline({ values, color }: { values: number[]; color: string }) {
+  const gid = `spark${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  if (values.length < 2) return <div className="ops-spark" aria-hidden="true" />;
+  const W = 120;
+  const H = 32;
+  const pad = 3;
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (max - min < 1e-6) {
+    min -= 1;
+    max += 1;
+  }
+  const pts = values.map((v, i) => ({
+    x: (i / (values.length - 1)) * W,
+    y: pad + (1 - (v - min) / (max - min)) * (H - pad * 2),
+  }));
+  const line = smoothPath(pts);
+  return (
+    <svg className="ops-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity={0.3} />
+          <stop offset="1" stopColor={color} stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <path d={`${line} L${W} ${H} L0 ${H} Z`} fill={`url(#${gid})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+function KpiTile({
+  icon: Icon,
+  tone,
+  label,
+  values,
+  foot,
+  children,
+}: {
+  icon: LucideIcon;
+  tone: string;
+  label: ReactNode;
+  values: number[];
+  foot?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="ops-kpi glass-thick">
+      <div className="ops-kpi-label">
+        <Icon size="1.1em" strokeWidth={2.4} aria-hidden="true" style={{ color: tone, flex: 'none' }} />
+        <span style={{ color: tone }}>{label}</span>
+      </div>
+      <div className="ops-kpi-v text-display num">{children}</div>
+      <div className="ops-kpi-k">{foot}</div>
+      <Sparkline values={values} color={tone} />
+    </div>
+  );
+}
+
+/** "26 min" as a big figure with a small unit. Same text as fmtMin. */
+function BigMin({ v }: { v: number | null | undefined }) {
+  const s = fmtMin(v);
+  if (s === '–') return <>{s}</>;
+  return (
+    <>
+      {Math.round(v as number)}
+      <small> min</small>
+    </>
+  );
+}
+
 /* ---------------------------------------------------------------- Plan AI */
 
 function PlanPanel() {
@@ -116,10 +228,12 @@ function PlanPanel() {
   if (!camp) {
     return (
       <div className="ops-panel-scroll">
-        <h2 className="ops-h2">Nicio campanie propusă.</h2>
-        <p className="ops-lede">
-          Toate barurile sunt sub prag. AI-ul propune o campanie când prognoza T+15 trece de 15 min la un bar.
-        </p>
+        <div className="ops-flight">
+          <h2 className="ops-h2 text-display">Nicio campanie propusă.</h2>
+          <p className="ops-lede">
+            Toate barurile sunt sub prag. AI-ul propune o campanie când prognoza T+15 trece de 15 min la un bar.
+          </p>
+        </div>
         <TargetsTable state={state} />
       </div>
     );
@@ -133,15 +247,78 @@ function PlanPanel() {
   const redeemed = camp.allocations.reduce((s, a) => s + a.redeemed, 0);
   const isProposed = camp === proposed && camp.status === 'proposed';
   const minsLeft = Math.max(0, Math.round((camp.expiresAtMs - (state?.serverTimeMs ?? Date.now())) / 60000));
+  const statusText = isProposed ? 'Propunere AI' : 'Campanie activă';
 
   return (
     <div className="ops-panel-scroll">
-      <div className="ops-sec-head">
-        <h2 className="ops-h2">
-          {isProposed ? 'Propunere AI' : 'Campanie activă'}: {fmtInt(camp.totalCap)} vouchere −{discount}%
+      <article className={`ops-flight ${isProposed ? 'is-proposed' : ''}`}>
+        <div className="ops-flight-top">
+          <span className={`ops-status ${isProposed ? 'is-proposed' : `is-${camp.status}`}`} aria-hidden="true">
+            {statusText}
+          </span>
+          <span className="ops-flight-sponsors">{sponsors}</span>
+        </div>
+        <h2 className="ops-h2 text-display">
+          <span className="sr-only">{statusText}: </span>
+          {fmtInt(camp.totalCap)} vouchere −{discount}%
         </h2>
-        <span className="ops-kicker">{sponsors}</span>
-      </div>
+
+        <div className="ops-route">
+          <div className="ops-route-end">
+            <div className="ops-route-k">
+              {origin?.shortName ?? camp.originVenueId} · origine · acum
+            </div>
+            <div className="ops-route-v text-display num" style={{ color: severityVar(ovs?.severity) }}>
+              <span className="ops-route-glyph" aria-hidden="true">
+                {severityGlyph(ovs?.severity)}
+              </span>
+              <BigMin v={ovs?.waitForecastT15NoAction ?? ovs?.effectiveWaitMin} />
+            </div>
+          </div>
+          <div className="ops-route-line" aria-hidden="true">
+            <i />
+            <ArrowRight size="1.1em" strokeWidth={2.4} />
+            <i />
+          </div>
+          <div className="ops-route-end is-right">
+            <div className="ops-route-k">după</div>
+            <div className="ops-route-v text-display num">
+              <BigMin v={ovs?.waitForecastT15Capped} />
+            </div>
+          </div>
+        </div>
+
+        <dl className="ops-flight-meta">
+          <div>
+            <dt>Buget maxim</dt>
+            <dd className="num">€{fmtInt(camp.budgetCeilingEur)}</dd>
+          </div>
+          <div>
+            <dt>Expiră în</dt>
+            <dd className="num">{minsLeft} min</dd>
+          </div>
+          {!isProposed && (
+            <>
+              <div>
+                <dt>din plafon</dt>
+                <dd className="num">
+                  {fmtInt(used)}
+                  <span className="ops-subtle">/{fmtInt(camp.totalCap)}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>răscumpărate</dt>
+                <dd className="num">{fmtInt(redeemed)}</dd>
+              </div>
+              <div className="ops-flight-meta-end">
+                <span className={`ops-status is-${camp.status}`}>
+                  {camp.status === 'active' ? 'live' : camp.status === 'exhausted' ? 'plafon atins' : 'expirată'}
+                </span>
+              </div>
+            </>
+          )}
+        </dl>
+      </article>
 
       <div className="ops-plan">
         <div className="ops-plan-hd">
@@ -151,31 +328,21 @@ function PlanPanel() {
           <span className="num">după</span>
           <span className="num">plafon</span>
         </div>
-        <div className="ops-plan-row is-origin">
-          <span>
-            {origin?.shortName ?? camp.originVenueId}
-            <span className="ops-subtle"> origine</span>
-          </span>
-          <span className="num" style={{ color: severityVar(ovs?.severity) }}>
-            {severityGlyph(ovs?.severity)} {fmtMin(ovs?.waitForecastT15NoAction ?? ovs?.effectiveWaitMin)}
-          </span>
-          <span className="ops-arrow">→</span>
-          <span className="num">{fmtMin(ovs?.waitForecastT15Capped)}</span>
-          <span className="num ops-subtle">–</span>
-        </div>
         {camp.allocations.map((a) => {
           const vs = state?.venues[a.venueId];
           const off = stopped(vs) || a.status === 'withdrawn';
           const fill = a.cap > 0 ? (a.claimed + a.redeemed) / a.cap : 0;
           return (
             <div key={a.venueId} className={`ops-plan-row ${off ? 'is-off' : ''}`}>
-              <span>
-                {VENUE_BY_ID[a.venueId]?.shortName ?? a.venueName}
-                <span className="ops-subtle"> · {a.tripWaitMin} min pe jos · {a.sponsorName}</span>
-                {off && <span className="ops-flag"> ✕ oprit</span>}
+              <span className="ops-plan-name">
+                <b>{VENUE_BY_ID[a.venueId]?.shortName ?? a.venueName}</b>
+                {off && <span className="ops-flag">✕ oprit</span>}
+                <span className="ops-subtle">
+                  {a.tripWaitMin} min pe jos · {a.sponsorName}
+                </span>
               </span>
               <span className="num">{fmtMin(a.expectedWaitBeforeMin)}</span>
-              <span className="ops-arrow">→</span>
+              <span className="ops-arrow" aria-hidden="true">→</span>
               <span className="num">{fmtMin(a.expectedWaitAfterMin)}</span>
               <span className="num">
                 {fmtInt(a.cap)}
@@ -191,25 +358,14 @@ function PlanPanel() {
       </div>
 
       <p className="ops-note">
-        Plafoanele opresc oferta înainte ca un bar țintă să treacă de 10 min, ca să nu mutăm coada. Buget maxim{' '}
-        <b className="ops-mono">€{fmtInt(camp.budgetCeilingEur)}</b> · expiră în {minsLeft} min.
+        Plafoanele opresc oferta înainte ca un bar țintă să treacă de 10 min, ca să nu mutăm coada.
       </p>
       {camp.fanCopyRo && <blockquote className="ops-quote">„{camp.fanCopyRo}”</blockquote>}
 
-      {isProposed ? (
+      {isProposed && (
         <button type="button" className="qr-btn qr-btn-accent ops-approve" onClick={() => void approve()} disabled={approving}>
           {approving ? 'Se aprobă…' : `Aprobă ${fmtInt(camp.totalCap)} vouchere`}
         </button>
-      ) : (
-        <div className="ops-live-strip">
-          <div>
-            <b className="ops-mono">{fmtInt(used)}</b>/{fmtInt(camp.totalCap)} din plafon
-          </div>
-          <div>
-            <b className="ops-mono">{fmtInt(redeemed)}</b> răscumpărate
-          </div>
-          <div className="ops-subtle">{camp.status === 'active' ? 'live' : camp.status === 'exhausted' ? 'plafon atins' : 'expirată'}</div>
-        </div>
       )}
       {err && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {err}</p>}
     </div>
@@ -233,7 +389,7 @@ function TargetsTable({ state }: { state: RadarWorldState | null }) {
           return (
             <tr key={v.id}>
               <td>{v.shortName}</td>
-              <td className="num" style={{ color: stopped(vs) ? 'var(--muted)' : severityVar(vs?.severity) }}>
+              <td className="num" style={{ color: stopped(vs) ? 'var(--muted)' : severityVar(vs?.severity), fontWeight: 600 }}>
                 {stopped(vs) ? '✕ oprit' : `${severityGlyph(vs?.severity)} ${fmtMin(vs?.effectiveWaitMin)}`}
               </td>
               <td className="num">{fmtMin(vs?.waitForecastT15NoAction)}</td>
@@ -257,6 +413,9 @@ export default function OpsDashboard() {
   const [conductorOpen, setConductorOpen] = useState(false);
   const [conductorLast, setConductorLast] = useState<string | null>(null);
   const [modeBusy, setModeBusy] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const kpiRef = useRef<HTMLElement | null>(null);
 
   const qrUrl = typeof window !== 'undefined' ? `${window.location.origin}/` : '/';
 
@@ -327,6 +486,25 @@ export default function OpsDashboard() {
     return () => window.removeEventListener('keydown', onKey);
   }, [conductorOpen, fireConductor, toggleTheme, toggleView, view]);
 
+  // The twin is full-bleed under the floating chrome. Tell it where the uncovered area
+  // starts (below the KPI tiles) so it centres the map there; the right inset is pure CSS.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const kpis = kpiRef.current;
+    const header = headerRef.current;
+    if (!root || !kpis) return;
+    const update = () => {
+      const top = Math.round(kpis.getBoundingClientRect().bottom - root.getBoundingClientRect().top);
+      root.style.setProperty('--twin-safe-top', `${Math.max(0, top)}px`);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(root);
+    ro.observe(kpis);
+    if (header) ro.observe(header);
+    return () => ro.disconnect();
+  }, []);
+
   const alerts = useMemo(() => buildAlerts(state, isOnline), [state, isOnline]);
 
   const worst = useMemo(() => {
@@ -341,6 +519,7 @@ export default function OpsDashboard() {
   }, [state]);
 
   const k = state?.kpis;
+  const history = useKpiHistory(state, worst?.vs.effectiveWaitMin);
   const mode = state?.mode ?? 'surge';
   const headline =
     worst && worst.vs.severity === 'jam'
@@ -348,133 +527,130 @@ export default function OpsDashboard() {
       : state?.activeCampaign?.status === 'active'
         ? 'Valul se împarte.'
         : 'Festivalul curge.';
+  const toneVar = (tone: Alert['tone']) => (tone === 'jam' ? 'jam' : tone === 'build' ? 'build' : null);
 
   return (
-    <div className="ops-root" data-mode={mode}>
+    <div className="ops-root" data-mode={mode} ref={rootRef}>
       <style>{OPS_CSS}</style>
 
-      {/* ------------------------------------------------------------ header */}
-      <header className="ops-header">
-        <div className="ops-title">
-          <div className="ops-kicker">
-            Queue Radar · Ops · {mode === 'promenade' ? 'Nibiru Promenadă' : 'Nibiru / Beach, Please!'}
-            <span className={`ops-conn ${connected ? 'is-on' : ''}`}>
-              {connected ? '● live' : '▲ reconectare'}
-            </span>
-          </div>
-          <h1 className="ops-h1">
-            <span className="ops-clock">{state?.simClockLabel ?? '--:--'}</span> {headline}
-          </h1>
-        </div>
-
-        <div className="ops-toggles">
-          <div className="ops-seg" role="group" aria-label="Mod">
-            <button type="button" aria-pressed={mode === 'surge'} disabled={modeBusy} onClick={() => setMode('surge')}>
-              Val festival
-            </button>
-            <button type="button" aria-pressed={mode === 'promenade'} disabled={modeBusy} onClick={() => setMode('promenade')}>
-              Nibiru Promenadă
-            </button>
-          </div>
-          <div className="ops-seg" role="group" aria-label="Temă">
-            <button type="button" aria-pressed={theme === 'night'} onClick={() => theme !== 'night' && toggleTheme()}>
-              Noapte
-            </button>
-            <button type="button" aria-pressed={theme === 'paper'} onClick={() => theme !== 'paper' && toggleTheme()}>
-              Zi <kbd>L</kbd>
-            </button>
-          </div>
-          <div className="ops-seg" role="group" aria-label="Vizualizare">
-            <button type="button" aria-pressed={view === '3d'} onClick={() => view !== '3d' && toggleView()}>
-              3D
-            </button>
-            <button type="button" aria-pressed={view === '2d'} onClick={() => view !== '2d' && toggleView()}>
-              2D <kbd>⇧G</kbd>
-            </button>
-          </div>
-        </div>
-
-        <a className="ops-qr" href={qrUrl} target="_blank" rel="noreferrer" aria-label="Aplicația pentru fani">
-          <QrSvg value={qrUrl} size={96} label="QR către aplicația pentru fani" />
-          <span>
-            <b>Scanează</b>
-            <br />
-            aplicația fanilor
-          </span>
-        </a>
-      </header>
-
-      {/* --------------------------------------------------------- KPI strip */}
-      <section className="ops-kpis" aria-label="Indicatori">
-        <div className="ops-kpi">
-          <div className="ops-kpi-v" style={{ color: severityVar(worst?.vs.severity) }}>
-            <span className="ops-kpi-glyph" aria-hidden="true">{severityGlyph(worst?.vs.severity)}</span>
-            {fmtInt(k?.worstWaitMin ?? worst?.vs.effectiveWaitMin)}
-            <small> min</small>
-          </div>
-          <div className="ops-kpi-k">cea mai lungă coadă{worst ? ` · ${worst.name}` : ''}</div>
-        </div>
-        <div className="ops-kpi">
-          <div className="ops-kpi-v">
-            {fmtEurK(k?.atRiskGmvEurPerHr)}
-            <small>/h</small>
-          </div>
-          <div className="ops-kpi-k">
-            vânzări în risc <Estimat />
-          </div>
-        </div>
-        <div className="ops-kpi">
-          <div className="ops-kpi-v">
-            {fmtEurK(k?.directVerifiedGmvEur)}
-            <small> · {fmtX(k?.directRoasAllIn)}</small>
-          </div>
-          <div className="ops-kpi-k">
-            GMV verificat · ROAS <Estimat />
-          </div>
-        </div>
-        <div className="ops-kpi">
-          <div className="ops-kpi-v">
-            {fmtInt(k?.fansShifted)}
-            <small> · {fmtInt(k?.verifiedRedemptions)}</small>
-          </div>
-          <div className="ops-kpi-k">fani mutați · răscumpărați</div>
-        </div>
+      {/* ------------------------------------------------- content: the twin */}
+      <section className="ops-stage" aria-label="Harta live">
+        <NibiruCrowdTwin3D
+          state={state}
+          theme={theme}
+          view={view}
+          preset={preset}
+          onPresetChange={setPreset}
+          onFallback={onFallback}
+          fallbackReason={fallbackReason}
+        />
       </section>
 
-      {/* -------------------------------------------------------------- main */}
-      <main className="ops-main">
-        <section className="ops-left" aria-label="Harta live">
-          <div className="ops-twin">
-            <NibiruCrowdTwin3D
-              state={state}
-              theme={theme}
-              view={view}
-              preset={preset}
-              onPresetChange={setPreset}
-              onFallback={onFallback}
-              fallbackReason={fallbackReason}
-            />
-          </div>
-          <div className="ops-ribbon" role="status" aria-live="polite">
-            {alerts.length === 0 ? (
-              <span className="ops-ribbon-item" style={{ color: 'var(--muted)' }}>
-                <span style={{ color: 'var(--clear)' }}>●</span> Fără alerte · caniculă și căderi POS apar aici
+      {/* ------------------------------------------- controls: floating glass */}
+      <div className="ops-chrome">
+        <header className="ops-header" ref={headerRef}>
+          <div className="ops-title glass-thick">
+            <div className="ops-kicker kicker">
+              <span className="ops-kicker-text">
+                Queue Radar · Ops · {mode === 'promenade' ? 'Nibiru Promenadă' : 'Nibiru / Beach, Please!'}
               </span>
-            ) : (
-              alerts.map((a) => (
-                <span key={a.id} className="ops-ribbon-item">
-                  <span style={{ color: a.tone === 'jam' ? 'var(--jam)' : a.tone === 'build' ? 'var(--build)' : 'var(--muted)' }}>
-                    {a.glyph}
-                  </span>{' '}
-                  {a.text}
-                </span>
-              ))
-            )}
+              <span className={`ops-conn ${connected ? 'is-on' : ''}`}>{connected ? '● live' : '▲ reconectare'}</span>
+            </div>
+            <h1 className="ops-h1 text-display">
+              <span className="ops-clock num">{state?.simClockLabel ?? '--:--'}</span> {headline}
+            </h1>
           </div>
+
+          <div className="ops-toolbar glass">
+            <div className="seg" role="group" aria-label="Mod">
+              <button type="button" aria-pressed={mode === 'surge'} disabled={modeBusy} onClick={() => setMode('surge')}>
+                Val festival
+              </button>
+              <button type="button" aria-pressed={mode === 'promenade'} disabled={modeBusy} onClick={() => setMode('promenade')}>
+                Nibiru Promenadă
+              </button>
+            </div>
+            <div className="seg" role="group" aria-label="Temă">
+              <button type="button" aria-pressed={theme === 'night'} onClick={() => theme !== 'night' && toggleTheme()}>
+                Noapte
+              </button>
+              <button type="button" aria-pressed={theme === 'paper'} onClick={() => theme !== 'paper' && toggleTheme()}>
+                Zi <kbd>L</kbd>
+              </button>
+            </div>
+            <div className="seg" role="group" aria-label="Vizualizare">
+              <button type="button" aria-pressed={view === '3d'} onClick={() => view !== '3d' && toggleView()}>
+                3D
+              </button>
+              <button type="button" aria-pressed={view === '2d'} onClick={() => view !== '2d' && toggleView()}>
+                2D <kbd>⇧G</kbd>
+              </button>
+            </div>
+          </div>
+
+          <a className="ops-qr glass-thick" href={qrUrl} target="_blank" rel="noreferrer" aria-label="Aplicația pentru fani">
+            <QrSvg value={qrUrl} size={96} label="QR către aplicația pentru fani" />
+            <span>
+              <b>Scanează</b>
+              <br />
+              aplicația fanilor
+            </span>
+          </a>
+        </header>
+
+        {/* ------------------------------------------------------- KPI tiles */}
+        <section className="ops-kpis" aria-label="Indicatori" ref={kpiRef}>
+          <KpiTile
+            icon={Timer}
+            tone={severityVar(worst?.vs.severity)}
+            label="Cea mai lungă coadă"
+            values={history.wait}
+            foot={worst ? worst.name : null}
+          >
+            <span className="ops-kpi-glyph" aria-hidden="true" style={{ color: severityVar(worst?.vs.severity) }}>
+              {severityGlyph(worst?.vs.severity)}
+            </span>
+            {fmtInt(k?.worstWaitMin ?? worst?.vs.effectiveWaitMin)}
+            <small> min</small>
+          </KpiTile>
+          <KpiTile
+            icon={TriangleAlert}
+            tone="var(--ops-purple)"
+            label="Vânzări în risc"
+            values={history.risk}
+            foot={<Estimat className="is-flush" />}
+          >
+            {fmtEurK(k?.atRiskGmvEurPerHr)}
+            <small>/h</small>
+          </KpiTile>
+          <KpiTile
+            icon={BadgeEuro}
+            tone="var(--ops-teal)"
+            label="GMV verificat"
+            values={history.gmv}
+            foot={
+              <>
+                ROAS {fmtX(k?.directRoasAllIn)} <Estimat />
+              </>
+            }
+          >
+            {fmtEurK(k?.directVerifiedGmvEur)}
+          </KpiTile>
+          <KpiTile
+            icon={Footprints}
+            tone="var(--ops-indigo)"
+            label="Fani mutați"
+            values={history.fans}
+            foot={<>{fmtInt(k?.verifiedRedemptions)} răscumpărați</>}
+          >
+            {fmtInt(k?.fansShifted)}
+            <small> fani</small>
+          </KpiTile>
         </section>
 
-        <section className="ops-right">
-          <nav className="ops-tabs" role="tablist" aria-label="Panouri">
+        {/* ------------------------------------------------------ side panel */}
+        <main className="ops-right glass-thick">
+          <nav className="seg ops-tabs" role="tablist" aria-label="Panouri">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
                 {t.label}
@@ -488,13 +664,40 @@ export default function OpsDashboard() {
             {tab === 'roi' && <SponsorRoiPanel />}
             {tab === 'copilot' && <OpsCopilotDrawer />}
           </div>
-        </section>
-      </main>
+        </main>
+
+        {/* ------------------------------------------------- alert capsules */}
+        <div className="ops-ribbon" role="status" aria-live="polite">
+          {alerts.length === 0 ? (
+            <span className="ops-ribbon-item glass-thick is-quiet">
+              <span className="ops-ribbon-glyph" style={{ color: 'var(--clear)', background: 'var(--clear-bg)' }}>
+                ●
+              </span>{' '}
+              <span className="ops-ribbon-text">Fără alerte · caniculă și căderi POS apar aici</span>
+            </span>
+          ) : (
+            alerts.map((a) => {
+              const tv = toneVar(a.tone);
+              return (
+                <span key={a.id} className="ops-ribbon-item glass-thick">
+                  <span
+                    className="ops-ribbon-glyph"
+                    style={{ color: tv ? `var(--${tv})` : 'var(--muted)', background: tv ? `var(--${tv}-bg)` : 'var(--fill)' }}
+                  >
+                    {a.glyph}
+                  </span>{' '}
+                  <span className="ops-ribbon-text">{a.text}</span>
+                </span>
+              );
+            })
+          )}
+        </div>
+      </div>
 
       {/* --------------------------------------------------- demo conductor */}
       {conductorOpen && (
-        <aside className="ops-conductor" aria-label="Demo conductor">
-          <div className="ops-kicker">Demo conductor · Shift+D închide · tasta = acțiune</div>
+        <aside className="ops-conductor glass-thick" aria-label="Demo conductor">
+          <div className="ops-kicker kicker">Demo conductor · Shift+D închide · tasta = acțiune</div>
           <div className="ops-conductor-grid">
             {CONDUCTOR.map((c) => (
               <button key={c.key} type="button" onClick={() => fireConductor(c.key)}>
@@ -512,144 +715,259 @@ export default function OpsDashboard() {
 /* --------------------------------------------------------------------- css */
 
 const OPS_CSS = `
-.ops-root{height:100dvh;width:100vw;overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr);
-  background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:clamp(13px,0.8vw,17px);line-height:1.4}
+@property --ops-spin{syntax:'<angle>';inherits:false;initial-value:0deg}
+
+.ops-root{
+  --ops-gutter:clamp(12px,1.05vw,22px);
+  --ops-panel-w:clamp(400px,35vw,700px);
+  --twin-safe-right:calc(var(--ops-panel-w) + var(--ops-gutter) * 2);
+  --twin-safe-bottom:var(--ops-gutter);
+  --twin-safe-left:var(--ops-gutter);
+  --ops-purple:#BF5AF2;--ops-teal:#64D2FF;--ops-indigo:#7D7AFF;
+  --ops-ai-1:var(--accent);--ops-ai-2:var(--ops-purple);--ops-ai-3:#FF375F;--ops-ai-4:#FF9F0A;
+  --ops-card:var(--fill-2);
+  --ops-card-edge:inset 0 0 0 .5px var(--rule);
+  --ops-seg-on:color-mix(in srgb,var(--ink) 20%,transparent);
+  position:relative;height:100dvh;width:100vw;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);font-size:clamp(13px,.8vw,17px);line-height:1.4}
+:root[data-theme="paper"] .ops-root{
+  --ops-purple:#8944AB;--ops-teal:#0071A4;--ops-indigo:#3634A3;--ops-ai-3:#D30F45;--ops-ai-4:#C93400;
+  --ops-card:var(--raised);
+  --ops-card-edge:inset 0 0 0 .5px var(--rule),0 1px 2px rgba(0,0,0,.04),0 6px 16px -10px rgba(0,0,0,.12);
+  --ops-seg-on:var(--raised)}
+:root[data-brand="beach-please"] .ops-root{--ops-purple:var(--brand-2);--ops-teal:var(--clear);--ops-indigo:var(--brand-3);
+  --ops-ai-3:var(--brand-2);--ops-ai-4:var(--brand-3)}
+:root[data-brand="beach-please"][data-theme="paper"] .ops-root{--ops-purple:color-mix(in srgb,var(--brand-2) 70%,#000);--ops-indigo:var(--build)}
+
 .ops-root button{font:inherit}
-.ops-root button:not(.qr-btn){color:inherit}
-.ops-mono,.ops-root .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
-.ops-kicker{font-family:var(--mono);font-size:.78em;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.ops-root .num,.ops-mono{font-family:var(--num);font-variant-numeric:tabular-nums}
 .ops-subtle{color:var(--muted);font-size:.9em}
-.ops-est{display:inline-block;margin-left:.45em;padding:0 .35em;font:500 .72em/1.5 var(--mono);letter-spacing:.04em;
-  color:var(--muted);box-shadow:inset 0 0 0 1px var(--rule-strong);border-radius:3px;vertical-align:.12em;text-transform:none}
-kbd{font:500 .78em var(--mono);padding:0 .3em;border-radius:3px;box-shadow:inset 0 0 0 1px var(--rule-strong);color:var(--muted)}
+.ops-est{display:inline-flex;align-items:center;height:1.65em;padding:0 .62em;margin-left:.45em;border-radius:var(--r-pill);
+  background:var(--fill);color:var(--muted);font:600 .7em/1 var(--sans);letter-spacing:0;vertical-align:.12em;white-space:nowrap;text-transform:none}
+.ops-est.is-flush{margin-left:0}
+.ops-root kbd{display:inline-flex;align-items:center;justify-content:center;min-width:1.55em;height:1.5em;padding:0 .4em;
+  border-radius:6px;background:var(--fill);color:var(--muted);font:600 .74em/1 var(--sans);letter-spacing:0}
 
-.ops-header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:1.4em;
-  padding:.8em 1.6em .7em;border-bottom:1px solid var(--rule)}
-.ops-h1{font-family:var(--serif);font-weight:400;font-size:clamp(28px,2.6vw,52px);line-height:1;letter-spacing:-.02em;margin:.12em 0 0;
+/* ---- layers: twin is content, everything else floats */
+.ops-stage{position:absolute;inset:0;z-index:0}
+.ops-chrome{position:absolute;inset:0;z-index:1;pointer-events:none;display:grid;
+  grid-template-columns:minmax(0,1fr) var(--ops-panel-w);grid-template-rows:auto auto minmax(0,1fr);
+  gap:var(--ops-gutter);padding:var(--ops-gutter)}
+.ops-chrome>*{pointer-events:auto}
+
+/* ---- header: title card, floating toolbar, QR */
+.ops-header{grid-column:1/-1;display:flex;align-items:stretch;gap:var(--ops-gutter);min-width:0}
+.ops-title{flex:1;min-width:0;border-radius:var(--r-xl);padding:.8em 1.35em .9em;display:flex;flex-direction:column;justify-content:center;gap:.3em}
+.ops-kicker{display:flex;align-items:center;gap:.6em;min-width:0;font-size:.86em}
+.ops-kicker-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ops-conn{flex:none;display:inline-flex;align-items:center;height:1.75em;padding:0 .7em;border-radius:var(--r-pill);
+  background:var(--build-bg);color:var(--build);font-weight:600;letter-spacing:0;text-transform:none}
+.ops-conn.is-on{background:var(--clear-bg);color:var(--clear)}
+.ops-h1{font-family:var(--display);font-weight:700;letter-spacing:-.035em;font-size:clamp(26px,2.35vw,48px);line-height:1.04;margin:0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ops-clock{font-family:var(--mono);font-size:.62em;letter-spacing:-.02em;color:var(--muted);vertical-align:.12em;margin-right:.2em}
-.ops-conn{margin-left:1em;color:var(--build)}
-.ops-conn.is-on{color:var(--clear)}
-.ops-toggles{display:flex;gap:.6em;flex-wrap:wrap;justify-content:flex-end}
-.ops-seg{display:inline-flex;border-radius:9px;box-shadow:inset 0 0 0 1px var(--rule-strong);padding:2px}
-.ops-seg button{border:0;background:transparent;padding:.42em .8em;border-radius:7px;cursor:pointer;color:var(--muted);
-  font-size:.92em;font-weight:500;white-space:nowrap;transition:background-color 160ms ease,color 160ms ease}
-.ops-seg button[aria-pressed=true]{background:var(--raised-2);color:var(--ink)}
-.ops-seg button:disabled{cursor:progress}
-.ops-qr{display:flex;align-items:center;gap:.7em;color:var(--muted);text-decoration:none;font-size:.86em;line-height:1.25}
-.ops-qr b{color:var(--ink);font-weight:600}
-.ops-qr svg{width:clamp(64px,4.8vw,100px)!important;height:auto!important}
+.ops-clock{color:var(--muted);margin-right:.12em}
+.ops-toolbar{align-self:center;display:flex;align-items:center;gap:.3em;padding:.3em;border-radius:var(--r-pill)}
+.ops-root .seg>button{font-size:.9em;font-weight:600;height:2.3em;padding:0 1em;white-space:nowrap;display:inline-flex;align-items:center;
+  justify-content:center;gap:.45em;color:var(--body);transition:background-color 220ms var(--ease-out),color 160ms ease,box-shadow 220ms ease,transform 180ms var(--ease-spring)}
+.ops-root .seg>button[aria-pressed="true"],.ops-root .seg>button[aria-selected="true"]{color:var(--ink);background:var(--ops-seg-on);
+  box-shadow:0 1px 3px rgba(0,0,0,.16),inset 0 0 0 .5px var(--rule)}
+.ops-root .seg>button:active:not(:disabled){transform:scale(.96)}
+.ops-root .seg>button:disabled{cursor:progress}
+.ops-qr{flex:none;display:flex;align-items:center;gap:.8em;padding:.55em 1.15em .55em .55em;border-radius:var(--r-xl);
+  color:var(--muted);text-decoration:none;font-size:.86em;line-height:1.25}
+.ops-qr b{color:var(--ink);font-weight:700}
+.ops-qr svg{width:clamp(52px,4.2vw,84px)!important;height:auto!important;border-radius:var(--r-sm)!important}
 
-.ops-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--rule)}
-.ops-kpi{padding:.55em 1.6em .65em;border-left:1px solid var(--rule);min-width:0}
-.ops-kpi:first-child{border-left:0}
-.ops-kpi-v{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:500;letter-spacing:-.03em;
-  font-size:clamp(26px,2.4vw,48px);line-height:1.05;white-space:nowrap}
-.ops-kpi-v small{font-size:.5em;color:var(--muted);font-weight:400;letter-spacing:0}
-.ops-kpi-glyph{font-size:.45em;vertical-align:.35em;margin-right:.25em}
-.ops-kpi-k{color:var(--muted);font-size:.95em;margin-top:.15em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* ---- KPI tiles (Fitness-style summary) */
+.ops-kpis{grid-column:1;grid-row:2;align-self:start;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ops-gutter);min-width:0}
+.ops-kpi{border-radius:var(--r-xl);padding:.85em 1.15em .7em;min-width:0;display:flex;flex-direction:column}
+.ops-kpi-label{display:flex;align-items:center;gap:.42em;font-weight:650;font-size:.92em;white-space:nowrap;min-width:0}
+.ops-kpi-label>span{overflow:hidden;text-overflow:ellipsis}
+.ops-kpi-v{font-family:var(--display);font-weight:700;letter-spacing:-.04em;font-size:clamp(28px,2.55vw,54px);line-height:1;
+  margin-top:.2em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ops-kpi-v small{font-size:.4em;font-weight:600;color:var(--muted);letter-spacing:-.01em}
+.ops-kpi-glyph{font-size:.38em;vertical-align:.6em;margin-right:.22em}
+.ops-kpi-k{color:var(--muted);font-size:.86em;margin-top:.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.45em;
+  font-variant-numeric:tabular-nums}
+.ops-spark{display:block;width:100%;height:1.9em;margin-top:.3em;overflow:visible}
 
-.ops-main{display:grid;grid-template-columns:minmax(0,60fr) minmax(0,40fr);min-height:0}
-.ops-left{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;border-right:1px solid var(--rule)}
-.ops-twin{position:relative;min-height:0}
-.ops-ribbon{display:flex;flex-wrap:wrap;gap:.3em 1.6em;padding:.6em 1.6em;border-top:1px solid var(--rule);font-size:1em;min-height:2.8em}
-.ops-ribbon-item{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+/* ---- side panel */
+.ops-right{grid-column:2;grid-row:2/4;display:flex;flex-direction:column;min-height:0;border-radius:var(--r-xl);padding:.7em}
+.ops-tabs{display:flex;width:100%;flex:none}
+.ops-root .ops-tabs>button{flex:1;position:relative;height:2.5em;font-size:.98em}
+.ops-dot{display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 28%,transparent);animation:opsPulse 1.8s var(--ease-in-out) infinite}
+.ops-tabpanel{flex:1;min-height:0;position:relative;margin-top:.45em}
+.ops-panel-scroll{position:absolute;inset:0;overflow:auto;padding:.7em .55em 1.4em;scrollbar-width:thin;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 .7em,#000 calc(100% - 1.4em),transparent);
+  mask-image:linear-gradient(to bottom,transparent 0,#000 .7em,#000 calc(100% - 1.4em),transparent)}
 
-.ops-right{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
-.ops-tabs{display:flex;border-bottom:1px solid var(--rule);padding:0 1.2em}
-.ops-tabs button{position:relative;border:0;background:transparent;cursor:pointer;padding:.75em .9em .7em;color:var(--muted);
-  font-weight:500;font-size:1em;box-shadow:inset 0 -2px 0 transparent;transition:color 160ms ease,box-shadow 160ms ease}
-.ops-tabs button[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--ink)}
-.ops-tabs button:focus-visible,.ops-seg button:focus-visible{outline:2px solid var(--ink);outline-offset:-3px;border-radius:7px}
-.ops-dot{display:inline-block;width:.45em;height:.45em;border-radius:50%;background:var(--accent);margin-left:.4em;vertical-align:.15em}
-.ops-tabpanel{min-height:0;position:relative}
-.ops-panel-scroll{position:absolute;inset:0;overflow:auto;padding:1em 1.6em 1.4em}
+.ops-sec-head{display:flex;align-items:center;justify-content:space-between;gap:1em;margin:.15em .2em .75em}
+.ops-h2{font-family:var(--display);font-weight:700;font-size:clamp(22px,1.7vw,34px);line-height:1.08;letter-spacing:-.03em;margin:0}
+.ops-h3{font-family:var(--display);font-weight:700;font-size:clamp(17px,1.25vw,24px);line-height:1.12;letter-spacing:-.025em;margin:0}
+.ops-lede{color:var(--body);margin:.5em 0 0;max-width:42em}
+.ops-note{color:var(--muted);font-size:.9em;margin:.8em .25em 0}
+.ops-empty{color:var(--muted);padding:1.4em 0;text-align:center}
+.ops-flag{display:inline-flex;align-items:center;height:1.6em;padding:0 .6em;margin-left:.45em;border-radius:var(--r-pill);
+  background:var(--jam-bg);color:var(--jam);font-size:.76em;font-weight:650;white-space:nowrap;vertical-align:.1em}
+.ops-btn-sm{height:2.45em;padding:0 1.15em;font-size:.92em;white-space:nowrap;flex:none}
 
-.ops-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:1em;margin-bottom:.5em}
-.ops-h2{font-family:var(--serif);font-weight:400;font-size:clamp(22px,1.75vw,34px);line-height:1.05;letter-spacing:-.015em;margin:0}
-.ops-h3{font-family:var(--serif);font-weight:400;font-size:clamp(18px,1.3vw,26px);line-height:1.1;margin:0}
-.ops-lede{color:var(--body);margin:.4em 0 0;max-width:42em}
-.ops-note{color:var(--muted);font-size:.92em;margin:.7em 0 0}
-.ops-empty{color:var(--muted);padding:1.2em 0}
-.ops-flag{color:var(--jam);font-size:.85em;font-family:var(--mono)}
-.ops-btn-sm{height:2.4em;padding:0 1em;border-radius:9px;font-size:.92em}
+/* ---- tables as inset cards */
+.ops-table{width:100%;border-collapse:separate;border-spacing:0;font-size:.98em;background:var(--ops-card);
+  border-radius:var(--r-md);box-shadow:var(--ops-card-edge);overflow:hidden}
+.ops-table th{font-weight:600;font-size:.8em;color:var(--muted);text-align:left;padding:.9em .6em .5em;white-space:nowrap}
+.ops-table td{padding:.66em .6em;box-shadow:inset 0 .5px 0 var(--rule);vertical-align:baseline}
+.ops-table th:first-child,.ops-table td:first-child{padding-left:1em}
+.ops-table th:last-child,.ops-table td:last-child{padding-right:1em}
+.ops-table .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ops-table tr.is-pick td{font-weight:650;background:color-mix(in srgb,var(--accent) 13%,transparent)}
 
-.ops-table{width:100%;border-collapse:collapse;font-size:.98em}
-.ops-table th{font:500 .76em var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:left;
-  padding:.4em .5em .4em 0;border-bottom:1px solid var(--rule-strong);white-space:nowrap}
-.ops-table td{padding:.5em .5em .5em 0;border-bottom:1px solid var(--rule);vertical-align:baseline}
-.ops-table .num{text-align:right;white-space:nowrap}
-.ops-table th:last-child,.ops-table td:last-child{padding-right:0}
-.ops-table tr.is-pick td{font-weight:600}
-
-.ops-plan{margin-top:.3em}
-.ops-plan-hd,.ops-plan-row{display:grid;grid-template-columns:minmax(0,1fr) 5.2em 1.2em 5.2em 5em;gap:.4em;align-items:baseline}
-.ops-plan-hd{font:500 .76em var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-bottom:.35em;border-bottom:1px solid var(--rule-strong)}
-.ops-plan-row{padding:.6em 0;border-bottom:1px solid var(--rule);font-size:1.06em}
-.ops-plan-row .num{font-size:1.06em}
-.ops-plan-row.is-origin{font-weight:600}
+/* ---- Plan AI: flight-card */
+.ops-flight{background:var(--ops-card);box-shadow:var(--ops-card-edge);border-radius:var(--r-lg);padding:1em 1.2em 1.1em}
+.ops-flight.is-proposed{box-shadow:var(--ops-card-edge),inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 55%,transparent)}
+.ops-flight-top{display:flex;align-items:center;justify-content:space-between;gap:.8em;min-width:0}
+.ops-flight-sponsors{color:var(--muted);font-weight:600;font-size:.88em;text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ops-flight .ops-h2{margin:.5em 0 0}
+.ops-status{display:inline-flex;align-items:center;gap:.45em;height:1.9em;padding:0 .8em;border-radius:var(--r-pill);font-weight:650;
+  font-size:.84em;white-space:nowrap;background:var(--fill);color:var(--body);flex:none}
+.ops-status::before{content:"";width:.5em;height:.5em;border-radius:50%;background:currentColor}
+.ops-status.is-proposed{background:var(--accent);color:var(--accent-ink)}
+.ops-status.is-proposed::before{animation:opsBlink 1.6s ease-in-out infinite}
+.ops-status.is-active{background:var(--clear-bg);color:var(--clear)}
+.ops-status.is-exhausted{background:var(--build-bg);color:var(--build)}
+.ops-status.is-expired{background:var(--fill);color:var(--muted)}
+.ops-route{display:grid;grid-template-columns:auto minmax(2.5em,1fr) auto;align-items:end;gap:1em;margin-top:1em}
+.ops-route-k{color:var(--muted);font-size:.84em;font-weight:600;white-space:nowrap}
+.ops-route-end.is-right{text-align:right}
+.ops-route-v{font-family:var(--display);font-weight:700;letter-spacing:-.04em;font-size:clamp(30px,2.6vw,54px);line-height:1;margin-top:.14em;white-space:nowrap}
+.ops-route-v small{font-size:.42em;font-weight:600;color:var(--muted);letter-spacing:-.01em}
+.ops-route-glyph{font-size:.36em;vertical-align:.62em;margin-right:.22em}
+.ops-route-line{display:flex;align-items:center;gap:.5em;color:var(--muted);padding-bottom:1.05em;min-width:0}
+.ops-route-line i{flex:1;height:0;border-top:2px dotted var(--rule-strong)}
+.ops-flight-meta{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.6em 1.8em;margin:1em 0 0;padding-top:.9em;box-shadow:inset 0 .5px 0 var(--rule)}
+.ops-flight-meta dt{color:var(--muted);font-size:.8em;font-weight:600}
+.ops-flight-meta dd{margin:.1em 0 0;font-size:1.3em;font-weight:700;letter-spacing:-.02em}
+.ops-flight-meta-end{margin-left:auto}
+.ops-plan{margin-top:.85em;background:var(--ops-card);box-shadow:var(--ops-card-edge);border-radius:var(--r-md);padding:0 1em .2em}
+.ops-plan-hd,.ops-plan-row{display:grid;grid-template-columns:minmax(0,1fr) 4.6em 1.1em 4.6em 4.4em;gap:.45em;align-items:center}
+.ops-plan-hd{font-weight:600;font-size:.8em;color:var(--muted);padding:.85em 0 .45em}
+.ops-plan-hd .num,.ops-plan-row .num{text-align:right}
+.ops-plan-row{padding:.6em 0;box-shadow:inset 0 .5px 0 var(--rule)}
+.ops-plan-row .num{font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ops-plan-name{min-width:0;display:block}
+.ops-plan-name b{font-weight:650}
+.ops-plan-name .ops-subtle{display:block;font-size:.84em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ops-plan-row.is-off{color:var(--muted)}
 .ops-plan-row.is-off .num{text-decoration:line-through}
 .ops-arrow{color:var(--muted);text-align:center}
-.ops-meter{display:block;height:3px;margin-top:.3em;background:var(--rule);border-radius:2px;overflow:hidden}
-.ops-meter i{display:block;height:100%;background:var(--ink);transform-origin:left center;transition:transform 400ms var(--ease-out)}
-.ops-quote{margin:.8em 0 0;padding:0 0 0 .9em;border-left:2px solid var(--rule-strong);color:var(--body);font-size:.95em}
-.ops-approve{width:100%;height:3.4em;margin-top:1em;font-size:clamp(17px,1.25vw,24px);border-radius:12px}
-.ops-live-strip{display:flex;gap:1.6em;align-items:baseline;margin-top:1em;padding:.8em 0;border-top:1px solid var(--rule-strong);font-size:1.05em}
-.ops-live-strip b{font-size:1.6em;font-weight:500}
+.ops-meter{display:block;height:4px;margin-top:.35em;margin-left:auto;width:100%;background:var(--fill);border-radius:var(--r-pill);overflow:hidden}
+.ops-meter i{display:block;height:100%;background:var(--accent);border-radius:inherit;transform-origin:left center;transition:transform 500ms var(--ease-out)}
+.ops-quote{margin:.9em 0 0;padding:.75em 1.05em;max-width:92%;border-radius:var(--r-lg) var(--r-lg) var(--r-lg) 6px;
+  background:color-mix(in srgb,var(--accent) 14%,var(--ops-card));color:var(--ink);font-size:.95em}
+.ops-approve{width:100%;height:3.3em;margin-top:1.1em;font-size:clamp(16px,1.2vw,22px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 14px 34px -14px color-mix(in srgb,var(--accent) 85%,transparent)}
 
-.ops-axis{font:500 13px var(--mono);fill:var(--muted)}
-.ops-endlabel{font:500 14px var(--sans);fill:var(--ink)}
-.ops-endval{font-family:var(--mono);font-weight:600}
-.ops-tooltip{position:absolute;pointer-events:none;min-width:200px;padding:.5em .7em;border-radius:8px;background:var(--raised);
-  box-shadow:inset 0 0 0 1px var(--rule-strong),var(--panel-shadow);font-size:.92em}
-.ops-tooltip-h{font-family:var(--mono);color:var(--muted);margin-bottom:.2em}
-.ops-tooltip-row{display:grid;grid-template-columns:18px 1fr auto;gap:.5em;align-items:center}
-.ops-tooltip-row b{font-family:var(--mono);font-weight:600}
-.ops-controls{display:grid;gap:.45em;margin-top:.6em;padding-top:.7em;border-top:1px solid var(--rule)}
-.ops-ctl{display:grid;grid-template-columns:9em minmax(0,1fr) 6em;gap:.8em;align-items:center}
-.ops-ctl-k{color:var(--muted)}
-.ops-ctl-v{font-family:var(--mono);text-align:right}
-.ops-ctl input[type=range]{width:100%;accent-color:var(--ink)}
-.ops-select{font:inherit;color:var(--ink);background:var(--raised);border:0;box-shadow:inset 0 0 0 1px var(--rule-strong);border-radius:7px;padding:.3em .5em}
+/* ---- What-if: Stocks-style chart + iOS sliders */
+.ops-chart{background:var(--ops-card);box-shadow:var(--ops-card-edge);border-radius:var(--r-lg);padding:.7em .5em .25em}
+.ops-axis{font:500 12px var(--num);font-variant-numeric:tabular-nums;fill:var(--muted)}
+.ops-endlabel{font:600 13px var(--sans);fill:var(--ink)}
+.ops-endval{font-weight:750;font-variant-numeric:tabular-nums}
+.ops-now-pill{font:700 11px var(--sans);fill:var(--bg)}
+.ops-tooltip{position:absolute;pointer-events:none;min-width:200px;padding:.6em .85em .65em;border-radius:var(--r-md);
+  background:color-mix(in srgb,var(--raised) 84%,transparent);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
+  box-shadow:inset 0 1px 0 var(--glass-rim-low),inset 0 0 0 .5px var(--glass-border),var(--glass-shadow);font-size:.9em;
+  transition:left 140ms var(--ease-out)}
+.ops-tooltip-h{font-weight:700;color:var(--ink);margin-bottom:.3em;font-variant-numeric:tabular-nums}
+.ops-tooltip-row{display:grid;grid-template-columns:18px 1fr auto;gap:.55em;align-items:center;line-height:1.6;color:var(--body)}
+.ops-tooltip-row b{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.ops-controls{display:grid;margin-top:.8em;background:var(--ops-card);box-shadow:var(--ops-card-edge);border-radius:var(--r-md);padding:0 1em}
+.ops-ctl{display:grid;grid-template-columns:8.5em minmax(0,1fr) 5.5em;gap:.9em;align-items:center;min-height:3em}
+.ops-ctl+.ops-ctl{box-shadow:inset 0 .5px 0 var(--rule)}
+.ops-ctl-k{color:var(--body);font-weight:500}
+.ops-ctl-v{text-align:right;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ops-ctl input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:26px;margin:0;background:transparent;cursor:pointer}
+.ops-ctl input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:var(--r-pill);
+  background:linear-gradient(to right,var(--accent) var(--p,50%),var(--fill) var(--p,50%))}
+.ops-ctl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-10px;border-radius:50%;
+  background:var(--paper);box-shadow:0 0 0 .5px rgba(0,0,0,.08),0 3px 8px rgba(0,0,0,.28);transition:transform 180ms var(--ease-spring)}
+.ops-ctl input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
+.ops-ctl input[type=range]::-moz-range-track{height:4px;border-radius:var(--r-pill);background:var(--fill)}
+.ops-ctl input[type=range]::-moz-range-progress{height:4px;border-radius:var(--r-pill);background:var(--accent)}
+.ops-ctl input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;background:var(--paper);
+  box-shadow:0 0 0 .5px rgba(0,0,0,.08),0 3px 8px rgba(0,0,0,.28)}
+.ops-select{font:inherit;font-weight:600;color:var(--ink);background:var(--fill);border:0;border-radius:var(--r-pill);height:2.3em;
+  padding:0 .9em;cursor:pointer;justify-self:start;max-width:100%}
 
-.ops-ask{display:flex;gap:.5em;margin-top:.3em}
-.ops-input{flex:1;min-width:0;height:2.6em;padding:0 .8em;border-radius:9px;border:0;background:var(--raised);color:var(--ink);
-  font:inherit;box-shadow:inset 0 0 0 1px var(--rule-strong)}
-.ops-input:focus{outline:2px solid var(--ink);outline-offset:1px}
-.ops-btn-sm.is-live{box-shadow:inset 0 0 0 1px var(--jam);color:var(--jam)}
-.ops-quick{display:flex;flex-wrap:wrap;gap:.4em;margin-top:.7em}
-.ops-chip-btn{border:0;background:transparent;box-shadow:inset 0 0 0 1px var(--rule-strong);border-radius:999px;padding:.35em .8em;
-  cursor:pointer;color:var(--body);font-size:.92em;transition:background-color 160ms ease,transform 140ms var(--ease-out)}
-.ops-chip-btn:hover:not(:disabled){background:var(--raised-2)}
-.ops-chip-btn:active:not(:disabled){transform:scale(.97)}
-.ops-answer{margin-top:1.1em;padding-top:.9em;border-top:1px solid var(--rule-strong);transition:opacity 160ms ease}
-.ops-answer-h{font-family:var(--serif);font-weight:400;font-size:clamp(22px,1.6vw,32px);line-height:1.1;margin:.2em 0 .4em}
-.ops-bullets{margin:0;padding-left:1.1em;color:var(--body)}
-.ops-bullets li{margin:.25em 0}
-.ops-chips{display:flex;flex-wrap:wrap;gap:.35em;margin-top:.8em}
-.ops-chip{font:500 .8em var(--mono);padding:.2em .55em;border-radius:5px;box-shadow:inset 0 0 0 1px var(--rule-strong);color:var(--body)}
-.ops-chip-quiet{color:var(--muted);box-shadow:inset 0 0 0 1px var(--rule)}
-.ops-suggest{display:flex;justify-content:space-between;align-items:center;gap:1em;margin-top:1em;padding:.8em 0;border-top:1px solid var(--rule)}
-.ops-suggest-label{font-weight:600;margin-top:.15em}
+/* ---- Copilot: Apple Intelligence-style edge glow */
+.ops-ai-edge{position:relative}
+.ops-ai-edge::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;
+  background:conic-gradient(from var(--ops-spin),var(--ops-ai-1),var(--ops-ai-2),var(--ops-ai-3),var(--ops-ai-4),var(--ops-ai-1));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;opacity:.28;transition:opacity 320ms ease}
+.ops-copilot[data-active="true"] .ops-ai-edge::before{opacity:1;animation:opsSpin 2.6s linear infinite}
+.ops-copilot[data-active="true"] .ops-ask{box-shadow:var(--ops-card-edge),0 0 28px -6px color-mix(in srgb,var(--ops-ai-2) 60%,transparent),
+  0 0 44px -14px color-mix(in srgb,var(--ops-ai-1) 70%,transparent)}
+.ops-ask:focus-within.ops-ai-edge::before{opacity:.85}
+.ops-ask{display:flex;align-items:center;gap:.4em;margin-top:.1em;padding:.35em;border-radius:var(--r-pill);background:var(--ops-card);
+  box-shadow:var(--ops-card-edge);transition:box-shadow 320ms ease}
+.ops-input{flex:1;min-width:0;height:2.5em;padding:0 .4em 0 .85em;border:0;background:transparent;color:var(--ink);font:inherit;font-size:1.02em;outline:none}
+.ops-input::placeholder{color:var(--muted)}
+.ops-btn-sm.is-live{background:var(--jam-bg);color:var(--jam)}
+.ops-quick{display:flex;flex-wrap:wrap;gap:.45em;margin-top:.8em}
+.ops-chip-btn{border:0;background:var(--fill-2);border-radius:var(--r-pill);padding:.5em .95em;cursor:pointer;color:var(--body);
+  font-size:.9em;font-weight:500;text-align:left;transition:background-color 160ms ease,transform 180ms var(--ease-spring)}
+.ops-chip-btn:hover:not(:disabled){background:var(--fill)}
+.ops-chip-btn:active:not(:disabled){transform:scale(.96)}
+.ops-chip-btn:disabled{opacity:.5;cursor:default}
+.ops-answer{margin-top:1em;padding:1.05em 1.2em 1.15em;border-radius:var(--r-lg);background:var(--ops-card);box-shadow:var(--ops-card-edge);
+  transition:opacity 160ms ease;animation:fadeUp 360ms var(--ease-out) both}
+.ops-answer-q{display:flex;align-items:center;gap:.45em;color:var(--muted);font-size:.86em;font-weight:600}
+.ops-answer-h{font-family:var(--display);font-weight:700;letter-spacing:-.03em;font-size:clamp(20px,1.55vw,30px);line-height:1.12;margin:.35em 0 .5em}
+.ops-bullets{margin:0;padding-left:1.15em;color:var(--body)}
+.ops-bullets li{margin:.3em 0}
+.ops-bullets li::marker{color:var(--muted)}
+.ops-chips{display:flex;flex-wrap:wrap;gap:.35em;margin-top:.9em}
+.ops-chip{display:inline-flex;align-items:center;height:1.9em;padding:0 .75em;border-radius:var(--r-pill);
+  background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--ink);font-weight:600;font-size:.8em}
+.ops-chip-quiet{background:var(--fill-2);color:var(--muted);font-variant-numeric:tabular-nums}
+.ops-suggest{display:flex;justify-content:space-between;align-items:center;gap:1em;margin-top:1em;padding:.8em .8em .8em 1.05em;
+  border-radius:var(--r-md);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.ops-suggest-label{font-weight:650;margin-top:.15em}
 
-.ops-conductor{position:fixed;left:50%;bottom:1.4em;transform:translateX(-50%);z-index:50;width:min(880px,calc(100vw - 32px));
-  padding:.9em 1.1em;border-radius:12px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--rule-strong),var(--panel-shadow);
-  animation:opsConductorIn 200ms var(--ease-out) both}
-.ops-conductor-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4em;margin:.6em 0 .4em}
-.ops-conductor-grid button{text-align:left;border:0;background:transparent;box-shadow:inset 0 0 0 1px var(--rule);border-radius:8px;
-  padding:.5em .6em;cursor:pointer;transition:background-color 140ms ease,transform 140ms var(--ease-out)}
-.ops-conductor-grid button:hover{background:var(--raised-2)}
-.ops-conductor-grid button:active{transform:scale(.97)}
-@keyframes opsConductorIn{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+/* ---- alert capsules (float above the twin HUD) */
+.ops-ribbon{grid-column:1;grid-row:3;align-self:end;display:flex;flex-direction:column;align-items:flex-start;gap:.45em;
+  margin-bottom:calc(40px + .7em);pointer-events:none;min-width:0}
+.ops-ribbon-item{pointer-events:auto;display:flex;align-items:center;gap:.6em;max-width:100%;padding:.5em 1.15em .5em .5em;
+  border-radius:var(--r-pill);font-weight:550;animation:toastIn 380ms var(--ease-spring) both}
+.ops-ribbon-item.is-quiet{color:var(--muted);font-weight:500}
+.ops-ribbon-glyph{flex:none;display:inline-grid;place-items:center;width:1.85em;height:1.85em;border-radius:50%;font-size:.78em}
+.ops-ribbon-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* ---- demo conductor */
+.ops-root .ops-conductor{position:fixed;left:50%;bottom:calc(var(--ops-gutter) + 52px);z-index:50;width:min(920px,calc(100vw - 32px));
+  padding:1em 1.1em .9em;border-radius:var(--r-xl);transform:translateX(-50%);animation:opsConductorIn 360ms var(--ease-spring) both}
+.ops-conductor-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45em;margin:.7em 0 .5em}
+.ops-conductor-grid button{display:flex;align-items:center;gap:.6em;text-align:left;border:0;background:var(--fill-2);border-radius:var(--r-md);
+  padding:.65em .75em;cursor:pointer;color:var(--ink);font-weight:550;transition:background-color 140ms ease,transform 180ms var(--ease-spring)}
+.ops-conductor-grid button:hover{background:var(--fill)}
+.ops-conductor-grid button:active{transform:scale(.96)}
+
+@keyframes opsConductorIn{from{opacity:0;transform:translate(-50%,14px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes opsPulse{0%,100%{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 28%,transparent)}50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 0%,transparent)}}
+@keyframes opsBlink{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes opsSpin{to{--ops-spin:360deg}}
+
+/* ---- Beach, Please! brand: poster headings in Anton's single weight */
+:root[data-brand="beach-please"] .ops-root :is(.ops-h1,.ops-h2,.ops-h3,.ops-answer-h){font-weight:400;letter-spacing:0;text-transform:uppercase}
+:root[data-brand="beach-please"] .ops-root :is(.ops-kpi-v,.ops-route-v){font-weight:400;letter-spacing:0}
 
 @media (max-height:760px){
-  .ops-header{padding:.5em 1.2em .45em}
-  .ops-kpi{padding:.4em 1.2em .45em}
-  .ops-panel-scroll{padding:.8em 1.2em 1em}
-  .ops-ribbon{padding:.45em 1.2em}
+  .ops-title{padding:.55em 1.1em .6em}
+  .ops-kpi{padding:.6em .95em .5em}
+  .ops-spark{height:1.4em}
+  .ops-panel-scroll{padding:.6em .45em 1.1em}
 }
 @media (max-width:1100px){
-  .ops-toggles .ops-seg button kbd{display:none}
+  .ops-toolbar kbd{display:none}
 }
 `;

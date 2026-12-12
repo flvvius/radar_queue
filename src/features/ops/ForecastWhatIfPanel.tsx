@@ -1,21 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { ForecastPoint, RadarWorldState, WhatIfBranchSummary } from '@/engine/types';
 import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
-import { Estimat, fmtEur, fmtInt, fmtMin, fmtX } from './ops-format';
+import { Estimat, fmtEur, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 
 /*
  * T+15 forecast for the Origin bar + what-if controls.
- * Series are told apart by dash pattern and end-of-line labels, never colour alone.
+ * Series are told apart by dash pattern, area fill and end-of-line labels, never colour alone.
+ * Look: Apple Stocks / Weather (smooth lines, gradient area under the recommended policy,
+ * soft gridlines, lollipop selection with a glass tooltip).
  */
 
 type SeriesKey = 'observedMin' | 'noActionMin' | 'mapOnlyMin' | 'cappedVouchersMin';
 
-const SERIES: { key: SeriesKey; label: string; color: string; dash?: string; width: number }[] = [
+const SERIES: { key: SeriesKey; label: string; color: string; dash?: string; width: number; area?: boolean }[] = [
   { key: 'observedMin', label: 'Observat', color: 'var(--ink)', width: 2.5 },
-  { key: 'noActionMin', label: 'Fără acțiune', color: 'var(--jam)', dash: '7 5', width: 2 },
-  { key: 'mapOnlyMin', label: 'Doar hartă', color: 'var(--build)', dash: '12 4 2 4', width: 2 },
-  { key: 'cappedVouchersMin', label: 'Vouchere plafonate', color: 'var(--clear)', dash: '2 4', width: 2.5 },
+  { key: 'noActionMin', label: 'Fără acțiune', color: 'var(--jam)', dash: '6 6', width: 2 },
+  { key: 'mapOnlyMin', label: 'Doar hartă', color: 'var(--build)', dash: '0.1 6', width: 2.75 },
+  { key: 'cappedVouchersMin', label: 'Vouchere plafonate', color: 'var(--accent)', width: 3, area: true },
 ];
 
 const POLICY_ROWS: { key: keyof RadarWorldState['whatIfSummary']; label: string }[] = [
@@ -42,8 +44,9 @@ function useWidth<T extends HTMLElement>() {
 function ForecastChart({ points, originName }: { points: ForecastPoint[]; originName: string }) {
   const [wrapRef, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const gid = `fc${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const height = Math.round(Math.min(300, Math.max(200, width * 0.42)));
-  const pad = { l: 44, r: 150, t: 18, b: 34 };
+  const pad = { l: 40, r: 150, t: 24, b: 32 };
   const iw = Math.max(80, width - pad.l - pad.r);
   const ih = height - pad.t - pad.b;
 
@@ -60,9 +63,11 @@ function ForecastChart({ points, originName }: { points: ForecastPoint[]; origin
 
   const paths = SERIES.map((s) => {
     const pts = sorted.filter((p) => p[s.key] !== null && p[s.key] !== undefined);
-    const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.minuteOffset).toFixed(1)} ${y(p[s.key] as number).toFixed(1)}`).join(' ');
+    const xy = pts.map((p) => ({ x: x(p.minuteOffset), y: y(p[s.key] as number) }));
+    const d = smoothPath(xy);
+    const area = s.area && xy.length > 1 ? `${d} L${xy[xy.length - 1].x.toFixed(1)} ${y(0).toFixed(1)} L${xy[0].x.toFixed(1)} ${y(0).toFixed(1)} Z` : null;
     const lastPt = pts[pts.length - 1];
-    return { s, d, last: lastPt ? { x: x(lastPt.minuteOffset), y: y(lastPt[s.key] as number), v: lastPt[s.key] as number } : null };
+    return { s, d, area, last: lastPt ? { x: x(lastPt.minuteOffset), y: y(lastPt[s.key] as number), v: lastPt[s.key] as number } : null };
   });
 
   // End labels: spread vertically so they never collide (min 18 px apart).
@@ -102,31 +107,50 @@ function ForecastChart({ points, originName }: { points: ForecastPoint[]; origin
   return (
     <div ref={wrapRef} className="relative">
       <svg width={width} height={height} role="img" aria-label={`Coada la ${originName}: observat și prognoză T+15 pentru trei politici`}>
+        <defs>
+          {paths
+            .filter((p) => p.area)
+            .map(({ s }) => (
+              <linearGradient key={s.key} id={`${gid}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor={s.color} stopOpacity={0.32} />
+                <stop offset="1" stopColor={s.color} stopOpacity={0} />
+              </linearGradient>
+            ))}
+        </defs>
+
+        {/* past: a faint wash, like Weather's elapsed hours */}
+        {nowPoint && xMin < 0 && (
+          <rect x={pad.l} y={pad.t} width={Math.max(0, x(0) - pad.l)} height={ih} rx={10} fill="var(--fill-2)" opacity={0.6} />
+        )}
+
         {ticks.map((v) => (
           <g key={v}>
-            <line x1={pad.l} x2={pad.l + iw} y1={y(v)} y2={y(v)} stroke="var(--rule)" strokeWidth={1} />
-            <text x={pad.l - 8} y={y(v) + 5} textAnchor="end" className="ops-axis">
+            <line x1={pad.l} x2={pad.l + iw} y1={y(v)} y2={y(v)} stroke="var(--rule)" strokeWidth={1} strokeLinecap="round" />
+            <text x={pad.l - 10} y={y(v) + 4} textAnchor="end" className="ops-axis">
               {v}
             </text>
           </g>
         ))}
-        <text x={pad.l - 8} y={pad.t - 6} textAnchor="end" className="ops-axis">min</text>
+        <text x={pad.l - 10} y={pad.t - 10} textAnchor="end" className="ops-axis">min</text>
         {xTicks.map((p) => (
-          <text key={p.minuteOffset} x={x(p.minuteOffset)} y={height - 10} textAnchor="middle" className="ops-axis">
+          <text key={p.minuteOffset} x={x(p.minuteOffset)} y={height - 8} textAnchor="middle" className="ops-axis">
             {p.label}
           </text>
         ))}
 
         {/* 9-minute walk-away line */}
-        <line x1={pad.l} x2={pad.l + iw} y1={y(WALK_AWAY_MIN)} y2={y(WALK_AWAY_MIN)} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="1 4" strokeLinecap="round" />
-        <text x={x(Math.min(0, xMax)) - 10} y={y(WALK_AWAY_MIN) + 18} textAnchor="end" className="ops-axis">
+        <line x1={pad.l} x2={pad.l + iw} y1={y(WALK_AWAY_MIN)} y2={y(WALK_AWAY_MIN)} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="0.1 5" strokeLinecap="round" />
+        <text x={pad.l + iw - 4} y={y(WALK_AWAY_MIN) + 16} textAnchor="end" className="ops-axis">
           9 min · 36% pleacă din coadă
         </text>
 
+        {paths.map(({ s, area }) => (area ? <path key={`a-${s.key}`} d={area} fill={`url(#${gid}-${s.key})`} /> : null))}
+
         {nowPoint && (
           <g>
-            <line x1={x(0)} x2={x(0)} y1={pad.t - 4} y2={pad.t + ih} stroke="var(--rule-strong)" strokeWidth={1} />
-            <text x={x(0)} y={pad.t - 6} textAnchor="middle" className="ops-axis" style={{ fill: 'var(--ink)' }}>
+            <line x1={x(0)} x2={x(0)} y1={pad.t} y2={pad.t + ih} stroke="var(--rule-strong)" strokeWidth={1.5} strokeLinecap="round" />
+            <rect x={x(0) - 21} y={pad.t - 20} width={42} height={18} rx={9} fill="var(--ink)" />
+            <text x={x(0)} y={pad.t - 7} textAnchor="middle" className="ops-now-pill">
               acum
             </text>
           </g>
@@ -138,8 +162,9 @@ function ForecastChart({ points, originName }: { points: ForecastPoint[]; origin
 
         {ends.map(({ s, last, ly }) => (
           <g key={s.key}>
-            <line x1={last!.x + 4} x2={last!.x + 22} y1={ly} y2={ly} stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash ? '4 3' : undefined} />
-            <text x={last!.x + 28} y={ly + 5} className="ops-endlabel">
+            <circle cx={last!.x} cy={last!.y} r={3.5} fill={s.color} />
+            <line x1={last!.x + 8} x2={last!.x + 24} y1={ly} y2={ly} stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash ? '0.1 5' : undefined} strokeLinecap="round" />
+            <text x={last!.x + 30} y={ly + 4.5} className="ops-endlabel">
               {s.label} <tspan className="ops-endval">{Math.round(last!.v)}</tspan>
             </text>
           </g>
@@ -147,10 +172,10 @@ function ForecastChart({ points, originName }: { points: ForecastPoint[]; origin
 
         {hp && (
           <g pointerEvents="none">
-            <line x1={x(hp.minuteOffset)} x2={x(hp.minuteOffset)} y1={pad.t} y2={pad.t + ih} stroke="var(--muted)" strokeWidth={1} />
+            <line x1={x(hp.minuteOffset)} x2={x(hp.minuteOffset)} y1={pad.t} y2={pad.t + ih} stroke="var(--ink)" strokeOpacity={0.35} strokeWidth={1.5} strokeLinecap="round" />
             {SERIES.map((s) =>
               hp[s.key] !== null && hp[s.key] !== undefined ? (
-                <circle key={s.key} cx={x(hp.minuteOffset)} cy={y(hp[s.key] as number)} r={4.5} fill={s.color} stroke="var(--bg)" strokeWidth={2} />
+                <circle key={s.key} cx={x(hp.minuteOffset)} cy={y(hp[s.key] as number)} r={5.5} fill={s.color} stroke="var(--raised)" strokeWidth={2.5} />
               ) : null,
             )}
           </g>
@@ -169,8 +194,8 @@ function ForecastChart({ points, originName }: { points: ForecastPoint[]; origin
         <div
           className="ops-tooltip"
           style={{
-            left: Math.min(width - 210, Math.max(0, x(hp.minuteOffset) + 12)),
-            top: pad.t,
+            left: Math.min(width - 210, Math.max(0, x(hp.minuteOffset) + 14)),
+            top: pad.t + 4,
           }}
         >
           <div className="ops-tooltip-h">{hp.label}</div>
@@ -178,7 +203,7 @@ function ForecastChart({ points, originName }: { points: ForecastPoint[]; origin
             hp[s.key] !== null && hp[s.key] !== undefined ? (
               <div key={s.key} className="ops-tooltip-row">
                 <svg width={18} height={8} aria-hidden="true">
-                  <line x1={0} x2={18} y1={4} y2={4} stroke={s.color} strokeWidth={2.5} strokeDasharray={s.dash ? '4 3' : undefined} />
+                  <line x1={2} x2={16} y1={4} y2={4} stroke={s.color} strokeWidth={2.75} strokeDasharray={s.dash ? '0.1 5' : undefined} strokeLinecap="round" />
                 </svg>
                 <span>{s.label}</span>
                 <b>{fmtMin(hp[s.key])}</b>
@@ -223,23 +248,41 @@ export function ForecastWhatIfPanel() {
   return (
     <div className="ops-panel-scroll">
       <div className="ops-sec-head">
-        <h2 className="ops-h2">Coada la {originName}, T+15</h2>
-        <span className="ops-kicker">
+        <h2 className="ops-h2 text-display">Coada la {originName}, T+15</h2>
+        <span className="ops-kicker kicker">
           prognoză <Estimat />
         </span>
       </div>
 
-      <ForecastChart points={state?.forecast ?? []} originName={originName} />
+      <div className="ops-chart">
+        <ForecastChart points={state?.forecast ?? []} originName={originName} />
+      </div>
 
       <div className="ops-controls" aria-busy={busy}>
         <label className="ops-ctl">
           <span className="ops-ctl-k">Întârziere set</span>
-          <input type="range" min={0} max={30} step={5} value={delay} onChange={(e) => setDelay(Number(e.target.value))} />
+          <input
+            type="range"
+            min={0}
+            max={30}
+            step={5}
+            value={delay}
+            style={{ '--p': `${(delay / 30) * 100}%` } as CSSProperties}
+            onChange={(e) => setDelay(Number(e.target.value))}
+          />
           <span className="ops-ctl-v">+{delay} min</span>
         </label>
         <label className="ops-ctl">
           <span className="ops-ctl-k">Temperatură</span>
-          <input type="range" min={24} max={38} step={1} value={temp} onChange={(e) => setTemp(Number(e.target.value))} />
+          <input
+            type="range"
+            min={24}
+            max={38}
+            step={1}
+            value={temp}
+            style={{ '--p': `${((temp - 24) / 14) * 100}%` } as CSSProperties}
+            onChange={(e) => setTemp(Number(e.target.value))}
+          />
           <span className="ops-ctl-v">{temp}°C</span>
         </label>
         <label className="ops-ctl">
@@ -257,8 +300,8 @@ export function ForecastWhatIfPanel() {
       </div>
       {err && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {err}</p>}
 
-      <div className="ops-sec-head" style={{ marginTop: 14 }}>
-        <h3 className="ops-h3">Trei politici, aceeași seară</h3>
+      <div className="ops-sec-head" style={{ marginTop: 22 }}>
+        <h3 className="ops-h3 text-display">Trei politici, aceeași seară</h3>
         <Estimat />
       </div>
       <table className="ops-table">
@@ -281,7 +324,7 @@ export function ForecastWhatIfPanel() {
                 <td className="num">{fmtMin(b?.originPeakWaitMin)}</td>
                 <td className="num">
                   {fmtMin(b?.targetMaxWaitMin)}
-                  {b?.herdingOccurred && <span className="ops-flag"> ◆ turmă</span>}
+                  {b?.herdingOccurred && <span className="ops-flag">◆ turmă</span>}
                 </td>
                 <td className="num">{fmtInt(b?.redemptions)}</td>
                 <td className="num">{fmtEur(b?.netIncrementalGmvEur)}</td>
