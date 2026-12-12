@@ -30,6 +30,7 @@ const PING_EVERY_MS = 7 * 60_000;
 const CONFLICT_EVERY_MS = 12 * 60_000;
 const WAVE_CHECK_MS = 8 * 60_000;
 const CALM_WAIT_MIN = 6;
+const FIRST_WAVE_MS = 20_000;
 const MAX_PENDING_CONFLICTS = 3;
 export const DEMO_LIFE_HOLD_MS = 15 * 60_000;
 
@@ -66,7 +67,8 @@ export function createDemoLife(deps: DemoLifeDeps) {
   const nextMove = new Map<string, number>();
   const nextPing = new Map<string, number>();
   let nextConflict = 0;
-  let nextWave = now() + WAVE_CHECK_MS;
+  // first rush soon after boot, so a fresh deploy is live within ~2 min (rush, then approval after 90 s)
+  let nextWave = now() + FIRST_WAVE_MS;
 
   const campaigns = () => {
     const s = store.snapshot();
