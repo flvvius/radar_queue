@@ -8,6 +8,8 @@ import { useSiteModel } from '@/lib/use-site-model';
 import { severityGlyph } from '@/components/WaitBadge';
 import { MapPlaces2D } from './MapPlaces2D';
 import { CrowdLayer2D } from './CrowdLayer2D';
+import { MapQueuePicker } from './MapQueuePicker';
+import { useQueueVisibility } from './queue-visibility';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -158,6 +160,7 @@ export function NibiruMap2D({
   crowd = null,
 }: NibiruMap2DProps) {
   const [showCrowd, setShowCrowd] = useState(false);
+  const queueVis = useQueueVisibility();
   const site = useSiteModel();
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -490,7 +493,7 @@ export function NibiruMap2D({
         {/* Crowd density halos: flat tint, data-encoding only */}
         {NIBIRU_VENUES.map((v) => {
           const st = live[v.id];
-          if (!st || v.kind === 'stage' || isDimmed(v)) return null;
+          if (!st || v.kind === 'stage' || isDimmed(v) || !queueVis.isShown(v.id)) return null;
           if (st.severity !== 'jam' && st.severity !== 'build') return null;
           const jam = st.severity === 'jam';
           return (
@@ -646,6 +649,47 @@ export function NibiruMap2D({
           const st = live[v.id];
           const dim = isDimmed(v);
           const selected = selectedVenueId === v.id;
+          if (!queueVis.isShown(v.id)) {
+            // Fan chose to hide this wait: a grey dot and the name stay, so it is never silently missing.
+            return (
+              <g
+                key={v.id}
+                transform={`translate(${v.svgX} ${v.svgY}) scale(${invScale})`}
+                opacity={dim ? 0.24 : 0.9}
+                style={{ cursor: 'pointer' }}
+                onClick={() => handleVenueTap(v.id)}
+                role="button"
+                tabIndex={0}
+                aria-label={`${v.name}, timp ascuns`}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectVenue(v.id);
+                  }
+                }}
+              >
+                <circle r={selected ? 6.5 : 5} fill="var(--off-fill)" stroke="var(--bg)" strokeWidth="1.5" />
+                {selected && <circle r="9" fill="none" stroke="var(--ink)" strokeWidth="2" />}
+                <text
+                  x="0"
+                  y="17"
+                  textAnchor="middle"
+                  fill="var(--muted)"
+                  style={{
+                    fontFamily: 'var(--sans)',
+                    fontSize: 9,
+                    fontWeight: 600,
+                    paintOrder: 'stroke',
+                    stroke: 'var(--bg)',
+                    strokeWidth: 3,
+                    strokeLinejoin: 'round',
+                  }}
+                >
+                  {v.shortName}
+                </text>
+              </g>
+            );
+          }
           const sev = st?.severity ?? 'clear';
           const glyph = severityGlyph(sev);
           const isBarOrFood = v.kind === 'bar' || v.kind === 'food';
@@ -813,6 +857,9 @@ export function NibiruMap2D({
         </div>
       )}
 
+      {/* Which queues show their wait on the map: the fan picks, the count is always visible */}
+      <MapQueuePicker visibility={queueVis} live={live} isOnline={isOnline} style={{ top: 'calc(var(--head-h) + 56px)' }} />
+
       {/* Crowd density toggle: simulated data, says so */}
       {crowd && (
         <button
@@ -824,7 +871,7 @@ export function NibiruMap2D({
           style={{
             position: 'absolute',
             right: 12,
-            top: 'calc(var(--head-h) + 56px)',
+            top: 'calc(var(--head-h) + 100px)',
             height: 36,
             minHeight: 36,
             padding: '0 12px',
@@ -849,7 +896,7 @@ export function NibiruMap2D({
           style={{
             position: 'absolute',
             right: 12,
-            top: crowd ? 'calc(var(--head-h) + 100px)' : 'calc(var(--head-h) + 56px)',
+            top: crowd ? 'calc(var(--head-h) + 144px)' : 'calc(var(--head-h) + 100px)',
             height: 36,
             minHeight: 36,
             padding: '0 14px 0 12px',
