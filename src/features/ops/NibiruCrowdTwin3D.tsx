@@ -1,4 +1,5 @@
-import { Component, memo, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { ChevronDown, ChevronUp, ListTree, Maximize, Minus, Plus } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { QueueSeverity, RadarWorldState, VenueLiveState, VenueNode } from '@/engine/types';
@@ -25,7 +26,9 @@ import {
 import { createCrowdLayer3D, declutterLabels, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
 import { sitePois, type SitePoi } from './twin/site-pois';
 import { buildRoutes, createWalkers, type Walkers, crowdSpeedShare, densityAt, frameSeconds, placeOnPath, simRate, stepWalkers } from './twin/walkers';
-import { countRo } from '@/lib/ro-plural';
+import { countRo, nounRo } from '@/lib/ro-plural';
+import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, fitCam, panBy, viewBoxFor, wheelFactor, zoomAt, type Cam2D } from './twin/camera-2d';
+import './twin/map-controls.css';
 
 /*
  * Real 3D model of Nibiru, Costinești, for the Ops projector.
@@ -858,7 +861,7 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
           ...stageLabels.map((sl) => sl.el),
           ...poiLabelOrder,
           ...crowdLayer.cameraLabels.map((c) => c.el),
-        ], [document.querySelector('.qrt-crowd')]);
+        ], [document.querySelector('.qrt-crowd'), document.querySelector('.qrt-legend-panel:not([hidden])'), document.querySelector('.qrt-legend-btn')]);
 
         // particles
         const weights = peelWeights(s);
@@ -1071,19 +1074,20 @@ const Cameras2D = memo(function Cameras2D({ cameras, ink }: { cameras: CrowdFeed
   );
 });
 
-const Pings2D = memo(function Pings2D({ pings, fill, edge }: { pings: CrowdFeed['pings']; fill: string; edge: string }) {
+const Pings2D = memo(function Pings2D({ pings, fill, edge, mk }: { pings: CrowdFeed['pings']; fill: string; edge: string; mk: number }) {
   return (
     <g>
       {pings.map((p, i) => (
-        <circle key={i} cx={p.x_m} cy={p.z_m} r={2.3} fill={fill} stroke={edge} strokeWidth={1} />
+        <circle key={i} cx={p.x_m} cy={p.z_m} r={2.3 * mk} fill={fill} stroke={edge} strokeWidth={mk} />
       ))}
     </g>
   );
 });
 
 /** Upright labels for key places and camera counts, at their turned positions. */
-const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink, land }: { pois: SitePoi[]; cameras: CrowdFeed['cameras']; festival: boolean; showCams: boolean; ink: string; land: string }) {
-  const halo = { paintOrder: 'stroke' as const, stroke: land, strokeWidth: 3, strokeLinejoin: 'round' as const };
+const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink, land, ls }: { pois: SitePoi[]; cameras: CrowdFeed['cameras']; festival: boolean; showCams: boolean; ink: string; land: string; ls: number }) {
+  // ls: label scale, 1 / zoom, so place names keep their screen size while the site zooms.
+  const halo = { paintOrder: 'stroke' as const, stroke: land, strokeWidth: 3 * ls, strokeLinejoin: 'round' as const };
   return (
     <g>
       {pois.map((p) => {
@@ -1092,7 +1096,7 @@ const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink
         const q = rotPt(p.x, p.z);
         const strong = p.kind === 'gate' || p.kind === 'medical';
         return (
-          <text key={p.id} x={q.x} y={q.z} textAnchor="middle" fontFamily="var(--sans)" fontSize={strong ? 11 : 10} fontWeight={strong ? 700 : 500} fill={ink} opacity={p.kind === 'zone' ? 0.7 : 0.92} style={halo}>
+          <text key={p.id} x={q.x} y={q.z} textAnchor="middle" fontFamily="var(--sans)" fontSize={(strong ? 11 : 10) * ls} fontWeight={strong ? 700 : 500} fill={ink} opacity={p.kind === 'zone' ? 0.7 : 0.92} style={halo}>
             {p.mark && <tspan fontWeight={800}>{p.mark}</tspan>}
             {p.mark && p.name ? ' ' : ''}
             {p.name}
@@ -1103,7 +1107,7 @@ const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink
         cameras.map((c) => {
           const q = rotPt(c.x_m, c.z_m);
           return (
-            <text key={c.id} x={q.x} y={q.z - 5} textAnchor="middle" fontFamily="var(--sans)" fontSize={10} fontWeight={700} fill={ink} style={{ ...halo, fontVariantNumeric: 'tabular-nums' }}>
+            <text key={c.id} x={q.x} y={q.z - 5 * ls} textAnchor="middle" fontFamily="var(--sans)" fontSize={10 * ls} fontWeight={700} fill={ink} style={{ ...halo, fontVariantNumeric: 'tabular-nums' }}>
               <title>{`${c.label}: ${countRo(c.count, 'persoană', 'persoane')} în cadru (simulat)`}</title>
               {cameraTag(c)}
             </text>
@@ -1113,8 +1117,124 @@ const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink
   );
 });
 
-function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldState | null; palette: TwinPalette; site: SiteModel | null; crowd: CrowdFeed; layer: CrowdLayer }) {
+interface Svg2DProps {
+  state: RadarWorldState | null;
+  palette: TwinPalette;
+  site: SiteModel | null;
+  crowd: CrowdFeed;
+  layer: CrowdLayer;
+  /** Pan/zoom camera (#28), owned by the parent so live data and view switches keep it. */
+  cam: Cam2D;
+  onCam: (c: Cam2D) => void;
+}
+
+const PAN_STEP_PX = 80;
+
+function TwinSvg2D({ state, palette, site, crowd, layer, cam, onCam }: Svg2DProps) {
   const pois = useMemo(() => (site ? sitePois(site) : []), [site]);
+
+  /* ---- camera: drag, wheel/trackpad, pinch, double-click and keys; all on this box only */
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const camRef = useRef(cam);
+  camRef.current = cam;
+  const onCamRef = useRef(onCam);
+  onCamRef.current = onCam;
+  const sizeRef = useRef(box);
+  sizeRef.current = box;
+  const apply = (next: Cam2D) => {
+    camRef.current = next;
+    onCamRef.current(next);
+  };
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => setBox((b) => (b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    // Wheel needs a non-passive listener to keep the page from scrolling.
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const { w, h } = { w: r.width, h: r.height };
+      if (!e.ctrlKey && e.deltaMode === 0 && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        apply(panBy(VIEW, camRef.current, -e.deltaX, 0, w, h));
+        return;
+      }
+      apply(zoomAt(VIEW, camRef.current, wheelFactor(e.deltaY, e.deltaMode), e.clientX - r.left, e.clientY - r.top, w, h));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('wheel', onWheel);
+    };
+    // apply reads refs only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const ptrs = useRef(new Map<number, { x: number; y: number }>());
+  const [dragging, setDragging] = useState(false);
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = boxRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    ptrs.current.set(e.pointerId, local(e));
+    setDragging(true);
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const prev = ptrs.current.get(e.pointerId);
+    if (!prev) return;
+    const p = local(e);
+    const { w, h } = sizeRef.current;
+    if (ptrs.current.size === 1) {
+      if (p.x !== prev.x || p.y !== prev.y) apply(panBy(VIEW, camRef.current, p.x - prev.x, p.y - prev.y, w, h));
+    } else {
+      // Pinch: the two first fingers; zoom around their midpoint and follow it.
+      const [a, b] = [...ptrs.current.entries()].slice(0, 2).map(([id, q]) => (id === e.pointerId ? { old: q, now: p } : { old: q, now: q }));
+      if (a && b) {
+        const om = { x: (a.old.x + b.old.x) / 2, y: (a.old.y + b.old.y) / 2 };
+        const nm = { x: (a.now.x + b.now.x) / 2, y: (a.now.y + b.now.y) / 2 };
+        const od = Math.hypot(a.old.x - b.old.x, a.old.y - b.old.y);
+        const nd = Math.hypot(a.now.x - b.now.x, a.now.y - b.now.y);
+        const panned = panBy(VIEW, camRef.current, nm.x - om.x, nm.y - om.y, w, h);
+        apply(od > 4 ? zoomAt(VIEW, panned, nd / od, nm.x, nm.y, w, h) : panned);
+      }
+    }
+    ptrs.current.set(e.pointerId, p);
+  };
+  const onPointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    ptrs.current.delete(e.pointerId);
+    if (ptrs.current.size === 0) setDragging(false);
+  };
+  const onDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    const p = local(e);
+    apply(zoomAt(VIEW, camRef.current, e.shiftKey ? 1 / ZOOM_STEP : ZOOM_STEP, p.x, p.y, sizeRef.current.w, sizeRef.current.h));
+  };
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const { w, h } = sizeRef.current;
+    const c = camRef.current;
+    let next: Cam2D | null = null;
+    if (e.key === 'ArrowLeft') next = panBy(VIEW, c, PAN_STEP_PX, 0, w, h);
+    else if (e.key === 'ArrowRight') next = panBy(VIEW, c, -PAN_STEP_PX, 0, w, h);
+    else if (e.key === 'ArrowUp') next = panBy(VIEW, c, 0, PAN_STEP_PX, w, h);
+    else if (e.key === 'ArrowDown') next = panBy(VIEW, c, 0, -PAN_STEP_PX, w, h);
+    else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') next = zoomAt(VIEW, c, ZOOM_STEP, w / 2, h / 2, w, h);
+    else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') next = zoomAt(VIEW, c, 1 / ZOOM_STEP, w / 2, h / 2, w, h);
+    else if (e.key === '0' || e.key === 'Home') next = fitCam(VIEW);
+    if (!next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    apply(next);
+  };
+  const vb = box.w > 0 && box.h > 0 ? viewBoxFor(VIEW, cam, box.w, box.h) : [VIEW.u0, VIEW.v0, VIEW.w, VIEW.h];
+  // Labels keep their screen size; markers and dots grow gently so a close view stays readable.
+  const ls = 1 / cam.k;
+  const mk = 1 / Math.sqrt(cam.k);
+
   const heatSig = feedSig(crowd, layer);
   const [, setTick] = useState(0);
   const c = palette;
@@ -1191,21 +1311,36 @@ function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldSt
   const rallies = Object.values(state?.squads ?? {}).filter((q) => q.activeRally);
 
   return (
+    <div
+      ref={boxRef}
+      className={`qrt-map2d absolute inset-0 ${dragging ? 'is-dragging' : ''}`}
+      tabIndex={0}
+      role="group"
+      aria-roledescription="hartă interactivă"
+      aria-label={`Harta 2D Nibiru, zoom ${fmtZoom(cam.k)}. Trage pentru deplasare, rotița sau ciupirea pentru zoom. Tastatură: săgeți deplasează, plus și minus fac zoom, 0 încadrează tot situl.`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onLostPointerCapture={onPointerEnd}
+      onDoubleClick={onDoubleClick}
+      onKeyDown={onKeyDown}
+    >
     <svg
-      viewBox={`${VIEW.u0} ${VIEW.v0} ${VIEW.w} ${VIEW.h}`}
+      viewBox={vb.map((n) => n.toFixed(2)).join(' ')}
       preserveAspectRatio="xMidYMid meet"
       className="absolute inset-0 h-full w-full"
       role="img"
       aria-label="Harta 2D Nibiru: cozi la baruri și fluxul de fani"
     >
-      <rect x={VIEW.u0 - 2000} y={VIEW.v0 - 2000} width={VIEW.w + 4000} height={VIEW.h + 4000} fill="var(--map-land)" />
+      <rect x={VIEW.u0 - 4000} y={VIEW.v0 - 4000} width={VIEW.w + 8000} height={VIEW.h + 8000} fill="var(--map-land)" />
       <g transform={`rotate(${ROT_DEG})`}>
         {site && <SiteBackdrop2D site={site} festival={festivalOn} />}
         <HeatImage2D feed={crowd} layer={layer} sig={heatSig} />
         {layer !== 'phone' && layer !== 'off' && <Cameras2D cameras={crowd.cameras} ink={c.edge} />}
-        <Pings2D pings={crowd.pings} fill={c.people} edge={c.peopleEdge} />
+        <Pings2D pings={crowd.pings} fill={c.people} edge={c.peopleEdge} mk={mk} />
         {dots.map((d, i) => (
-          <circle key={i} cx={d.x} cy={d.z} r={d.peel ? 3.2 : 2.5} fill={d.peel ? c.peel : c.people} stroke={c.peopleEdge} strokeWidth={1} />
+          <circle key={i} cx={d.x} cy={d.z} r={(d.peel ? 3.2 : 2.5) * mk} fill={d.peel ? c.peel : c.people} stroke={c.peopleEdge} strokeWidth={mk} />
         ))}
         {NIBIRU_VENUES.map((v) => {
           if (v.kind === 'stage') return null;
@@ -1217,18 +1352,19 @@ function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldSt
           const haloR = 22;
           return (
             <g key={v.id}>
-              {warn && <circle cx={v.x_m} cy={v.z_m} r={haloR} fill="none" stroke={c.halo} strokeWidth={1.6} opacity={0.8} />}
-              {alloc && !stopped && <circle cx={v.x_m} cy={v.z_m} r={18} fill="none" stroke={c.peel} strokeWidth={1.8} />}
+              {warn && <circle cx={v.x_m} cy={v.z_m} r={haloR * mk} fill="none" stroke={c.halo} strokeWidth={1.6 * mk} opacity={0.8} />}
+              {alloc && !stopped && <circle cx={v.x_m} cy={v.z_m} r={18 * mk} fill="none" stroke={c.peel} strokeWidth={1.8 * mk} />}
               <rect
-                x={v.x_m - 7}
-                y={v.z_m - 7}
-                width={14}
-                height={14}
-                rx={4}
+                x={v.x_m - 7 * mk}
+                y={v.z_m - 7 * mk}
+                width={14 * mk}
+                height={14 * mk}
+                rx={4 * mk}
                 fill={sev[key]}
                 stroke={c.edge}
                 strokeOpacity={0.22}
-                strokeDasharray={stopped ? '3 2' : undefined}
+                strokeWidth={mk}
+                strokeDasharray={stopped ? `${3 * mk} ${2 * mk}` : undefined}
               />
             </g>
           );
@@ -1244,13 +1380,13 @@ function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldSt
         })}
       </g>
 
-      <Labels2D pois={pois} cameras={crowd.cameras} festival={festivalOn} showCams={layer !== 'phone' && layer !== 'off'} ink={c.edge} land="var(--map-land)" />
+      <Labels2D pois={pois} cameras={crowd.cameras} festival={festivalOn} showCams={layer !== 'phone' && layer !== 'off'} ink={c.edge} land="var(--map-land)" ls={ls} />
       {/* upright labels at the turned positions */}
       {NIBIRU_VENUES.map((v) => {
         const p = rotPt(v.x_m, v.z_m);
         if (v.kind === 'stage') {
           return (
-            <text key={v.id} x={p.x} y={p.z + 30} textAnchor="middle" fill={c.edge} fontFamily="var(--display)" fontSize={12} fontWeight={700} letterSpacing={-0.2} opacity={0.8}>
+            <text key={v.id} x={p.x} y={p.z + 30 * mk} textAnchor="middle" fill={c.edge} fontFamily="var(--display)" fontSize={12 * ls} fontWeight={700} letterSpacing={-0.2} opacity={0.8}>
               {v.shortName}
             </text>
           );
@@ -1260,12 +1396,12 @@ function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldSt
         const key = stopped || !vs ? 'paused' : vs.severity === 'jam' ? 'jam' : vs?.severity === 'build' ? 'build' : 'clear';
         const alloc = camp?.allocations.find((a) => a.venueId === v.id);
         return (
-          <text key={v.id} x={p.x} y={p.z - 12} textAnchor="middle" fontFamily="var(--sans)" fontSize={v.kind === 'bar' ? 13 : 11} fontWeight={600} fill={c.edge} style={{ paintOrder: 'stroke', stroke: 'var(--map-land)', strokeWidth: 3, strokeLinejoin: 'round', fontVariantNumeric: 'tabular-nums' }}>
+          <text key={v.id} x={p.x} y={p.z - 7 * mk - 5 * ls} textAnchor="middle" fontFamily="var(--sans)" fontSize={(v.kind === 'bar' ? 13 : 11) * ls} fontWeight={600} fill={c.edge} style={{ paintOrder: 'stroke', stroke: 'var(--map-land)', strokeWidth: 3 * ls, strokeLinejoin: 'round', fontVariantNumeric: 'tabular-nums' }}>
             <tspan fill={stopped ? c.crowd : sev[key]}>{stopped ? '✕' : severityGlyph(vs?.severity)}</tspan>
-            <tspan dx={5}>{v.shortName}</tspan>
-            <tspan dx={6} fontWeight={700}>{waitText(vs)}</tspan>
+            <tspan dx={5 * ls}>{v.shortName}</tspan>
+            <tspan dx={6 * ls} fontWeight={700}>{waitText(vs)}</tspan>
             {alloc && (
-              <tspan dx={8} fontSize={11} fontWeight={500} fill={c.crowd}>
+              <tspan dx={8 * ls} fontSize={11 * ls} fontWeight={500} fill={c.crowd}>
                 {stopped ? 'oprit' : `țintă ${alloc.claimed + alloc.redeemed}/${alloc.cap}`}
               </tspan>
             )}
@@ -1275,13 +1411,18 @@ function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldSt
       {festivalOn && site && (() => {
         const p = rotPt(site.festival.mainStage.c[0], site.festival.mainStage.c[1]);
         return (
-          <text x={p.x} y={p.z + 40} textAnchor="middle" fill={c.edge} fontFamily="var(--display)" fontSize={12} fontWeight={700} letterSpacing={-0.2} opacity={0.8}>
+          <text x={p.x} y={p.z + 40 * mk} textAnchor="middle" fill={c.edge} fontFamily="var(--display)" fontSize={12 * ls} fontWeight={700} letterSpacing={-0.2} opacity={0.8}>
             Main Stage · Beach, Please!
           </text>
         );
       })()}
     </svg>
+    </div>
   );
+}
+
+function fmtZoom(k: number): string {
+  return `${k.toLocaleString('ro-RO', { maximumFractionDigits: 1 })}×`;
 }
 
 /* ---------------------------------------------------------------- public */
@@ -1316,13 +1457,6 @@ const LABEL_CSS = `
 .qrt-hud-top{position:absolute;left:0;top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
 .qrt-chip{display:inline-flex;align-items:center;height:30px;padding:0 13px;border-radius:var(--r-pill);font-size:12.5px;white-space:nowrap}
 .qrt-chip-warn{color:var(--build);font-weight:600}
-.qrt-hud-bottom{position:absolute;left:0;right:0;bottom:0;height:40px;display:flex;align-items:center;gap:8px;min-width:0}
-.qrt-presets{pointer-events:auto;flex:none;padding:4px;border-radius:var(--r-pill)}
-.qrt-presets .seg{background:transparent;padding:0}
-.qrt-hud .qrt-presets .seg>button{font:600 13px/1 var(--sans);height:32px;padding:0 13px;font-variant-numeric:tabular-nums}
-.qrt-legend{min-width:0;height:40px;display:flex;align-items:center;padding:0 16px;border-radius:var(--r-pill);
-  font-size:12.5px;font-weight:500;color:var(--body);white-space:nowrap}
-.qrt-legend-t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .qrt-attrib{position:absolute;right:0;top:14px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   font:500 12px/1.2 var(--sans);color:var(--body);text-align:right;pointer-events:auto;
   background:var(--raised);padding:2px 6px;border-radius:var(--r-xs)}
@@ -1334,27 +1468,6 @@ const LABEL_CSS = `
 .qrt-poi-wc{padding:1px 5px;font-size:12px}
 .qrt-cam{position:absolute;left:0;top:0;white-space:nowrap;padding:2px 6px;border-radius:var(--r-xs);background:var(--ink);color:var(--bg);
   font:700 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;will-change:transform;transition:opacity 200ms ease}
-.qrt-crowd{pointer-events:auto;position:absolute;right:0;bottom:100px;width:min(300px,46%);padding:10px 12px;border-radius:var(--r-md);display:grid;gap:8px;color:var(--body)}
-.qrt-crowd-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.qrt-crowd-title{font:700 13px/1.2 var(--sans);color:var(--ink)}
-.qrt-sim{font:700 12px/1 var(--sans);padding:3px 6px;border-radius:var(--r-xs);box-shadow:inset 0 0 0 1px var(--rule-strong);color:var(--body)}
-.qrt-hud .qrt-crowd-seg{background:var(--fill);padding:2px;border-radius:var(--r-sm)}
-.qrt-hud .qrt-crowd-seg>button{font:600 12.5px/1 var(--sans);height:30px;padding:0 10px}
-.qrt-ramp{display:grid;gap:3px}
-.qrt-ramp-bar{height:10px;border-radius:3px;box-shadow:inset 0 0 0 1px var(--rule)}
-.qrt-ramp-ticks{position:relative;height:13px;font:600 12px/1 var(--sans);font-variant-numeric:tabular-nums;color:var(--body)}
-.qrt-ramp-ticks span{position:absolute;top:0;transform:translateX(-50%)}
-.qrt-ramp-ticks span:first-child{transform:none}
-.qrt-ramp-ticks span:last-child{transform:translateX(-100%);color:var(--muted)}
-.qrt-ramp-bands{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(max-content,1fr) 2fr minmax(max-content,1fr);column-gap:6px;font:500 12px/1.2 var(--sans);color:var(--muted)}
-.qrt-ramp-bands span:last-child{text-align:right}
-.qrt-crowd-stats{font:500 12px/1.35 var(--sans);font-variant-numeric:tabular-nums;color:var(--body)}
-/* Laptop-height screens: the card was covering a third of the map. People and pings are
-   also in the timeline bar, so keep only the switch and the scale. */
-@media (max-height:820px){
-  .qrt-crowd{gap:6px;padding:8px 10px}
-  .qrt-crowd-stats,.qrt-ramp-bands{display:none}
-}
 .qrt-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--bg),0 0 0 2.5px var(--rule-strong);vertical-align:0}
 .qrt-loading{position:absolute;inset:0;display:grid;place-items:center;font:600 13px/1 var(--sans);color:var(--muted)}
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
@@ -1387,15 +1500,58 @@ const LAYER_NOTE: Record<CrowdLayer, string> = {
   off: 'hartă de densitate oprită',
 };
 
-/** Density layer switch, legend in people/m² and the feed totals. Always marked simulated. */
+const BAND_RANGE = ['0–1', '1–2', '2–4', '≥ 4'];
+const TICKS = [0, 1, 2, 4];
+
+/** Slice of the density ramp that belongs to one band, for its swatch. */
+function bandSwatch(i: number): CSSProperties {
+  const from = DENSITY_BANDS[i].at / DENSITY_MAX;
+  const to = (i + 1 < DENSITY_BANDS.length ? DENSITY_BANDS[i + 1].at : DENSITY_MAX) / DENSITY_MAX;
+  const frac = Math.max(0.01, to - from);
+  return {
+    background: RAMP_CSS,
+    backgroundSize: `${100 / frac}% 100%`,
+    backgroundPosition: frac >= 1 ? '0 0' : `${(from / (1 - frac)) * 100}% 0`,
+  };
+}
+
+function shortScreen(): boolean {
+  try {
+    return window.matchMedia('(max-height: 820px)').matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Density layer switch, scale in people/m² and the feed totals (#30). Always marked simulated.
+ * Short screens start with the details folded; one press shows bands and every total.
+ */
 function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLayer; onLayer: (l: CrowdLayer) => void }) {
   const peak = peakDensity(feed);
-  const band = [...DENSITY_BANDS].reverse().find((b) => peak >= b.at) ?? DENSITY_BANDS[0];
+  const bandIdx = DENSITY_BANDS.reduce((acc, b, i) => (peak >= b.at ? i : acc), 0);
+  const band = DENSITY_BANDS[bandIdx];
+  const [more, setMore] = useState(() => !shortScreen());
+  const people = feed.peopleTotal.toLocaleString('ro-RO');
+  const pings = feed.phonePingsPerMin.toLocaleString('ro-RO');
+  const cams = feed.cameras.length;
   return (
-    <div className="qrt-crowd surface-sheet">
+    <section className="qrt-crowd surface-sheet" aria-labelledby="qrt-crowd-title">
       <div className="qrt-crowd-head">
-        <span className="qrt-crowd-title">Densitate mulțime</span>
+        <span id="qrt-crowd-title" className="qrt-crowd-title">
+          Densitate mulțime
+        </span>
         <span className="qrt-sim">date simulate</span>
+        <button
+          type="button"
+          className="qrt-crowd-more"
+          aria-expanded={more}
+          aria-controls="qrt-crowd-details"
+          onClick={() => setMore((m) => !m)}
+        >
+          {more ? 'Mai puțin' : 'Detalii'}
+          {more ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+        </button>
       </div>
       <div className="seg qrt-crowd-seg" role="group" aria-label="Strat hartă densitate">
         {CROWD_LAYERS.map((l) => (
@@ -1404,29 +1560,174 @@ function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLay
           </button>
         ))}
       </div>
-      {layer !== 'off' && (
-        <div className="qrt-ramp" aria-hidden="true">
-          <div className="qrt-ramp-bar" style={{ background: RAMP_CSS }} />
-          <div className="qrt-ramp-ticks">
-            {[0, 1, 2, 4].map((v) => (
-              <span key={v} style={{ left: `${(v / DENSITY_MAX) * 100}%` }}>
+      {layer !== 'off' ? (
+        <div className="qrt-ramp">
+          <div className="qrt-ramp-unit">
+            <span>Scală</span>
+            <span>pers/m²</span>
+          </div>
+          <div className="qrt-ramp-bar" style={{ background: RAMP_CSS }} aria-hidden="true">
+            {TICKS.slice(1).map((v) => (
+              <span key={v} className="qrt-ramp-notch" style={{ left: `${(v / DENSITY_MAX) * 100}%` }} />
+            ))}
+          </div>
+          <div className="qrt-ramp-ticks" aria-hidden="true">
+            {TICKS.map((v) => (
+              <span key={v} style={{ left: `${(v / DENSITY_MAX) * 100}%` }} className={v === 0 ? 'is-first' : undefined}>
                 {v}
               </span>
             ))}
-            <span style={{ left: '100%' }}>pers/m²</span>
-          </div>
-          <div className="qrt-ramp-bands">
-            <span>liber</span>
-            <span>aglomerat</span>
-            <span>dens</span>
-            <span>periculos</span>
+            <span className="is-last" style={{ left: '100%' }}>
+              {DENSITY_MAX}+
+            </span>
           </div>
         </div>
+      ) : (
+        <p className="qrt-crowd-off">Hartă de densitate oprită · cozile și oamenii rămân pe hartă</p>
       )}
-      <div className="qrt-crowd-stats">
-        ≈ {feed.peopleTotal.toLocaleString('ro-RO')} pers. · vârf {fmtDensity(peak)} pers/m² ({band.label}) · {feed.cameras.length} camere ·{' '}
-        {feed.phonePingsPerMin.toLocaleString('ro-RO')} ping-uri/min · {LAYER_NOTE[layer]}
+      <p className="qrt-crowd-key">
+        <span className="num">≈ {people}</span> pers. · vârf <span className="num">{fmtDensity(peak)}</span> pers/m²{' '}
+        <span className={`qrt-band-tag is-${bandIdx}`}>{band.label}</span>
+      </p>
+      <div id="qrt-crowd-details" className="qrt-crowd-details" hidden={!more}>
+        <ul className="qrt-bands" aria-label="Praguri densitate, pers/m²">
+          {DENSITY_BANDS.map((b, i) => (
+            <li key={b.label} className={i === bandIdx ? 'is-peak' : undefined}>
+              <span className="qrt-band-sw" style={bandSwatch(i)} aria-hidden="true" />
+              <span className="qrt-band-name">{b.label}</span>
+              <span className="qrt-band-range num">{BAND_RANGE[i]}</span>
+              {i === bandIdx && <span className="qrt-band-peak">vârf</span>}
+            </li>
+          ))}
+        </ul>
+        <dl className="qrt-crowd-stats">
+          <div>
+            <dt>Oameni pe sit</dt>
+            <dd className="num">≈ {people}</dd>
+          </div>
+          <div>
+            <dt>Vârf densitate</dt>
+            <dd>
+              <span className="num">{fmtDensity(peak)}</span> pers/m²
+            </dd>
+          </div>
+          <div>
+            <dt>{cams === 1 ? 'Cameră fixă' : 'Camere fixe'}</dt>
+            <dd className="num">{cams}</dd>
+          </div>
+          <div>
+            <dt>Ping-uri telefon</dt>
+            <dd>
+              <span className="num">{pings}</span>/min
+            </dd>
+          </div>
+        </dl>
+        <p className="qrt-crowd-note">Strat: {LAYER_NOTE[layer]}</p>
       </div>
+    </section>
+  );
+}
+
+/** Icon key (#29): every symbol, grouped, wrapped, never truncated. */
+function LegendPanel({ hidden }: { hidden: boolean }) {
+  return (
+    <section id="qrt-legend-panel" className="qrt-legend-panel surface-sheet" aria-label="Legendă hartă" hidden={hidden}>
+      <div className="qrt-lg-group">
+        <h3 className="qrt-lg-h">Cozi la baruri</h3>
+        <ul>
+          <li>
+            <span className="qrt-lg-sym" style={{ color: 'var(--clear)' }} aria-hidden="true">●</span> liber
+          </li>
+          <li>
+            <span className="qrt-lg-sym" style={{ color: 'var(--build)' }} aria-hidden="true">▲</span> se umple
+          </li>
+          <li>
+            <span className="qrt-lg-sym" style={{ color: 'var(--jam)' }} aria-hidden="true">◆</span> blocat
+          </li>
+          <li>
+            <span className="qrt-lg-sym" style={{ color: 'var(--muted)' }} aria-hidden="true">✕</span> oprit / pauză
+          </li>
+        </ul>
+      </div>
+      <div className="qrt-lg-group">
+        <h3 className="qrt-lg-h">Inele</h3>
+        <ul>
+          <li>
+            <span className="qrt-lg-ring" style={{ borderColor: 'var(--jam)' }} aria-hidden="true" /> roșu: crește repede
+          </li>
+          <li>
+            <span className="qrt-lg-ring" style={{ borderColor: 'var(--clear)', borderWidth: 3 }} aria-hidden="true" /> verde: bar țintă
+          </li>
+        </ul>
+      </div>
+      <div className="qrt-lg-group">
+        <h3 className="qrt-lg-h">Oameni, camere</h3>
+        <ul>
+          <li>
+            <span className="qrt-dot" aria-hidden="true" /> persoană (ping)
+          </li>
+          <li>
+            <span className="qrt-dot" style={{ background: 'var(--clear)' }} aria-hidden="true" /> fan spre țintă
+          </li>
+          <li>
+            <span className="qrt-lg-cam" aria-hidden="true" /> cameră · cifra = în cadru
+          </li>
+          <li>
+            <span className="qrt-lg-arc" aria-hidden="true" /> grup spre întâlnire
+          </li>
+        </ul>
+      </div>
+      <div className="qrt-lg-group">
+        <h3 className="qrt-lg-h">Locuri</h3>
+        <ul>
+          <li>
+            <span className="qrt-lg-sym" aria-hidden="true">⇥</span> poartă acces
+          </li>
+          <li>
+            <span className="qrt-lg-sym" aria-hidden="true">+</span> prim ajutor
+          </li>
+          <li>
+            <span className="qrt-lg-sym qrt-lg-small" aria-hidden="true">WC</span> toalete
+          </li>
+          <li>
+            <span className="qrt-lg-sym" aria-hidden="true">i</span> Help Desk
+          </li>
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+const LEGEND_KEY = 'qr.ops.twin.legend';
+
+function readLegendOpen(): boolean {
+  try {
+    return window.localStorage.getItem(LEGEND_KEY) !== 'closed';
+  } catch {
+    return true;
+  }
+}
+
+/** Zoom in, zoom out and fit for the 2D view (#28). They never move the 3D camera. */
+function MapControls2D({ cam, onCam }: { cam: Cam2D; onCam: (c: Cam2D) => void }) {
+  const zoom = (f: number) => onCam(zoomAt(VIEW, cam, f, 0.5, 0.5, 1, 1));
+  const fitted = cam.k === 1 && cam.cx === fitCam(VIEW).cx && cam.cy === fitCam(VIEW).cy;
+  return (
+    <div className="qrt-zoom surface-sheet" role="group" aria-label="Zoom hartă 2D">
+      <button type="button" className="qrt-zoom-btn" aria-label="Micșorează harta" title="Micșorează (−)" disabled={cam.k <= MIN_ZOOM} onClick={() => zoom(1 / ZOOM_STEP)}>
+        <Minus size={16} aria-hidden="true" />
+      </button>
+      <span className="qrt-zoom-k num" aria-live="polite" aria-atomic="true">
+        <span className="sr-only">Zoom </span>
+        {fmtZoom(cam.k)}
+      </span>
+      <button type="button" className="qrt-zoom-btn" aria-label="Mărește harta" title="Mărește (+)" disabled={cam.k >= MAX_ZOOM} onClick={() => zoom(ZOOM_STEP)}>
+        <Plus size={16} aria-hidden="true" />
+      </button>
+      <button type="button" className="qrt-zoom-fit" title="Încadrează tot situl (0)" disabled={fitted} onClick={() => onCam(fitCam(VIEW))}>
+        <Maximize size={15} aria-hidden="true" />
+        Încadrează situl
+      </button>
     </div>
   );
 }
@@ -1442,6 +1743,19 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
       /* not remembered */
     }
   };
+  const [legendOpen, setLegendOpenState] = useState(readLegendOpen);
+  const toggleLegend = () => {
+    setLegendOpenState((o) => {
+      try {
+        window.localStorage.setItem(LEGEND_KEY, o ? 'closed' : 'open');
+      } catch {
+        /* not remembered */
+      }
+      return !o;
+    });
+  };
+  // Kept here, not in the 2D view: refreshes and a 3D round trip keep the operator's framing.
+  const [cam2d, setCam2d] = useState<Cam2D>(() => fitCam(VIEW));
   const lastServerFeed = useRef<CrowdFeed | null>(null);
   const crowd = useMemo(() => {
     const r = crowdFeedFor(state, lastServerFeed.current);
@@ -1486,7 +1800,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
         )
       ) : (
         <div className="qrt-safe">
-          <TwinSvg2D state={state} palette={palette} site={site} crowd={crowd} layer={layer} />
+          <TwinSvg2D state={state} palette={palette} site={site} crowd={crowd} layer={layer} cam={cam2d} onCam={setCam2d} />
         </div>
       )}
 
@@ -1497,13 +1811,17 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
             <span className="qrt-chip qrt-chip-warn surface-sheet">▲ {FALLBACK_TEXT[fallbackReason]} · trecut automat pe 2D</span>
           )}
         </div>
-        <CrowdPanel feed={crowd} layer={layer} onLayer={setLayer} />
         <div className="qrt-attrib" title={ATTRIBUTION}>
           {ATTRIBUTION}
         </div>
 
+        <div className="qrt-side">
+          <CrowdPanel feed={crowd} layer={layer} onLayer={setLayer} />
+          <LegendPanel hidden={!legendOpen} />
+        </div>
+
         <div className="qrt-hud-bottom">
-          {view === '3d' && (
+          {view === '3d' ? (
             <div className="qrt-presets map-chip">
               <div className="seg">
                 {PRESET_LABELS.map((label, i) => (
@@ -1513,14 +1831,21 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
                 ))}
               </div>
             </div>
+          ) : (
+            <MapControls2D cam={cam2d} onCam={setCam2d} />
           )}
-          <span className="qrt-legend surface-sheet">
-            <span className="qrt-legend-t">
-              <span style={{ color: 'var(--clear)' }}>●</span> liber · <span style={{ color: 'var(--build)' }}>▲</span> se umple ·{' '}
-              <span style={{ color: 'var(--jam)' }}>◆</span> blocat · ✕ oprit · inel roșu = crește repede · inel verde = țintă ·{' '}
-              <span className="qrt-dot" /> persoană (ping telefon) · ⇥ poartă · + prim ajutor
-            </span>
-          </span>
+          <button
+            type="button"
+            className="qrt-legend-btn surface-sheet"
+            aria-expanded={legendOpen}
+            aria-controls="qrt-legend-panel"
+            title={legendOpen ? 'Ascunde legenda' : 'Arată legenda'}
+            onClick={toggleLegend}
+          >
+            <ListTree size={15} aria-hidden="true" />
+            Legendă
+            {legendOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
+          </button>
         </div>
       </div>
     </div>

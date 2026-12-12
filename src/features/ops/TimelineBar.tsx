@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, SkipForward } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
+import { nounRo } from '@/lib/ro-plural';
 import './TimelineBar.css';
 
 /** Operator speeds: sim seconds per real second */
@@ -28,6 +29,24 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
   const crowd = state?.crowd;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const barRef = useRef<HTMLElement | null>(null);
+  const shown = !!sim;
+
+  // The bar wraps when the row is too narrow (or text is enlarged). Publish its real height
+  // as --ops-tl-h on the page root so the twin's safe area and HUD sit above it (#31).
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    const root = el?.closest<HTMLElement>('.ops-root');
+    if (!el || !root) return;
+    const publish = () => root.style.setProperty('--ops-tl-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--ops-tl-h');
+    };
+  }, [shown]);
 
   const run = (p: Promise<void>) => {
     setBusy(true);
@@ -50,7 +69,7 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
   const pct = (min: number) => `${Math.min(100, Math.max(0, (min / view.span) * 100))}%`;
 
   return (
-    <section className="tl-bar surface-sheet" aria-label="Cronologie simulată">
+    <section ref={barRef} className="tl-bar surface-sheet" aria-label="Cronologie simulată">
       <div className="tl-clock">
         <span className="tl-tag">Simulat</span>
         <span className="tl-time num">{sim.clockLabel}</span>
@@ -114,18 +133,28 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
         </span>
       </button>
 
-      <div className="tl-feed" title="Pinguri de telefon și camere fixe simulate, fuzionate într-o grilă de densitate">
-        {err ? (
-          <span className="tl-err">{err}</span>
-        ) : crowd ? (
-          <>
-            <span className="num">{nf.format(crowd.peopleTotal)}</span> oameni ·{' '}
-            <span className="num">{nf.format(crowd.phonePingsPerMin)}</span> pinguri/min · {crowd.cameras.length} camere
-          </>
-        ) : (
-          'Flux mulțime oprit'
-        )}
-      </div>
+      {err ? (
+        <span className="tl-err" role="alert">
+          {err}
+        </span>
+      ) : crowd ? (
+        <dl className="tl-feed" aria-label="Flux mulțime simulat: pinguri de telefon și camere fixe fuzionate într-o grilă de densitate">
+          <div>
+            <dt>oameni</dt>
+            <dd className="num">{nf.format(crowd.peopleTotal)}</dd>
+          </div>
+          <div>
+            <dt>ping-uri/min</dt>
+            <dd className="num">{nf.format(crowd.phonePingsPerMin)}</dd>
+          </div>
+          <div>
+            <dt>{nounRo(crowd.cameras.length, 'cameră', 'camere')}</dt>
+            <dd className="num">{nf.format(crowd.cameras.length)}</dd>
+          </div>
+        </dl>
+      ) : (
+        <span className="tl-feed-off">Flux mulțime oprit</span>
+      )}
     </section>
   );
 }

@@ -1,5 +1,7 @@
 /* Simulated timeline (bottom of /ops). Flat Board style: solid surface, status colours unused. */
-.tl-bar{display:flex;align-items:center;gap:.9em;min-width:0;height:var(--ops-tl-h,3.6em);padding:0 .6em 0 1em;border-radius:var(--r-md)}
+/* Wraps instead of clipping; TimelineBar publishes its real height as --ops-tl-h (#31). */
+.tl-bar{display:flex;flex-wrap:wrap;align-items:center;align-content:center;column-gap:.9em;row-gap:.3em;min-width:0;min-height:3.6em;
+  padding:.3em .6em .3em 1em;border-radius:var(--r-md)}
 .tl-clock{flex:none;display:flex;align-items:baseline;gap:.5em}
 .tl-tag{align-self:center;display:inline-flex;align-items:center;height:1.7em;padding:0 .55em;border-radius:var(--r-xs);
   background:var(--fill);color:var(--body);font-size:.78em;font-weight:650}
@@ -11,7 +13,7 @@
 .tl-icon:active:not(:disabled){transform:scale(.97)}
 .tl-icon:disabled{opacity:.45;cursor:not-allowed}
 .tl-seg>button{padding:0 .75em !important;font-variant-numeric:tabular-nums}
-.tl-track{position:relative;flex:1;min-width:6em;height:2.3em}
+.tl-track{position:relative;flex:3 1 8em;min-width:6em;height:2.3em}
 .tl-rail,.tl-fill{position:absolute;left:0;top:50%;height:4px;margin-top:-2px;border-radius:2px}
 .tl-rail{right:0;background:var(--fill)}
 .tl-fill{background:var(--muted)}
@@ -21,12 +23,15 @@
 .tl-mark.is-next{background:var(--ink);box-shadow:none}
 .tl-head{position:absolute;top:50%;width:3px;height:1.6em;margin:-.8em 0 0 -1.5px;border-radius:2px;background:var(--ink)}
 .tl-empty{position:absolute;left:0;right:0;top:calc(50% + 6px);color:var(--body);font-size:.78em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tl-skip{flex:none;display:inline-flex;align-items:center;gap:.45em;height:2.3em;max-width:18em;padding:0 .85em;font-size:.88em;font-weight:650}
+.tl-skip{flex:1 1 9em;min-width:0;display:inline-flex;align-items:center;gap:.45em;height:2.3em;max-width:18em;padding:0 .85em;font-size:.88em;font-weight:650}
 .tl-skip-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.tl-feed{flex:none;color:var(--body);font-size:.8em;white-space:nowrap;max-width:20em;overflow:hidden;text-overflow:ellipsis}
-.tl-feed .num{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}
-.tl-err{color:var(--build)}
-@media (max-width:1400px){.tl-feed{display:none}}
+/* Crowd totals: full numbers with their units, stacked figure over label; never clipped. */
+.tl-feed{flex:none;display:flex;align-items:center;gap:1em;margin:0 0 0 auto;padding-left:.2em}
+.tl-feed>div{display:flex;flex-direction:column-reverse;line-height:1.1;white-space:nowrap}
+.tl-feed dt{color:var(--body);font-size:.72em;font-weight:550}
+.tl-feed dd{margin:0;color:var(--ink);font-weight:700;font-size:.95em;font-variant-numeric:tabular-nums}
+.tl-feed-off{flex:none;margin-left:auto;color:var(--body);font-size:.8em}
+.tl-err{flex:1 1 14em;color:var(--build);font-size:.8em;overflow-wrap:anywhere}
 @media (max-width:900px){
   .tl-bar{flex-wrap:wrap;height:auto;padding:.6em .8em;gap:.6em}
   .tl-track{flex-basis:100%;order:3}
