@@ -259,8 +259,9 @@ export const FEATURES: Feature[] = [
     what: 'A camera counts people in a queue zone on the device. No images leave it.',
     status: 'partial',
     have: ['Count people in a photo or live camera frame on this device', 'Confirm the count or enter a manual headcount before updating the forecast'],
-    missing: ['Draw a queue area and compare detection quality with manual counts'],
+    missing: ['Connect the staff queue-area counter and validate camera accuracy on a phone'],
     updated: '2026-12-12',
+    where: ['src/features/vision/', 'server/observations.ts', 'src/engine/observations.ts'],
   },
   {
     id: 'live-feeds',
@@ -428,6 +429,11 @@ export const LOG: LogEntry[] = [
     date: '2026-12-12',
     features: ["sponsor-report","honest-numbers"],
     text: "Sponsors can export frozen campaign reports with separate observed and simulated figures.",
+  },
+  {
+    date: '2026-12-12',
+    features: ['camera-counting'],
+    text: 'The camera queue counter and the sensor intake are built; next they go on the staff pad and into the forecast.',
   },
   {
     date: '2026-12-12',
