@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ChevronRight,
   Coffee,
@@ -93,8 +93,8 @@ export interface QueueListTabProps {
   offlineAgeSec: number;
   pendingOutboxCount: number;
   onSelectVenueOnMap: (venueId: string) => void;
-  /** Planner CTA: open the walking route preview (with Start drum) instead of just the venue. */
-  onRouteOnMap?: (venueId: string) => void;
+  /** Planner departure: open the walking route preview (with Start drum) from the planner's start zone. */
+  onRouteOnMap?: (venueId: string, fromZoneId?: string) => void;
   /** Absent when the server offers no signed demo poster. */
   onOpenDemoQrCheckin?: () => void;
   onFlushOutbox?: () => void;
@@ -102,6 +102,16 @@ export interface QueueListTabProps {
   festival?: boolean;
   /** Tap on a map-only vendor: open the map on that exact place. */
   onSelectPlaceOnMap?: (placeId: string) => void;
+  /** Filter and open sections to restore when the fan comes back (e.g. from a QR check-in). */
+  view?: CoziView;
+  onViewChange?: (view: CoziView) => void;
+}
+
+/** What the Cozi screen remembers across a trip to another screen. */
+export interface CoziView {
+  extraFilter: string | null;
+  showTrip: boolean;
+  showAllPlaces: boolean;
 }
 
 /** Cozi filter: the venue kinds the planner knows, plus every other map category and live activations. */
@@ -157,15 +167,19 @@ export function QueueListTab({
   top,
   festival = false,
   onSelectPlaceOnMap,
+  view,
+  onViewChange,
 }: QueueListTabProps) {
   const t = useFanPrefs();
   const [tripPrefs, setTripPrefs] = useState<TripPlannerPrefs>(() => readTripPrefs());
-  const [showTrip, setShowTrip] = useState(false);
+  const [showTrip, setShowTrip] = useState(() => view?.showTrip ?? false);
   const simClockLabel = useRadar().state?.simClockLabel ?? null;
 
   // Categories without a measured venue live here only: picking one never changes the
   // planner's category or the map's pin filter (that stays `category`).
-  const [extraFilter, setExtraFilter] = useState<CoziFilter | null>(null);
+  const [extraFilter, setExtraFilter] = useState<CoziFilter | null>(() =>
+    view?.extraFilter && Object.prototype.hasOwnProperty.call(ICONS, view.extraFilter) ? (view.extraFilter as CoziFilter) : null,
+  );
   const filter: CoziFilter = extraFilter ?? (category === 'stage' ? 'all' : category);
   const pickFilter = (f: CoziFilter) => {
     setShowAllPlaces(false);
@@ -183,7 +197,10 @@ export function QueueListTab({
     },
     [onCategoryChange],
   );
-  const [showAllPlaces, setShowAllPlaces] = useState(false);
+  const [showAllPlaces, setShowAllPlaces] = useState(() => view?.showAllPlaces ?? false);
+  useEffect(() => {
+    onViewChange?.({ extraFilter, showTrip, showAllPlaces });
+  }, [extraFilter, showTrip, showAllPlaces, onViewChange]);
   const site = useSiteModel();
   const catalog = useMemo(() => buildQueueCatalog(site ? buildMapPlaces(site, festival) : []), [site, festival]);
   const activations = useLiveActivations(isOnline);
@@ -594,7 +611,8 @@ export function QueueListTab({
         categoryPlans={categoryTripPlans}
         bestFeasible={bestCategoryFeasible}
         fallbackAnyFeasible={allVenueTrips.bestFeasible}
-        onSelectVenueOnMap={onRouteOnMap ?? onSelectVenueOnMap}
+        onSelectVenueOnMap={onSelectVenueOnMap}
+        onPreviewRoute={onRouteOnMap}
         category={category}
         onCategoryChange={plannerCategoryChange}
       />
