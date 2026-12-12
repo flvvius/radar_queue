@@ -307,10 +307,12 @@ export const FEATURES: Feature[] = [
       'See gates, first aid, WC, help desk, rides and zones labelled on the real site map',
       'People show as outlined dots that stand out from roads in Noapte and Zi',
       'Walkers keep to the real paths at a 75 m/min pace in simulated time, slow down in dense crowds, follow 1×–60×, pause and skips, and never leap after a hidden tab (2D and 3D)',
+      'In 2D, zoom in, zoom out and fit the site with buttons, wheel or trackpad, drag and pinch, or the keyboard (arrows, + / −, 0); zoom follows the pointer, the site stays reachable, labels keep their size and the framing survives live updates and a 3D round trip',
+      'Fold the icon legend away with a Legendă button (2D and 3D) and reopen it; it lists queue states, rings, people, cameras, group arcs, gates, first aid, WC and help desk in full and remembers the choice',
     ],
     missing: ['Individual animated walkers remain illustrative'],
-    updated: '2026-12-12',
-    where: ['src/features/ops/NibiruCrowdTwin3D.tsx', 'src/features/ops/twin/site-pois.ts', 'src/features/ops/twin/walkers.ts'],
+    updated: '2026-12-13',
+    where: ['src/features/ops/NibiruCrowdTwin3D.tsx', 'src/features/ops/twin/site-pois.ts', 'src/features/ops/twin/walkers.ts', 'src/features/ops/twin/camera-2d.ts', 'src/features/ops/twin/map-controls.css'],
   },
   {
     id: 'ops-compact-layout',
@@ -337,9 +339,10 @@ export const FEATURES: Feature[] = [
       'Switch the density layer between fused, phones, cameras or off, with a legend in people/m² (1 busy, 2 dense, 4 crush)',
       'See each simulated camera, its view cone and how many people it counts',
       'People dots follow the phone pings',
+      'The density card keeps title, "date simulate", the four layer buttons, the scale, its 0 / 1 / 2 / 4 / 5+ ticks on their colour stops and the four named bands apart; folded it still shows the layer and the peak band, open it lists people, peak, cameras and pings in full',
     ],
     missing: ['All crowd data is simulated; no real phone or camera feed is connected'],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
     where: ['src/features/ops/twin/crowd-feed.ts', 'src/features/ops/twin/crowd-layer-3d.ts', 'src/features/ops/NibiruCrowdTwin3D.tsx'],
   },
   {
@@ -541,9 +544,10 @@ export const FEATURES: Feature[] = [
       'Skips replay the queue model step by step, so caps, ledger and budgets hold; forward only',
       'Pausing does not age simulated sensor feeds: no false "telemetrie necunoscută" alerts or bars dropped from routes while paused, and no burst of stale warnings on resume; real feeds, closures and voucher expiry keep wall time',
       'Scenario switch: festival night (exit waves after each set) or daytime promenade (no concerts, quieter bars, busier food and water), with a one-line note of what changes',
+      'The timeline details show people, phone pings per minute and cameras as full numbers with units at any width; the bar wraps instead of clipping and the map and alerts move up with it',
     ],
     missing: [],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
     where: ['src/features/ops/TimelineBar.tsx', 'server/store.ts', 'server/app.ts'],
   },
   {
@@ -780,6 +784,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['twin-3d', 'ops-crowd-heatmap', 'sim-timeline'],
+    text: 'In /ops operators can zoom, pan and fit the 2D map, fold the icon legend away, read the density card without overlaps and see full people, ping and camera totals in the timeline.',
+  },
   {
     date: '2026-12-13',
     features: ['dont-miss-show'],
