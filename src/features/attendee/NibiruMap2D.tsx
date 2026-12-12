@@ -10,7 +10,7 @@ import { MapPlaces2D, pinScaleFor } from './MapPlaces2D';
 import { CrowdLayer2D } from './CrowdLayer2D';
 import { MapQueuePicker } from './MapQueuePicker';
 import { useQueueVisibility } from './queue-visibility';
-import { PlaceCard } from './PlaceCard';
+import { ClusterCard, PlaceCard } from './PlaceCard';
 import type { MapPlace } from './place-queues';
 
 export interface SquadZoneBadge {
@@ -71,7 +71,8 @@ const FIT = (() => {
 /** Shoreline (the sea is east, on the right of the poster-turned map): shown with any spare width. */
 const SEA_X = FIT.x1 + 50;
 
-const ZOOM_MAX = 6;
+/** Close enough that stalls in the same row separate into their own wait pills. */
+const ZOOM_MAX = 10;
 
 interface CamState {
   k: number; // screen px per SVG unit
@@ -161,6 +162,7 @@ export function NibiruMap2D({
 }: NibiruMap2DProps) {
   const [showCrowd, setShowCrowd] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<MapPlace | null>(null);
+  const [selectedCluster, setSelectedCluster] = useState<MapPlace[] | null>(null);
   const queueVis = useQueueVisibility();
   const site = useSiteModel();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -293,6 +295,8 @@ export function NibiruMap2D({
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if ((e.target as HTMLElement).closest('button')) return;
+      // A finger on the map stops any fly-to animation, so the fan keeps control.
+      if (userCamRef.current) cancelAnimationFrame(tweenRef.current);
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointersRef.current.size === 1) movedRef.current = false;
       captureGestureStart();
@@ -379,6 +383,7 @@ export function NibiruMap2D({
     (id: string) => {
       if (movedRef.current) return;
       setSelectedPlace(null);
+      setSelectedCluster(null);
       onSelectVenue(id);
     },
     [onSelectVenue],
@@ -386,17 +391,60 @@ export function NibiruMap2D({
 
   const handlePlaceTap = useCallback((p: MapPlace) => {
     if (movedRef.current) return;
+    setSelectedCluster(null);
     setSelectedPlace(p);
   }, []);
 
+  /** Animate the camera so SVG point (x, y) sits in the middle of the visible strip at zoom k. */
+  const flyTo = useCallback(
+    (x: number, y: number, k: number) => {
+      const l = limitsRef.current;
+      if (!l) return;
+      takeCamera();
+      cancelAnimationFrame(tweenRef.current);
+      const from = camRef.current;
+      const midY = l.top + (l.h - l.top - l.bottom) / 2;
+      const to = clampCam({ k, tx: x - l.w / 2 / k, ty: y - midY / k }, l);
+      const t0 = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, (now - t0) / 280);
+        const e = 1 - Math.pow(1 - t, 3);
+        commitCam({ k: from.k + (to.k - from.k) * e, tx: from.tx + (to.tx - from.tx) * e, ty: from.ty + (to.ty - from.ty) * e });
+        if (t < 1) tweenRef.current = requestAnimationFrame(step);
+      };
+      tweenRef.current = requestAnimationFrame(step);
+    },
+    [commitCam, takeCamera],
+  );
+
+  // A group of places: zoom in until they separate; at full zoom, list them.
+  const handleClusterTap = useCallback(
+    (members: MapPlace[]) => {
+      if (movedRef.current) return;
+      const l = limitsRef.current;
+      const cur = camRef.current;
+      const cx = members.reduce((a, p) => a + p.svgX, 0) / members.length;
+      const cy = members.reduce((a, p) => a + p.svgY, 0) / members.length;
+      if (!l || cur.k >= l.maxK * 0.97) {
+        setSelectedPlace(null);
+        setSelectedCluster(members);
+        return;
+      }
+      flyTo(cx, cy, Math.min(l.maxK, cur.k * 2.2));
+    },
+    [flyTo],
+  );
+
   useEffect(() => {
-    if (!selectedPlace) return;
+    if (!selectedPlace && !selectedCluster) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedPlace(null);
+      if (e.key !== 'Escape') return;
+      setSelectedPlace(null);
+      setSelectedCluster(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedPlace]);
+  }, [selectedPlace, selectedCluster]);
 
   const routeTarget = routeTargetVenueId ? VENUE_BY_ID[routeTargetVenueId] : null;
   const routeMeta = useMemo(() => {
@@ -480,7 +528,9 @@ export function NibiruMap2D({
         aria-label="Harta live Nibiru Costinești"
         onClick={() => {
           // A tap on empty map closes the place card, like a maps app.
-          if (!movedRef.current) setSelectedPlace(null);
+          if (movedRef.current) return;
+          setSelectedPlace(null);
+          setSelectedCluster(null);
         }}
         style={{
           position: 'absolute',
@@ -540,6 +590,7 @@ export function NibiruMap2D({
           pinFilter={pinFilter}
           selectedPlaceId={selectedPlace?.id ?? null}
           onSelectPlace={handlePlaceTap}
+          onSelectCluster={handleClusterTap}
         />
 
         {/* Heatwave hydration highlight rings (>30C) */}
@@ -885,6 +936,19 @@ export function NibiruMap2D({
           Estimare din orar · acum{' '}
           {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
         </div>
+      )}
+
+      {selectedCluster && !selectedPlace && (
+        <ClusterCard
+          places={selectedCluster}
+          live={live}
+          onClose={() => setSelectedCluster(null)}
+          onPick={(p) => {
+            setSelectedCluster(null);
+            setSelectedPlace(p);
+          }}
+          style={{ bottom: `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)` }}
+        />
       )}
 
       {selectedPlace && (

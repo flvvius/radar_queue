@@ -137,6 +137,11 @@ function coveredByVenue(kind: PlaceKind, buildingId: string, x: number, z: numbe
   return false;
 }
 
+/** True for every place where fans queue: these always show a wait on the map. */
+export function hasQueue(kind: PlaceKind): boolean {
+  return BASE_WAIT[kind] !== null;
+}
+
 export function buildMapPlaces(site: SiteModel, festival: boolean): MapPlace[] {
   const raw: Omit<MapPlace, 'svgX' | 'svgY' | 'tier'>[] = [];
   for (const b of site.buildings) {
@@ -222,7 +227,7 @@ export function estimatePlaceWait(place: MapPlace, live: Record<string, VenueLiv
   }
   const load = Math.min(2.5, Math.max(0.4, rSum / wSum));
   const jitter = 0.75 + hash01(place.id) * 0.5;
-  const waitMin = Math.max(place.kind === 'shop' ? 0 : 1, Math.round(base * load * jitter));
+  const waitMin = Math.max(1, Math.round(base * load * jitter));
   const b = near[0];
   return {
     waitMin,

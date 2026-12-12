@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { SiteModel } from '../src/lib/site-model';
 import type { VenueLiveState } from '../src/engine/types';
 import { NIBIRU_VENUES } from '../src/engine/nibiru-venues';
-import { buildMapPlaces, estimatePlaceWait } from '../src/features/attendee/place-queues';
+import { buildMapPlaces, estimatePlaceWait, hasQueue } from '../src/features/attendee/place-queues';
 
 const site = JSON.parse(readFileSync('public/site/nibiru-site.json', 'utf8')) as SiteModel;
 
@@ -22,6 +22,14 @@ describe('map places', () => {
     const pinned = new Set(NIBIRU_VENUES.flatMap((v) => v.mapFeatureIds ?? []));
     expect(places.some((p) => pinned.has(p.id))).toBe(false);
     expect(new Set(places.map((p) => p.id)).size).toBe(places.length);
+  });
+
+  it('every vendor gets a wait of at least 1 min when anything is measured', () => {
+    for (const fest of [false, true]) {
+      for (const p of buildMapPlaces(site, fest).filter((q) => hasQueue(q.kind))) {
+        expect(estimatePlaceWait(p, liveAll(5))?.waitMin ?? 0).toBeGreaterThanOrEqual(1);
+      }
+    }
   });
 
   it('estimates follow the measured load and stay stable', () => {

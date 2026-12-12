@@ -1,3 +1,4 @@
+import type React from 'react';
 import { X } from 'lucide-react';
 import type { VenueLiveState } from '@/engine/types';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
@@ -62,6 +63,52 @@ export function PlaceCard({ place, live, from, onClose, onOpenVenue, style }: Pl
       ) : (
         <p className="place-card-why">{place.kind === 'medical' || place.kind === 'info' || place.kind === 'police' ? 'Fără coadă.' : 'Nu avem încă date despre coada din zonă.'}</p>
       )}
+    </section>
+  );
+}
+
+export interface ClusterCardProps {
+  places: MapPlace[];
+  live: Record<string, VenueLiveState>;
+  onClose: () => void;
+  onPick: (place: MapPlace) => void;
+  style?: React.CSSProperties;
+}
+
+/** Places that sit on the same spot even at full zoom: one row each, with its wait. */
+export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCardProps) {
+  const rows = places
+    .map((p) => ({ p, est: estimatePlaceWait(p, live) }))
+    .sort((a, b) => (a.est?.waitMin ?? 99) - (b.est?.waitMin ?? 99));
+  return (
+    <section className="place-card" role="dialog" aria-label={`${places.length} locuri`} style={style}>
+      <div className="place-card-head">
+        <div className="place-card-meta">
+          <span className="kicker">Estimare · cea mai scurtă coadă sus</span>
+          <h2 className="place-card-name">{places.length} locuri aici</h2>
+        </div>
+        <button type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label="Închide">
+          <X size={18} strokeWidth={2.4} />
+        </button>
+      </div>
+      <ul className="place-card-list">
+        {rows.map(({ p, est }) => {
+          const Icon = PLACE_ICON[p.kind];
+          return (
+            <li key={p.id}>
+              <button type="button" className="place-card-row" onClick={() => onPick(p)}>
+                <span className="place-card-icon" aria-hidden="true">
+                  <Icon size={14} strokeWidth={2.4} />
+                </span>
+                <span className="place-card-row-name">{p.name}</span>
+                <span className="num place-card-row-wait" style={{ color: est ? severityColor(est.severity) : 'var(--body)' }}>
+                  {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? 'liber' : `~${est.waitMin} min`}` : '–'}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

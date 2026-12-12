@@ -1,4 +1,5 @@
 import { memo, useMemo, type ComponentType } from 'react';
+import type React from 'react';
 import {
   Beer,
   Coffee,
@@ -18,7 +19,7 @@ import {
 import type { VenueKind, VenueLiveState } from '@/engine/types';
 import { siteToSvg, type Flat, type SiteModel } from '@/lib/site-model';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
-import { buildMapPlaces, estimatePlaceWait, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
+import { buildMapPlaces, estimatePlaceWait, hasQueue, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
 
 /**
  * Every place on the fan map, like a maps app: far out only landmarks, gates, WC and first aid;
@@ -153,23 +154,66 @@ export interface MapPlaces2DProps {
   pinFilter: 'all' | VenueKind;
   selectedPlaceId: string | null;
   onSelectPlace: (place: MapPlace) => void;
+  /** Tap on a group of places too close to show apart. */
+  onSelectCluster: (places: MapPlace[]) => void;
 }
 
 const LABEL_PX = 12;
 const WAIT_PX = 11;
 const ICON_PX = 18;
-/** Zoom (relative to the whole-site fit) where each tier appears, and where waits appear. */
+/** Wait pills: height, and the space each one reserves so no two ever overlap (screen px). */
+const PILL_H = 22;
+const SLOT_W = 84;
+const SLOT_H = 26;
+/** Zoom (relative to the whole-site fit) where every queue gets its wait pill, and where names fill in. */
 const TIER1_AT = 1.45;
 const TIER2_AT = 2.4;
 
-interface Shown {
-  p: MapPlace;
-  label: 'none' | 'right' | 'left';
-  /** show the wait line under the name */
-  detail: boolean;
+/** One wait pill: a single place, or several that sit too close to show apart. */
+interface Pill {
+  x: number;
+  y: number;
+  members: MapPlace[];
+  showName: boolean;
 }
 
-function MapPlaces2DImpl({ site, festival, live, k, level, avoid, pinFilter, selectedPlaceId, onSelectPlace }: MapPlaces2DProps) {
+export interface PlaceGroupWait {
+  min: number;
+  max: number;
+  worst: PlaceEstimate['severity'];
+}
+
+const SEV_RANK = { clear: 0, build: 1, jam: 2, outage: 3, paused: 3 } as const;
+
+export function groupWait(members: MapPlace[], estimates: Map<string, PlaceEstimate | null>): PlaceGroupWait | null {
+  let out: PlaceGroupWait | null = null;
+  for (const m of members) {
+    const e = estimates.get(m.id);
+    if (!e) continue;
+    if (!out) out = { min: e.waitMin, max: e.waitMin, worst: e.severity };
+    else {
+      out.min = Math.min(out.min, e.waitMin);
+      out.max = Math.max(out.max, e.waitMin);
+      if (SEV_RANK[e.severity] > SEV_RANK[out.worst]) out.worst = e.severity;
+    }
+  }
+  return out;
+}
+
+const waitText = (e: PlaceEstimate | null | undefined) => (!e ? '–' : e.waitMin === 0 ? 'liber' : `~${e.waitMin} min`);
+
+function MapPlaces2DImpl({
+  site,
+  festival,
+  live,
+  k,
+  level,
+  avoid,
+  pinFilter,
+  selectedPlaceId,
+  onSelectPlace,
+  onSelectCluster,
+}: MapPlaces2DProps) {
   const places = useMemo(() => (site ? buildMapPlaces(site, festival) : []), [site, festival]);
   const areaNames = useMemo(() => buildAreaNames(site, festival), [site, festival]);
   const estimates = useMemo(() => {
@@ -181,45 +225,96 @@ function MapPlaces2DImpl({ site, festival, live, k, level, avoid, pinFilter, sel
   // Re-run placement only when the zoom changes by a noticeable step.
   const kq = Math.round(Math.log2(Math.max(0.05, k)) * 6) / 6;
 
+  // Placement depends on zoom only, never on the live waits, so pills do not jump on each tick.
   const layout = useMemo(() => {
     const kk = Math.pow(2, kq);
     const u = 1 / kk; // SVG units per screen px
     // Pin box in pin design units: the wait pill above, the venue name below.
     const pu = pinScaleFor(kk);
     const pinBoxes: Box[] = avoid.map((p) => ({ x0: p.x - 44 * pu, x1: p.x + 44 * pu, y0: p.y - 36 * pu, y1: p.y + 16 * pu }));
-    const taken: Box[] = [...pinBoxes];
     const allowed = pinFilter === 'all' ? null : FILTER_KINDS[pinFilter];
-    const cands = places.filter((p) => (p.tier <= tier || p.id === selectedPlaceId) && (!allowed || allowed.has(p.kind) || ALWAYS.has(p.kind)));
-    // The selected place is placed first so it always shows with its label.
-    cands.sort((a, b) => Number(b.id === selectedPlaceId) - Number(a.id === selectedPlaceId));
-    const shown: Shown[] = [];
-    for (const p of cands) {
-      const sel = p.id === selectedPlaceId;
-      const half = (ICON_PX / 2) * u;
-      const icon = { x0: p.svgX - half, x1: p.svgX + half, y0: p.svgY - half, y1: p.svgY + half };
-      // Gates, WC and first aid always show (under the pins); the rest only in free space.
-      const blockers = sel ? [] : p.tier === 0 ? taken.slice(pinBoxes.length) : taken;
-      if (blockers.some((b) => hit(b, icon))) continue;
-      taken.push(icon);
-      const detail = tier === 2 && estimates.get(p.id) != null;
-      const wantLabel = sel || p.kind === 'gate' || tier >= 1;
-      let label: Shown['label'] = 'none';
-      if (wantLabel) {
-        const lw = Math.max(textW(p.name, LABEL_PX), detail ? textW('◆ ~12 min', WAIT_PX) : 0) * u;
-        const y0 = p.svgY - (detail ? 13 : 7) * u;
-        const y1 = p.svgY + (detail ? 13 : 7) * u;
-        const right = { x0: icon.x1 + 2 * u, x1: icon.x1 + 4 * u + lw, y0, y1 };
-        const left = { x0: icon.x0 - 4 * u - lw, x1: icon.x0 - 2 * u, y0, y1 };
-        if (sel || !taken.some((b) => hit(b, right))) {
-          label = 'right';
-          taken.push(right);
-        } else if (!taken.some((b) => hit(b, left))) {
-          label = 'left';
-          taken.push(left);
+    const visible = places.filter((p) => !allowed || allowed.has(p.kind) || ALWAYS.has(p.kind) || p.id === selectedPlaceId);
+    const selFirst = (a: MapPlace, b: MapPlace) => Number(b.id === selectedPlaceId) - Number(a.id === selectedPlaceId);
+
+    // 1. Every place with a queue gets a wait pill. A pill that would overlap one already placed
+    //    joins it instead, so each queue is always on the map with its wait, alone or in a group.
+    //    Places under a live pin join a pill hung just below that pin, so the pin never covers them.
+    const pills: (Pill & { box: Box })[] = [];
+    const pinSlots = new Map<number, Pill & { box: Box }>();
+    if (tier >= 1) {
+      avoid.forEach((pt, i) => {
+        const at = (y: number) => ({ x0: pt.x - (SLOT_W / 2) * u, x1: pt.x + (SLOT_W / 2) * u, y0: y - (SLOT_H / 2) * u, y1: y + (SLOT_H / 2) * u });
+        // Below the pin, or above it when another pin sits right below.
+        let y = pinBoxes[i].y1 + (SLOT_H / 2 + 2) * u;
+        const clash = (b: Box) => pinBoxes.some((o, j) => j !== i && hit(o, b));
+        if (clash(at(y))) {
+          const up = pinBoxes[i].y0 - (SLOT_H / 2 + 2) * u;
+          if (!clash(at(up))) y = up;
+        }
+        const slot: Pill & { box: Box } = { x: pt.x, y, members: [], showName: false, box: at(y) };
+        pinSlots.set(i, slot);
+        pills.push(slot);
+      });
+    }
+    const queues = tier >= 1 ? visible.filter((p) => hasQueue(p.kind)).sort(selFirst) : [];
+    for (const p of queues) {
+      const slotAt = (x: number, y: number) => ({ x0: x - (SLOT_W / 2) * u, x1: x + (SLOT_W / 2) * u, y0: y - (SLOT_H / 2) * u, y1: y + (SLOT_H / 2) * u });
+      // Right under a pin: join the pill hung below that pin.
+      const under = pinBoxes.findIndex((b) => p.svgX > b.x0 && p.svgX < b.x1 && p.svgY > b.y0 && p.svgY < b.y1);
+      if (under >= 0) {
+        pinSlots.get(under)!.members.push(p);
+        continue;
+      }
+      // Near a pin: nudge the pill the shortest way clear of it.
+      let x = p.svgX;
+      let y = p.svgY;
+      const blocking = pinBoxes.find((b) => hit(b, slotAt(x, y)));
+      if (blocking) {
+        const moves = [
+          [0, blocking.y1 + (SLOT_H / 2) * u - y],
+          [0, blocking.y0 - (SLOT_H / 2) * u - y],
+          [blocking.x1 + (SLOT_W / 2) * u - x, 0],
+          [blocking.x0 - (SLOT_W / 2) * u - x, 0],
+        ].sort((m, n) => Math.hypot(m[0], m[1]) - Math.hypot(n[0], n[1]));
+        const ok = moves.find(([dx, dy]) => !pinBoxes.some((b) => hit(b, slotAt(x + dx, y + dy))));
+        if (ok) {
+          x += ok[0];
+          y += ok[1];
         }
       }
-      shown.push({ p, label, detail: detail && label !== 'none' });
+      const box = slotAt(x, y);
+      const into = pills.find((q) => hit(q.box, box));
+      if (into) into.members.push(p);
+      else pills.push({ x, y, members: [p], showName: false, box });
     }
+    const taken: Box[] = [...pinBoxes, ...pills.filter((q) => q.members.length).map((q) => q.box)];
+
+    // 2. Plain icons: first aid, info, police always; gates and WC too when zoomed out.
+    const icons: MapPlace[] = [];
+    for (const p of [...visible].sort(selFirst)) {
+      if (tier >= 1 && hasQueue(p.kind)) continue;
+      if (p.tier > tier && p.id !== selectedPlaceId) continue;
+      const half = (ICON_PX / 2) * u;
+      const icon = { x0: p.svgX - half, x1: p.svgX + half, y0: p.svgY - half, y1: p.svgY + half };
+      // Service points show under the pins; the rest only in free space.
+      const blockers = p.tier === 0 ? taken.slice(pinBoxes.length) : taken;
+      if (p.id !== selectedPlaceId && blockers.some((b) => hit(b, icon))) continue;
+      taken.push(icon);
+      icons.push(p);
+    }
+
+    // 3. Names under single pills where there is room: the selected one, the big stalls, then all up close.
+    for (const q of pills) {
+      if (q.members.length !== 1) continue;
+      const p = q.members[0];
+      if (!(p.id === selectedPlaceId || tier >= 2 || p.tier <= 1)) continue;
+      const hw = (textW(p.name, LABEL_PX) / 2 + 3) * u;
+      const box = { x0: q.x - hw, x1: q.x + hw, y0: q.box.y1, y1: q.box.y1 + 15 * u };
+      if (p.id !== selectedPlaceId && taken.some((b) => hit(b, box))) continue;
+      taken.push(box);
+      q.showName = true;
+    }
+
     const names: Place[] = [];
     for (const p of areaNames) {
       if (p.tier > tier) continue;
@@ -229,12 +324,27 @@ function MapPlaces2DImpl({ site, festival, live, k, level, avoid, pinFilter, sel
       taken.push(box);
       names.push(p);
     }
-    return { shown, names };
-  }, [places, areaNames, estimates, tier, kq, avoid, pinFilter, selectedPlaceId]);
+    return { pills: pills.filter((q) => q.members.length).map(({ box: _box, ...q }) => q), icons, names };
+  }, [places, areaNames, tier, kq, avoid, pinFilter, selectedPlaceId]);
 
   if (k <= 0) return null;
   const u = 1 / k;
   const haloStyle = { paintOrder: 'stroke', stroke: 'var(--map-land)', strokeWidth: 3 * u, strokeLinejoin: 'round' } as const;
+  const tap = (fn: () => void) => ({
+    role: 'button',
+    tabIndex: 0,
+    style: { cursor: 'pointer', outline: 'none' },
+    onClick: (e: React.MouseEvent) => {
+      e.stopPropagation();
+      fn();
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fn();
+      }
+    },
+  });
   return (
     <g style={{ pointerEvents: 'none', fontFamily: 'var(--sans)' }}>
       {layout.names.map((p) => (
@@ -257,69 +367,112 @@ function MapPlaces2DImpl({ site, festival, live, k, level, avoid, pinFilter, sel
           {p.text}
         </text>
       ))}
-      {layout.shown.map(({ p, label, detail }) => {
+
+      {layout.icons.map((p) => {
         const Icon = PLACE_ICON[p.kind];
         const s = ICON_PX * u;
         const sel = p.id === selectedPlaceId;
-        const est = estimates.get(p.id) ?? null;
-        const anchor = label === 'left' ? 'end' : 'start';
-        const lx = label === 'left' ? p.svgX - s / 2 - 3 * u : p.svgX + s / 2 + 3 * u;
-        const lw = Math.max(textW(p.name, LABEL_PX), detail ? textW('◆ ~12 min', WAIT_PX) : 0) * u;
-        const hitX0 = label === 'left' ? lx - lw : p.svgX - s / 2;
-        const hitX1 = label === 'right' ? lx + lw : p.svgX + s / 2;
-        const hitH = Math.max(32 * u, (detail ? 30 : 18) * u);
-        const a11y = est ? `${p.name}, estimare ${est.waitMin === 0 ? 'fără coadă' : `${est.waitMin} minute`}` : p.name;
+        const showLabel = sel || p.kind === 'gate' || tier >= 1;
         return (
-          <g
-            key={p.id}
-            role="button"
-            tabIndex={0}
-            aria-label={a11y}
-            style={{ cursor: 'pointer', outline: 'none' }}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelectPlace(p);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelectPlace(p);
-              }
-            }}
-          >
-            <rect
-              x={Math.min(hitX0, p.svgX - 16 * u)}
-              y={p.svgY - hitH / 2}
-              width={Math.max(hitX1, p.svgX + 16 * u) - Math.min(hitX0, p.svgX - 16 * u)}
-              height={hitH}
-              fill="transparent"
-              style={{ pointerEvents: 'all' }}
-            />
+          <g key={p.id} aria-label={p.name} {...tap(() => onSelectPlace(p))}>
+            <rect x={p.svgX - 16 * u} y={p.svgY - 16 * u} width={32 * u} height={32 * u} fill="transparent" style={{ pointerEvents: 'all' }} />
             {sel && <rect x={p.svgX - s / 2 - 3 * u} y={p.svgY - s / 2 - 3 * u} width={s + 6 * u} height={s + 6 * u} rx={6 * u} fill="none" stroke="var(--ink)" strokeWidth={2 * u} />}
             <rect x={p.svgX - s / 2} y={p.svgY - s / 2} width={s} height={s} rx={4 * u} fill="var(--ink)" stroke="var(--bg)" strokeWidth={1.2 * u} />
             <Icon x={p.svgX - s * 0.33} y={p.svgY - s * 0.33} width={s * 0.66} height={s * 0.66} color="var(--bg)" strokeWidth={2.6} aria-hidden="true" />
-            {label !== 'none' && (
+            {showLabel && (
               <text
-                x={lx}
-                y={p.svgY + (detail ? -1.5 : 4) * u}
-                textAnchor={anchor}
+                x={p.svgX + s / 2 + 3 * u}
+                y={p.svgY + 4 * u}
                 fill="var(--ink)"
                 aria-hidden="true"
-                style={{ fontSize: LABEL_PX * u, fontWeight: sel ? 700 : 600, letterSpacing: '-0.01em', ...haloStyle }}
+                style={{ fontSize: (LABEL_PX - 1) * u, fontWeight: 600, ...haloStyle }}
               >
                 {p.name}
               </text>
             )}
-            {detail && est && (
+          </g>
+        );
+      })}
+
+      {layout.pills.map((q) => {
+        const single = q.members.length === 1 ? q.members[0] : null;
+        const sel = single?.id === selectedPlaceId;
+        const h = PILL_H * u;
+        const iconS = 13 * u;
+        let label: string;
+        let sev: PlaceEstimate['severity'] = 'clear';
+        let lead: React.ReactNode;
+        let leadW: number;
+        let a11y: string;
+        if (single) {
+          const est = estimates.get(single.id);
+          label = waitText(est);
+          sev = est?.severity ?? 'clear';
+          const Icon = PLACE_ICON[single.kind];
+          leadW = 13;
+          lead = <Icon width={iconS} height={iconS} x={0} y={0} color="var(--ink)" strokeWidth={2.4} aria-hidden="true" />;
+          a11y = `${single.name}, ${est ? (est.waitMin === 0 ? 'fără coadă' : `estimare ${est.waitMin} minute`) : 'fără date'}`;
+        } else {
+          const g = groupWait(q.members, estimates);
+          label = !g ? '–' : g.min === g.max ? `~${g.max} min` : `${g.min}–${g.max} min`;
+          sev = g?.worst ?? 'clear';
+          const n = String(q.members.length);
+          leadW = Math.max(15, textW(n, WAIT_PX) + 8);
+          lead = (
+            <>
+              <rect width={leadW * u} height={15 * u} y={-1 * u} rx={3 * u} fill="var(--ink)" />
               <text
-                x={lx}
-                y={p.svgY + 11 * u}
-                textAnchor={anchor}
-                fill={severityColor(est.severity)}
-                aria-hidden="true"
-                style={{ fontSize: WAIT_PX * u, fontWeight: 700, fontVariantNumeric: 'tabular-nums', ...haloStyle }}
+                x={(leadW / 2) * u}
+                y={10.2 * u}
+                textAnchor="middle"
+                fill="var(--bg)"
+                style={{ fontSize: WAIT_PX * u, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}
               >
-                {est.waitMin === 0 ? '● fără coadă' : `${severityGlyph(est.severity)} ~${est.waitMin} min`}
+                {n}
+              </text>
+            </>
+          );
+          a11y = `${q.members.length} locuri, ${g ? `estimare ${label}` : 'fără date'}`;
+        }
+        const glyph = severityGlyph(sev);
+        const textPx = 9 + 3 + textW(label, WAIT_PX);
+        const w = (5 + leadW + 4 + textPx + 6) * u;
+        const x0 = q.x - w / 2;
+        const y0 = q.y - h / 2;
+        const tx = x0 + (5 + leadW + 4) * u;
+        const name = single && q.showName ? single.name : null;
+        return (
+          <g
+            key={q.members[0].id}
+            aria-label={a11y}
+            {...tap(() => (single ? onSelectPlace(single) : onSelectCluster(q.members)))}
+          >
+            <rect x={x0 - 4 * u} y={y0 - 6 * u} width={w + 8 * u} height={h + 12 * u} fill="transparent" style={{ pointerEvents: 'all' }} />
+            {sel && <rect x={x0 - 3 * u} y={y0 - 3 * u} width={w + 6 * u} height={h + 6 * u} rx={7 * u} fill="none" stroke="var(--ink)" strokeWidth={2 * u} />}
+            <rect x={x0} y={y0} width={w} height={h} rx={5 * u} fill="var(--raised)" stroke="var(--rule)" strokeWidth={1 * u} filter="url(#qr-pin-shadow)" />
+            <g transform={`translate(${x0 + 5 * u} ${q.y - 6.5 * u})`}>{lead}</g>
+            <text x={tx} y={q.y + 3 * u} fill={severityColor(sev)} aria-hidden="true" style={{ fontSize: 8 * u, fontWeight: 700 }}>
+              {glyph}
+            </text>
+            <text
+              x={tx + 12 * u}
+              y={q.y + 4 * u}
+              fill={severityColor(sev)}
+              aria-hidden="true"
+              style={{ fontSize: WAIT_PX * u, fontWeight: 800, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' }}
+            >
+              {label}
+            </text>
+            {name && (
+              <text
+                x={q.x}
+                y={q.y + h / 2 + 13 * u}
+                textAnchor="middle"
+                fill="var(--ink)"
+                aria-hidden="true"
+                style={{ fontSize: LABEL_PX * u, fontWeight: sel ? 700 : 600, letterSpacing: '-0.01em', ...haloStyle }}
+              >
+                {name}
               </text>
             )}
           </g>
