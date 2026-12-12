@@ -126,6 +126,11 @@ describe('staff venue statistics (#45)', () => {
       const own = await app.inject({ method: 'GET', url: '/api/staff/stats?venue=sunset-bar', headers: { cookie }, ...LAN });
       expect(own.statusCode).toBe(200);
       expect(own.json().report).toMatchObject({ venueId: 'sunset-bar', metric: 'customers', total: 3 });
+      // a till 10 min slow that sends its own clock (sentAtMs) still lands now, not as a late replay
+      const slow = Date.now() - 10 * 60_000;
+      expect((await feed({ venueId: 'sunset-bar', customersServedTotal: 6, observedAtMs: slow, sentAtMs: slow })).statusCode).toBe(200);
+      const after = await app.inject({ method: 'GET', url: '/api/staff/stats?venue=sunset-bar', headers: { cookie }, ...LAN });
+      expect(after.json().report).toMatchObject({ total: 5, feed: 'live' });
       const other = await app.inject({ method: 'GET', url: '/api/staff/stats?venue=beer-garden', headers: { cookie }, ...LAN });
       expect(other.statusCode).toBe(403);
       expect(other.json().report).toBeUndefined();

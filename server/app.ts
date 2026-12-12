@@ -326,7 +326,8 @@ export async function buildApp(
 
   app.post('/api/ops/terminal-feed', async (req, reply) => {
     const g = grantsOf(req);
-    const b = body(req);
+    // a till that sends sentAtMs gets its clock moved onto server time, like redeem and friction
+    const b = onServerClock(body(req));
     const venueId = str(b.venueId);
     if (!isOps(g) && !canStaffVenue(g, venueId)) return deny(reply, g);
     const num = (x: unknown) => (typeof x === 'number' ? x : undefined);
@@ -772,7 +773,7 @@ export async function buildApp(
     const delta = Date.now() - sent;
     if (Math.abs(delta) > 86_400_000) return b;
     const shift = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x + delta : x);
-    return { ...b, redeemedAtMs: shift(b.redeemedAtMs), clientTsMs: shift(b.clientTsMs) };
+    return { ...b, redeemedAtMs: shift(b.redeemedAtMs), clientTsMs: shift(b.clientTsMs), observedAtMs: shift(b.observedAtMs) };
   }
 
   function toRedeem(b: Body): RedeemRequest {
