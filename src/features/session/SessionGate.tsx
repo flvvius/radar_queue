@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
+import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { enterLocalDemo, loginWithCode, logoutRoles, type BootResult, type SessionView } from './session-client';
 
 type GatedRoute = 'ops' | 'staff' | null;
@@ -33,7 +33,7 @@ const page: CSSProperties = {
   padding: 16,
   background: 'var(--bg)',
   color: 'var(--ink)',
-  fontFamily: 'var(--body, var(--sans, system-ui))',
+  fontFamily: 'var(--sans, system-ui)',
 };
 const card: CSSProperties = {
   width: '100%',
@@ -59,10 +59,10 @@ const field: CSSProperties = {
 };
 const primary: CSSProperties = {
   minHeight: 44,
-  borderRadius: 'var(--r-pill, 999px)',
+  borderRadius: 'var(--r-sm, 10px)',
   border: 0,
-  background: 'var(--accent)',
-  color: 'var(--accent-ink, #000)',
+  background: 'var(--ink)',
+  color: 'var(--bg)',
   font: 'inherit',
   fontWeight: 600,
   cursor: 'pointer',
@@ -102,7 +102,7 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
         <h1 id="session-title" style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>
           {title}
         </h1>
-        <p style={{ margin: 0, color: 'var(--muted)', fontSize: 15, lineHeight: 1.45 }}>{lead}</p>
+        <p style={{ margin: 0, color: 'var(--body)', fontSize: 15, lineHeight: 1.45 }}>{lead}</p>
         {!boot.loginConfigured && !boot.demoAvailable && (
           <p role="note" style={{ margin: 0, color: 'var(--muted)', fontSize: 14 }}>
             Serverul nu are coduri configurate (RADAR_OPS_CODE / RADAR_STAFF_CODES).
@@ -162,31 +162,43 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
   );
 }
 
-function RoleChip({ session }: { session: SessionView }) {
-  const label = session.ops ? 'Operator' : `Personal · ${session.venues.includes('*') ? 'toate barurile' : session.venues.join(', ')}`;
+/**
+ * Who is signed in, with a way out. On /staff it sits in the page flow at the top, because the
+ * bottom of the phone belongs to the pause dock; on /ops (desktop) it floats bottom-right, over the
+ * side panel's empty end, clear of the timeline's play button.
+ */
+function RoleChip({ session, placement }: { session: SessionView; placement: 'flow' | 'corner' }) {
+  const venues = session.venues.includes('*')
+    ? 'toate barurile'
+    : session.venues.map((id) => VENUE_BY_ID[id]?.shortName ?? id).join(', ');
+  const label = session.ops ? 'Operator' : `Personal · ${venues}`;
+  const corner: CSSProperties = {
+    position: 'fixed',
+    right: 12,
+    bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
+    zIndex: 50,
+  };
+  const flow: CSSProperties = { margin: '8px 16px 0', justifyContent: 'space-between' };
   return (
     <div
       style={{
-        position: 'fixed',
-        left: 12,
-        bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
-        zIndex: 50,
+        ...(placement === 'corner' ? corner : flow),
         display: 'flex',
         alignItems: 'center',
         gap: 8,
         padding: '4px 4px 4px 12px',
-        borderRadius: 'var(--r-pill, 999px)',
+        borderRadius: 'var(--r-sm, 10px)',
         background: 'var(--raised)',
         border: '1px solid var(--rule)',
         color: 'var(--ink)',
-        fontSize: 12,
-        fontFamily: 'var(--body, system-ui)',
+        fontSize: 13,
+        fontFamily: 'var(--sans, system-ui)',
       }}
     >
       <span>{label}</span>
       <button
         type="button"
-        style={{ ...ghost, minHeight: 28, padding: '0 10px', fontSize: 12 }}
+        style={{ ...ghost, minHeight: 36, padding: '0 12px', fontSize: 13 }}
         onClick={async () => {
           await logoutRoles();
           window.location.reload();
@@ -207,10 +219,12 @@ export function SessionGate({ boot, children }: { boot: BootResult | null; child
   const route = gatedRoute(window.location.pathname);
   if (!boot || !route) return <>{children}</>;
   if (!allowed(route, boot.session)) return <LoginPanel route={route} boot={boot} />;
+  const chip = boot.session && !boot.session.demo;
   return (
     <>
+      {chip && route === 'staff' && <RoleChip session={boot.session!} placement="flow" />}
       {children}
-      {boot.session && !boot.session.demo && <RoleChip session={boot.session} />}
+      {chip && route === 'ops' && <RoleChip session={boot.session!} placement="corner" />}
     </>
   );
 }

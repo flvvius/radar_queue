@@ -151,8 +151,27 @@ export class RallyConsent {
     };
   }
 
+  /** A non-member learns nothing about the Squad: no target bar, size or expiry. */
+  private denied(nowMs: number): RallyView {
+    return {
+      ok: false,
+      reason: 'NOT_A_MEMBER',
+      state: 'none',
+      quoteId: null,
+      venueId: null,
+      venueName: null,
+      approvals: 0,
+      needed: 0,
+      youConfirmed: false,
+      yourFromZoneId: null,
+      expiresAtMs: null,
+      slowestWalkMin: null,
+      serverNowMs: nowMs,
+    };
+  }
+
   view(squad: SquadGroup, fanId: string, campaign: VoucherCampaign | null, nowMs: number): RallyView {
-    if (!isMember(squad, fanId)) return this.render(squad, fanId, null, nowMs, false, 'NOT_A_MEMBER');
+    if (!isMember(squad, fanId)) return this.denied(nowMs);
     return this.render(squad, fanId, this.live(squad, campaign, nowMs), nowMs);
   }
 
@@ -164,7 +183,7 @@ export class RallyConsent {
     nowMs: number,
   ): RallyView {
     this.prune(nowMs);
-    if (!isMember(squad, fanId)) return this.render(squad, fanId, null, nowMs, false, 'NOT_A_MEMBER');
+    if (!isMember(squad, fanId)) return this.denied(nowMs);
     let p = this.live(squad, campaign, nowMs);
     const fail = (reason: RallyReason) => this.render(squad, fanId, p, nowMs, false, reason);
     if (this.claimed(squad, nowMs)) return fail('ALREADY_CLAIMED');
@@ -204,7 +223,7 @@ export class RallyConsent {
 
   /** The caller takes back their own consent; the proposal goes when nobody is left in. */
   withdraw(squad: SquadGroup, fanId: string, campaign: VoucherCampaign | null, nowMs: number): RallyView {
-    if (!isMember(squad, fanId)) return this.render(squad, fanId, null, nowMs, false, 'NOT_A_MEMBER');
+    if (!isMember(squad, fanId)) return this.denied(nowMs);
     const p = this.live(squad, campaign, nowMs);
     if (p) {
       p.consents.delete(fanId);

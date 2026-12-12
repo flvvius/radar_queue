@@ -73,6 +73,7 @@ import {
 } from '../src/engine/venue-health.js';
 import { ForecastAccuracyTracker } from '../src/engine/forecast-accuracy.js';
 import { createCrowdFeed, exitPeakMin, stepCrowdFeed, type CrowdFeedState } from '../src/engine/crowd-feed.js';
+import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import {
@@ -310,9 +311,14 @@ function bucharestParts(ms: number): { y: number; m: number; d: number; h: numbe
 /** Next 06:00 in Europe/Bucharest, as epoch ms */
 export function nextBucharest0600(nowMs: number): number {
   const p = bucharestParts(nowMs);
-  const offset = Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(nowMs / 1000) * 1000;
-  let target = Date.UTC(p.y, p.m - 1, p.d, 6, 0, 0) - offset;
-  if (p.h >= 6) target += 86_400_000;
+  // Bucharest's UTC offset at an instant (it changes on DST nights, so read it at the target, not now).
+  const offsetAt = (ms: number) => {
+    const q = bucharestParts(ms);
+    return Date.UTC(q.y, q.m - 1, q.d, q.h, q.mi, q.s) - Math.floor(ms / 1000) * 1000;
+  };
+  const wall = Date.UTC(p.y, p.m - 1, p.d + (p.h >= 6 ? 1 : 0), 6, 0, 0);
+  let target = wall - offsetAt(nowMs);
+  target = wall - offsetAt(target);
   return target;
 }
 
@@ -1144,6 +1150,16 @@ export class RadarStore {
     }
     if (expired.length) this.persistExpired(expired, nowMs);
     const c = this.activeCampaign;
+    // An expired pass frees its place: a Campaign closed as "exhausted" offers it again while it still runs.
+    if (
+      c &&
+      c.status === 'exhausted' &&
+      c.expiresAtMs > nowMs &&
+      c.allocations.some((a) => a.status === 'active' && committed(a) < a.cap)
+    ) {
+      c.status = 'active';
+      this.db.upsertCampaign(c);
+    }
     if (c && c.status !== 'expired' && c.expiresAtMs <= nowMs) {
       c.status = 'expired';
       this.db.upsertCampaign(c);
@@ -2007,7 +2023,8 @@ export class RadarStore {
 
   // ---------------- redemption ----------------
 
-  private shortCodeAllowed(venueId: string, nowMs: number): boolean {
+  /** Counts one short-code lookup at a bar; false once it passes the per-minute limit. */
+  shortCodeAllowed(venueId: string, nowMs: number = this.now()): boolean {
     const arr = (this.shortCodeLookups.get(venueId) ?? []).filter((t) => nowMs - t < 60_000);
     if (arr.length >= SHORTCODE_LOOKUPS_PER_MIN) {
       this.shortCodeLookups.set(venueId, arr);
@@ -2018,7 +2035,8 @@ export class RadarStore {
     return true;
   }
 
-  redeem(req: RedeemRequest): RedeemResult {
+  /** `shortCodeCounted`: the caller already counted this short-code lookup against the limit. */
+  redeem(req: RedeemRequest, opts: { shortCodeCounted?: boolean } = {}): RedeemResult {
     const nowMs = this.now();
     const reject = (error: string, voucher?: IssuedVoucher): RedeemResult => ({
       ok: false,
@@ -2035,7 +2053,7 @@ export class RadarStore {
       voucherId = ver.payload?.voucherId ?? voucherId;
     }
     if (!voucherId && req.shortCode) {
-      if (!this.shortCodeAllowed(req.venueId, nowMs)) return reject('RATE_LIMITED');
+      if (!opts.shortCodeCounted && !this.shortCodeAllowed(req.venueId, nowMs)) return reject('RATE_LIMITED');
       const norm = normalizeShortCode(req.shortCode);
       voucherId = norm ? this.byShortCode.get(norm) : undefined;
       if (!voucherId) return reject('NOT_FOUND');
@@ -2105,7 +2123,7 @@ export class RadarStore {
     // Money: release the hold and settle; a late sync without a hold must fit the observed budget
     const prevEntry = this.ledger.get(v.voucherId);
     const entry = this.settledEntry(v, null);
-    if (entry.source === 'observed' && entry.settledCents > this.ledger.availableCents(v.sponsorName) + (prevEntry?.heldCents ?? 0)) {
+    if (entry.source === 'observed' && entry.settledCents > this.sponsorAvailableCents(v.sponsorName) + (prevEntry?.heldCents ?? 0)) {
       review ??= 'OVER_BUDGET';
     }
     entry.review = review;
@@ -2320,7 +2338,11 @@ export class RadarStore {
     const v = this.venues.get(input.venueId);
     if (!v || v.node.kind !== 'bar') return { ok: false, error: 'UNKNOWN_VENUE' };
     const nowMs = this.now();
-    const atMs = typeof input.observedAtMs === 'number' && Number.isFinite(input.observedAtMs) ? input.observedAtMs : nowMs;
+    // A till with a fast clock must not push the venue's last-seen time into the future (it would never go stale).
+    const atMs =
+      typeof input.observedAtMs === 'number' && Number.isFinite(input.observedAtMs)
+        ? Math.min(input.observedAtMs, nowMs + 5_000)
+        : nowMs;
     const fault = input.posStatus === 'fault';
     v.health = applySensorPacket(
       v.health,
@@ -2378,7 +2400,8 @@ export class RadarStore {
   private newJoinCode(): string {
     for (;;) {
       let s = '';
-      for (let i = 0; i < 6; i++) s += CROCKFORD[Math.floor(this.rand() * 32)];
+      // Not the simulation's seeded RNG: join codes must not be guessable.
+      for (let i = 0; i < 6; i++) s += CROCKFORD[randomInt(32)];
       if (![...this.squads.values()].some((q) => q.joinCode === s)) return s;
     }
   }
@@ -2432,7 +2455,7 @@ export class RadarStore {
     if (existing) return { ok: true, squad: existing };
     const nowMs = this.now();
     const squad: SquadGroup = {
-      squadId: `sq-${nowMs.toString(36)}-${Math.floor(this.rand() * 1e6).toString(36)}`,
+      squadId: `sq-${nowMs.toString(36)}-${randomInt(2 ** 40).toString(36)}`,
       joinCode: this.newJoinCode(),
       createdAtMs: nowMs,
       expiresAtMs: nextBucharest0600(nowMs),

@@ -29,4 +29,11 @@ describe('RallyConsent', () => {
     rc.confirm(sq, 'b', camp, { venueId: 'sunset-bar' }, T0);
     expect(rc.ready(sq, camp, 'sunset-bar', T0 + 181_000)).toBe(false);
   });
+
+  it('tells a non-member nothing about the squad, even after a claim', () => {
+    const rc = new RallyConsent();
+    const sq = { ...squad('a', 'b'), activeRally: { targetVenueId: 'sunset-bar', targetVenueName: 'Sunset', expiresAtSec: T0 / 1000 + 900 } } as unknown as SquadGroup;
+    const v = rc.view(sq, 'stranger', camp, T0);
+    expect(v).toMatchObject({ ok: false, reason: 'NOT_A_MEMBER', state: 'none', venueId: null, needed: 0, expiresAtMs: null });
+  });
 });

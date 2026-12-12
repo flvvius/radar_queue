@@ -70,7 +70,8 @@ export async function buildApp(
     } catch { /* malformed Origin */ }
     return reply.code(403).send({ ok: false, error: 'ORIGIN_FORBIDDEN' });
   });
-  await app.register(websocket);
+  // Clients only send tiny pings: refuse big frames instead of buffering up to ws's 100 MiB default.
+  await app.register(websocket, { options: { maxPayload: 4096 } });
 
   type Body = Record<string, unknown>;
   const body = (req: { body: unknown }): Body => (req.body && typeof req.body === 'object' ? (req.body as Body) : {});
@@ -186,8 +187,12 @@ export async function buildApp(
     const off = store.subscribe(send);
     socket.on('close', off);
     socket.on('error', off);
+    let lastPingSnapshotMs = 0;
     socket.on('message', () => {
-      // clients only listen; a ping from the client gets a fresh snapshot
+      // clients only listen; a ping from the client gets a fresh snapshot, at most once a second
+      const t = Date.now();
+      if (t - lastPingSnapshotMs < 1000) return;
+      lastPingSnapshotMs = t;
       send({ type: 'SNAPSHOT', state: store.snapshot() });
     });
   });
@@ -506,11 +511,27 @@ export async function buildApp(
     return { ...r, squad: r.squad && state.squads[r.squad.squadId], state };
   });
 
+  // Join codes are 6 characters: cap wrong guesses per fan and across the server, so codes can't be swept.
+  const joinMisses = new Map<string, number[]>();
+  let joinMissesAll: number[] = [];
   app.post('/api/squads/join', async (req, reply) => {
     const g = fanOf(req, reply);
     if (!g) return noSession;
+    const t = Date.now();
+    const mine = (joinMisses.get(g.fanId) ?? []).filter((x) => t - x < 60_000);
+    joinMissesAll = joinMissesAll.filter((x) => t - x < 60_000);
+    if (mine.length >= 10 || joinMissesAll.length >= 600) {
+      reply.code(429);
+      return { ok: false, error: 'RATE_LIMITED' };
+    }
     const b = body(req);
     const r = store.joinSquad(g.fanId, str(b.joinCode), str(b.displayName), str(b.ageBand) || undefined);
+    if (r.error === 'NOT_FOUND') {
+      mine.push(t);
+      joinMissesAll.push(t);
+      if (joinMisses.size > 5000) joinMisses.clear();
+      joinMisses.set(g.fanId, mine);
+    }
     const state = viewFor(g);
     return { ...r, squad: r.squad && state.squads[r.squad.squadId], state };
   });
@@ -519,7 +540,7 @@ export async function buildApp(
     const g = fanOf(req, reply);
     if (!g) return noSession;
     const r = store.stopSharing(g.fanId, str(body(req).squadId));
-    if (!r.ok) reply.code(403);
+    if (!r.ok) reply.code((r as { error?: string }).error === 'STORE_UNAVAILABLE' ? 503 : 403);
     return withState(r, g);
   });
 
@@ -663,8 +684,11 @@ export async function buildApp(
     }
     if (!req.qrPayload && !req.shortCode) return { ok: false, error: 'QR_OR_CODE_REQUIRED' };
     req.receipt = { principal: g.fanId, eventId: b.eventId, scannerSeq: b.scannerSeq, redeemedAtMs: b.redeemedAtMs };
+    // Short codes are guessable: count the lookup before any store sees it, flash passes included.
+    const codeOnly = !req.qrPayload && !req.voucherId && Boolean(req.shortCode);
+    if (codeOnly && !store.shortCodeAllowed(req.venueId)) return { ok: false, error: 'RATE_LIMITED', outcome: 'retry' };
     // flash activation passes share the token format; anything else falls through to Vouchers
-    const r = flash.redeem(req) ?? store.redeem(req);
+    const r = flash.redeem(req) ?? store.redeem(req, { shortCodeCounted: codeOnly });
     if (!r.voucher) return r;
     if (r.error === 'WRONG_VENUE' || !canStaffVenue(g, r.voucher.venueId)) {
       const { voucher: _drop, ...rest } = r;
