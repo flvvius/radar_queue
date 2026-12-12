@@ -1,5 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Calendar, Check, ChevronDown, Clock, MapPin, Music, Navigation } from 'lucide-react';
+import {
+  Beer,
+  Bell,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  GlassWater,
+  Navigation,
+  Shuffle,
+  Star,
+  Toilet,
+  Utensils,
+} from 'lucide-react';
+import type { VenueKind } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import {
   DEFAULT_SONG_DURATION_MIN,
@@ -8,7 +21,6 @@ import {
   displayMinutes,
   minutesBetweenClocks,
   type StageSetSlot,
-  type TripOption,
   type TripPlannerPrefs,
   type VenueTripPlan,
 } from '@/engine/trip-planner';
@@ -36,9 +48,50 @@ export interface TripPlannerProps {
   /** Fastest feasible venue across all categories when the active filter has none. */
   fallbackAnyFeasible: VenueTripPlan | null;
   onSelectVenueOnMap: (venueId: string) => void;
+  /** What the fan wants (same filter as the list). Without a handler the wizard skips that question. */
+  category?: TripCategory;
+  onCategoryChange?: (cat: TripCategory) => void;
 }
 
-const DEADLINE_PRESETS = [15, 18, 19, 20, 25, 30] as const;
+type TripCategory = 'all' | VenueKind;
+type Question = 'need' | 'set' | 'minutes' | 'from';
+type WizardStep = Question | 'result';
+
+const QUESTIONS: Record<Question, string> = {
+  need: 'Ce vrei să iei?',
+  set: 'Ce set nu vrei să ratezi?',
+  minutes: 'Peste cât începe?',
+  from: 'Unde ești acum?',
+};
+
+const NEEDS: Array<{ id: TripCategory; label: string; short: string; icon: typeof Beer }> = [
+  { id: 'bar', label: 'Ceva de băut', short: 'Băutură', icon: Beer },
+  { id: 'food', label: 'Ceva de mâncat', short: 'Mâncare', icon: Utensils },
+  { id: 'water', label: 'Apă', short: 'Apă', icon: GlassWater },
+  { id: 'toilet', label: 'Toaletă', short: 'Toaletă', icon: Toilet },
+  { id: 'all', label: 'Orice, unde e mai rapid', short: 'Oricare', icon: Shuffle },
+];
+
+/** Answers stay for this browser session, so reopening goes straight to the answer. */
+const WIZARD_DONE_KEY = 'qr.trip.wizardDone';
+
+function readWizardDone(): boolean {
+  try {
+    return sessionStorage.getItem(WIZARD_DONE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markWizardDone(): void {
+  try {
+    sessionStorage.setItem(WIZARD_DONE_KEY, '1');
+  } catch {
+    /* private mode: the wizard simply asks again next time */
+  }
+}
+
+const DEADLINE_PRESETS = [10, 15, 20, 30, 45, 60] as const;
 const BUFFER_OPTIONS = [0, 2, 5] as const;
 const SONG_OPTIONS = [3, 4, 5] as const;
 
@@ -54,31 +107,10 @@ function formatCountdownSec(totalSec: number): string {
   return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
-function formatShortMin(min: number): string {
-  const rounded = displayMinutes(min);
-  return `${rounded}m`;
-}
-
 function recGlyph(rec: VenueTripPlan['recommendation']): string {
   if (rec === 'stay') return '●';
   if (rec === 'leave_now') return '▲';
   return '✕';
-}
-
-function optionMarginText(opt: TripOption, available: boolean): string {
-  if (!available) return 'Indisponibil acum';
-  if (opt.feasible) {
-    const slackDisp = Math.max(0, Math.round(opt.slackMin));
-    return slackDisp === 0 ? 'La limită · 0 min rezervă' : `+${slackDisp} min rezervă`;
-  }
-  const shortBy = Math.max(1, Math.ceil(-opt.slackMin));
-  return `Lipsesc ${shortBy} min`;
-}
-
-function shortStageLabel(slot: StageSetSlot): string {
-  if (slot.stageId === 'nibiru-arena') return 'Arena';
-  if (slot.stageId === 'center-stage') return 'Center';
-  return slot.stageName;
 }
 
 export function TripPlanner({
@@ -92,6 +124,8 @@ export function TripPlanner({
   bestFeasible,
   fallbackAnyFeasible,
   onSelectVenueOnMap,
+  category = 'all',
+  onCategoryChange,
 }: TripPlannerProps) {
   // Local-only reminder timer (consumes no capacity; re-quotes live state automatically).
   const [reminderEndMs, setReminderEndMs] = useState<number | null>(null);
@@ -100,7 +134,23 @@ export function TripPlanner({
 
   // Device-local personal timetable ("Programul meu"), persisted only on this phone.
   const [schedule, setSchedule] = useState<PersonalScheduleState>(() => readPersonalSchedule());
-  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [step, setStep] = useState<WizardStep>(() =>
+    readWizardDone() && nextSetInMin >= 5 ? 'result' : onCategoryChange ? 'need' : 'set',
+  );
+  const [direction, setDirection] = useState<'fwd' | 'back'>('fwd');
+  const [editing, setEditing] = useState(false);
+  const [showOthers, setShowOthers] = useState(false);
+  const questionRef = useRef<HTMLHeadingElement>(null);
+  const firstStepRef = useRef(true);
+
+  // Move focus to the new question so screen readers and keyboards follow the wizard.
+  useEffect(() => {
+    if (firstStepRef.current) {
+      firstStepRef.current = false;
+      return;
+    }
+    questionRef.current?.focus({ preventScroll: true });
+  }, [step]);
 
   const onUpdatePrefsRef = useRef(onUpdatePrefs);
   onUpdatePrefsRef.current = onUpdatePrefs;
@@ -200,25 +250,6 @@ export function TripPlanner({
     prefs.deadlineClock,
   ]);
 
-  const revertToManual = useCallback(() => {
-    const manualMin = nextSetInMin >= 5 ? Math.min(90, nextSetInMin) : prefs.deadlineMin;
-    persistSchedule((prev) => ({ ...prev, followSchedule: false }));
-    onUpdatePrefsRef.current({
-      deadlineMode: 'minutes',
-      deadlineMin: manualMin,
-      deadlineClock: null,
-    });
-  }, [nextSetInMin, persistSchedule, prefs.deadlineMin]);
-
-  const resumeAutoFollow = useCallback(() => {
-    if (schedule.favoriteSlotIds.length === 0) return;
-    syncGenRef.current += 1;
-    lastSyncedKeyRef.current = null;
-    persistSchedule((prev) =>
-      prev.favoriteSlotIds.length > 0 ? { ...prev, followSchedule: true } : prev,
-    );
-  }, [schedule.favoriteSlotIds.length, persistSchedule]);
-
   const handleToggleSlot = useCallback(
     (slotId: string) => {
       const wasFollowing = schedule.followSchedule;
@@ -239,19 +270,6 @@ export function TripPlanner({
     },
     [nextSetInMin, persistSchedule, prefs.deadlineMin, prefs.deadlineMode, schedule],
   );
-
-  const clearSchedule = useCallback(() => {
-    const wasFollowing = schedule.followSchedule;
-    persistSchedule(() => ({ favoriteSlotIds: [], followSchedule: false }));
-    if (wasFollowing && prefs.deadlineMode === 'clock') {
-      const manualMin = nextSetInMin >= 5 ? Math.min(90, nextSetInMin) : prefs.deadlineMin;
-      onUpdatePrefsRef.current({
-        deadlineMode: 'minutes',
-        deadlineMin: manualMin,
-        deadlineClock: null,
-      });
-    }
-  }, [nextSetInMin, persistSchedule, prefs.deadlineMin, prefs.deadlineMode, schedule.followSchedule]);
 
   useEffect(() => {
     if (reminderEndMs === null) {
@@ -300,14 +318,9 @@ export function TripPlanner({
     ? `Zona mea · ${VENUE_BY_ID[userZoneId].shortName}`
     : `Auto · ${VENUE_BY_ID[resolvedFromZoneId]?.shortName ?? 'Nibiru Arena'}`;
 
-  const stepDeadline = (delta: number) => {
-    pauseScheduleFollow();
-    const next = Math.min(90, Math.max(5, nextSetInMin + delta));
-    onUpdatePrefs({
-      deadlineMode: 'minutes',
-      deadlineMin: next,
-      deadlineClock: null,
-    });
+  const cycleBuffer = () => {
+    const idx = BUFFER_OPTIONS.indexOf(prefs.safetyBufferMin as (typeof BUFFER_OPTIONS)[number]);
+    onUpdatePrefs({ safetyBufferMin: BUFFER_OPTIONS[(idx + 1) % BUFFER_OPTIONS.length] });
   };
 
   const cycleSongDuration = () => {
@@ -408,477 +421,395 @@ export function TripPlanner({
   const nowReturnClock = activePlan ? addMinutesToClock(simClockLabel, activePlan.now.backMin) : null;
   const delayedReturnClock = activePlan ? addMinutesToClock(simClockLabel, activePlan.delayed.backMin) : null;
 
-  return (
-    <section className="card tp-card" aria-label="Planificator Încă o piesă și Nu rata setul">
-      <div className="tp-head">
-        <div className="tp-head-copy">
-          <div className="kicker">Încă o piesă · Nu rata setul</div>
-          <h2 className="tp-title">
-            {nextStage?.shortName ?? 'Nibiru Arena'} · peste <span className="num">{nextSetInMin} min</span>
-          </h2>
-        </div>
-        <div className="tp-clock-pill num" title="Ora țintă pentru următorul set">
-          <Clock size={12} strokeWidth={2.3} />
-          {targetClock ? `până la ${targetClock}` : `${nextSetInMin} min`}
-        </div>
-      </div>
+  const needAsked = Boolean(onCategoryChange);
+  const fromAsked = !userZoneId;
+  const questionOrder: Question[] = [
+    ...(needAsked ? (['need'] as const) : []),
+    'set',
+    ...(fromAsked ? (['from'] as const) : []),
+  ];
 
-      {/* Controls: personal schedule, zone, next stage, deadline countdown, safety buffer, song assumption */}
-      <div className="tp-controls">
-        {/* Compact collapsible Romanian personal timetable ("Programul meu") */}
-        <div className="tp-sched" data-open={scheduleOpen ? 'true' : 'false'}>
-          <div className="tp-sched-bar">
-            <button
-              type="button"
-              className="tp-sched-toggle"
-              aria-expanded={scheduleOpen}
-              aria-controls="tp-personal-schedule-panel"
-              onClick={() => setScheduleOpen((open) => !open)}
-            >
-              <Calendar size={13} strokeWidth={2.2} className="tp-sched-ico" aria-hidden="true" />
-              <span className="tp-sched-title">Programul meu</span>
-              {schedule.favoriteSlotIds.length > 0 && (
-                <span className="tp-sched-count num">{schedule.favoriteSlotIds.length}</span>
-              )}
-              <span
-                className="tp-sched-summary num"
-                data-auto={schedule.followSchedule && nextFavorite ? 'true' : 'false'}
-              >
-                {schedule.favoriteSlotIds.length === 0
-                  ? 'Ore demo · alege seturi'
-                  : schedule.followSchedule
-                    ? nextFavorite
-                      ? `Auto · ${shortStageLabel(nextFavorite.slot)} ${nextFavorite.slot.clock}`
-                      : 'Seturi trecute'
-                    : 'Mod manual'}
-              </span>
-              <ChevronDown
-                size={14}
-                strokeWidth={2.3}
-                className="tp-sched-chevron"
-                data-open={scheduleOpen ? 'true' : 'false'}
-                aria-hidden="true"
-              />
+  const go = (next: WizardStep, dir: 'fwd' | 'back' = 'fwd') => {
+    setDirection(dir);
+    setStep(next);
+    if (next === 'result') {
+      setEditing(false);
+      markWizardDone();
+    }
+  };
+
+  /** After an answer: back to the answer screen when editing one chip, else the next question. */
+  const advanceFrom = (current: Question) => {
+    if (editing) return go('result');
+    const at = questionOrder.indexOf(current === 'minutes' ? 'set' : current);
+    go(questionOrder[at + 1] ?? 'result');
+  };
+
+  const edit = (q: Question) => {
+    setEditing(true);
+    go(q, 'back');
+  };
+
+  const back = () => {
+    if (step === 'result') return;
+    if (step === 'minutes') return go('set', 'back');
+    const at = questionOrder.indexOf(step);
+    if (at > 0) go(questionOrder[at - 1], 'back');
+    else if (editing) go('result', 'back');
+  };
+
+  const pickNeed = (cat: TripCategory) => {
+    onCategoryChange?.(cat);
+    onUpdatePrefs({ selectedVenueId: 'auto' });
+    advanceFrom('need');
+  };
+
+  const pickSlot = (slot: StageSetSlot) => {
+    if (!favoriteSet.has(slot.id)) pauseScheduleFollow();
+    onUpdatePrefs({ nextStageId: slot.stageId, deadlineMode: 'clock', deadlineClock: slot.clock });
+    advanceFrom('set');
+  };
+
+  const pickMinutes = (m: number) => {
+    pauseScheduleFollow();
+    onUpdatePrefs({ deadlineMode: 'minutes', deadlineMin: m, deadlineClock: null });
+    advanceFrom('minutes');
+  };
+
+  const pickFrom = (zoneId: string) => {
+    onUpdatePrefs({ fromZoneId: zoneId });
+    advanceFrom('from');
+  };
+
+  const needLabel = NEEDS.find((n) => n.id === category)?.short ?? 'Oricare';
+  const setLabel =
+    prefs.deadlineMode === 'clock' && prefs.deadlineClock
+      ? `${nextStage?.shortName ?? 'Scena'} ${prefs.deadlineClock}`
+      : `${nextStage?.shortName ?? 'Scena'} · ${nextSetInMin} min`;
+  const fromLabel =
+    prefs.fromZoneId !== 'auto' && VENUE_BY_ID[prefs.fromZoneId]
+      ? VENUE_BY_ID[prefs.fromZoneId].shortName
+      : (VENUE_BY_ID[resolvedFromZoneId]?.shortName ?? 'Nibiru Arena');
+
+  if (step !== 'result') {
+    const q = QUESTIONS[step];
+    const at = questionOrder.indexOf(step === 'minutes' ? 'set' : step);
+    const canGoBack = step === 'minutes' || at > 0 || editing;
+    return (
+      <section className="card tp-card" aria-label="Nu rata setul">
+        <div className="tp-wz-head">
+          {canGoBack ? (
+            <button type="button" className="tp-wz-back" onClick={back}>
+              <ChevronLeft size={18} strokeWidth={2.4} aria-hidden="true" />
+              Înapoi
             </button>
-            {schedule.favoriteSlotIds.length > 0 && (
-              <button
-                type="button"
-                className="tp-sched-mode-btn"
-                data-active={schedule.followSchedule ? 'true' : 'false'}
-                onClick={schedule.followSchedule ? revertToManual : resumeAutoFollow}
-                title={
-                  schedule.followSchedule
-                    ? 'Revino la selecția manuală a setului'
-                    : 'Urmărește automat următorul set favorit'
-                }
-              >
-                {schedule.followSchedule ? 'Manual' : 'Auto'}
-              </button>
-            )}
-          </div>
+          ) : (
+            <span className="tp-wz-kicker num">
+              {editing ? 'Schimbă răspunsul' : `Pasul ${at + 1} din ${questionOrder.length}`}
+            </span>
+          )}
+          {!editing && questionOrder.length > 1 && (
+            <span className="tp-wz-dots" aria-label={`Întrebarea ${at + 1} din ${questionOrder.length}`}>
+              {questionOrder.map((id, i) => (
+                <span key={id} data-on={i <= at ? 'true' : 'false'} />
+              ))}
+            </span>
+          )}
+        </div>
 
-          {scheduleOpen && (
-            <div id="tp-personal-schedule-panel" className="tp-sched-body">
-              <div className="tp-sched-meta">
-                <span className="tp-sched-demo-tag">Ore demo</span>
-                <span>Salvat doar pe acest telefon</span>
-              </div>
+        <div key={step} className="tp-wz-pane" data-dir={direction}>
+          <h2 ref={questionRef} tabIndex={-1} className="tp-wz-q">
+            {q}
+          </h2>
 
-              <div className="tp-sched-list" role="group" aria-label="Programul meu — seturi favorite (ore demo)">
-                {STAGE_SET_SLOTS.map((slot) => {
-                  const checked = favoriteSet.has(slot.id);
-                  const isNext = schedule.followSchedule && nextFavorite?.slot.id === slot.id;
-                  const status = getScheduleSlotStatus(slot, simClockLabel);
-                  return (
+          {step === 'need' && (
+            <div className="tp-wz-grid">
+              {NEEDS.map((n) => {
+                const Icon = n.icon;
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className="tp-wz-tile tp-wz-tile-icon"
+                    data-wide={n.id === 'all' ? 'true' : 'false'}
+                    aria-pressed={category === n.id}
+                    onClick={() => pickNeed(n.id)}
+                  >
+                    <Icon size={22} strokeWidth={2} aria-hidden="true" />
+                    <span>{n.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {step === 'set' && (
+            <div className="tp-wz-list">
+              {upcomingSlots.map((slot) => {
+                const st = getScheduleSlotStatus(slot, simClockLabel);
+                const fav = favoriteSet.has(slot.id);
+                const chosen =
+                  prefs.deadlineMode === 'clock' &&
+                  prefs.deadlineClock === slot.clock &&
+                  prefs.nextStageId === slot.stageId;
+                return (
+                  <div key={slot.id} className="tp-wz-row">
                     <button
-                      key={slot.id}
                       type="button"
-                      role="checkbox"
-                      aria-checked={checked}
-                      className="tp-sched-slot"
-                      data-checked={checked ? 'true' : 'false'}
-                      data-next={isNext ? 'true' : 'false'}
-                      data-passed={status.status === 'passed' ? 'true' : 'false'}
+                      className="tp-wz-opt"
+                      aria-pressed={chosen}
+                      onClick={() => pickSlot(slot)}
+                    >
+                      <span className="tp-wz-big figure">{slot.clock}</span>
+                      <span className="tp-wz-label">
+                        {slot.label}
+                        {st.minutesUntil !== null && st.minutesUntil > 0 && (
+                          <small className="num">în {st.minutesUntil} min</small>
+                        )}
+                      </span>
+                      <ChevronRight size={16} strokeWidth={2.4} className="tp-wz-chev" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="tp-wz-star"
+                      aria-pressed={fav}
+                      aria-label={`${fav ? 'Scoate din' : 'Pune în'} programul meu: ${slot.label} ${slot.clock}`}
                       onClick={() => handleToggleSlot(slot.id)}
                     >
-                      <span className="tp-sched-check" aria-hidden="true">
-                        {checked && <Check size={11} strokeWidth={3} />}
-                      </span>
-                      <span className="tp-sched-clock num">{slot.clock}</span>
-                      <span className="tp-sched-name">{slot.label}</span>
-                      <span className="tp-sched-tag num" data-next={isNext ? 'true' : 'false'}>
-                        {isNext
-                          ? status.minutesUntil !== null
-                            ? `Următor · ${status.minutesUntil}m`
-                            : 'Următor'
-                          : status.status === 'upcoming' && status.minutesUntil !== null
-                            ? `+${status.minutesUntil}m`
-                            : status.status === 'passed'
-                              ? 'trecut'
-                              : 'demo'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="tp-sched-foot">
-                <span className="tp-sched-note">
-                  {schedule.favoriteSlotIds.length === 0
-                    ? 'Alege unul sau mai multe seturi — termenul trece automat la următorul.'
-                    : schedule.followSchedule
-                      ? nextFavorite
-                        ? 'Avansează automat la următorul set favorit (inclusiv offline).'
-                        : 'Toate seturile favorite au trecut · poți trece pe manual.'
-                      : 'Mod manual activ · selecția rămâne salvată pe acest telefon.'}
-                </span>
-                {schedule.favoriteSlotIds.length > 0 && (
-                  <div className="tp-sched-foot-actions">
-                    <button
-                      type="button"
-                      className="tp-sched-link"
-                      onClick={schedule.followSchedule ? revertToManual : resumeAutoFollow}
-                    >
-                      {schedule.followSchedule ? 'Revino la manual' : 'Urmărește auto'}
-                    </button>
-                    <button type="button" className="tp-sched-link" onClick={clearSchedule}>
-                      Golește
+                      <Star size={18} strokeWidth={2.2} fill={fav ? 'currentColor' : 'none'} />
                     </button>
                   </div>
-                )}
+                );
+              })}
+              <button type="button" className="tp-wz-opt" onClick={() => go('minutes')}>
+                <span className="tp-wz-label">Alt set · spun eu cât mai e</span>
+                <ChevronRight size={16} strokeWidth={2.4} className="tp-wz-chev" aria-hidden="true" />
+              </button>
+              <p className="tp-wz-note">
+                Ore demo. Steaua pune setul în programul tău: planul trece singur la următorul.
+              </p>
+            </div>
+          )}
+
+          {step === 'minutes' && (
+            <>
+              {STAGES.length > 1 && (
+                <div className="tp-wz-seg" role="radiogroup" aria-label="Scena">
+                  {STAGES.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={prefs.nextStageId === st.id}
+                      onClick={() => {
+                        pauseScheduleFollow();
+                        onUpdatePrefs({ nextStageId: st.id });
+                      }}
+                    >
+                      {st.shortName}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="tp-wz-grid">
+                {DEADLINE_PRESETS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className="tp-wz-tile num"
+                    aria-pressed={prefs.deadlineMode === 'minutes' && prefs.deadlineMin === m}
+                    onClick={() => pickMinutes(m)}
+                  >
+                    <span className="figure tp-wz-tile-fig">{m}</span> min
+                  </button>
+                ))}
               </div>
+            </>
+          )}
+
+          {step === 'from' && (
+            <div className="tp-wz-grid">
+              {START_ZONES.map((z) => (
+                <button
+                  key={z.id}
+                  type="button"
+                  className="tp-wz-tile"
+                  aria-pressed={prefs.fromZoneId === z.id}
+                  onClick={() => pickFrom(z.id)}
+                >
+                  {z.shortName}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="tp-wz-tile tp-wz-tile-quiet"
+                data-wide="true"
+                aria-pressed={prefs.fromZoneId === 'auto'}
+                onClick={() => pickFrom('auto')}
+              >
+                {userZoneId ? autoZoneLabel : 'Nu știu · scanează un QR pe hartă'}
+              </button>
             </div>
           )}
         </div>
+      </section>
+    );
+  }
 
-        <div className="tp-route-grid">
-          <label className="tp-field-wrap">
-            <span className="tp-label">
-              <MapPin size={11} strokeWidth={2.3} />
-              De unde pleci
-            </span>
-            <select
-              className="tp-select"
-              aria-label="Zona de plecare"
-              value={prefs.fromZoneId}
-              onChange={(e) => onUpdatePrefs({ fromZoneId: e.target.value })}
-            >
-              <option value="auto">{autoZoneLabel}</option>
-              {START_ZONES.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.shortName}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="tp-field-wrap">
-            <span className="tp-label">
-              <Music size={11} strokeWidth={2.3} />
-              Următorul set
-            </span>
-            <select
-              className="tp-select"
-              aria-label="Scena pentru următorul set"
-              value={prefs.nextStageId}
-              onChange={(e) => {
-                pauseScheduleFollow();
-                onUpdatePrefs({
-                  nextStageId: e.target.value,
-                  ...(prefs.deadlineMode === 'clock'
-                    ? { deadlineMode: 'minutes', deadlineMin: nextSetInMin, deadlineClock: null }
-                    : {}),
-                });
-              }}
-            >
-              {STAGES.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.shortName}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="tp-deadline-row">
-          <span className="tp-label">Timp până la set</span>
-          <div className="tp-stepper num">
-            <button
-              type="button"
-              className="tp-step-btn"
-              aria-label="Scade limita cu 1 minut"
-              disabled={nextSetInMin <= 5}
-              onClick={() => stepDeadline(-1)}
-            >
-              −
+  return (
+    <section className="card tp-card" aria-label="Nu rata setul">
+      <div key="result" className="tp-wz-pane" data-dir={direction}>
+        <div className="tp-wz-answers" role="group" aria-label="Răspunsurile tale · apasă ca să schimbi">
+          {needAsked && (
+            <button type="button" className="tp-wz-answer" onClick={() => edit('need')}>
+              {needLabel}
+              <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
             </button>
-            <span className="tp-step-val">{nextSetInMin} min</span>
-            <button
-              type="button"
-              className="tp-step-btn"
-              aria-label="Crește limita cu 1 minut"
-              disabled={nextSetInMin >= 90}
-              onClick={() => stepDeadline(1)}
-            >
-              +
-            </button>
-          </div>
+          )}
+          <button type="button" className="tp-wz-answer num" onClick={() => edit('set')}>
+            {setLabel}
+            <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+          <button type="button" className="tp-wz-answer" onClick={() => edit('from')}>
+            din {fromLabel}
+            <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+          </button>
         </div>
 
-        {/* Quick minute & stage-schedule deadline chips */}
-        <div className="tp-chip-strip no-scrollbar" role="group" aria-label="Termen limită rapid">
-          {DEADLINE_PRESETS.map((m) => {
-            const active = prefs.deadlineMode === 'minutes' && nextSetInMin === m;
-            return (
-              <button
-                key={m}
-                type="button"
-                className="chip qr-btn tp-chip-sm num"
-                aria-pressed={active}
-                onClick={() => {
-                  pauseScheduleFollow();
-                  onUpdatePrefs({
-                    deadlineMode: 'minutes',
-                    deadlineMin: m,
-                    deadlineClock: null,
-                  });
-                }}
-              >
-                {m} min
-              </button>
-            );
-          })}
-          {upcomingSlots.map((slot) => {
-            const active =
-              prefs.deadlineMode === 'clock' &&
-              prefs.deadlineClock === slot.clock &&
-              prefs.nextStageId === slot.stageId;
-            return (
-              <button
-                key={slot.id}
-                type="button"
-                className="chip qr-btn tp-chip-sm num"
-                aria-pressed={active}
-                onClick={() => {
-                  if (schedule.followSchedule && nextFavorite?.slot.id !== slot.id) {
-                    pauseScheduleFollow();
-                  }
-                  onUpdatePrefs({
-                    nextStageId: slot.stageId,
-                    deadlineMode: 'clock',
-                    deadlineClock: slot.clock,
-                  });
-                }}
-              >
-                {slot.stageName === 'Nibiru Arena' ? 'Arena' : 'Center'} {slot.clock}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Safety buffer & labeled song length assumption */}
-        <div className="tp-meta-controls">
-          <div className="tp-inline-group">
-            <span className="tp-label">Marjă</span>
-            <div className="tp-buf-seg num" role="group" aria-label="Marjă de siguranță">
-              {BUFFER_OPTIONS.map((b) => (
-                <button
-                  key={b}
-                  type="button"
-                  aria-pressed={prefs.safetyBufferMin === b}
-                  onClick={() => onUpdatePrefs({ safetyBufferMin: b })}
-                >
-                  {b}m
-                </button>
-              ))}
+        {activePlan ? (
+          <>
+            <div className="tp-verdict" data-rec={activePlan.recommendation} role="status">
+              <div className="tp-verdict-head">
+                <div className="tp-verdict-title">
+                  <span className="tp-verdict-glyph" aria-hidden="true">
+                    {recGlyph(activePlan.recommendation)}
+                  </span>
+                  <span>{verdictCopy.title}</span>
+                </div>
+                {activePlan.isOfflineEstimate && <span className="tp-wz-meta num">estimat orar</span>}
+              </div>
+              <p className="tp-verdict-sub num">{verdictCopy.sub}</p>
             </div>
-          </div>
 
-          <button
-            type="button"
-            className="tp-song-pill num"
-            onClick={cycleSongDuration}
-            title="Durata presupusă a unei piese — apasă pentru a ajusta"
-          >
-            1 piesă ≈ <strong>{prefs.songDurationMin} min</strong> (estimat)
+            {activePlan.available && (
+              <dl className="tp-wz-times num">
+                <div data-on={activePlan.recommendation === 'leave_now' ? 'true' : 'false'}>
+                  <dt>Pleci acum</dt>
+                  <dd>
+                    {activePlan.now.feasible ? `înapoi ~${nowReturnClock ?? `${displayMinutes(activePlan.now.backMin)} min`}` : 'ratezi începutul'}
+                  </dd>
+                </div>
+                <div data-on={activePlan.recommendation === 'stay' ? 'true' : 'false'}>
+                  <dt>După o piesă</dt>
+                  <dd>
+                    {activePlan.delayed.feasible ? `înapoi ~${delayedReturnClock ?? `${displayMinutes(activePlan.delayed.backMin)} min`}` : 'ratezi începutul'}
+                  </dd>
+                </div>
+              </dl>
+            )}
+
+            {ctaTarget && ctaLabel && (
+              <div className="tp-actions">
+                <button
+                  type="button"
+                  className={`qr-btn ${ctaTarget.recommendation === 'skip' ? 'qr-btn-quiet' : 'qr-btn-primary'} tp-cta`}
+                  onClick={() => onSelectVenueOnMap(ctaTarget.venue.id)}
+                >
+                  <Navigation size={15} strokeWidth={2.3} style={{ flexShrink: 0 }} />
+                  <span>{ctaLabel}</span>
+                </button>
+                {activePlan.recommendation === 'stay' && (
+                  <button
+                    type="button"
+                    className="qr-btn qr-btn-quiet tp-remind-btn num"
+                    onClick={toggleReminder}
+                    aria-label={reminderEndMs !== null ? 'Oprește reminderul' : `Amintește-mi peste ${prefs.songDurationMin} min`}
+                  >
+                    <Bell size={14} strokeWidth={2.2} />
+                    {reminderEndMs !== null ? formatCountdownSec(reminderLeftSec) : `Peste ${prefs.songDurationMin} min`}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {(reminderEndMs !== null || reminderDone) && (
+              <div className="tp-remind-banner num" role="status">
+                <span>
+                  {reminderEndMs !== null
+                    ? `Te anunț când să pleci spre ${activePlan.venue.shortName}: ${formatCountdownSec(reminderLeftSec)}. Nu rezervă loc.`
+                    : 'Piesa s-a terminat. Verifică ora de mai sus înainte să pleci.'}
+                </span>
+                <button
+                  type="button"
+                  className="qr-btn qr-btn-quiet"
+                  style={{ height: 28, padding: '0 10px', fontSize: 13 }}
+                  onClick={() => {
+                    setReminderEndMs(null);
+                    setReminderDone(false);
+                  }}
+                >
+                  Închide
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="tp-verdict" data-rec="skip" role="status">
+            <div className="tp-verdict-title">{verdictCopy.title}</div>
+            <p className="tp-verdict-sub">{verdictCopy.sub}</p>
+          </div>
+        )}
+
+        {categoryPlans.length > 1 && (
+          <>
+            <button
+              type="button"
+              className="tp-wz-more"
+              aria-expanded={showOthers}
+              onClick={() => setShowOthers((v) => !v)}
+            >
+              {showOthers ? 'Ascunde' : `Alt loc? Compară ${categoryPlans.length}`}
+              <ChevronDown size={15} strokeWidth={2.4} data-open={showOthers ? 'true' : 'false'} aria-hidden="true" />
+            </button>
+            {showOthers && (
+              <div className="group tp-wz-others" role="group" aria-label="Compară locurile">
+                {categoryPlans.map((p) => (
+                  <button
+                    key={p.venue.id}
+                    type="button"
+                    className="tp-wz-other num"
+                    aria-pressed={activePlan?.venue.id === p.venue.id}
+                    onClick={() => onUpdatePrefs({ selectedVenueId: p.venue.id })}
+                  >
+                    <span className="tp-row-tag" data-rec={p.recommendation} aria-hidden="true">
+                      {recGlyph(p.recommendation)}
+                    </span>
+                    <span className="tp-wz-label">{p.venue.shortName}</span>
+                    <span className="tp-wz-meta">
+                      {!p.available
+                        ? 'închis'
+                        : p.recommendation === 'skip'
+                          ? 'nu încapi'
+                          : `${displayMinutes(p.recommendedOption.backMin)} min dus-întors`}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="tp-wz-foot num">
+          <span>Calculat cu</span>
+          <button type="button" onClick={cycleBuffer} aria-label="Schimbă marja de siguranță">
+            {prefs.safetyBufferMin} min marjă
+          </button>
+          <span aria-hidden="true">·</span>
+          <button type="button" onClick={cycleSongDuration} aria-label="Schimbă durata estimată a unei piese">
+            piesă de ~{prefs.songDurationMin} min
           </button>
         </div>
       </div>
-
-      {/* Venue picker within current category */}
-      {categoryPlans.length > 1 && (
-        <div className="tp-venue-strip no-scrollbar" role="group" aria-label="Compară punctul">
-          <button
-            type="button"
-            className="chip qr-btn tp-venue-pill"
-            aria-pressed={prefs.selectedVenueId === 'auto'}
-            onClick={() => onUpdatePrefs({ selectedVenueId: 'auto' })}
-          >
-            Recomandat
-          </button>
-          {categoryPlans.map((p) => {
-            const isSelected =
-              prefs.selectedVenueId === p.venue.id ||
-              (prefs.selectedVenueId === 'auto' && activePlan?.venue.id === p.venue.id);
-            return (
-              <button
-                key={p.venue.id}
-                type="button"
-                className="chip qr-btn tp-venue-pill num"
-                aria-pressed={prefs.selectedVenueId === p.venue.id}
-                style={
-                  prefs.selectedVenueId === 'auto' && isSelected
-                    ? { boxShadow: 'inset 0 0 0 1px var(--accent)' }
-                    : undefined
-                }
-                onClick={() => onUpdatePrefs({ selectedVenueId: p.venue.id })}
-              >
-                <span aria-hidden="true">{recGlyph(p.recommendation)}</span>
-                {p.venue.shortName}
-                {p.available ? ` · ${displayMinutes(p.recommendedOption.backMin)}m` : ''}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Verdict banner */}
-      {activePlan && (
-        <>
-          <div className="tp-verdict" data-rec={activePlan.recommendation} role="status">
-            <div className="tp-verdict-head">
-              <div className="tp-verdict-title">
-                <span className="tp-verdict-glyph" aria-hidden="true">
-                  {recGlyph(activePlan.recommendation)}
-                </span>
-                <span>{verdictCopy.title}</span>
-              </div>
-              {activePlan.isOfflineEstimate && (
-                <span className="num" style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)' }}>
-                  estimat orar
-                </span>
-              )}
-            </div>
-            <p className="tp-verdict-sub num">{verdictCopy.sub}</p>
-          </div>
-
-          {/* Side-by-side comparison: Leave now vs Stay 1 song */}
-          <div className="tp-compare">
-            <div
-              className="tp-opt"
-              data-recommended={activePlan.recommendation === 'leave_now' ? 'true' : 'false'}
-            >
-              <div className="tp-opt-top">
-                <span className="tp-opt-label">Pleci acum</span>
-                <span className="tp-opt-state" data-ok={activePlan.now.feasible ? 'true' : 'false'}>
-                  {activePlan.now.feasible ? '● Încapi' : '✕ Nu'}
-                </span>
-              </div>
-              <div className="tp-opt-main num">
-                {activePlan.available ? (
-                  <>
-                    <span>{displayMinutes(activePlan.now.backMin)} min</span>
-                    {nowReturnClock && <small>~{nowReturnClock}</small>}
-                  </>
-                ) : (
-                  <span>—</span>
-                )}
-              </div>
-              {activePlan.available && (
-                <div className="tp-opt-parts num">
-                  Mers {formatShortMin(activePlan.walkToVenueMin)}+{formatShortMin(activePlan.walkToNextStageMin)} ·
-                  Coadă {formatShortMin(activePlan.now.queueWaitMin)} ·
-                  Tejghea {formatShortMin(activePlan.now.pickupMin)}
-                </div>
-              )}
-              <div className="tp-opt-margin num" data-ok={activePlan.now.feasible ? 'true' : 'false'}>
-                {optionMarginText(activePlan.now, activePlan.available)}
-              </div>
-            </div>
-
-            <div
-              className="tp-opt"
-              data-recommended={activePlan.recommendation === 'stay' ? 'true' : 'false'}
-            >
-              <div className="tp-opt-top">
-                <span className="tp-opt-label num">Stai 1 piesă (+{prefs.songDurationMin}m)</span>
-                <span className="tp-opt-state" data-ok={activePlan.delayed.feasible ? 'true' : 'false'}>
-                  {activePlan.delayed.feasible ? '● Încapi' : '✕ Nu'}
-                </span>
-              </div>
-              <div className="tp-opt-main num">
-                {activePlan.available ? (
-                  <>
-                    <span>{displayMinutes(activePlan.delayed.backMin)} min</span>
-                    {delayedReturnClock && <small>~{delayedReturnClock}</small>}
-                  </>
-                ) : (
-                  <span>—</span>
-                )}
-              </div>
-              {activePlan.available && (
-                <div className="tp-opt-parts num">
-                  Mers {formatShortMin(activePlan.walkToVenueMin)}+{formatShortMin(activePlan.walkToNextStageMin)} ·
-                  Coadă {formatShortMin(activePlan.delayed.queueWaitMin)} ·
-                  Tejghea {formatShortMin(activePlan.delayed.pickupMin)}
-                </div>
-              )}
-              <div className="tp-opt-margin num" data-ok={activePlan.delayed.feasible ? 'true' : 'false'}>
-                {optionMarginText(activePlan.delayed, activePlan.available)}
-              </div>
-              {activePlan.fifoClamped && (
-                <div className="tp-fifo-note">FIFO: nu depășești sosirea anterioară</div>
-              )}
-            </div>
-          </div>
-
-          {/* CTA selecting an existing venue + optional local reminder for 'stay' */}
-          {ctaTarget && ctaLabel && (
-            <div className="tp-actions">
-              <button
-                type="button"
-                className="qr-btn qr-btn-accent tp-cta"
-                onClick={() => onSelectVenueOnMap(ctaTarget.venue.id)}
-              >
-                <Navigation size={15} strokeWidth={2.3} style={{ flexShrink: 0 }} />
-                <span>{ctaLabel}</span>
-              </button>
-              {activePlan.recommendation === 'stay' && (
-                <button
-                  type="button"
-                  className="qr-btn qr-btn-quiet tp-remind-btn num"
-                  onClick={toggleReminder}
-                  title="Reminder local — nu rezervă locuri și recalculează la plecare"
-                >
-                  <Bell size={14} strokeWidth={2.2} />
-                  {reminderEndMs !== null ? formatCountdownSec(reminderLeftSec) : 'Reminder'}
-                </button>
-              )}
-            </div>
-          )}
-
-          {(reminderEndMs !== null || reminderDone) && (
-            <div className="tp-remind-banner num">
-              <span>
-                {reminderEndMs !== null
-                  ? `Reminder local: plecare spre ${activePlan.venue.shortName} în ${formatCountdownSec(reminderLeftSec)} (fără rezervare).`
-                  : `Piesa s-a încheiat — verifică timpul recalculat live mai sus înainte să pleci.`}
-              </span>
-              <button
-                type="button"
-                className="qr-btn qr-btn-quiet"
-                style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
-                onClick={() => {
-                  setReminderEndMs(null);
-                  setReminderDone(false);
-                }}
-              >
-                Închide
-              </button>
-            </div>
-          )}
-        </>
-      )}
     </section>
   );
 }

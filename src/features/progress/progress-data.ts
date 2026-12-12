@@ -76,6 +76,7 @@ export const FEATURES: Feature[] = [
     status: 'done',
     have: [
       'Trip planner in the queue list: leave now vs after one song, per bar',
+      'Asks one question at a time (what you want, which set, where you are; skipped when a QR scan knows), then shows one answer with tappable answer chips',
       'Stay / leave now / skip, with song length choice (4 min default)',
       'Line can’t be jumped by waiting (FIFO), tested at 18 / 19 / 20 min',
     ],
@@ -546,6 +547,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['one-more-song', 'dont-miss-show', 'my-schedule'],
+    text: 'Fans plan a break by answering two or three taps (what, which set, where) and get one answer, instead of a screen full of controls.',
+  },
   {
     date: '2026-12-12',
     features: ['live-waits'],
