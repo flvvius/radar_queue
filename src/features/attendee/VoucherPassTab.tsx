@@ -130,7 +130,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
           padding: '0 10px',
           display: 'inline-flex',
           alignItems: 'center',
-          borderRadius: 'var(--r-pill)',
+          borderRadius: 'var(--r-xs)',
           background: 'color-mix(in srgb, currentColor 16%, transparent)',
           boxShadow: 'inset 0 0 0 0.5px color-mix(in srgb, currentColor 35%, transparent)',
           fontSize: 12,
@@ -421,7 +421,7 @@ export function VoucherPassTab({
                   cursor: 'pointer',
                   overflow: 'hidden',
                   borderRadius: 'var(--r-xl) var(--r-xl) 0 0',
-                  boxShadow: '0 -6px 18px -10px rgba(0, 0, 0, 0.35)',
+                  boxShadow: '0 -1px 0 var(--rule-strong)',
                   transform: `scale(${1 - (stackedOthers.length - i) * 0.02})`,
                   transformOrigin: 'bottom center',
                   transition: 'transform 220ms var(--ease-spring)',
@@ -562,7 +562,7 @@ export function VoucherPassTab({
                     alignSelf: 'stretch',
                     marginTop: 18,
                     height: 52,
-                    borderRadius: 'var(--r-pill)',
+                    borderRadius: 'var(--r-sm)',
                     background: 'var(--paper-raised)',
                     overflow: 'hidden',
                     isolation: 'isolate',
@@ -688,7 +688,6 @@ export function VoucherPassTab({
                     borderRadius: 'var(--r-xs)',
                     display: 'grid',
                     placeItems: 'center',
-                    background: 'var(--clear-bg)',
                     color: queueMark(venueWait).color,
                     flexShrink: 0,
                     fontSize: 14,
@@ -726,7 +725,6 @@ export function VoucherPassTab({
                   borderRadius: 'var(--r-xs)',
                   display: 'grid',
                   placeItems: 'center',
-                  background: 'var(--build-bg)',
                   color: 'var(--build)',
                   flexShrink: 0,
                 }}
@@ -747,7 +745,7 @@ export function VoucherPassTab({
                 type="button"
                 onClick={handleWalletTap}
                 className="qr-btn qr-btn-quiet"
-                style={{ height: 34, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
+                style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
               >
                 {walletOpenedAt && Date.now() - walletOpenedAt < 4000 ? (
                   <>

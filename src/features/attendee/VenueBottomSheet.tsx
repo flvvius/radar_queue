@@ -694,7 +694,6 @@ function RoundIconButton({
           borderRadius: 8,
           display: 'grid',
           placeItems: 'center',
-          background: 'var(--fill)',
           color: 'var(--ink)',
         }}
       >

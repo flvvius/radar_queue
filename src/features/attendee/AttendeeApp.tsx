@@ -136,7 +136,7 @@ const LAYOUT_CSS = `
   gap: 8px; pointer-events: none; }
 .qa-hud > * { pointer-events: auto; }
 .qa-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 44px; min-height: 44px; padding: 0 14px;
-  border-radius: var(--r-pill); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  border-radius: var(--r-sm); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .qa-chip > span { overflow: hidden; text-overflow: ellipsis; }
 .qa-hint { height: auto; min-height: 44px; padding: 4px 4px 4px 14px; white-space: normal; line-height: 1.3; font-weight: 500; color: var(--body);
   box-shadow: inset 0 0 0 1px var(--rule-strong); }
@@ -761,7 +761,7 @@ export default function AttendeeApp() {
                     type="button"
                     onClick={() => backToMap()}
                     className="qr-btn qr-btn-quiet"
-                    style={{ height: 36, padding: '0 14px 0 8px', fontSize: 15, color: 'var(--accent-text)' }}
+                    style={{ height: 44, padding: '0 14px 0 8px', fontSize: 15, color: 'var(--accent-text)' }}
                   >
                     <ChevronLeft size={20} strokeWidth={2.4} />
                     Hartă
@@ -821,7 +821,6 @@ export default function AttendeeApp() {
                         display: 'grid',
                         placeItems: 'center',
                         flexShrink: 0,
-                        background: activeSquad ? 'var(--clear-bg)' : 'var(--fill-2)',
                         color: activeSquad ? 'var(--clear)' : 'var(--muted)',
                       }}
                     >

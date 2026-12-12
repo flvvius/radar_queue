@@ -150,7 +150,7 @@ export function CheckinLanding({
           type="button"
           onClick={() => onBackToMap()}
           className="qr-btn qr-btn-quiet"
-          style={{ height: 36, padding: '0 14px 0 8px', fontSize: 15, color: 'var(--accent-text)' }}
+          style={{ height: 44, padding: '0 14px 0 8px', fontSize: 15, color: 'var(--accent-text)' }}
         >
           <ChevronLeft size={20} strokeWidth={2.4} />
           Hartă

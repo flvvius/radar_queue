@@ -180,7 +180,7 @@ button.sa-toast-main {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-xs);
   background: var(--fill-2);
   color: var(--body);
   font-size: 12.5px;
@@ -203,7 +203,7 @@ button.sa-toast-main {
 }
 
 .sa-stop-btn {
-  height: 40px;
+  height: 44px;
   padding: 0 14px;
   font-size: 14px;
   flex: 1 1 auto;

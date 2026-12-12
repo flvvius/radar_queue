@@ -7,8 +7,8 @@
   align-items: flex-end;
 }
 .mqp-trigger {
-  height: 36px;
-  min-height: 36px;
+  height: 44px;
+  min-height: 44px;
   padding: 0 12px;
   font-size: 13px;
   font-weight: 600;
@@ -49,9 +49,9 @@
   border: 0;
   background: var(--fill);
   color: var(--ink);
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-sm);
   display: grid;
   place-items: center;
   cursor: pointer;

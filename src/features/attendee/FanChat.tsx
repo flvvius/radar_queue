@@ -90,8 +90,34 @@ export function FanChat({
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
   }, [msgs, busy]);
 
+  const panelRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  // Modal: focus moves in (to Close, so no keyboard pops up on phones), Tab stays inside, and focus goes back on close.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const before = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    return () => before?.focus?.();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const els = [...panelRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')];
+      if (!els.length) return;
+      const first = els[0];
+      const last = els[els.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -158,6 +184,7 @@ export function FanChat({
   return (
     <div className="fc-backdrop" onClick={onClose}>
       <section
+        ref={panelRef}
         className="fc-panel animate-fade-up"
         role="dialog"
         aria-modal="true"
@@ -174,7 +201,7 @@ export function FanChat({
             <button type="button" className="fc-chip" onClick={switchLocale} lang={locale === 'ro' ? 'en' : 'ro'}>
               {t.switchTo}
             </button>
-            <button type="button" className="qr-btn fc-close" onClick={onClose} aria-label={t.close}>
+            <button ref={closeRef} type="button" className="qr-btn fc-close" onClick={onClose} aria-label={t.close}>
               <X size={18} />
             </button>
           </div>

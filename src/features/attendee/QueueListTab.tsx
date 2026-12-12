@@ -275,9 +275,9 @@ export function QueueListTab({
             className="chip qr-btn num"
             title="Evenimente salvate local în outbox"
             style={{
-              height: 32,
-              minHeight: 32,
-              padding: '0 10px',
+              height: 44,
+              minHeight: 44,
+              padding: '0 12px',
               fontSize: 13,
               flexShrink: 0,
               background: 'var(--build-bg)',

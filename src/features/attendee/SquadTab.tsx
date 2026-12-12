@@ -510,8 +510,8 @@ export function SquadTab({
       aria-label={justPinged ? `Cerere trimisă către ${name}` : pingLabel(name)}
       title="Întreabă unde e"
       style={{
-        width: 36,
-        height: 36,
+        width: 44,
+        height: 44,
         padding: 0,
         flexShrink: 0,
         color: justPinged ? 'var(--clear)' : 'var(--accent)',
@@ -749,7 +749,7 @@ export function SquadTab({
                 onClick={() => setShowInviteQr((s) => !s)}
                 aria-expanded={showInviteQr}
                 className="qr-btn qr-btn-quiet"
-                style={{ height: 36, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
+                style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
               >
                 <QrCode size={15} />
                 {showInviteQr ? 'Ascunde' : 'Invită'}
@@ -824,7 +824,7 @@ export function SquadTab({
                 className="qr-btn qr-btn-quiet"
                 disabled={checkingInSelf}
                 onClick={() => void handleManualCheckin(userZoneId ?? 'bar-nord')}
-                style={{ height: 36, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
+                style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
               >
                 Confirmă {zoneName(userZoneId ?? 'bar-nord', 'zona')}
               </button>
@@ -944,7 +944,7 @@ export function SquadTab({
                       onClick={() => setSelectedRallyVenue(id)}
                       aria-pressed={active}
                       className="chip num"
-                      style={{ flex: 'none', height: 36, padding: '0 14px', fontSize: 14, cursor: 'pointer' }}
+                      style={{ flex: 'none', height: 44, padding: '0 14px', fontSize: 14, cursor: 'pointer' }}
                     >
                       {venue.shortName}
                       <span style={{ color: active ? 'inherit' : mark.color, opacity: active ? 0.85 : 1 }}>

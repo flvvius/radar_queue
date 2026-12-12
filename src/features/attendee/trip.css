@@ -379,7 +379,7 @@
 }
 
 .tp-wz-answer {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 8px 0 12px;
   display: inline-flex;
   align-items: center;
@@ -491,7 +491,7 @@
 }
 
 .tp-wz-foot > button {
-  min-height: 32px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: transparent;

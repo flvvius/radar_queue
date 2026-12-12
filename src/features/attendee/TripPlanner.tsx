@@ -739,7 +739,7 @@ export function TripPlanner({
                 <button
                   type="button"
                   className="qr-btn qr-btn-quiet"
-                  style={{ height: 28, padding: '0 10px', fontSize: 13 }}
+                  style={{ height: 44, padding: '0 12px', fontSize: 13 }}
                   onClick={() => {
                     setReminderEndMs(null);
                     setReminderDone(false);
