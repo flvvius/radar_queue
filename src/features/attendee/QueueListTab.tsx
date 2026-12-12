@@ -319,20 +319,6 @@ export function QueueListTab({
         })}
       </div>
 
-      {/* One More Song + Don't Miss the Show trip planner */}
-      <TripPlanner
-        prefs={tripPrefs}
-        onUpdatePrefs={updateTripPrefs}
-        userZoneId={userZoneId}
-        resolvedFromZoneId={resolvedFromZoneId}
-        nextSetInMin={nextSetInMin}
-        simClockLabel={simClockLabel}
-        categoryPlans={categoryTripPlans}
-        bestFeasible={bestCategoryFeasible}
-        fallbackAnyFeasible={allVenueTrips.bestFeasible}
-        onSelectVenueOnMap={onSelectVenueOnMap}
-      />
-
       {/* Hero: the fastest option right now, Transit-style (the number is the answer). */}
       {best ? (
         <button
@@ -384,6 +370,23 @@ export function QueueListTab({
           Niciun punct liber în categoria selectată acum.
         </div>
       )}
+
+      {/* One More Song + Don't Miss the Show trip planner */}
+      <div style={{ marginTop: 20 }}>
+      <TripPlanner
+        prefs={tripPrefs}
+        onUpdatePrefs={updateTripPrefs}
+        userZoneId={userZoneId}
+        resolvedFromZoneId={resolvedFromZoneId}
+        nextSetInMin={nextSetInMin}
+        simClockLabel={simClockLabel}
+        categoryPlans={categoryTripPlans}
+        bestFeasible={bestCategoryFeasible}
+        fallbackAnyFeasible={allVenueTrips.bestFeasible}
+        onSelectVenueOnMap={onSelectVenueOnMap}
+      />
+      </div>
+
 
       {/* Board: every other open point, shortest first */}
       {rest.length > 0 && (
