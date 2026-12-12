@@ -54,6 +54,7 @@ import {
 import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher.js';
 import { activePassOf, isActivePass } from '../src/engine/active-pass.js';
 import { REDEEM_BUFFER_SEC, VERIFIED_ORIGIN_MAX_AGE_MS, redeemAllowance, redeemExpiresAtSec } from '../src/engine/redemption-window.js';
+import { applyFix, syncPausedExpiry, type ArrivalResult, type GeoFix } from '../src/engine/arrival-pause.js';
 import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-secrets.js';
 import { RallyConsent, type RallyView } from './rally-consent.js';
 import {
@@ -1280,6 +1281,7 @@ export class RadarStore {
   private expireVouchers(nowMs: number): void {
     const expired: IssuedVoucher[] = [];
     for (const v of this.vouchers.values()) {
+      syncPausedExpiry(v, nowMs);
       if (v.status !== 'claimed' || v.expiresAtSec * 1000 > nowMs) continue;
       setVoucherStatus(v, 'expired');
       const alloc = this.allocFor(v.campaignId, v.venueId);
@@ -2452,6 +2454,29 @@ export class RadarStore {
   }
 
   /** `shortCodeCounted`: the caller already counted this short-code lookup against the limit. */
+  /**
+   * Arrival pause (#21): one GPS fix from the pass owner. The fix is judged against the
+   * pass's own redemption point and dropped; only pause intervals are kept on the pass.
+   */
+  reportArrival(
+    fanId: string,
+    voucherId: string,
+    fix: GeoFix,
+  ): (ArrivalResult & { arrivalPause?: IssuedVoucher['arrivalPause']; expiresAtSec?: number }) | { ok: false; error: 'NOT_FOUND' } {
+    const v = this.vouchers.get(voucherId.toLowerCase());
+    if (!v || v.claimedByDeviceId !== fanId) return { ok: false, error: 'NOT_FOUND' };
+    const r = applyFix(v, fix, this.now());
+    if (r.ok) {
+      try {
+        this.db.upsertVoucher(v);
+      } catch {
+        // Kept in memory; a restart falls back to the issued (shorter) expiry, never a longer one.
+      }
+      return { ...r, arrivalPause: v.arrivalPause, expiresAtSec: v.expiresAtSec };
+    }
+    return r;
+  }
+
   redeem(req: RedeemRequest, opts: { shortCodeCounted?: boolean } = {}): RedeemResult {
     const nowMs = this.now();
     const reject = (error: string, voucher?: IssuedVoucher): RedeemResult => ({
@@ -2478,6 +2503,7 @@ export class RadarStore {
     const v = this.vouchers.get(voucherId);
     if (!v) return reject('NOT_FOUND');
     if (v.venueId !== req.venueId) return reject('WRONG_VENUE', v);
+    syncPausedExpiry(v, nowMs);
 
     // Bind evidence to the verified pass. A second phone can scan at exactly the same instant.
     const receipt = req.receipt && { ...req.receipt, voucherId: v.voucherId, venueId: v.venueId };

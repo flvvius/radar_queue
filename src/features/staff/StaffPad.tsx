@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import type { IssuedVoucher, StaffOverrideBand, VenueOperationalStatus } from '@/engine/types';
 import { verifyVoucherOffline } from '@/engine/crypto-voucher';
+import { effectiveExpiresAtSec } from '@/engine/arrival-pause';
 import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
@@ -638,6 +639,14 @@ export default function StaffPad() {
           res = verifyVoucherOffline(token, bar, pubKeyHex);
         } catch {
           res = { valid: false, code: 'BAD_FORMAT', messageRo: 'INVALID · Cod QR ilizibil' };
+        }
+        // Arrival pause (#21): the signed expiry is the issued one; the last server snapshot
+        // may show the fan waited at this counter, which moves the deadline (server-confirmed only).
+        const paused = res.code === 'EXPIRED' && res.payload
+          ? state?.vouchers.find((v) => v.voucherId === res.payload!.voucherId)
+          : undefined;
+        if (paused?.arrivalPause && res.payload && effectiveExpiresAtSec(paused, Date.now()) * 1000 > Date.now()) {
+          res = verifyVoucherOffline(token, bar, pubKeyHex, res.payload.expiresAtSec);
         }
         const verifyMs = performance.now() - t0;
         const p = res.payload;

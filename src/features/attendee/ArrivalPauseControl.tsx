@@ -1,0 +1,172 @@
+/**
+ * Opt-in arrival check on a live pass (#21). While on, the phone sends a GPS fix about
+ * every 10 s to the server, which judges it against this pass's own counter and keeps only
+ * pause intervals. The countdown stands still only for intervals the server confirmed;
+ * with no fresh confirmation it runs again on its own. Nothing is shared with the group.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { MapPin } from 'lucide-react';
+import type { IssuedVoucher } from '@/engine/types';
+import { MAX_PAUSE_MS, isPausedAt, pausedMs, type ArrivalPause } from '@/engine/arrival-pause';
+
+const SEND_EVERY_MS = 10_000;
+
+export type ArrivalCheckStatus = 'off' | 'locating' | 'away' | 'paused' | 'weak' | 'denied' | 'unsupported' | 'cap' | 'offline';
+
+interface ServerReply {
+  ok: boolean;
+  verdict?: 'inside' | 'near' | 'outside' | 'inaccurate';
+  paused?: boolean;
+  capReached?: boolean;
+  arrivalPause?: ArrivalPause;
+  error?: string;
+}
+
+/** Latest server-confirmed pause for this pass on this phone, plus the check's status */
+export function useArrivalCheck(voucherId: string | null, live: boolean): {
+  status: ArrivalCheckStatus;
+  pause: ArrivalPause | undefined;
+  start: () => void;
+  stop: () => void;
+} {
+  const [on, setOn] = useState(false);
+  const [status, setStatus] = useState<ArrivalCheckStatus>('off');
+  const [pause, setPause] = useState<ArrivalPause | undefined>(undefined);
+  const lastSent = useRef(0);
+
+  useEffect(() => {
+    setOn(false);
+    setPause(undefined);
+    setStatus('off');
+  }, [voucherId]);
+
+  useEffect(() => {
+    if (!on || !live || !voucherId) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setStatus('unsupported');
+      return;
+    }
+    setStatus('locating');
+    let cancelled = false;
+    const watch = navigator.geolocation.watchPosition(
+      (pos) => {
+        const t = Date.now();
+        if (t - lastSent.current < SEND_EVERY_MS) return;
+        lastSent.current = t;
+        fetch('/api/vouchers/arrival', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            voucherId,
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracyM: pos.coords.accuracy,
+          }),
+        })
+          .then((r) => r.json() as Promise<ServerReply>)
+          .then((r) => {
+            if (cancelled) return;
+            if (!r.ok) {
+              if (r.error !== 'RATE_LIMITED') setStatus('off');
+              return;
+            }
+            if (r.arrivalPause) setPause(r.arrivalPause);
+            setStatus(r.paused ? 'paused' : r.capReached ? 'cap' : r.verdict === 'inaccurate' ? 'weak' : 'away');
+          })
+          .catch(() => !cancelled && setStatus('offline'));
+      },
+      (err) => {
+        if (cancelled) return;
+        setStatus(err.code === err.PERMISSION_DENIED ? 'denied' : 'weak');
+      },
+      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 20_000 },
+    );
+    return () => {
+      cancelled = true;
+      navigator.geolocation.clearWatch(watch);
+    };
+  }, [on, live, voucherId]);
+
+  return {
+    status: on ? status : 'off',
+    pause,
+    start: () => {
+      lastSent.current = 0;
+      setOn(true);
+    },
+    stop: () => setOn(false),
+  };
+}
+
+/** The pass as the server last confirmed it, with this phone's newer pause when it has one */
+export function withArrivalPause(v: IssuedVoucher, local: ArrivalPause | undefined): IssuedVoucher {
+  if (!local) return v;
+  const server = v.arrivalPause;
+  const newer = !server || local.segments.length > server.segments.length ||
+    (local.segments.at(-1)?.endMs ?? 0) >= (server.segments.at(-1)?.endMs ?? 0);
+  return newer ? { ...v, arrivalPause: local } : v;
+}
+
+const COPY: Record<ArrivalCheckStatus, string> = {
+  off: '',
+  locating: 'Caut semnal GPS…',
+  away: 'Încă nu ești la casă. Timpul curge.',
+  paused: 'Ești la casă: timpul stă pe loc cât aștepți.',
+  weak: 'Semnal GPS slab. Timpul curge normal.',
+  denied: 'Fără acces la locație. Termenul rămâne cel de pe voucher.',
+  unsupported: 'Telefonul nu oferă locația. Termenul rămâne cel de pe voucher.',
+  cap: `Ai folosit toate cele ${MAX_PAUSE_MS / 60_000} minute de pauză.`,
+  offline: 'Fără internet: nu putem confirma sosirea. Timpul curge.',
+};
+
+export function ArrivalPauseControl({
+  check,
+  voucher,
+  nowMs,
+}: {
+  check: ReturnType<typeof useArrivalCheck>;
+  voucher: IssuedVoucher;
+  nowMs: number;
+}) {
+  const paused = isPausedAt(voucher.arrivalPause, nowMs);
+  const usedMin = Math.floor(pausedMs(voucher.arrivalPause, nowMs) / 60_000);
+  const text = paused
+    ? COPY.paused
+    : check.status === 'paused'
+      ? 'Nu mai avem semnal de la casă. Timpul curge din nou.'
+      : COPY[check.status];
+  return (
+    <div style={{ alignSelf: 'stretch', marginTop: 10, fontSize: 13, color: 'var(--paper-body)' }}>
+      {check.status === 'off' ? (
+        <button
+          type="button"
+          onClick={check.start}
+          className="qr-btn"
+          style={{ width: '100%', minHeight: 44, fontSize: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+        >
+          <MapPin size={16} />
+          Oprește timpul când ajung la casă
+        </button>
+      ) : (
+        <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
+          <span>
+            {text}
+            {usedMin > 0 && ` Pauză folosită: ${usedMin} min.`}
+          </span>
+          <button
+            type="button"
+            onClick={check.stop}
+            style={{ background: 'transparent', border: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer', minHeight: 44 }}
+          >
+            Oprește GPS
+          </button>
+        </div>
+      )}
+      {check.status === 'off' && (
+        <div style={{ marginTop: 6, fontSize: 12 }}>
+          Folosește GPS-ul doar pentru acest voucher, la casa lui. Locația nu se păstrează și nu ajunge la grup.
+        </div>
+      )}
+    </div>
+  );
+}

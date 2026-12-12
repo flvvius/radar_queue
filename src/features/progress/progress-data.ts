@@ -86,6 +86,26 @@ export const FEATURES: Feature[] = [
     where: ['src/features/attendee/VoucherPassTab.tsx', 'src/engine/redirect-estimate.ts', 'src/engine/active-pass.ts', 'src/engine/redemption-window.ts'],
   },
   {
+    id: 'voucher-arrival-pause',
+    area: 'Fan app',
+    title: 'Pause the pass timer at the counter',
+    what: 'A fan who reached the right counter and waits for staff turns on a GPS check, and the pass countdown stands still until they leave or the signal drops.',
+    status: 'partial',
+    have: [
+      'Opt-in "Oprește timpul când ajung la casă" on a live pass; the server judges each GPS fix against that pass\'s own counter and keeps no coordinates',
+      'Pause starts after 20 s at the counter (walking past does not count), holds through GPS jitter, ends on leaving or 45 s without a fix, max 15 min per pass',
+      'Server expiry, capacity release and online scans honour the pause; an offline staff pad accepts a paused pass from its last snapshot; expired or used passes never get time back',
+      'Denied location, no GPS or a weak signal keep the normal deadline with a plain message, never a false pause',
+    ],
+    missing: [
+      'Field test on real phones at the site (protocol in docs/arrival-pause.md)',
+      'Bluetooth: no beacons on site and browsers cannot scan without flags, so it is not used',
+      'Flash (Red Bull) passes do not pause yet',
+    ],
+    updated: '2026-12-13',
+    where: ['src/engine/arrival-pause.ts', 'src/features/attendee/ArrivalPauseControl.tsx', 'server/store.ts', 'docs/arrival-pause.md'],
+  },
+  {
     id: 'one-more-song',
     area: 'Fan app',
     title: 'One More Song',
@@ -758,6 +778,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['voucher-arrival-pause'],
+    text: 'A fan waiting at the right counter can turn on a GPS check so the pass countdown pauses until they leave.',
+  },
   {
     date: '2026-12-13',
     features: ['staff-wait-report'],

@@ -189,6 +189,8 @@ export interface IssuedVoucher {
   state: LegacyVoucherState;
   redeemedAtMs?: number;
   claimedByDeviceId: string;
+  /** Server-confirmed arrival pauses (#21). No coordinates; expiresAtSec already includes them. */
+  arrivalPause?: import('./arrival-pause.js').ArrivalPause;
 }
 
 export interface SquadMember {
