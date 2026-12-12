@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mesager Bluetooth</string>
+    <string name="notice">Doar text scurt, între două telefoane deja asociate. Fără internet, fără locație.</string>
+    <string name="peer_label">Telefon asociat</string>
+    <string name="listen">Ascultă</string>
+    <string name="connect">Conectează</string>
+    <string name="disconnect">Deconectează</string>
+    <string name="send">Trimite</string>
+    <string name="message_hint">Scrie un mesaj</string>
+    <string name="device_label">%1$s (%2$s)</string>
+
+    <string name="status_idle">Neconectat. Un telefon apasă „Ascultă”, celălalt „Conectează”.</string>
+    <string name="status_listening">Se așteaptă conexiunea de la %1$s…</string>
+    <string name="status_connecting">Se conectează la %1$s…</string>
+    <string name="status_connected">Conectat la %1$s</string>
+
+    <plurals name="pending_count">
+        <item quantity="one">%d mesaj în așteptare. Se retrimite automat la conectare.</item>
+        <item quantity="few">%d mesaje în așteptare. Se retrimit automat la conectare.</item>
+        <item quantity="other">%d de mesaje în așteptare. Se retrimit automat la conectare.</item>
+    </plurals>
+
+    <string name="meta_pending">Eu · %1$s · În așteptare (încercări: %2$d)</string>
+    <string name="meta_delivered">Eu · %1$s · Livrat ✓</string>
+    <string name="meta_received">Partener · %1$s · Primit</string>
+
+    <string name="err_no_bluetooth">Acest dispozitiv nu are Bluetooth.</string>
+    <string name="err_permission">Permisiunea „Dispozitive din apropiere” este necesară. Apasă „Ascultă” sau „Conectează” pentru a încerca din nou.</string>
+    <string name="err_bluetooth_off">Pornește Bluetooth, apoi apasă „Ascultă” sau „Conectează”.</string>
+    <string name="err_no_paired">Niciun telefon asociat. Asociază telefoanele din Setări › Bluetooth.</string>
+    <string name="err_wrong_peer">Conexiune respinsă: nu este telefonul selectat.</string>
+    <string name="err_listen_failed">Nu se poate asculta. Verifică dacă Bluetooth este pornit.</string>
+    <string name="err_connect_failed">Conectarea a eșuat. Celălalt telefon trebuie să asculte.</string>
+    <string name="err_connection_lost">Conexiunea s-a întrerupt. Mesajele neconfirmate rămân în așteptare.</string>
+    <string name="err_protocol">Mesaj invalid sau versiune incompatibilă. Conexiunea a fost închisă.</string>
+    <string name="err_too_long">Mesajul este prea lung.</string>
+</resources>

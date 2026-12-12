@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'dev.radarqueue.mesager'
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = 'dev.radarqueue.mesager'
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = '0.1-prototip'
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Android framework only at runtime: no network, analytics or support libraries.
+    testImplementation 'junit:junit:4.13.2'
+}

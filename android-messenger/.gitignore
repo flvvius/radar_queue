@@ -1,0 +1,24 @@
+# Build outputs and IDE state
+.gradle/
+.kotlin/
+build/
+captures/
+.cxx/
+.externalNativeBuild/
+.idea/
+*.iml
+.DS_Store
+
+# Machine-specific paths and secrets
+local.properties
+*.jks
+*.keystore
+keystore.properties
+
+# Binaries
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jar
