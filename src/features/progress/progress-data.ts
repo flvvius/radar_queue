@@ -258,10 +258,10 @@ export const FEATURES: Feature[] = [
     title: 'Camera crowd counting',
     what: 'A camera counts people in a queue zone on the device. No images leave it.',
     status: 'partial',
-    have: ['Count people in a photo or live camera frame on this device', 'Confirm the count or enter a manual headcount before updating the forecast'],
+    have: ['Count people in a photo or live camera frame on this device', 'Confirm the count or enter a manual headcount before updating the forecast', 'Detector and model load from the app itself, so it works offline once used'],
     missing: ['Connect the staff queue-area counter and validate camera accuracy on a phone'],
     updated: '2026-12-12',
-    where: ['src/features/vision/', 'server/observations.ts', 'src/engine/observations.ts'],
+    where: ['src/features/vision/', 'src/engine/vision.ts', 'server/queue-observations.ts'],
   },
   {
     id: 'live-feeds',
@@ -410,6 +410,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['camera-counting'],
+    text: 'The ops camera counter now loads its detector and model from the app, so a prepared device counts without internet.',
+  },
   {
     date: '2026-12-12',
     features: ["budget-safety","what-if"],

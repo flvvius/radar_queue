@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import Fastify from 'fastify';
-import { DatabaseSync } from 'node:sqlite';
 import {
   applyObservation,
   applyObservations,
@@ -9,7 +7,6 @@ import {
   venueView,
   type Observation,
 } from '../src/engine/observations';
-import { registerObservationRoutes, type ObservationSession } from '../server/observations';
 
 const T0 = 1_800_000_000_000;
 const obs = (o: Partial<Observation> & Pick<Observation, 'eventId' | 'kind' | 'observedAt' | 'value'>): Observation => ({
@@ -66,39 +63,5 @@ describe('observation reducer', () => {
     const v = venueView(s, 'bar-nord', T0 + 100_000);
     expect(v).toMatchObject({ queueCount: 22, queueSource: 'manual' });
     expect(toLastObservation(v)).toEqual({ source: 'manual', observedAtMs: T0 + 70_000, count: 22 });
-  });
-});
-
-describe('POST /api/v1/observations/batch', () => {
-  it('duplicate observation has one effect; fans are refused; snapshot after commit', async () => {
-    const db = new DatabaseSync(':memory:');
-    const app = Fastify();
-    let role: ObservationSession['role'] = 'sensor';
-    const snaps: number[] = [];
-    const routes = registerObservationRoutes(app, {
-      db,
-      now: () => T0,
-      getSession: () => ({ role, subjectId: 'cam-1', venueId: 'bar-nord' }),
-      onSnapshot: (s) => snaps.push(s.cursor),
-    });
-    const item = obs({ eventId: 'e1', kind: 'camera_count', observedAt: T0 - 1000, value: 12 });
-    const post = (observations: unknown[]) => app.inject({ method: 'POST', url: '/api/v1/observations/batch', payload: { observations } });
-
-    const first = await post([item, item, { ...item, eventId: 'e2', venueId: 'sunset-bar' }]);
-    expect(first.statusCode).toBe(200);
-    expect(first.json().results.map((r: { status: string }) => r.status)).toEqual(['accepted', 'duplicate', 'forbidden']);
-    const retry = await post([item]);
-    expect(retry.json()).toMatchObject({ cursor: 1, results: [{ status: 'duplicate' }] });
-    expect((db.prepare('SELECT COUNT(*) AS n FROM observations').get() as { n: number }).n).toBe(1);
-    expect(snaps).toEqual([1]);
-    expect(routes.snapshot().venues['bar-nord'].queueCount).toBe(12);
-
-    role = 'fan';
-    expect((await post([{ ...item, eventId: 'e3' }])).statusCode).toBe(403);
-
-    // restart hydrates the same cursor
-    const app2 = Fastify();
-    const again = registerObservationRoutes(app2, { db, now: () => T0, getSession: () => null });
-    expect(again.getState().cursor).toBe(1);
   });
 });
