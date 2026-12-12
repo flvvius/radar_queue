@@ -308,7 +308,7 @@ export default function OpsAnalyticsPage() {
   const coverage = r ? Math.round((r.coverage.sampledBuckets / r.coverage.totalBuckets) * 100) : 0;
 
   return (
-    <div className="an-root">
+    <main className="an-root">
       <header className="an-head">
         <a className="qr-btn qr-btn-quiet an-back" href="/ops">
           <ArrowLeft size={18} aria-hidden="true" /> Înapoi la hartă
@@ -501,7 +501,7 @@ export default function OpsAnalyticsPage() {
           </section>
         </>
       )}
-    </div>
+    </main>
   );
 }
 

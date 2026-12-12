@@ -145,7 +145,7 @@ export default function StaffStatsPage() {
   const headline = r ? (r.total ?? r.estimate) : null;
 
   return (
-    <div className="ss-root">
+    <main className="ss-root">
       <header className="ss-head">
         <a className="ss-back" href="/staff">
           <ArrowLeft size={18} aria-hidden /> Staff
@@ -223,6 +223,6 @@ export default function StaffStatsPage() {
           <Trend buckets={r.trend} tz={r.timeZone} unit={unit} />
         </>
       )}
-    </div>
+    </main>
   );
 }
