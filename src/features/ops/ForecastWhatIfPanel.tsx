@@ -1,5 +1,5 @@
 import { InterventionPanel } from './InterventionPanel';
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { ForecastPoint, RadarWorldState, WhatIfBranchSummary } from '@/engine/types';
 import type { TwinPolicy, TwinRunResult } from '@/engine/digital-twin';
 import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
@@ -54,7 +54,6 @@ function ForecastChart({
 }) {
   const [wrapRef, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const gid = `fc${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const height = Math.round(Math.min(300, Math.max(200, width * 0.42)));
   const pad = { l: 40, r: 150, t: 24, b: 32 };
   const iw = Math.max(80, width - pad.l - pad.r);
@@ -117,16 +116,6 @@ function ForecastChart({
   return (
     <div ref={wrapRef} className="relative">
       <svg width={width} height={height} role="img" aria-label={`Coada la ${originName}: observat și prognoză T+15 pentru trei politici`}>
-        <defs>
-          {paths
-            .filter((p) => p.area)
-            .map(({ s }) => (
-              <linearGradient key={s.key} id={`${gid}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor={s.color} stopOpacity={0.32} />
-                <stop offset="1" stopColor={s.color} stopOpacity={0} />
-              </linearGradient>
-            ))}
-        </defs>
 
         {/* past: a faint wash, like Weather's elapsed hours */}
         {nowPoint && xMin < 0 && (
@@ -154,7 +143,7 @@ function ForecastChart({
           9 min · 36% pleacă din coadă
         </text>
 
-        {paths.map(({ s, area }) => (area ? <path key={`a-${s.key}`} d={area} fill={`url(#${gid}-${s.key})`} /> : null))}
+        {paths.map(({ s, area }) => (area ? <path key={`a-${s.key}`} d={area} fill={s.color} fillOpacity={0.12} /> : null))}
 
         {nowPoint && (
           <g>

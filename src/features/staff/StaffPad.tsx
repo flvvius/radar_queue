@@ -255,7 +255,8 @@ const SCOPED_CSS = `
   position: sticky; top: 0; z-index: 40;
   padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 16px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  background: linear-gradient(var(--bg) 45%, color-mix(in srgb, var(--bg) 70%, transparent) 75%, transparent);
+  background: var(--bg);
+  box-shadow: inset 0 -1px 0 var(--rule);
 }
 .sp-title { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sp-title-sub { font: 600 13px/1.2 var(--sans); color: var(--muted); }

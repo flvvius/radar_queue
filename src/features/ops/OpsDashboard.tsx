@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, BadgeEuro, Footprints, Settings2, Timer, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { OperatingMode, RadarWorldState, VenueLiveState } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
@@ -182,7 +182,6 @@ function useKpiHistory(state: RadarWorldState | null, worstWait: number | undefi
 }
 
 function Sparkline({ values, color }: { values: number[]; color: string }) {
-  const gid = `spark${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   if (values.length < 2) return <div className="ops-spark" aria-hidden="true" />;
   const W = 120;
   const H = 32;
@@ -200,13 +199,7 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
   const line = smoothPath(pts);
   return (
     <svg className="ops-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={color} stopOpacity={0.3} />
-          <stop offset="1" stopColor={color} stopOpacity={0} />
-        </linearGradient>
-      </defs>
-      <path d={`${line} L${W} ${H} L0 ${H} Z`} fill={`url(#${gid})`} />
+      <path d={`${line} L${W} ${H} L0 ${H} Z`} fill={color} fillOpacity={0.12} />
       <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
@@ -1004,9 +997,7 @@ const OPS_CSS = `
 .ops-root .ops-tabs>button{flex:1 0 auto;position:relative;height:2.5em;font-size:.98em;padding:0 .7em}
 .ops-dot{display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--accent)}
 .ops-tabpanel{flex:1;min-height:0;position:relative;margin-top:.45em}
-.ops-panel-scroll{position:absolute;inset:0;overflow:auto;padding:.7em .55em 1.4em;scrollbar-width:thin;
-  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 .7em,#000 calc(100% - 1.4em),transparent);
-  mask-image:linear-gradient(to bottom,transparent 0,#000 .7em,#000 calc(100% - 1.4em),transparent)}
+.ops-panel-scroll{position:absolute;inset:0;overflow:auto;padding:.7em .55em 1.4em;scrollbar-width:thin}
 
 .ops-sec-head{display:flex;align-items:center;justify-content:space-between;gap:1em;margin:.15em .2em .75em}
 .ops-h2{font-family:var(--display);font-weight:700;font-size:clamp(22px,1.7vw,34px);line-height:1.08;letter-spacing:-.03em;margin:0}
