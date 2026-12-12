@@ -1,0 +1,129 @@
+/* Local styles for VisionCounter. Uses tokens from src/styles/tokens.css only. */
+
+.vc-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  color: var(--body);
+  font-family: var(--sans);
+}
+
+.vc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vc-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.vc-sub,
+.vc-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.vc-badge {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+.vc-badge.is-ok { background: var(--clear-bg); color: var(--clear); }
+.vc-badge.is-weak { background: var(--build-bg); color: var(--build); }
+.vc-badge.is-off { background: var(--fill); color: var(--muted); }
+
+.vc-stage {
+  position: relative;
+  width: 100%;
+  max-height: 60vh;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--raised-2);
+}
+
+.vc-video,
+.vc-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.vc-video { object-fit: fill; }
+.vc-overlay { touch-action: none; }
+.vc-overlay.is-editing { cursor: crosshair; }
+
+.vc-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.vc-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vc-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vc-btn.is-on,
+.vc-btn.is-primary { background: var(--accent); color: var(--accent-ink); }
+.vc-btn:disabled { opacity: 0.45; cursor: default; }
+.vc-btn:focus-visible,
+.vc-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.vc-input {
+  flex: 1 1 120px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-pill);
+  background: var(--raised-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.vc-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.vc-stats dt { font-size: 11px; color: var(--muted); }
+.vc-stats dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.vc-stats .vc-num { font-size: 24px; }
+
+@media (max-width: 420px) {
+  .vc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
