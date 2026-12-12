@@ -616,6 +616,21 @@ export const FEATURES: Feature[] = [
     updated: '2026-12-13',
     where: ['src/features/staff/StaffPad.tsx'],
   },
+  {
+    id: 'staff-wait-report',
+    area: 'Staff',
+    title: 'Report the wait at my bar',
+    what: 'Staff report a 0–5, 6–14 or 15+ minute wait from a labelled panel, see what they reported and return to the automatic estimate.',
+    status: 'done',
+    have: [
+      'Collapsed "Raportează timpul de așteptare" row shows the active report; the dock keeps only pause/resume',
+      'Labelled minute ranges with text, pressed state and an explicit "Revino la estimarea automată"',
+      'A report keeps a pause, POS fault or closure; a 15+ report feeds the estimator as 18 min, not 14',
+    ],
+    missing: [],
+    updated: '2026-12-13',
+    where: ['src/features/staff/StaffPad.tsx', 'src/engine/imm-ekf.ts'],
+  },
 
   /* --------------------------------------------------------------- Sponsors */
   {
@@ -743,6 +758,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['staff-wait-report'],
+    text: 'Staff report the wait from a labelled "Raportează timpul de așteptare" panel instead of three unexplained dock buttons, and can return to the automatic estimate.',
+  },
   {
     date: '2026-12-13',
     features: ['flash-activations'],

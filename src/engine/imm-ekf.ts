@@ -83,7 +83,7 @@ const TAP_TAU_MIN = 0.5;
 const STAFF_BAND_WAIT: Record<Exclude<StaffOverrideBand, 'none'>, number> = {
   green: 2,
   amber: 7,
-  red: 14,
+  red: 18, // "15+ min": inside the label, not on the amber edge
 };
 
 export function clip(x: number, lo: number, hi: number): number {
