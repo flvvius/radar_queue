@@ -9,18 +9,19 @@ export interface OutboxAction {
   payload: Record<string, unknown>;
   clientTsMs: number;
   attempts: number;
-  /** Last retryable failure (network, 429, 5xx); the item stays queued. */
+  /** Last retryable failure (network, 429, 5xx, 401/403 while re-login); the item stays queued. */
   lastError?: string;
 }
 
 /**
- * pending: saved on this phone, not yet accepted by the server.
- * synced: accepted. duplicate: the server already had this exact redemption (identical retry).
- * conflict: the server says the voucher was already used elsewhere / at another time.
- * rejected: the server refused it (bad signature, wrong venue, expired, unknown...).
- * review: the server honoured it but flagged it for reconciliation (OVER_CAP, OVER_BUDGET...).
+ * Terminal server verdicts for one queued scan event.
+ * accepted: honoured. duplicate: the server already had this exact redemption (identical retry).
+ * review: honoured but flagged for reconciliation (OVER_CAP, OVER_BUDGET...), never a clean sync.
+ * conflict: the voucher was already used elsewhere / at another time. rejected: refused outright.
  */
-export type RedeemSyncStatus = 'pending' | 'synced' | 'duplicate' | 'conflict' | 'rejected' | 'review';
+export type OutboxResultStatus = 'accepted' | 'duplicate' | 'review' | 'conflict' | 'rejected';
+/** What the scanner shows per scan: pending until a terminal server verdict arrives. */
+export type ScanSyncStatus = 'pending' | OutboxResultStatus;
 
 export interface LocalRedeemedRecord {
   voucherId: string;
@@ -30,11 +31,25 @@ export interface LocalRedeemedRecord {
   /** Signed Q1 token kept as evidence for the server's re-verification. */
   qrPayload?: string;
   redeemedAtMs: number;
+  /** Delivered and honoured by the server (accepted/duplicate/review). Display uses `status`. */
   synced: boolean;
-  syncStatus?: RedeemSyncStatus;
+  /** Absent on legacy rows: treat as pending unless synced. */
+  status?: ScanSyncStatus;
   /** Server error code for rejected/conflict rows, or the review flag for review rows. */
+  reason?: string;
+  /** Scan event ID (= outbox item id) for scans recorded by recordScanAtomically. */
+  eventId?: string;
+  /** Legacy rows written before the merged scan protocol; read-only. */
+  syncStatus?: 'pending' | 'synced' | 'duplicate' | 'conflict' | 'rejected' | 'review';
   syncReason?: string;
   outboxId?: string;
+}
+
+/** A conflict/rejected/review scan kept for staff review; never shown as a clean sync. */
+export interface OutboxReviewItem extends OutboxAction {
+  status: 'conflict' | 'rejected' | 'review';
+  reason?: string;
+  resolvedAtMs: number;
 }
 
 /** Fired on window after any committed outbox write, so the client can refresh its pending count. */
@@ -45,6 +60,45 @@ function notifyOutboxChanged() {
   } catch {
     // non-browser
   }
+}
+
+const DB_NAME = 'queue_radar_offline_v1';
+// v2: adds `outbox_review` (conflict/rejected scans). Existing stores and rows are kept as-is.
+const DB_VERSION = 2;
+const SCANNER_SEQ_KEY = 'scanner_seq';
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('outbox')) {
+        db.createObjectStore('outbox', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('redeemed_vids')) {
+        db.createObjectStore('redeemed_vids', { keyPath: 'voucherId' });
+      }
+      if (!db.objectStoreNames.contains('kv')) {
+        db.createObjectStore('kv', { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains('outbox_review')) {
+        db.createObjectStore('outbox_review', { keyPath: 'id' });
+      }
+    };
+    // Another tab still holds v1: let the upgrade fail loudly rather than hang the scan.
+    req.onblocked = () => reject(new Error('IndexedDB upgrade blocked by another tab'));
+    req.onsuccess = () => {
+      const db = req.result;
+      // Let a newer tab upgrade the schema instead of blocking it.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+  });
 }
 
 /** Resolves only when the transaction has committed (IndexedDB `complete`). */
@@ -79,33 +133,6 @@ function newOutboxItem(kind: OutboxAction['kind'], payload: Record<string, unkno
     clientTsMs,
     attempts: 0,
   };
-}
-
-const DB_NAME = 'queue_radar_offline_v1';
-const DB_VERSION = 1;
-
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB unavailable'));
-      return;
-    }
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('outbox')) {
-        db.createObjectStore('outbox', { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains('redeemed_vids')) {
-        db.createObjectStore('redeemed_vids', { keyPath: 'voucherId' });
-      }
-      if (!db.objectStoreNames.contains('kv')) {
-        db.createObjectStore('kv', { keyPath: 'key' });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
 }
 
 export async function saveCachedSnapshot(state: RadarWorldState): Promise<void> {
@@ -166,6 +193,7 @@ export async function loadCachedPublicKeyHex(): Promise<string> {
   }
 }
 
+/** Check-ins and friction pulses (no liability). Staff scans go through recordScanAtomically. */
 export async function enqueueOutboxAction(
   kind: OutboxAction['kind'],
   payload: Record<string, unknown>,
@@ -196,7 +224,7 @@ export async function listOutboxActions(): Promise<OutboxAction[]> {
       req.onerror = () => resolve([]);
     });
   } catch {
-    return JSON.parse(localStorage.getItem('qr_outbox_fallback') || '[]') as OutboxAction[];
+    return lsOutbox();
   }
 }
 
@@ -232,103 +260,6 @@ export async function markOutboxAttempt(id: string, error: string): Promise<void
   }
 }
 
-export class AlreadyRedeemedLocallyError extends Error {
-  constructor(public readonly existing: LocalRedeemedRecord | null) {
-    super('ALREADY_REDEEMED_LOCALLY');
-  }
-}
-
-/**
- * Atomic local redemption: the single-use mark (with signed evidence) and the outbox
- * event are written in ONE IndexedDB transaction and this resolves only after commit.
- * Throws AlreadyRedeemedLocallyError if the voucher is already in the ledger (the `add`
- * fails and the whole transaction aborts), or the storage error; never partially writes.
- */
-export async function commitLocalRedemption(
-  rec: Omit<LocalRedeemedRecord, 'synced' | 'syncStatus' | 'outboxId'>,
-  payload: Record<string, unknown>,
-): Promise<OutboxAction> {
-  const item = newOutboxItem('staff_redeem', payload, rec.redeemedAtMs);
-  const row: LocalRedeemedRecord = { ...rec, synced: false, syncStatus: 'pending', outboxId: item.id };
-  const db = await openDbOrNull();
-  if (db) {
-    const tx = db.transaction(['redeemed_vids', 'outbox'], 'readwrite');
-    const done = txDone(tx);
-    const add = tx.objectStore('redeemed_vids').add(row);
-    tx.objectStore('outbox').put(item);
-    try {
-      await done;
-    } catch (err) {
-      if (add.error?.name === 'ConstraintError') {
-        throw new AlreadyRedeemedLocallyError(await checkLocalRedeemed(rec.voucherId).catch(() => null));
-      }
-      throw err;
-    }
-  } else {
-    // localStorage fallback: both keys or neither.
-    const map = lsRedeemed();
-    if (map[rec.voucherId]) throw new AlreadyRedeemedLocallyError(map[rec.voucherId]);
-    const prevMap = localStorage.getItem('qr_redeemed_vids');
-    map[rec.voucherId] = row;
-    localStorage.setItem('qr_redeemed_vids', JSON.stringify(map));
-    try {
-      const list = lsOutbox();
-      list.push(item);
-      localStorage.setItem('qr_outbox_fallback', JSON.stringify(list));
-    } catch (err) {
-      if (prevMap === null) localStorage.removeItem('qr_redeemed_vids');
-      else localStorage.setItem('qr_redeemed_vids', prevMap);
-      throw err;
-    }
-  }
-  notifyOutboxChanged();
-  return item;
-}
-
-/**
- * Final server outcome for a staff_redeem outbox item: removes the item and records the
- * outcome on the ledger row in one transaction. Rejected/conflict rows stay visible.
- */
-export async function settleStaffRedemption(
-  outboxId: string,
-  voucherId: string | undefined,
-  status: Exclude<RedeemSyncStatus, 'pending'>,
-  reason?: string,
-): Promise<void> {
-  const ok = status === 'synced' || status === 'duplicate';
-  const patch = (r: LocalRedeemedRecord): LocalRedeemedRecord => ({
-    ...r,
-    synced: ok,
-    syncStatus: status,
-    syncReason: ok ? undefined : reason,
-  });
-  const db = await openDbOrNull();
-  if (db) {
-    const tx = db.transaction(['redeemed_vids', 'outbox'], 'readwrite');
-    const done = txDone(tx);
-    tx.objectStore('outbox').delete(outboxId);
-    if (voucherId) {
-      const store = tx.objectStore('redeemed_vids');
-      const req = store.get(voucherId);
-      req.onsuccess = () => {
-        const r = req.result as LocalRedeemedRecord | undefined;
-        if (r) store.put(patch(r));
-      };
-    }
-    await done;
-  } else {
-    if (voucherId) {
-      const map = lsRedeemed();
-      if (map[voucherId]) {
-        map[voucherId] = patch(map[voucherId]);
-        localStorage.setItem('qr_redeemed_vids', JSON.stringify(map));
-      }
-    }
-    localStorage.setItem('qr_outbox_fallback', JSON.stringify(lsOutbox().filter((x) => x.id !== outboxId)));
-  }
-  notifyOutboxChanged();
-}
-
 /** Local IndexedDB single-use replay ledger for /staff Airplane Mode verification */
 export async function checkLocalRedeemed(voucherId: string): Promise<LocalRedeemedRecord | null> {
   try {
@@ -340,14 +271,11 @@ export async function checkLocalRedeemed(voucherId: string): Promise<LocalRedeem
       req.onerror = () => resolve(null);
     });
   } catch {
-    const map = JSON.parse(localStorage.getItem('qr_redeemed_vids') || '{}') as Record<
-      string,
-      LocalRedeemedRecord
-    >;
-    return map[voucherId] ?? null;
+    return lsRedeemed()[voucherId] ?? null;
   }
 }
 
+/** Records a redemption the server already confirmed online (short-code path); not a pending scan. */
 export async function recordLocalRedeemed(rec: LocalRedeemedRecord): Promise<void> {
   const db = await openDbOrNull();
   if (db) {
@@ -373,19 +301,256 @@ export async function listLocalRedeemed(): Promise<LocalRedeemedRecord[]> {
       req.onerror = () => resolve([]);
     });
   } catch {
-    const map = JSON.parse(localStorage.getItem('qr_redeemed_vids') || '{}') as Record<
-      string,
-      LocalRedeemedRecord
-    >;
-    return Object.values(map).sort((a, b) => b.redeemedAtMs - a.redeemedAtMs);
+    return Object.values(lsRedeemed()).sort((a, b) => b.redeemedAtMs - a.redeemedAtMs);
   }
 }
 
-export async function markLocalRedeemedSynced(voucherId: string): Promise<void> {
-  const existing = await checkLocalRedeemed(voucherId);
-  if (existing) {
-    await recordLocalRedeemed({ ...existing, synced: true, syncStatus: 'synced', syncReason: undefined });
+// ── Atomic scan protocol (IMPLEMENTATION_PLAN "Offline behavior" → Scan protocol) ─────────────
+
+/** Next scanner sequence number from the stored value; starts at 1, survives junk. */
+export function nextScannerSeq(prev: unknown): number {
+  return typeof prev === 'number' && Number.isInteger(prev) && prev >= 0 ? prev + 1 : 1;
+}
+
+/** Globally unique scan event ID; the random tail keeps it unique if local storage is wiped and the sequence restarts. */
+export function makeScanEventId(scannerId: string, seq: number, rand: string = Math.random().toString(36).slice(2, 8)): string {
+  return `scan-${scannerId || 'dev'}-${seq}-${rand}`;
+}
+
+/** What a terminal server verdict does to the outbox item and the local used mark. */
+export function outboxTransition(status: OutboxResultStatus): { review: boolean; synced: boolean } {
+  if (status === 'accepted' || status === 'duplicate') return { review: false, synced: true };
+  // review: delivered and honoured, but kept for staff reconciliation.
+  return { review: true, synced: status === 'review' };
+}
+
+/** Server errors that may succeed on a later attempt; everything else is final. */
+const RETRYABLE_ERRORS = new Set(['RATE_LIMITED', 'INTERNAL', 'UNAVAILABLE', 'BUSY', 'STORE_UNAVAILABLE']);
+
+/**
+ * Classify a `/api/staff/redeem` reply. `retry` = keep pending (network, 401/403 while
+ * re-login, 408, 429, 5xx, unparsable, retryable error codes).
+ * Accepts `{status, reason?}`, the server's `{ok, outcome?, review?, duplicate?, error?}` shape and legacy `{ok, duplicate?}`.
+ */
+export function classifyRedeemResponse(httpStatus: number | null, body: unknown): OutboxResultStatus | 'retry' {
+  if (
+    httpStatus === null ||
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    httpStatus === 408 ||
+    httpStatus === 429 ||
+    httpStatus >= 500 ||
+    !body ||
+    typeof body !== 'object'
+  ) {
+    return 'retry';
   }
+  const b = body as { status?: unknown; outcome?: unknown; ok?: unknown; duplicate?: unknown; error?: unknown; review?: unknown };
+  if (b.status === 'accepted' || b.status === 'duplicate' || b.status === 'review' || b.status === 'conflict' || b.status === 'rejected') {
+    return b.status;
+  }
+  if (b.outcome === 'retry' || RETRYABLE_ERRORS.has(String(b.error))) return 'retry';
+  if (b.ok === true) {
+    if (b.duplicate || b.outcome === 'duplicate') return 'duplicate';
+    if (b.review || b.outcome === 'review') return 'review';
+    return 'accepted';
+  }
+  if (b.ok === false) return 'rejected';
+  return httpStatus >= 400 ? 'rejected' : 'retry';
+}
+
+const LEGACY_STATUS: Record<NonNullable<LocalRedeemedRecord['syncStatus']>, ScanSyncStatus> = {
+  pending: 'pending',
+  synced: 'accepted',
+  duplicate: 'duplicate',
+  conflict: 'conflict',
+  rejected: 'rejected',
+  review: 'review',
+};
+
+/** Scan display state for one local record. Legacy rows (no status) fall back to the synced flag. */
+export function scanDisplayStatus(
+  rec: Pick<LocalRedeemedRecord, 'status' | 'synced'> & Partial<Pick<LocalRedeemedRecord, 'syncStatus'>>,
+): ScanSyncStatus {
+  return rec.status ?? (rec.syncStatus ? LEGACY_STATUS[rec.syncStatus] : undefined) ?? (rec.synced ? 'accepted' : 'pending');
+}
+
+export class ScanAlreadyUsedError extends Error {
+  constructor(public readonly existing: LocalRedeemedRecord | null) {
+    super('ALREADY_USED_ON_DEVICE');
+    this.name = 'ScanAlreadyUsedError';
+  }
+}
+
+export interface AtomicScanInput {
+  voucherId: string;
+  venueId: string;
+  discountPct: number;
+  shortCode?: string;
+  /** The signed Q1 token as scanned (null for a short-code entry, which has no token on the phone). */
+  token: string | null;
+  method: 'ed25519_qr' | 'short_code';
+  observedAtMs: number;
+  scannerId: string;
+  timeAnchorId?: string | null;
+}
+
+export interface AtomicScanResult {
+  eventId: string;
+  scannerSeq: number;
+  record: LocalRedeemedRecord;
+  outbox: OutboxAction;
+}
+
+/**
+ * Write the local used mark (with signed evidence) AND the sequential outbox record in ONE
+ * IndexedDB transaction. Resolves only after the transaction commits. Rejects with
+ * ScanAlreadyUsedError when this device already used the voucher, or with the storage error
+ * otherwise. No localStorage fallback: if IndexedDB fails, the scan must not be confirmed.
+ */
+export async function recordScanAtomically(input: AtomicScanInput): Promise<AtomicScanResult> {
+  const db = await openDb();
+  const tx = db.transaction(['redeemed_vids', 'outbox', 'kv'], 'readwrite');
+  const done = txDone(tx);
+  const used = tx.objectStore('redeemed_vids');
+  const outboxStore = tx.objectStore('outbox');
+  const kv = tx.objectStore('kv');
+  // Assigned inside IDB callbacks; the casts stop TS narrowing them to `null`.
+  let existing = null as LocalRedeemedRecord | null;
+  let result = null as AtomicScanResult | null;
+
+  const usedReq = used.get(input.voucherId);
+  usedReq.onsuccess = () => {
+    existing = (usedReq.result as LocalRedeemedRecord | undefined) ?? null;
+    if (existing) {
+      tx.abort();
+      return;
+    }
+    const seqReq = kv.get(SCANNER_SEQ_KEY);
+    seqReq.onsuccess = () => {
+      const scannerSeq = nextScannerSeq((seqReq.result as { value?: unknown } | undefined)?.value);
+      const eventId = makeScanEventId(input.scannerId, scannerSeq);
+      const record: LocalRedeemedRecord = {
+        voucherId: input.voucherId,
+        venueId: input.venueId,
+        discountPct: input.discountPct,
+        shortCode: input.shortCode,
+        qrPayload: input.token ?? undefined,
+        redeemedAtMs: input.observedAtMs,
+        synced: false,
+        status: 'pending',
+        eventId,
+      };
+      const outbox: OutboxAction = {
+        id: eventId,
+        kind: 'staff_redeem',
+        payload: {
+          eventId,
+          scannerId: input.scannerId,
+          scannerSeq,
+          qrPayload: input.token ?? undefined,
+          voucherId: input.voucherId,
+          shortCode: input.shortCode,
+          venueId: input.venueId,
+          method: input.method,
+          redeemedAtMs: input.observedAtMs,
+          observedAtMs: input.observedAtMs,
+          timeAnchorId: input.timeAnchorId ?? null,
+          offline: true,
+        },
+        clientTsMs: input.observedAtMs,
+        attempts: 0,
+      };
+      // add(), not put(): a concurrent second scan of the same voucher fails the whole transaction.
+      used.add(record);
+      outboxStore.add(outbox);
+      kv.put({ key: SCANNER_SEQ_KEY, value: scannerSeq, savedAtMs: Date.now() });
+      result = { eventId, scannerSeq, record, outbox };
+    };
+  };
+
+  try {
+    await done;
+  } catch (err) {
+    if (existing || (err as DOMException | null)?.name === 'ConstraintError') {
+      throw new ScanAlreadyUsedError(existing);
+    }
+    throw err;
+  }
+  if (!result) throw new Error('IndexedDB scan write did not complete');
+  notifyOutboxChanged();
+  return result;
+}
+
+/**
+ * Apply a terminal server verdict to a queued scan event, in one transaction.
+ * accepted/duplicate: drop the outbox item, mark the local record synced.
+ * review/conflict/rejected: move the item to `outbox_review` (kept); the record keeps the status and reason.
+ * Idempotent: a missing outbox item only updates the local record.
+ */
+export async function markOutboxResult(id: string, status: OutboxResultStatus, reason?: string): Promise<void> {
+  const { review: toReview, synced } = outboxTransition(status);
+  const patch = (rec: LocalRedeemedRecord): LocalRedeemedRecord => ({ ...rec, synced, status, reason });
+  const matches = (rec: LocalRedeemedRecord) => rec.eventId === id || rec.outboxId === id;
+  const db = await openDbOrNull();
+  if (!db) {
+    // Legacy rows queued in the localStorage fallback before the atomic protocol.
+    const list = lsOutbox();
+    const item = list.find((x) => x.id === id);
+    const voucherId = String((item?.payload as { voucherId?: unknown } | undefined)?.voucherId ?? '');
+    const map = lsRedeemed();
+    const key = voucherId && map[voucherId] ? voucherId : Object.keys(map).find((k) => matches(map[k]));
+    if (key) {
+      map[key] = patch(map[key]);
+      localStorage.setItem('qr_redeemed_vids', JSON.stringify(map));
+    }
+    localStorage.setItem('qr_outbox_fallback', JSON.stringify(list.filter((x) => x.id !== id)));
+    notifyOutboxChanged();
+    return;
+  }
+  const tx = db.transaction(['outbox', 'redeemed_vids', 'outbox_review'], 'readwrite');
+  const done = txDone(tx);
+  const outboxStore = tx.objectStore('outbox');
+  const used = tx.objectStore('redeemed_vids');
+  const review = tx.objectStore('outbox_review');
+
+  const itemReq = outboxStore.get(id);
+  itemReq.onsuccess = () => {
+    const item = itemReq.result as OutboxAction | undefined;
+    if (item) {
+      if (toReview) {
+        const kept: OutboxReviewItem = { ...item, status: status as OutboxReviewItem['status'], reason, resolvedAtMs: Date.now() };
+        review.put(kept);
+      }
+      outboxStore.delete(id);
+    }
+    const voucherId = String((item?.payload as { voucherId?: unknown } | undefined)?.voucherId ?? '');
+    const applyTo = (rec: LocalRedeemedRecord | undefined) => {
+      if (rec) used.put(patch(rec));
+    };
+    if (voucherId) {
+      const r = used.get(voucherId);
+      r.onsuccess = () => applyTo(r.result as LocalRedeemedRecord | undefined);
+    } else {
+      // Outbox item already gone: find the record by its event ID.
+      const all = used.getAll();
+      all.onsuccess = () => applyTo(((all.result as LocalRedeemedRecord[]) ?? []).find(matches));
+    }
+  };
+  await done;
+  notifyOutboxChanged();
+}
+
+/** Scans the server answered with review/conflict/rejected; retained for staff review. */
+export async function listOutboxReview(): Promise<OutboxReviewItem[]> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('outbox_review', 'readonly');
+    const req = tx.objectStore('outbox_review').getAll();
+    req.onsuccess = () =>
+      resolve(((req.result as OutboxReviewItem[]) ?? []).sort((a, b) => b.resolvedAtMs - a.resolvedAtMs));
+    req.onerror = () => reject(req.error);
+  });
 }
 
 export type FrictionPayload = {

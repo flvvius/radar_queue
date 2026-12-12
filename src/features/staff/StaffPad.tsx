@@ -30,14 +30,15 @@ import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
 import {
-  AlreadyRedeemedLocallyError,
-  checkLocalRedeemed,
-  commitLocalRedemption,
   listLocalRedeemed,
   listOutboxActions,
   loadCachedPublicKeyHex,
   recordLocalRedeemed,
+  recordScanAtomically,
+  scanDisplayStatus,
+  ScanAlreadyUsedError,
   type LocalRedeemedRecord,
+  type ScanSyncStatus,
 } from '@/lib/outbox-db';
 import { setOutboxHold } from '@/lib/scanner-sync';
 import { cachedSessionView } from '@/features/session/session-client';
@@ -640,54 +641,44 @@ export default function StaffPad() {
           return 'bad';
         }
 
-        // Single use: local IndexedDB ledger first (works in airplane mode), then the last server snapshot.
-        const local = await checkLocalRedeemed(p.voucherId).catch(() => null);
-        const serverV = state?.vouchers.find((v) => v.voucherId === p.voucherId);
-        const serverUsed = serverV ? isRedeemed(serverV) : false;
-        if (local || serverUsed) {
-          const at = local?.redeemedAtMs ?? serverV?.redeemedAtMs ?? null;
+        const replay = (at: number | null) => {
           showFlash({
             ...base,
             kind: 'replay',
             word: 'Deja folosit',
             reason: at ? `Folosit la ${fmtClock(at)}. Un voucher merge o singură dată.` : 'Un voucher merge o singură dată.',
           });
-          return 'replay';
-        }
+          return 'replay' as const;
+        };
 
-        const redeemedAtMs = Date.now();
+        // Single use: the last server snapshot, then the atomic local write below (works in airplane mode).
+        const serverV = state?.vouchers.find((v) => v.voucherId === p.voucherId);
+        if (serverV && isRedeemed(serverV)) return replay(serverV.redeemedAtMs ?? null);
+
+        const observedAtMs = Date.now();
         const goOffline = offlineRef.current;
         const shortCode = serverV?.shortCode ?? shortCodeHint;
-        // The used mark, the signed evidence and the outbox event commit together, before any "Validat".
+        // Used mark + signed evidence + sequential outbox event (scannerSeq, eventId) in ONE
+        // IndexedDB transaction, before any "Validat". No fallback store: a failed write is a failed scan.
         try {
-          await commitLocalRedemption(
-            { voucherId: p.voucherId, venueId: bar, discountPct: p.discountPct, shortCode, qrPayload: token, redeemedAtMs },
-            {
-              voucherId: p.voucherId,
-              qrPayload: token,
-              shortCode,
-              venueId: bar,
-              method: method === 'cod' ? 'short_code' : 'ed25519_qr',
-              redeemedAtMs,
-              offline: goOffline,
-            },
-          );
+          await recordScanAtomically({
+            voucherId: p.voucherId,
+            venueId: bar,
+            discountPct: p.discountPct,
+            shortCode,
+            token,
+            method: method === 'cod' ? 'short_code' : 'ed25519_qr',
+            observedAtMs,
+            scannerId: radar.deviceId,
+            timeAnchorId: state ? `srv-${state.serverTimeMs}` : null,
+          });
         } catch (err) {
-          if (err instanceof AlreadyRedeemedLocallyError) {
-            const at = err.existing?.redeemedAtMs ?? null;
-            showFlash({
-              ...base,
-              kind: 'replay',
-              word: 'Deja folosit',
-              reason: at ? `Folosit la ${fmtClock(at)}. Un voucher merge o singură dată.` : 'Un voucher merge o singură dată.',
-            });
-            return 'replay';
-          }
+          if (err instanceof ScanAlreadyUsedError) return replay(err.existing?.redeemedAtMs ?? null);
           showFlash({
             ...base,
             kind: 'bad',
             word: 'Nesalvat',
-            reason: 'Telefonul nu a putut salva validarea. Nu aplica reducerea; reîncearcă.',
+            reason: 'Telefonul nu a putut salva scanarea. NU aplica reducerea. Reîncearcă.',
           });
           return 'bad';
         }
@@ -699,8 +690,8 @@ export default function StaffPad() {
           kind: 'ok',
           word: 'Validat',
           reason: goOffline
-            ? 'Verificat pe telefon · salvat, se trimite când revine semnalul'
-            : 'Verificat pe telefon · salvat, se trimite la server',
+            ? 'Provizoriu · salvat pe telefon, se trimite când revine semnalul'
+            : 'Provizoriu · salvat pe telefon, se confirmă cu serverul',
         });
 
         // Deliver in the background (shared, de-duplicated flush); the row shows the server's answer.
@@ -762,9 +753,9 @@ export default function StaffPad() {
             discountPct: v?.discountPct ?? 0,
             shortCode: full,
             redeemedAtMs: v?.redeemedAtMs ?? redeemedAtMs,
-            synced: !review,
-            syncStatus: review ? 'review' : 'synced',
-            syncReason: review,
+            synced: true,
+            status: review ? 'review' : 'accepted',
+            reason: review,
           }).catch(() => {});
           patchMeta(voucherId, { method: 'cod' });
           void refreshLedger();
@@ -1270,7 +1261,10 @@ export default function StaffPad() {
   const issues = useMemo(
     () =>
       ledger.filter(
-        (r) => r.syncStatus === 'rejected' || r.syncStatus === 'conflict' || r.syncStatus === 'review' || meta[r.voucherId]?.note === 'respins',
+        (r) => {
+          const st = scanDisplayStatus(r);
+          return st === 'rejected' || st === 'conflict' || st === 'review' || meta[r.voucherId]?.note === 'respins';
+        },
       ).length,
     [ledger, meta],
   );
@@ -1285,16 +1279,11 @@ export default function StaffPad() {
         at: r.redeemedAtMs,
         discountPct: r.discountPct,
         method: meta[r.voucherId]?.method ?? 'qr',
-        sync: (r.syncStatus === 'conflict'
-          ? 'conflict'
-          : r.syncStatus === 'review'
-            ? 'review'
-            : r.syncStatus === 'rejected' || meta[r.voucherId]?.note === 'respins'
-              ? 'rejected'
-              : r.synced && (r.syncStatus === undefined || r.syncStatus === 'synced' || r.syncStatus === 'duplicate')
-                ? 'ok'
-                : 'queued') as SyncState,
-        reason: r.syncStatus === 'pending' || !r.syncStatus ? (r.outboxId ? outboxErr[r.outboxId] : undefined) : r.syncReason,
+        sync: toSyncState(meta[r.voucherId]?.note === 'respins' && !r.status && !r.syncStatus ? 'rejected' : scanDisplayStatus(r)),
+        reason:
+          scanDisplayStatus(r) === 'pending'
+            ? outboxErr[r.eventId ?? r.outboxId ?? '']
+            : (r.reason ?? r.syncReason),
       }));
     const localIds = new Set(local.map((r) => r.voucherId));
     const server = (state?.vouchers ?? [])
@@ -1308,7 +1297,9 @@ export default function StaffPad() {
         sync: 'ok' as SyncState,
         reason: undefined as string | undefined,
       }));
-    return [...local, ...server].sort((a, b) => b.at - a.at).slice(0, 8);
+    const all = [...local, ...server].sort((a, b) => b.at - a.at);
+    // Rejected/conflict/review scans stay visible even when newer scans push them past the top 8.
+    return [...all.slice(0, 8), ...all.slice(8).filter((r) => r.sync === 'rejected' || r.sync === 'conflict' || r.sync === 'review')];
   }, [ledger, meta, state, bar, outboxErr]);
 
   const barName = barOptions.find((b) => b.id === bar)?.label ?? VENUE_BY_ID[bar]?.name ?? bar;
@@ -1817,10 +1808,14 @@ function DemoBtn({ icon, label, onClick }: { icon: ReactNode; label: string; onC
 
 type SyncState = 'ok' | 'queued' | 'rejected' | 'conflict' | 'review';
 
+function toSyncState(st: ScanSyncStatus): SyncState {
+  return st === 'accepted' || st === 'duplicate' ? 'ok' : st === 'pending' ? 'queued' : st;
+}
+
 function SyncTag({ sync, reason }: { sync: SyncState; reason?: string }) {
   const cfg =
     sync === 'ok'
-      ? { icon: <Check size={13} strokeWidth={3} aria-hidden />, text: 'Sincronizat', color: 'var(--clear)' }
+      ? { icon: <Check size={13} strokeWidth={3} aria-hidden />, text: 'Acceptat de server', color: 'var(--clear)' }
       : sync === 'queued'
         ? {
             icon: <CloudOff size={13} aria-hidden />,

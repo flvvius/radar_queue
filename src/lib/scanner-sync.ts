@@ -1,8 +1,9 @@
 import type { IssuedVoucher } from '@/engine/types';
 import {
+  classifyRedeemResponse,
   markOutboxAttempt,
+  markOutboxResult,
   removeOutboxAction,
-  settleStaffRedemption,
   type OutboxAction,
 } from '@/lib/outbox-db';
 
@@ -20,8 +21,6 @@ export function outboxHeld(): boolean {
   return holds.size > 0;
 }
 
-/** Server errors that may succeed on a later attempt; everything else is final. */
-const RETRYABLE_ERRORS = new Set(['RATE_LIMITED', 'INTERNAL', 'UNAVAILABLE', 'BUSY', 'STORE_UNAVAILABLE']);
 /** An identical retry comes back as duplicate with our own observed time (server clamps to its clock). */
 const SAME_REDEMPTION_TOLERANCE_MS = 2_000;
 
@@ -52,6 +51,7 @@ export async function deliverOutboxItem(item: OutboxAction): Promise<DeliveryOut
   type RedeemBody = {
     ok?: boolean;
     error?: string;
+    reason?: string;
     duplicate?: boolean;
     voucher?: IssuedVoucher;
     /** server/store.ts RedeemOutcome */
@@ -63,17 +63,9 @@ export async function deliverOutboxItem(item: OutboxAction): Promise<DeliveryOut
     () => null,
   );
 
-  const retryable =
-    res.status === 429 ||
-    res.status === 408 ||
-    // signed out / re-login in progress: the redemption is still owed, keep it on the phone
-    res.status === 401 ||
-    res.status === 403 ||
-    body?.outcome === 'retry' ||
-    res.status >= 500 ||
-    (res.ok && !body) ||
-    (body?.ok === false && RETRYABLE_ERRORS.has(String(body.error)));
-  if (retryable) {
+  // One classifier for every kind: network/401/403/408/429/5xx/unparsable/retryable codes stay queued.
+  let verdict = classifyRedeemResponse(res.status, body);
+  if (verdict === 'retry') {
     await markOutboxAttempt(item.id, body?.error ?? `HTTP_${res.status}`).catch(() => {});
     return { kind: 'stop' };
   }
@@ -81,31 +73,26 @@ export async function deliverOutboxItem(item: OutboxAction): Promise<DeliveryOut
   if (item.kind !== 'staff_redeem') {
     // Check-ins and friction pulses carry no liability: a final answer (ok or 4xx) clears them.
     await removeOutboxAction(item.id);
-    return { kind: 'settled', accepted: res.ok && body?.ok !== false };
+    return { kind: 'settled', accepted: verdict !== 'rejected' && verdict !== 'conflict' };
   }
 
-  const voucherId = typeof item.payload.voucherId === 'string' ? item.payload.voucherId : undefined;
-  if (res.ok && body?.ok === true) {
-    // Honoured but flagged (OVER_CAP / OVER_BUDGET / other): never shown as a clean sync.
-    const review = body.review || (body.outcome === 'review' ? 'REVIEW' : undefined);
-    if (body.duplicate || body.outcome === 'duplicate') {
-      const ours = Number(item.payload.redeemedAtMs ?? item.clientTsMs);
-      const theirs = body.voucher?.redeemedAtMs;
-      const same = typeof theirs === 'number' && Math.abs(theirs - ours) <= SAME_REDEMPTION_TOLERANCE_MS;
-      if (!same) {
-        await settleStaffRedemption(item.id, voucherId, 'conflict', 'ALREADY_REDEEMED');
-        return { kind: 'settled', accepted: false };
-      }
-      await settleStaffRedemption(item.id, voucherId, review ? 'review' : 'duplicate', review);
-      return { kind: 'settled', accepted: !review };
+  let reason = body?.reason ?? body?.review ?? body?.error ?? (verdict === 'rejected' ? `HTTP_${res.status}` : undefined);
+  if (body?.duplicate || body?.outcome === 'duplicate') {
+    // An identical retry echoes our observed time; any other time means it was used elsewhere.
+    const ours = Number(item.payload.redeemedAtMs ?? item.clientTsMs);
+    const theirs = body.voucher?.redeemedAtMs;
+    const same = typeof theirs === 'number' && Math.abs(theirs - ours) <= SAME_REDEMPTION_TOLERANCE_MS;
+    if (!same) {
+      verdict = 'conflict';
+      reason = 'ALREADY_REDEEMED';
+    } else if (body.review || body.outcome === 'review') {
+      verdict = 'review';
+      reason = body.review || 'REVIEW';
     }
-    if (review) {
-      await settleStaffRedemption(item.id, voucherId, 'review', review);
-      return { kind: 'settled', accepted: false };
-    }
-    await settleStaffRedemption(item.id, voucherId, 'synced');
-    return { kind: 'settled', accepted: true };
+  } else if (verdict === 'review') {
+    reason = reason || 'REVIEW';
   }
-  await settleStaffRedemption(item.id, voucherId, 'rejected', body?.error ?? `HTTP_${res.status}`);
-  return { kind: 'settled', accepted: false };
+  // Removes the item and records the verdict on the ledger row in one transaction.
+  await markOutboxResult(item.id, verdict, verdict === 'accepted' || verdict === 'duplicate' ? undefined : reason);
+  return { kind: 'settled', accepted: verdict === 'accepted' || verdict === 'duplicate' };
 }

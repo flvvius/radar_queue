@@ -300,10 +300,10 @@ export const FEATURES: Feature[] = [
     title: 'Offline pass scanner',
     what: 'Staff scan passes with no signal. A pass works once, and every result is visible until synced.',
     status: 'partial',
-    have: ['Save signed scans before confirmation', 'Block repeat scans on the same phone', 'Keep pending, rejected and review outcomes visible after sync'],
-    missing: ['Separate offline scanners can both accept a pass until they reconnect'],
+    have: ['Camera QR and short code entry', 'Offline signature checks', 'Save the signed scan before confirmation', 'Block repeat scans on the same phone', 'Keep pending, rejected and conflicting scans visible after sync'],
+    missing: ['Two disconnected scanners can both accept a pass until they reconnect'],
     updated: '2026-12-12',
-    where: ['src/features/staff/StaffPad.tsx'],
+    where: ['src/features/staff/StaffPad.tsx', 'src/lib/outbox-db.ts'],
   },
   {
     id: 'staff-pause',
@@ -427,6 +427,11 @@ export const LOG: LogEntry[] = [
     date: '2026-12-12',
     features: ["sponsor-report","honest-numbers"],
     text: "Sponsors can export frozen campaign reports with separate observed and simulated figures.",
+  },
+  {
+    date: '2026-12-12',
+    features: ['offline-scanner'],
+    text: 'Staff see a scan as accepted only after the phone has saved it, and rejected scans stay on screen for review.',
   },
   {
     date: '2026-12-12',
