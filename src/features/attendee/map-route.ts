@@ -3,7 +3,7 @@ import type { VenueNode } from '@/engine/types';
 import { walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { SITE_SVG_FRAME, SITE_VENUE_ACCESS, SITE_WALK_ENDS } from '@/engine/site-geo.generated';
 import { getLoadedSiteModel, siteToSvg, walkPath, type SiteModel } from '@/lib/site-model';
-import { decodeWalkGrid, routeToAccess, snapOpen, toCell, type AccessBasis, type AccessPoint, type WalkGrid } from './entrance-route';
+import { decodeWalkGrid, routeInTree, search, snapOpen, toCell, type AccessBasis, type AccessPoint, type Search, type WalkGrid } from './entrance-route';
 import { placeAccess, walkFromSvg, type MapPlace } from './place-queues';
 
 /**
@@ -93,7 +93,7 @@ const here = (toX: number, toY: number): RoutePreview => ({ status: 'here', endB
 function measured(real: number[], meters: number, mins: number, endBasis: AccessBasis): RoutePreview {
   const pts: { x: number; y: number }[] = [];
   for (let i = 0; i < real.length; i += 2) pts.push(siteToSvg(real[i], real[i + 1]));
-  const path = pts.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(' ');
   const mid = pts[Math.floor(pts.length / 2)];
   const end = pts[pts.length - 1];
   return { status: 'measured', endBasis, path, meters, mins, pillX: mid.x, pillY: mid.y - 14, toX: end.x, toY: end.y };
@@ -128,28 +128,53 @@ function originCells(g: WalkGrid, from: RouteFrom): number[] {
   return [snapOpen(g, x, z)];
 }
 
+/** Full search trees per origin, most recent last; a few, since each holds the whole grid (~1.5 MB). */
+const MAX_TREES = 4;
+const trees = new WeakMap<WalkGrid, Map<string, Search>>();
+function originTree(g: WalkGrid, from: RouteFrom, key: string): Search {
+  let m = trees.get(g);
+  if (!m) trees.set(g, (m = new Map()));
+  let t = m.get(key);
+  if (t) m.delete(key);
+  else t = search(g, originCells(g, from));
+  m.set(key, t);
+  if (m.size > MAX_TREES) m.delete(m.keys().next().value!);
+  return t;
+}
+
+const accessCache = new WeakMap<WalkGrid, Map<string, AccessPoint[]>>();
+function accessOf(site: SiteModel, g: WalkGrid, place: MapPlace): AccessPoint[] {
+  let m = accessCache.get(g);
+  if (!m) accessCache.set(g, (m = new Map()));
+  let a = m.get(place.id);
+  if (!a) m.set(place.id, (a = placeAccess(site, g, place)));
+  return a;
+}
+
+const MAX_PLACE_ROUTES = 2000;
 const placeCache = new Map<string, RoutePreview>();
 
 /**
  * Route to the exact place: along the walkable paths to the nearest reachable side of its footprint
- * (#9); the map line, its card and its summary all read this one result. Straight "~" estimate
- * (walkFromSvg) only when the site model has not loaded.
+ * (#9); the map line, its card, its summary and the queue list all read this one result. One search
+ * per origin serves every place, so a list of every stall stays cheap. Straight "~" estimate
+ * (walkFromSvg) only when the site model has not loaded or nothing is reachable.
  */
 export function placeRoute(place: MapPlace, from: RouteFrom, site: SiteModel | null = getLoadedSiteModel()): RoutePreview {
   const g = gridOf(site);
-  const key = `${place.id}|${from.zoneId ?? `${from.svgX.toFixed(1)},${from.svgY.toFixed(1)}`}|${g ? 1 : 0}`;
+  const originKey = from.zoneId && SITE_VENUE_ACCESS[from.zoneId] ? `zone:${from.zoneId}` : `pt:${from.svgX.toFixed(1)},${from.svgY.toFixed(1)}`;
+  const key = `${place.id}|${originKey}|${g ? 1 : 0}`;
   const hit = placeCache.get(key);
   if (hit) return hit;
   let out: RoutePreview;
-  const targets: AccessPoint[] = g && site ? placeAccess(site, g, place) : [];
-  const r = g ? routeToAccess(g, originCells(g, from), targets) : null;
+  const r = g && site ? routeInTree(g, originTree(g, from, originKey), accessOf(site, g, place)) : null;
   if (r && r.path.length >= 4 && r.meters >= ALREADY_THERE_M) out = measured(r.path, r.meters, r.mins, r.end.basis);
   else if (r) out = here(place.svgX, place.svgY);
   else {
     const w = walkFromSvg(place, from);
     out = w.meters < ALREADY_THERE_M ? here(place.svgX, place.svgY) : straight(from, place.svgX, place.svgY, w.meters, w.mins, 'estimated');
   }
-  if (placeCache.size > 300) placeCache.clear();
+  if (placeCache.size >= MAX_PLACE_ROUTES) placeCache.clear();
   placeCache.set(key, out);
   return out;
 }

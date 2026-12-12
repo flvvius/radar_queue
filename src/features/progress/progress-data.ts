@@ -86,6 +86,7 @@ export const FEATURES: Feature[] = [
       'Venue-to-venue paths, metres and ETA run approach to approach, picking the cheapest side from the fan\'s side; label pins stay put',
       'The map line stops at that approach, with no segment into the building; the end dot stays hollow while the entrance is unverified',
       'Tapping any named stall, bar, WC or gate routes along the paths to its nearest reachable side (official front side when the map gives one), and the card, line and summary share one distance and time with a note on how sure the entrance is',
+      'Drawn routes never cut through a building or slip between two at a corner, and a list of every place is routed with one search per starting point',
     ],
     missing: [
       'No entrance is field-verified yet: every door is an official facing hint or an estimate (field checks listed in entrances.json)',
@@ -869,6 +870,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['venue-entrances'],
+    text: 'Walking lines on the map now follow the paths without cutting building corners, and distances for every stall in a list come from one route search per starting point.',
+  },
   {
     date: '2026-12-13',
     features: ['venue-entrances'],
