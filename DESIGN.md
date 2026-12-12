@@ -24,7 +24,7 @@ Queue Radar follows Apple's Liquid Glass language (iOS 26 / 27, macOS Tahoe). To
 
 For both directions to work, components must stay token-driven:
 
-- Text on accent uses `--accent-ink`, never `#fff`.
+- Text on accent uses `--accent-ink`, never `#fff`. Accent-coloured text or icons on a surface use `--accent-text` (neon fails contrast on white).
 - Headings use `.text-title` / `.text-display`, and labels use `.kicker`.
 - Radii above 16px use `--r-*`.
 
