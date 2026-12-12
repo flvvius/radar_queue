@@ -164,7 +164,7 @@ export const FEATURES: Feature[] = [
     have: ['New members start with no location', 'Choose a zone or scan a poster, see the audience and stop sharing', 'Zone expires after 30 minutes'],
     missing: ['Revoke a leaked invitation without replacing the squad'],
     updated: '2026-12-12',
-    where: ['src/features/attendee/SquadTab.tsx', 'src/features/attendee/CheckinLanding.tsx'],
+    where: ['src/features/attendee/SquadTab.tsx', 'src/features/attendee/CheckinLanding.tsx', 'server/social.ts', 'src/features/attendee/SquadInbox.tsx'],
   },
   {
     id: 'checkin-alerts',
@@ -175,6 +175,7 @@ export const FEATURES: Feature[] = [
     have: ['See new check-ins across tabs with age and mute controls', 'Hide expired or withdrawn locations'],
     missing: ['Replay every missed event if the same friend checks in several times while disconnected'],
     updated: '2026-12-12',
+    where: ['src/features/attendee/SquadActivity.tsx', 'src/features/attendee/SquadTab.tsx', 'server/social.ts', 'src/features/attendee/SquadInbox.tsx'],
   },
 
   /* -------------------------------------------------------------------- Ops */
@@ -427,6 +428,11 @@ export const LOG: LogEntry[] = [
     date: '2026-12-12',
     features: ["sponsor-report","honest-numbers"],
     text: "Sponsors can export frozen campaign reports with separate observed and simulated figures.",
+  },
+  {
+    date: '2026-12-12',
+    features: ['checkin-alerts', 'zone-finder', 'challenges', 'sponsor-report'],
+    text: 'Server logic for the check-in inbox, two-stop challenges and versioned sponsor reports with CSV is in; not yet switched on in the app.',
   },
   {
     date: '2026-12-12',
