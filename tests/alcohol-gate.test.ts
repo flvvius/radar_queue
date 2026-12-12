@@ -40,7 +40,7 @@ describe('fan chat offline + English', () => {
     expect(detectLocale('where is the nearest toilet?')).toBe('en');
     expect(detectLocale('unde e toaleta?')).toBe('ro');
     const r = rulesAnswer(venueTable({ venues: {} }, 'bar-nord'), 'nearest toilet', 'bar-nord', 'en');
-    expect(r.reply).toMatch(/^Fastest \(toilet\)/);
+    expect(r.reply).toMatch(/^Shortest queues for toilets/);
     expect(r.venueIds.length).toBeGreaterThan(0);
   });
 });

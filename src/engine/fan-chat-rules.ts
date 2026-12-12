@@ -23,6 +23,9 @@ export interface VenueRow {
 
 export const KIND_RO: Record<VenueKind, string> = { stage: 'scenă', bar: 'bar', food: 'mâncare', water: 'apă', toilet: 'toaletă' };
 const KIND_EN: Record<VenueKind, string> = { stage: 'stage', bar: 'bar', food: 'food', water: 'water', toilet: 'toilet' };
+/** "Shortest queues for …" headings, plural where the noun has one. */
+const KIND_PL_RO: Record<VenueKind, string> = { stage: 'scene', bar: 'baruri', food: 'mâncare', water: 'apă', toilet: 'toalete' };
+const KIND_PL_EN: Record<VenueKind, string> = { stage: 'stages', bar: 'bars', food: 'food', water: 'water', toilet: 'toilets' };
 
 function waitOf(st: VenueLiveState | undefined): number {
   if (!st) return 0;
@@ -110,14 +113,19 @@ export function rulesAnswer(
     return { reply, venueIds: [] };
   }
   const best = [...pool].sort((a, b) => cost(a) - cost(b)).slice(0, 3);
+  // the place the fan stands at reads "you are here", not "0 m (~0 min on foot)"
+  const walk = (r: (typeof best)[number]) =>
+    r.walkM < 30
+      ? en ? 'you are here' : 'ești aici'
+      : en ? `${r.walkM} m (~${r.walkMin} min on foot)` : `${r.walkM} m (~${r.walkMin} min pe jos)`;
   const lines = best.map((r, i) =>
     en
-      ? `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `queue ~${r.waitMin} min · `}${r.walkM} m (~${r.walkMin} min on foot)`
-      : `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `coadă ~${r.waitMin} min · `}${r.walkM} m (~${r.walkMin} min pe jos)`,
+      ? `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `queue ~${r.waitMin} min · `}${walk(r)}`
+      : `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `coadă ~${r.waitMin} min · `}${walk(r)}`,
   );
   const head = en
-    ? kind ? `Fastest (${KIND_EN[kind]}) from ${fromName}:` : `Free spots now, from ${fromName}:`
-    : kind ? `Cele mai rapide (${KIND_RO[kind]}) de la ${fromName}:` : `Locuri libere acum, de la ${fromName}:`;
+    ? kind ? `Shortest queues for ${KIND_PL_EN[kind]}, from ${fromName}:` : `Free spots now, from ${fromName}:`
+    : kind ? `Cele mai scurte cozi la ${KIND_PL_RO[kind]}, de la ${fromName}:` : `Locuri libere acum, de la ${fromName}:`;
   const tail = en ? 'Tap a name to see the route.' : 'Apasă pe un nume ca să vezi traseul.';
   return { reply: `${head}\n${lines.join('\n')}\n${tail}`, venueIds: best.map((r) => r.id) };
 }
