@@ -206,6 +206,15 @@ export default function AttendeeApp() {
     setBrand,
   } = radar;
 
+  // First visit with no cached view: after a few seconds say why the map is not there yet
+  const [slowBoot, setSlowBoot] = useState(false);
+  const hasState = !!state;
+  useEffect(() => {
+    if (hasState) return;
+    const t = window.setTimeout(() => setSlowBoot(true), 6000);
+    return () => window.clearTimeout(t);
+  }, [hasState]);
+
   // ---- Routing (own pathname handling; App only decides "attendee") ----
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [search, setSearch] = useState(() => window.location.search);
@@ -923,9 +932,23 @@ export default function AttendeeApp() {
           ) : !state ? (
             <div style={{ padding: 'calc(var(--head-h) + 20px) 20px 0' }} className="animate-fade-up">
               <div className="text-title">Queue Radar</div>
-              <p style={{ margin: '8px 0 0', fontSize: 15, color: 'var(--muted)', lineHeight: 1.45 }}>
-                Se încarcă cozile din jurul tău…
+              <p role="status" style={{ margin: '8px 0 0', fontSize: 15, color: 'var(--muted)', lineHeight: 1.45 }}>
+                {!slowBoot
+                  ? 'Se încarcă cozile din jurul tău…'
+                  : typeof navigator !== 'undefined' && navigator.onLine === false
+                    ? 'Nu ai semnal. Harta apare imediat ce telefonul prinde net.'
+                    : 'Serverul nu răspunde încă. Reîncercăm automat.'}
               </p>
+              {slowBoot && (
+                <button
+                  type="button"
+                  className="qr-btn qr-btn-quiet"
+                  onClick={() => window.location.reload()}
+                  style={{ marginTop: 16, height: 44, padding: '0 16px', fontSize: 15 }}
+                >
+                  Reîncarcă pagina
+                </button>
+              )}
             </div>
           ) : (
             <>
