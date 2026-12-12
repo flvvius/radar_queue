@@ -1271,6 +1271,7 @@ export default function AttendeeApp() {
                   squad={mySquad}
                   pings={state.pings}
                   live={live}
+                  activeCampaign={activeCampaign}
                   hostContext={hostContext}
                   deviceId={deviceId}
                   isOnline={isOnline}

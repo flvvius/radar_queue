@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { StationRewards } from '@/features/rewards/Rewards';
+import { DemoTape } from '@/components/DemoTape';
 import {
   Ban,
   Camera,
@@ -14,9 +15,7 @@ import {
   Delete,
   Keyboard,
   Lock,
-  Pause,
   Plane,
-  Play,
   QrCode,
   RefreshCw,
   Timer,
@@ -26,7 +25,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import type { IssuedVoucher, StaffOverrideBand, VenueOperationalStatus } from '@/engine/types';
+import type { IssuedVoucher, StaffOverrideBand } from '@/engine/types';
 import { verifyVoucherOffline } from '@/engine/crypto-voucher';
 import { effectiveExpiresAtSec } from '@/engine/arrival-pause';
 import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
@@ -46,27 +45,36 @@ import {
 import { setOutboxHold } from '@/lib/scanner-sync';
 import { cachedSessionView } from '@/features/session/session-client';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
+import { ArrivalsPanel } from './ArrivalsPanel';
 import { countRo, nounRo } from '@/lib/ro-plural';
+import { StaffPauseControl } from './StaffPauseControl';
+import { postStaffStatus } from './staff-status-api';
+import { StaffNav } from './StaffNav';
+import {
+  placeNoun,
+  STAFF_VENUES,
+  staffPath,
+  staffVenuesFor,
+  taskForVenue,
+  taskFromPath,
+  venueFromSearch,
+  type StaffTask,
+} from './staff-tasks';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // StaffPad (/staff): bar staff redeem vouchers on a phone, one-handed, wet
 // hands, dark bar, often with no signal. Every verdict is computed on the
 // phone (Ed25519 + local single-use ledger); the server only hears about it
 // later through the outbox.
+//
+// Shell for the staff workspace: one page per task (/staff/scanare, /staff/coada,
+// /staff/activitate, see staff-tasks.ts). The shell stays mounted across pages so the
+// verifier, ledger, outbox and pending scans never reset; only the page body changes.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const StaffCounter = lazy(() => import('@/features/vision/StaffCounter'));
 
-const STAFF_BARS = [
-  { id: 'sunset-bar', label: 'Ursus Remix' },
-  { id: 'beer-garden', label: 'Nibiru Beer Garden' },
-  { id: 'motans-bar', label: 'Red Bull Bar' },
-  { id: 'bar-nord', label: 'BAR 13' },
-] as const;
-type StaffBarId = (typeof STAFF_BARS)[number]['id'];
-
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const PAUSE_MS = 10 * 60 * 1000;
 const FAIL_WINDOW_MS = 60_000;
 const MAX_FAILS = 3;
 const LOCK_MS = 15_000;
@@ -74,7 +82,6 @@ const SCAN_INTERVAL_MS = 140;
 const SAME_CODE_IGNORE_MS = 6_000;
 const LS_BAR = 'qr_staff_bar';
 const LS_META = 'qr_staff_redeem_meta';
-const LS_PAUSE = 'qr_staff_pause_until';
 
 type Method = 'qr' | 'cod';
 type RedeemMeta = Record<string, { method: Method; note?: 'respins' }>;
@@ -137,11 +144,6 @@ function fmtMs(ms: number): string {
   return `${ms < 10 ? ms.toFixed(1).replace('.', ',') : Math.round(ms)} ms`;
 }
 
-function fmtMinSec(ms: number): string {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
 function keyFingerprint(hex: string): string {
   const h = hex.toUpperCase();
   return `${h.slice(0, 4)} ${h.slice(4, 8)} ${h.slice(8, 12)} ${h.slice(12, 16)}`;
@@ -179,11 +181,6 @@ function tamperSignature(token: string): string {
 function isRedeemed(v: IssuedVoucher): boolean {
   const legacy = (v as { state?: string }).state;
   return v.status ? v.status === 'redeemed' : Boolean(legacy?.startsWith('redeemed'));
-}
-function isClaimedLive(v: IssuedVoucher, nowMs: number): boolean {
-  const legacy = (v as { state?: string }).state;
-  const claimed = v.status ? v.status === 'claimed' : legacy === 'active';
-  return claimed && v.expiresAtSec * 1000 > nowMs;
 }
 
 // ── Demo tokens: signed on the server (the signing key never ships to the browser) ──
@@ -346,6 +343,8 @@ const SCOPED_CSS = `
 .sp-cta { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 2; height: 60px; font-size: 17px; }
 
 /* Demo */
+.sp-tape { margin-top: 22px; padding: 16px 8px 8px; border-radius: var(--r-lg); }
+.sp-tape > .group { margin: 0; }
 .sp-demo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sp-demo > button { height: 56px; padding: 0 18px; justify-content: flex-start; font-size: 15px; text-align: left; }
 
@@ -479,18 +478,47 @@ export default function StaffPad() {
       document.removeEventListener('visibilitychange', reread);
     };
   }, []);
-  const barOptions = useMemo((): ReadonlyArray<{ id: string; label: string }> => {
-    const s = sessionView;
-    if (!s || s.demo || s.venues.includes('*')) return STAFF_BARS;
-    return STAFF_BARS.filter((b) => s.venues.includes(b.id));
-  }, [sessionView]);
+  // No cached session (prepared offline cold load): show every place; the server still
+  // checks each write. A session with no staff place gets the empty state below.
+  const barOptions = useMemo(() => (sessionView ? staffVenuesFor(sessionView) : [...STAFF_VENUES]), [sessionView]);
   const [savedBar, setBar] = useState<string>(() => {
+    const fromUrl = venueFromSearch(window.location.search);
+    if (fromUrl) return fromUrl;
     const saved = readLs<unknown>(LS_BAR, null);
     return typeof saved === 'string' ? saved : 'sunset-bar';
   });
-  const bar = barOptions.some((b) => b.id === savedBar) ? savedBar : (barOptions[0]?.id ?? 'sunset-bar');
-  useEffect(() => writeLs(LS_BAR, bar), [bar]);
-  const isBarStation = VENUE_BY_ID[bar]?.kind === 'bar';
+  const bar = barOptions.some((b) => b.id === savedBar) ? savedBar : (barOptions[0]?.id ?? '');
+  useEffect(() => {
+    if (bar) writeLs(LS_BAR, bar);
+  }, [bar]);
+  const place = barOptions.find((b) => b.id === bar);
+  const noun = placeNoun(place?.kind);
+
+  // ── Page (task) ↔ URL: /staff/<task>?loc=<venue>. Back/forward move between pages. ──
+  const [wantedTask, setWantedTask] = useState<StaffTask | null>(() => taskFromPath(window.location.pathname));
+  const task = taskForVenue(place, wantedTask);
+  useEffect(() => {
+    if (!bar) return;
+    const want = staffPath(task, bar);
+    if (window.location.pathname + window.location.search !== want) window.history.replaceState(window.history.state, '', want);
+  }, [task, bar]);
+  useEffect(() => {
+    const onPop = () => {
+      setWantedTask(taskFromPath(window.location.pathname));
+      const v = venueFromSearch(window.location.search);
+      if (v) setBar(v);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const goTask = useCallback(
+    (t: StaffTask) => {
+      setWantedTask(t);
+      if (bar) window.history.pushState(null, '', staffPath(t, bar));
+      window.scrollTo(0, 0);
+    },
+    [bar],
+  );
   const [counterOpen, setCounterOpen] = useState(false);
   // Close and unmount the queue counter when switching bars so camera tracks and worker release immediately.
   useEffect(() => {
@@ -856,8 +884,8 @@ export default function StaffPad() {
     return got;
   }, []);
   useEffect(() => {
-    if (!demoCacheRef.current.has(bar)) void loadDemo(bar);
-  }, [bar, loadDemo]);
+    if (bar && place?.vouchers && !demoCacheRef.current.has(bar)) void loadDemo(bar);
+  }, [bar, place?.vouchers, loadDemo]);
 
   /** Take this bar's demo set and refill it in the background (a valid token is single-use). */
   const takeDemo = useCallback(
@@ -873,23 +901,20 @@ export default function StaffPad() {
   );
 
   const demoValid = useCallback(async () => {
-    const usedLocally = new Set(ledger.map((r) => r.voucherId));
-    const live = state?.vouchers.find(
-      (v) => v.venueId === bar && isClaimedLive(v, Date.now()) && !usedLocally.has(v.voucherId),
-    );
-    const demo = live ? null : await takeDemo(bar);
-    const token = live?.qrPayload ?? demo?.valid.qrPayload;
+    // Only the server's staff-demo vouchers: a test tap must never spend a fan's live pass.
+    const demo = await takeDemo(bar);
+    const token = demo?.valid.qrPayload;
     if (!token) {
       setDemoHint('Niciun voucher de test acum. Conectează-te o dată ca să descarci altele.');
       return;
     }
-    const code = live?.shortCode ?? demo?.valid.shortCode;
+    const code = demo?.valid.shortCode;
     const verdict = await redeemToken(token, 'qr');
     if (verdict === 'ok') {
       lastValidRef.current = token;
       setDemoHint(code ? `Ultimul voucher: ${code}. Rescanează-l offline ca să vezi respingerea.` : null);
     }
-  }, [ledger, state, bar, takeDemo, redeemToken]);
+  }, [bar, takeDemo, redeemToken]);
 
   const demoTampered = useCallback(async () => {
     const demo = demoCacheRef.current.get(bar) ?? (await loadDemo(bar));
@@ -902,7 +927,7 @@ export default function StaffPad() {
     const own = demoCacheRef.current.get(bar) ?? (await loadDemo(bar));
     let token = own?.wrongBar?.qrPayload ?? null;
     if (!token) {
-      const other = STAFF_BARS.find((b) => b.id !== bar)!.id;
+      const other = STAFF_VENUES.find((b) => b.vouchers && b.id !== bar)!.id;
       token = (demoCacheRef.current.get(other) ?? (await loadDemo(other)))?.valid.qrPayload ?? null;
     }
     if (token) void redeemToken(token, 'qr');
@@ -966,7 +991,7 @@ export default function StaffPad() {
       if (out === 'nosignal') setCodeMsg(`${full} nu e salvat pe telefon și nu e semnal. Scanează QR-ul clientului.`);
       else if (out === 'retry') setCodeMsg('Prea multe coduri într-un minut. Așteaptă puțin sau scanează QR-ul.');
       else if (out === 'unavailable') setCodeMsg(`Serverul nu a putut salva ${full}. Nu aplica reducerea; reîncearcă sau scanează QR-ul.`);
-      else if (out === 'auth') setCodeMsg('Sesiunea de staff a expirat sau nu are acces la acest bar. Autentifică-te din nou.');
+      else if (out === 'auth') setCodeMsg('Sesiunea de staff a expirat sau nu are acces la acest loc. Autentifică-te din nou.');
       else if (out === 'unknown') registerFail(`${full} nu e un voucher valid.`);
       else setCodeMsg(null);
       setCode('');
@@ -1139,131 +1164,44 @@ export default function StaffPad() {
     });
   }, [stopCamera]);
 
-  // ── Pause kill switch + queue bands (optimistic, survive no signal) ──────
+  // ── Queue bands (optimistic). The pause lives in StaffPauseControl (issue #44). ──
   const venue = state?.venues?.[bar];
-  const [pauseUntil, setPauseUntil] = useState<Record<string, number>>(() => readLs(LS_PAUSE, {}));
-  const [optimistic, setOptimistic] = useState<{ bar: string; paused?: boolean; band?: StaffOverrideBand; at: number } | null>(null);
+  const [optimistic, setOptimistic] = useState<{ bar: string; band: StaffOverrideBand; at: number } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const opt = optimistic && optimistic.bar === bar && now - optimistic.at < 10_000 ? optimistic : null;
-  const serverPaused = venue?.opStatus?.startsWith('paused') ?? false;
-  const isPaused = opt?.paused ?? serverPaused;
   const band: StaffOverrideBand = opt?.band ?? venue?.staffOverride ?? 'none';
-  const myPauseLeft = Math.max(0, (pauseUntil[bar] ?? 0) - now);
-
-  /** Sends the status and reports whether the server applied it; every failure stays on screen. */
-  const pushStatus = useCallback(
-    async (op: VenueOperationalStatus, override?: StaffOverrideBand): Promise<boolean> => {
-      let res: Response;
-      let j: { ok?: boolean; error?: string } | null = null;
-      try {
-        res = await fetch('/api/staff/status', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ venueId: bar, opStatus: op, staffOverride: override }),
-        });
-        j = await res.json().catch(() => null);
-      } catch {
-        setStatusMsg('Fără semnal: schimbarea NU a ajuns la Ops. Reîncearcă când revine semnalul.');
-        return false;
-      }
-      if (res.ok && j?.ok !== false) {
-        setStatusMsg(null);
-        return true;
-      }
-      const err = j?.error ?? `HTTP_${res.status}`;
-      setStatusMsg(
-        res.status === 401 || res.status === 403
-          ? 'Sesiunea de staff nu are acces la acest bar: schimbarea NU s-a aplicat. Autentifică-te din nou.'
-          : err === 'STORE_UNAVAILABLE'
-            ? 'Serverul nu a putut salva schimbarea. NU s-a aplicat; reîncearcă.'
-            : `Schimbarea NU s-a aplicat (${err}).`,
-      );
-      return false;
-    },
-    [bar],
-  );
-
-  const setPauseFor = useCallback((id: string, until: number | null) => {
-    setPauseUntil((prev) => {
-      const next = { ...prev };
-      if (until) next[id] = until;
-      else delete next[id];
-      writeLs(LS_PAUSE, next);
-      return next;
-    });
-  }, []);
-
-  const togglePause = useCallback(async () => {
-    const pausing = !isPaused;
-    // Reopening needs the server to hear it now; never reopen from an offline phone.
-    if (!pausing && offlineRef.current) {
-      setStatusMsg('Fără semnal: barul nu poate fi redeschis offline. Rămâne în pauză până revine semnalul.');
-      vibrate([120, 60, 120]);
-      return;
-    }
-    const prevUntil = pauseUntil[bar] ?? null;
-    setOptimistic({ bar, paused: pausing, band: opt?.band, at: Date.now() });
-    setPauseFor(bar, pausing ? Date.now() + PAUSE_MS : null);
-    vibrate([60]);
-    if (!(await pushStatus(pausing ? 'paused_manual' : 'open', band))) {
-      // show the server's truth, not the tap
-      setOptimistic(null);
-      setPauseFor(bar, prevUntil);
-    }
-  }, [isPaused, bar, opt, band, pauseUntil, setPauseFor, pushStatus]);
-
-  // Our timer belongs to our pause only: once the server shows the bar reopened (by Ops or
-  // another phone), forget it, so a newer pause set by someone else is never reopened by it.
-  const myPauseStartedAt = (pauseUntil[bar] ?? 0) - PAUSE_MS;
-  useEffect(() => {
-    if (!pauseUntil[bar] || !venue || opt) return;
-    if (!serverPaused && now - myPauseStartedAt > 15_000) setPauseFor(bar, null);
-  }, [now, pauseUntil, bar, venue, opt, serverPaused, myPauseStartedAt, setPauseFor]);
-
-  // The 10 minutes are a reminder only: the bar never reopens on its own. Reopening takes a
-  // fresh tap on "Reia serviciul" (online), so a timer can't undo an ice/POS/Ops pause.
-  const pauseExpired = isPaused && !!pauseUntil[bar] && myPauseLeft === 0;
 
   const pickBand = useCallback(
     async (b: StaffOverrideBand) => {
-      // Keep the current pause kind exactly; a band tap must never reopen the bar.
-      const op: VenueOperationalStatus | undefined =
-        opt?.paused !== undefined ? (opt.paused ? 'paused_manual' : 'open') : venue?.opStatus;
-      if (!op) {
-        setStatusMsg('Starea barului nu e încă încărcată. Reîncearcă după sincronizare.');
+      if (!venue) {
+        setStatusMsg('Starea locului nu e încă încărcată. Reîncearcă după sincronizare.');
         return;
       }
       const next: StaffOverrideBand = band === b ? 'none' : b;
-      setOptimistic({ bar, paused: isPaused, band: next, at: Date.now() });
+      setOptimistic({ bar, band: next, at: Date.now() });
       vibrate([30]);
-      if (!(await pushStatus(op, next))) setOptimistic(null);
+      // No opStatus: the server keeps the current status, so a band tap never reopens or pauses the bar.
+      const r = await postStaffStatus({ venueId: bar, staffOverride: next });
+      setStatusMsg(r.ok ? null : r.message);
+      if (!r.ok) setOptimistic(null);
     },
-    [band, bar, isPaused, opt, venue, pushStatus],
+    [band, bar, venue],
   );
 
   // Drop the optimistic override as soon as the server agrees.
   useEffect(() => {
     if (!optimistic || optimistic.bar !== bar || !venue) return;
-    const pausedOk = optimistic.paused === undefined || optimistic.paused === serverPaused;
-    const bandOk = optimistic.band === undefined || optimistic.band === venue.staffOverride;
-    if (pausedOk && bandOk) setOptimistic(null);
-  }, [optimistic, bar, venue, serverPaused]);
+    if (optimistic.band === venue.staffOverride) setOptimistic(null);
+  }, [optimistic, bar, venue]);
 
-  // ── Pre-warm counter ──────────────────────────────────────────────────────
-  const prewarm = useMemo(() => {
-    const active = (state?.vouchers ?? []).filter(
-      (v) => v.venueId === bar && isClaimedLive(v, now),
-    );
-    const fansFromClaims = active.length;
-    const squadsFromClaims = new Set(active.filter((v) => v.squadId).map((v) => v.squadId)).size;
-    const rallies = Object.values(state?.squads ?? {}).filter((s) => s.activeRally?.targetVenueId === bar).length;
-    const total = Math.max(venue?.incomingPrewarmCount ?? 0, fansFromClaims);
-    const soon = Math.min(total, venue?.incomingPrewarmUnder3m ?? 0);
-    const squads = Math.max(venue?.incomingSquadsCount ?? 0, squadsFromClaims, rallies);
-    return { total, soon, squads, loaded: !!state };
-  }, [state, bar, venue, now]);
+  // ── Pre-warm counter (#43): server estimate only, so the totals match the list ──
+  const prewarm = useMemo(
+    () => (state && venue
+      ? { total: venue.incomingPrewarmCount ?? 0, soon: venue.incomingPrewarmUnder3m ?? 0, groups: venue.incomingSquadsCount ?? 0 }
+      : null),
+    [state, venue],
+  );
 
   // ── Sync ──────────────────────────────────────────────────────────────────
   const [syncing, setSyncing] = useState(false);
@@ -1339,7 +1277,30 @@ export default function StaffPad() {
     return [...all.slice(0, 8), ...all.slice(8).filter((r) => r.sync === 'rejected' || r.sync === 'conflict' || r.sync === 'review')];
   }, [ledger, meta, state, bar, outboxErr]);
 
-  const barName = barOptions.find((b) => b.id === bar)?.label ?? VENUE_BY_ID[bar]?.name ?? bar;
+  const barName = place?.label ?? VENUE_BY_ID[bar]?.name ?? bar;
+
+  // ── Leaving a tool releases its camera; the scanner and the counter never share one. ──
+  useEffect(() => {
+    if (task !== 'scan') stopCamera();
+    if (task !== 'queue') setCounterOpen(false);
+  }, [task, stopCamera]);
+
+  // ── Switching place clears what belonged to the old one (typed code, hints, status
+  // messages, verdict, cameras). The local ledger and outbox stay: they hold every place's scans.
+  const prevBarRef = useRef(bar);
+  useEffect(() => {
+    if (prevBarRef.current === bar) return;
+    prevBarRef.current = bar;
+    stopCamera();
+    setCode('');
+    setCodeMsg(null);
+    setDemoHint(null);
+    lastValidRef.current = null;
+    setStatusMsg(null);
+    setOptimistic(null);
+    setSyncMsg(null);
+    closeFlash();
+  }, [bar, stopCamera, closeFlash]);
 
   // On-screen keypad (wet hands: big keys instead of the tiny native keyboard).
   const [pad, setPad] = useState<'123' | 'ABC'>('123');
@@ -1358,8 +1319,22 @@ export default function StaffPad() {
 
   // ─────────────────────────────────────────────────────────────────────────
   if (!barOptions.length) {
-    return <div className="sp-root"><style>{SCOPED_CSS}</style><div className="sp-col"><StationRewards /></div></div>;
+    return (
+      <div className="sp-root">
+        <style>{SCOPED_CSS}</style>
+        <div className="sp-col">
+          <StationRewards />
+          <section className="sp-section" aria-label="Fără loc de staff">
+            <p className="sp-quiet group" role="note">
+              Sesiunea ta nu are acces la niciun bar, stand sau punct de serviciu. Ieși și intră cu codul primit pentru locul tău.
+            </p>
+          </section>
+        </div>
+      </div>
+    );
   }
+  const showConn = task === (place?.vouchers ? 'scan' : 'activity');
+  const myScans = ledger.filter((r) => r.venueId === bar);
   return (
     <div className="sp-root">
       <style>{SCOPED_CSS}</style>
@@ -1370,6 +1345,9 @@ export default function StaffPad() {
             <span className="sp-title-sub">Staff</span>
             <span className="sp-title-main">{barName}</span>
           </h1>
+          <a className="sp-btn" href={`/staff/stats?venue=${encodeURIComponent(bar)}`} style={{ marginLeft: 'auto', textDecoration: 'none' }}>
+            Statistici
+          </a>
           <ConnBadge offline={offline} airplane={airplane} netOnline={netOnline} />
         </header>
 
@@ -1384,53 +1362,32 @@ export default function StaffPad() {
           />
         </div>
 
-        <section className="sp-section" aria-label="Barul tău și conexiunea">
-          <div role="group" aria-label="Barul tău" className="sp-bars">
-            {barOptions.map((b) => {
-              const active = b.id === bar;
-              const vs = state?.venues?.[b.id];
-              const paused = vs?.opStatus?.startsWith('paused');
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  aria-pressed={active}
-                  className="sp-btn sp-bar"
-                  onClick={() => setBar(b.id)}
-                >
-                  <span className="sp-bar-name">
-                    {active && (
-                      <span className="sp-check" aria-hidden>
-                        <Check size={13} strokeWidth={3.5} />
-                      </span>
-                    )}
-                    {b.label}
-                  </span>
-                  <span className="sp-bar-meta num" style={paused ? { color: 'var(--build)' } : undefined}>
-                    {paused ? 'În pauză' : vs ? `~${Math.round(vs.effectiveWaitMin)} min coadă` : '—'}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+        <StaffNav venues={barOptions} venueId={bar} task={task} pending={pending} onTask={goTask} onVenue={setBar} />
+
+        {showConn && (
+        <section className="sp-section" aria-label="Conexiune și sincronizare">
+          <DemoTape label="simulare" className="sp-tape">
+            <div className="group">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={airplane}
+                className="sp-btn sp-row"
+                onClick={() => setAirplane(!airplane)}
+              >
+                <span className="sp-tile" aria-hidden>
+                  <Plane size={19} />
+                </span>
+                <span className="sp-row-text">
+                  <span className="sp-row-title">Mod avion</span>
+                  <span className="sp-row-sub">{airplane ? 'Pornit · deconectare simulată' : 'Simulează pierderea semnalului'}</span>
+                </span>
+                <span className="sp-switch" data-on={airplane ? '1' : '0'} aria-hidden />
+              </button>
+            </div>
+          </DemoTape>
 
           <div className="group" style={{ marginTop: 12 }}>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={airplane}
-              className="sp-btn sp-row"
-              onClick={() => setAirplane(!airplane)}
-            >
-              <span className="sp-tile" aria-hidden>
-                <Plane size={19} />
-              </span>
-              <span className="sp-row-text">
-                <span className="sp-row-title">Mod avion</span>
-                <span className="sp-row-sub">{airplane ? 'Pornit · demo' : 'Oprit'}</span>
-              </span>
-              <span className="sp-switch" data-on={airplane ? '1' : '0'} aria-hidden />
-            </button>
             <button
               type="button"
               className="sp-btn sp-row"
@@ -1465,8 +1422,10 @@ export default function StaffPad() {
           )}
           </div>
         </section>
+        )}
 
         {/* ── 1b. Manual wait report ───────────────────────────────────── */}
+        {task === 'queue' && (
         <section className="sp-section" aria-label="Timp de așteptare raportat">
           <details className="group sp-wait">
             <summary className="sp-btn sp-row">
@@ -1516,29 +1475,50 @@ export default function StaffPad() {
             </div>
           </details>
         </section>
+        )}
 
-        {/* ── 2. Pre-warm counter ───────────────────────────────────────── */}
+        {/* ── 2. Venue activity: live numbers, then arrivals (voucher places) ── */}
+        {task === 'activity' && (
+        <section className="sp-section" aria-labelledby="sp-now">
+          <h2 id="sp-now" className="sp-h2">
+            <span className="sp-h2-main">Acum</span>
+            <span className="sp-h2-sub">{venue?.isOfflineEstimate ? 'Estimare offline' : 'Estimare live'}</span>
+          </h2>
+          <div className="card">
+            {!venue ? (
+              <p className="sp-quiet">Încă nu am date de la server.</p>
+            ) : (
+              <div className="sp-stats">
+                <Stat value={Math.round(venue.effectiveWaitMin)} label="min așteptare" big />
+                <Stat value={Math.round(venue.queueLengthEst)} label={nounRo(Math.round(venue.queueLengthEst), 'persoană la coadă', 'persoane la coadă')} note="estimat" icon={<Users size={14} aria-hidden />} />
+                {place?.vouchers ? (
+                  <Stat value={myScans.length} label={nounRo(myScans.length, 'voucher folosit', 'vouchere folosite')} note="pe telefon" icon={<QrCode size={14} aria-hidden />} />
+                ) : (
+                  <Stat value={Math.round(venue.arrivalRatePerMin)} label="sosiri / min" note="estimat" icon={<Timer size={14} aria-hidden />} />
+                )}
+              </div>
+            )}
+          </div>
+          {venue?.opStatus?.startsWith('paused') && <p className="sp-foot">{noun[0].toUpperCase() + noun.slice(1)} e în pauză. Reia serviciul din pagina Coadă.</p>}
+        </section>
+        )}
+        {task === 'activity' && place?.vouchers && (
         <section className="sp-section" aria-labelledby="sp-prewarm">
           <h2 id="sp-prewarm" className="sp-h2">
             <span className="sp-h2-main">Vin spre tine</span>
             <span className="sp-h2-sub">Estimare, neconfirmată</span>
           </h2>
-          <div className="card">
-            {!prewarm.loaded ? (
-              <p className="sp-quiet">Încă nu am date de la server.</p>
-            ) : prewarm.total === 0 ? (
-              <p className="sp-quiet">Niciun voucher activ pentru acest bar.</p>
-            ) : (
-              <div className="sp-stats">
-                <Stat value={prewarm.total} label={nounRo(prewarm.total, 'sosire estimată', 'sosiri estimate')} big />
-                <Stat value={prewarm.soon} label="sub 3 min" note="estimat" icon={<Timer size={14} aria-hidden />} />
-                <Stat value={prewarm.squads} label={nounRo(prewarm.squads, 'grup', 'grupuri')} icon={<Users size={14} aria-hidden />} />
-              </div>
-            )}
-          </div>
+          <ArrivalsPanel
+            venueId={bar}
+            offline={offline}
+            aggregate={prewarm}
+            lastUpdatedMs={state ? Date.now() - radar.offlineAgeSec * 1000 : null}
+          />
         </section>
+        )}
 
         {/* ── 3. Scanner ────────────────────────────────────────────────── */}
+        {task === 'scan' && (
         <section className="sp-section" aria-labelledby="sp-scan">
           <h2 id="sp-scan" className="sp-h2">
             <span className="sp-h2-main">Scanează voucherul</span>
@@ -1599,9 +1579,9 @@ export default function StaffPad() {
           <StationRewards />
           {/* Demo panel (hidden when the server offers no demo tokens) */}
           {demoAvail !== false && (
-          <div style={{ marginTop: 22 }}>
-            <p className="kicker" style={{ margin: '0 4px 8px' }}>
-              Demo · testează fără telefon de client
+          <DemoTape label="scanări test" className="sp-tape">
+            <p className="sp-foot" style={{ margin: '0 4px 10px' }}>
+              Vouchere de test semnate de server. Nu folosesc voucherele fanilor.
             </p>
             <div className="sp-demo">
               <DemoBtn icon={<CircleCheck size={20} color="var(--clear)" aria-hidden />} label="Voucher valid" onClick={() => void demoValid()} />
@@ -1610,11 +1590,13 @@ export default function StaffPad() {
               <DemoBtn icon={<Ban size={20} color="var(--jam)" aria-hidden />} label="Rescanează offline" onClick={() => void demoReplay()} />
             </div>
             {demoHint && <p className="sp-foot">{demoHint}</p>}
-          </div>
+          </DemoTape>
           )}
         </section>
+        )}
 
         {/* ── 5. Manual Base32 code ─────────────────────────────────────── */}
+        {task === 'scan' && (
         <section className="sp-section" aria-labelledby="sp-code">
           <h2 id="sp-code" className="sp-h2">
             <span className="sp-h2-main">Cod manual</span>
@@ -1766,9 +1748,10 @@ export default function StaffPad() {
             )}
           </div>
         </section>
+        )}
 
-        {/* ── 6. Optional station queue counter (bar stations only, lazy-loaded) ── */}
-        {isBarStation && (
+        {/* ── 6. Optional queue counter (any place, lazy-loaded; never with the scanner) ── */}
+        {task === 'queue' && (
           <section className="sp-section" aria-labelledby="sp-counter">
             <h2 id="sp-counter" className="sp-h2">
               <span className="sp-h2-main">Numărător coadă</span>
@@ -1823,6 +1806,7 @@ export default function StaffPad() {
         )}
 
         {/* ── 7. Recent redemptions ─────────────────────────────────────── */}
+        {task === 'scan' && (
         <section className="sp-section" aria-labelledby="sp-recent">
           <h2 id="sp-recent" className="sp-h2">
             <span className="sp-h2-main">Folosite recent</span>
@@ -1830,7 +1814,7 @@ export default function StaffPad() {
           </h2>
           {recent.length === 0 ? (
             <div className="group" style={{ padding: '18px 16px', fontSize: 15, color: 'var(--muted)' }}>
-              Niciun voucher folosit încă la acest bar.
+              Niciun voucher folosit încă aici.
             </div>
           ) : (
             <ul className="group" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
@@ -1855,9 +1839,11 @@ export default function StaffPad() {
             </ul>
           )}
         </section>
+        )}
       </div>
 
-      {/* ── 6. Floating dock ───────────────────────────────────────────── */}
+      {/* ── 6. Floating dock: service status, on the Coadă page ─────────── */}
+      {task === 'queue' && (
       <div className="sp-dock surface-sheet">
         {statusMsg && (
           <p
@@ -1867,24 +1853,9 @@ export default function StaffPad() {
             <CloudOff size={15} style={{ flex: 'none' }} aria-hidden /> {statusMsg}
           </p>
         )}
-        <button
-          type="button"
-          className="sp-btn qr-btn sp-pause"
-          data-paused={isPaused ? '1' : '0'}
-          onClick={() => void togglePause()}
-          aria-pressed={isPaused}
-        >
-          {isPaused ? <Play size={22} fill="currentColor" aria-hidden /> : <Pause size={22} fill="currentColor" aria-hidden />}
-          {isPaused ? (
-            <span>
-              {pauseExpired ? 'Cele 10 min au trecut · Reia serviciul' : 'Pauză activă · Reia serviciul'}
-              {myPauseLeft > 0 && <span className="num"> ({fmtMinSec(myPauseLeft)})</span>}
-            </span>
-          ) : (
-            <span>Pauză 10 min (fără gheață / POS)</span>
-          )}
-        </button>
+        <StaffPauseControl bar={bar} venue={venue} now={now} offline={offline} />
       </div>
+      )}
 
       {/* ── 4. Full-screen verdict ─────────────────────────────────────── */}
       {flash && <FlashOverlay flash={flash} onClose={closeFlash} />}
@@ -1895,7 +1866,7 @@ export default function StaffPad() {
 // ── Pieces ──────────────────────────────────────────────────────────────────
 
 function ConnBadge({ offline, airplane, netOnline }: { offline: boolean; airplane: boolean; netOnline: boolean }) {
-  const label = airplane ? 'Mod avion' : !netOnline ? 'Fără rețea' : offline ? 'Server offline' : 'Online';
+  const label = airplane ? 'Mod avion · demo' : !netOnline ? 'Fără rețea' : offline ? 'Server offline' : 'Online';
   return (
     <span role="status" className="sp-conn map-chip" style={{ color: offline ? 'var(--build)' : 'var(--clear)' }}>
       <span className="sp-dot" aria-hidden />

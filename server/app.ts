@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FrictionCode, StaffOverrideBand, VenueOperationalStatus } from '../src/engine/types.js';
+import { isValidPauseMin } from '../src/engine/staff-pause.js';
 import { LLM_REFINE_TIMEOUT_MS, runCopilot } from '../src/engine/copilot-engine.js';
 import { llmConfigured, rephraseWithClaude } from './copilot-llm.js';
 import { RadarStore, type ConductorAction, type RedeemRequest, type RedeemResult, type ServerMessage, type StoreOptions } from './store.js';
@@ -24,6 +25,8 @@ import { FlashActivations, registerFlashRoutes } from './flash-activations.js';
 import { CampaignDrafts, registerCampaignDraftRoutes } from './campaign-drafts.js';
 import { createFanDemoSeeder } from './fan-demo.js';
 import { createDemoLife } from './demo-life.js';
+import { StaffStats, registerStaffStatsRoutes } from './staff-stats.js';
+import { festivalDayConfigFromEnv } from '../src/engine/festival-day.js';
 import {
   canStaffVenue,
   createSessionManager,
@@ -33,6 +36,7 @@ import {
   isLoopbackRequest,
   isOps,
   isSquadMember,
+  staffArrivalsView,
   staffVoucher,
   type Grants,
 } from './session.js';
@@ -54,6 +58,7 @@ export async function buildApp(
   const flash = new FlashActivations(store);
   const campaignDrafts = new CampaignDrafts(store);
   const sessions = createSessionManager({ env: opts.env });
+  const staffStats = new StaffStats(store.db.db, festivalDayConfigFromEnv(opts.env ?? process.env));
   const tickets = new RealtimeTickets();
   const allowedOrigins = new Set(((opts.env ?? process.env).RADAR_WEB_ORIGINS ?? 'https://queues.live')
     .split(',').map((s) => s.trim()).filter(Boolean));
@@ -289,6 +294,16 @@ export async function buildApp(
     return withState({ ok: r.ok, reason: r.reason }, g);
   });
 
+  // Estimated arrivals for one bar (#43): staff of that bar only, timing data only.
+  app.get('/api/staff/arrivals', async (req, reply) => {
+    const g = grantsOf(req);
+    const venueId = str((req.query as Record<string, unknown>)?.venueId);
+    const view = venueId ? staffArrivalsView(g, store.arrivalsFor(venueId)) : null;
+    if (!view) return deny(reply, g);
+    reply.header('cache-control', 'no-store');
+    return { ok: true, ...view };
+  });
+
   app.get('/api/ops/scan-conflicts', async (req, reply) => {
     const g = grantsOf(req);
     if (!isOps(g)) return deny(reply, g);
@@ -314,13 +329,26 @@ export async function buildApp(
     const b = body(req);
     const venueId = str(b.venueId);
     if (!isOps(g) && !canStaffVenue(g, venueId)) return deny(reply, g);
+    const num = (x: unknown) => (typeof x === 'number' ? x : undefined);
     const r = store.ingestTerminalFeed({
       venueId,
-      completedOrdersPerMin: typeof b.completedOrdersPerMin === 'number' ? b.completedOrdersPerMin : undefined,
+      completedOrdersPerMin: num(b.completedOrdersPerMin),
       posStatus: b.posStatus === 'fault' ? 'fault' : b.posStatus === 'ok' ? 'ok' : undefined,
-      observedAtMs: typeof b.observedAtMs === 'number' ? b.observedAtMs : undefined,
+      observedAtMs: num(b.observedAtMs),
     });
     if (!r.ok) reply.code(400);
+    else {
+      // #45: served totals need till counters; same clock clamp as the store
+      const nowMs = Date.now();
+      const at = num(b.observedAtMs);
+      staffStats.record({
+        venueId,
+        atMs: at !== undefined && Number.isFinite(at) ? Math.min(at, nowMs + 5_000) : nowMs,
+        completedOrdersPerMin: num(b.completedOrdersPerMin),
+        completedOrdersTotal: num(b.completedOrdersTotal),
+        customersServedTotal: num(b.customersServedTotal),
+      });
+    }
     return withState(r, g);
   });
 
@@ -797,14 +825,32 @@ export async function buildApp(
     const b = body(req);
     if (!canStaffVenue(g, str(b.venueId))) return deny(reply, g, 'VENUE_FORBIDDEN');
     const allowed: VenueOperationalStatus[] = ['open', 'paused_ice', 'paused_pos', 'paused_manual', 'closed'];
-    const op = b.opStatus as VenueOperationalStatus;
+    const op = b.opStatus as VenueOperationalStatus | undefined;
     const bands: StaffOverrideBand[] = ['none', 'green', 'amber', 'red'];
-    if (!allowed.includes(op) || (b.staffOverride !== undefined && !bands.includes(b.staffOverride as StaffOverrideBand))) {
+    const band = bands.includes(b.staffOverride as StaffOverrideBand) ? (b.staffOverride as StaffOverrideBand) : undefined;
+    // opStatus may be left out only by a wait-band tap (keeps the current status)
+    if ((op === undefined ? band === undefined : !allowed.includes(op)) || (b.staffOverride !== undefined && !band)) {
       reply.code(400);
       return { ok: false, error: 'INVALID_VENUE_STATUS' };
     }
-    const band = bands.includes(b.staffOverride as StaffOverrideBand) ? (b.staffOverride as StaffOverrideBand) : undefined;
-    return withState(store.setVenueStatus(str(b.venueId), op, band), g);
+    // issue #44: pause length (1–60 min) and stale-view guards
+    const ifOp = b.ifOpStatus as VenueOperationalStatus | undefined;
+    const ifStart = b.ifPauseStartedAtMs;
+    if (
+      (b.pauseMin !== undefined && (op !== 'paused_manual' || !isValidPauseMin(b.pauseMin))) ||
+      (ifOp !== undefined && !allowed.includes(ifOp)) ||
+      (ifStart !== undefined && ifStart !== null && typeof ifStart !== 'number')
+    ) {
+      reply.code(400);
+      return { ok: false, error: b.pauseMin !== undefined ? 'INVALID_PAUSE_DURATION' : 'INVALID_VENUE_STATUS' };
+    }
+    const r = store.setVenueStatus(str(b.venueId), op, band, {
+      minutes: b.pauseMin as number | undefined,
+      ifOpStatus: ifOp,
+      ifPauseStartedAtMs: ifStart as number | null | undefined,
+    });
+    if (r.error === 'PAUSE_CHANGED') reply.code(409);
+    return withState(r, g);
   });
 
   // ---------------- feature modules ----------------
@@ -838,6 +884,9 @@ export async function buildApp(
       };
     },
   });
+
+  // staff venue statistics (#45): served per minute and totals for one granted venue
+  registerStaffStatsRoutes(app, { stats: staffStats, grantsOf, subscribe: (fn) => store.subscribe(fn) });
 
   // flash activations: short-lived sponsor activations near a jam (own module)
   registerFlashRoutes(app, { flash, store, grantsOf });
