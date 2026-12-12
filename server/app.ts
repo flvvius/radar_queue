@@ -608,11 +608,13 @@ export async function buildApp(
     return { ok: true, valid: store.verifyPoster(str(q.zoneId), str(q.p), str(q.s)) };
   });
 
+  /** Venue problem reports (POS down, stock out...) move outage odds and alerts: staff and ops only, never fans. */
   app.post('/api/friction', async (req, reply) => {
-    const g = fanOf(req, reply);
-    if (!g) return noSession;
+    const g = grantsOf(req);
     const b = body(req);
-    return withState(store.friction({ deviceId: g.fanId, venueId: str(b.venueId), code: str(b.code) as FrictionCode }), g);
+    const venueId = str(b.venueId);
+    if (!g || (!isOps(g) && !canStaffVenue(g, venueId))) return deny(reply, g);
+    return withState(store.friction({ deviceId: g.fanId, venueId, code: str(b.code) as FrictionCode }), g);
   });
 
   // ---------------- staff ----------------

@@ -134,6 +134,20 @@ describe('sessions and role-scoped access', () => {
     expect((await app.inject({ method: 'POST', url: '/api/conductor', headers: { cookie: cookieOf(demo) }, payload: { action: 'approve_220' } })).json().ok).toBe(true);
   });
 
+  it('venue problem reports: fans cannot mark a bar broken, its staff can', async () => {
+    const { app, store } = await setup();
+    const report = (cookie: string, venueId: string) =>
+      app.inject({ method: 'POST', url: '/api/friction', headers: { cookie }, payload: { venueId, code: 'pos_offline' }, ...LAN });
+    for (const id of ['dev-ffffff01', 'dev-ffffff02', 'dev-ffffff03']) {
+      expect((await report((await fan(app, id)).cookie, 'sunset-bar')).statusCode).toBe(403);
+    }
+    expect(store.snapshot().venues['sunset-bar'].frictionCounts.pos_offline).toBe(0);
+    const staff = cookieOf(await app.inject({ method: 'POST', url: '/api/session/login', payload: { code: CODES['sunset-bar'], venueId: 'sunset-bar' }, ...LAN }));
+    expect((await report(staff, 'beer-garden')).statusCode).toBe(403);
+    expect((await report(staff, 'sunset-bar')).json().ok).toBe(true);
+    expect(store.snapshot().venues['sunset-bar'].frictionCounts.pos_offline).toBe(1);
+  });
+
   it('staff redeem: venue-scoped, signed QR or short code only, holder redacted', async () => {
     const { app, store } = await setup();
     store.conductor('approve_220');

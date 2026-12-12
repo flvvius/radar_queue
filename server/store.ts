@@ -1225,7 +1225,7 @@ export class RadarStore {
       const fr = v.live.frictionCounts;
       heatChips += fr.heat_water;
       if (fr.pos_offline >= 2 && v.est.outageProb < 0.6) {
-        // staff/fan reports raise the outage prior; the IMM still has to confirm from taps
+        // staff reports raise the outage prior; the IMM still has to confirm from taps
         v.est.outageProb = Math.min(0.6, v.est.outageProb + 0.15);
       }
     }

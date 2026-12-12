@@ -549,6 +549,11 @@ export const LOG: LogEntry[] = [
   {
     date: '2026-12-12',
     features: ['live-waits'],
+    text: 'A bar can no longer be shown as "Defect" because fans spam problem reports; only its staff and ops can report a problem.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['live-waits'],
     text: 'Fans can choose venue by venue which estimated queues show on the map; the button shows how many are on, and hidden ones stay as grey dots.',
   },
   {
