@@ -5,6 +5,10 @@ import { planDirectToStage, planVenuesForDeadline } from '../src/engine/trip-pla
 import { buildTripVerdict } from '../src/features/attendee/trip-verdict';
 
 const BARS = NIBIRU_VENUES.filter((v) => v.kind === 'bar');
+/** Arena → Central Stage walk; deadlines below sit around it so route changes don't break the cases. */
+const ARENA_WALK_MIN = walkSecBetween('nibiru-arena', 'center-stage') / 60;
+const TIGHT_DEADLINE = ARENA_WALK_MIN + 1; // on time, but inside the 2 min margin
+const LATE_DEADLINE = ARENA_WALK_MIN - 0.5; // ~1 min after the start
 
 function barLive(waitMin: number): Record<string, VenueLiveState> {
   const out: Record<string, VenueLiveState> = {};
@@ -79,10 +83,10 @@ describe('trip verdict: origin vs next-set stage (issue #14)', () => {
   });
 
   it('warns when even the direct walk misses the margin or the start', () => {
-    const tight = verdictFor('nibiru-arena', 6).verdict; // walk ≈ 4.8 ≤ 6 < 6.8 with margin
+    const tight = verdictFor('nibiru-arena', TIGHT_DEADLINE).verdict;
     expect(tight.title).toBe('Mergi direct la Central Stage');
     expect(tight.sub).toMatch(/la limită, fără marja de 2 min/);
-    const late = verdictFor('nibiru-arena', 4).verdict; // walk ≈ 4.8 > 4
+    const late = verdictFor('nibiru-arena', LATE_DEADLINE).verdict;
     expect(late.title).toBe('Mergi direct la Central Stage');
     expect(late.sub).toMatch(/ajungi cu ~1 min după început/);
   });
@@ -114,10 +118,10 @@ describe('trip verdict: glance facts (issue #17)', () => {
     expect(ok.verdict.key?.status).toBe('Prinzi începutul');
     expect(ok.verdict.key?.lateByMin).toBe(0);
 
-    const tight = verdictFor('nibiru-arena', 6).verdict.key;
+    const tight = verdictFor('nibiru-arena', TIGHT_DEADLINE).verdict.key;
     expect(tight).toMatchObject({ destinationId: 'center-stage', tone: 'tight', marginLabel: 'fără marja de 2 min' });
 
-    const late = verdictFor('nibiru-arena', 4).verdict.key;
+    const late = verdictFor('nibiru-arena', LATE_DEADLINE).verdict.key;
     expect(late).toMatchObject({ tone: 'late', status: 'Ratezi începutul', lateByMin: 1, marginLabel: '~1 min întârziere' });
 
     const atStage = verdictFor('center-stage', 10, 20).verdict.key;
