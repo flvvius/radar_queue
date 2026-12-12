@@ -381,6 +381,22 @@ export class RadarStore {
     this.db.close();
   }
 
+  /** The injected clock (UTC ms) */
+  nowMs(): number {
+    return this.now();
+  }
+
+  /** One holder's passes, newest first (not capped like the snapshot list) */
+  passesFor(subjectId: string): IssuedVoucher[] {
+    return [...this.vouchers.values()]
+      .filter((v) => v.claimedByDeviceId === subjectId)
+      .sort((a, b) => b.issuedAtMs - a.issuedAtMs);
+  }
+
+  isSquadMember(squadId: string, subjectId: string): boolean {
+    return !!this.squads.get(squadId)?.members.some((m) => m.memberId === subjectId);
+  }
+
   subscribe(fn: (msg: ServerMessage) => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);

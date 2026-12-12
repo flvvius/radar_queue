@@ -93,6 +93,131 @@ export interface RadarContextValue {
 
 const RadarContext = createContext<RadarContextValue | null>(null);
 
+// ---------------- sessions ----------------
+// Every /api request carries a server-issued session. Fans get one silently;
+// ops and staff screens use the demo passcode (?passcode= or VITE_DEMO_PASSCODE).
+// Staff calls use a scanner session bound to the venue in the request.
+
+const DEMO_PASSCODE = (() => {
+  try {
+    const q = new URLSearchParams(window.location.search).get('passcode');
+    if (q) localStorage.setItem('qr_passcode', q);
+    return q || localStorage.getItem('qr_passcode') || (import.meta.env.VITE_DEMO_PASSCODE as string | undefined) || 'radar-demo';
+  } catch {
+    return 'radar-demo';
+  }
+})();
+const rawFetch: typeof fetch | null = typeof window !== 'undefined' ? window.fetch.bind(window) : null;
+const pendingTokens = new Map<string, Promise<string | null>>();
+
+function tokenFresh(t: string | null): t is string {
+  if (!t) return false;
+  try {
+    const p = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { e?: number };
+    return (p.e ?? 0) > Date.now() + 60_000;
+  } catch {
+    return false;
+  }
+}
+
+function lsGet(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+function lsSet(k: string, v: string | null): void {
+  try {
+    if (v === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, v);
+  } catch {
+    // ignore
+  }
+}
+
+/** key: 'fan' | 'operator' | 'scanner:<venueId>' */
+function getSessionToken(key: string): Promise<string | null> {
+  const stored = lsGet(`qr_session_${key}`);
+  if (tokenFresh(stored)) return Promise.resolve(stored);
+  const inflight = pendingTokens.get(key);
+  if (inflight) return inflight;
+  const [role, venueId] = key.split(':');
+  const p = (async () => {
+    try {
+      const res = await rawFetch!('/api/session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(role === 'fan' ? { role } : { role, venueId, passcode: DEMO_PASSCODE }),
+      });
+      if (!res.ok) return null;
+      const j = (await res.json()) as { token?: string; subjectId?: string };
+      if (!j.token) return null;
+      lsSet(`qr_session_${key}`, j.token);
+      if (role === 'fan' && j.subjectId) lsSet('qr_device_id', j.subjectId);
+      return j.token;
+    } catch {
+      return null;
+    } finally {
+      pendingTokens.delete(key);
+    }
+  })();
+  pendingTokens.set(key, p);
+  return p;
+}
+
+/** The session the page's own stream uses: /ops and /staff read as operator, everything else as fan */
+function pageSessionKey(): string {
+  const first = typeof window !== 'undefined' ? window.location.pathname.split('/').filter(Boolean)[0] : '';
+  return first === 'ops' || first === 'staff' ? 'operator' : 'fan';
+}
+
+function venueOf(url: URL, init?: RequestInit): string {
+  const q = url.searchParams.get('venueId');
+  if (q) return q;
+  try {
+    const b = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { venueId?: string; batch?: Array<{ venueId?: string }> };
+    return b.venueId || b.batch?.[0]?.venueId || '';
+  } catch {
+    return '';
+  }
+}
+
+function sessionKeyFor(url: URL, init?: RequestInit): string {
+  const p = url.pathname;
+  if (p.startsWith('/api/staff/')) {
+    const v = venueOf(url, init);
+    return v ? `scanner:${v}` : 'operator';
+  }
+  if (/^\/api\/(ops|conductor|twin|copilot)(\/|$)/.test(p)) return 'operator';
+  if (p === '/api/state' || p === '/api/stream' || p === '/api/me') return pageSessionKey();
+  return 'fan';
+}
+
+/** Adds the session to same-origin /api calls (incl. direct fetches in feature screens); re-issues once on 401. */
+function installSessionFetch(): void {
+  if (!rawFetch || (window as unknown as { __radarFetch?: boolean }).__radarFetch) return;
+  (window as unknown as { __radarFetch?: boolean }).__radarFetch = true;
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
+    if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/') || url.pathname === '/api/session') {
+      return rawFetch(input, init);
+    }
+    const key = sessionKeyFor(url, init);
+    const send = async () => {
+      const token = await getSessionToken(key);
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      if (token && !headers.has('authorization')) headers.set('authorization', `Bearer ${token}`);
+      return rawFetch(input, { ...init, headers });
+    };
+    const res = await send();
+    if (res.status !== 401) return res;
+    lsSet(`qr_session_${key}`, null);
+    return send();
+  };
+}
+if (typeof window !== 'undefined') installSessionFetch();
+
 function getOrCreateDeviceId(): string {
   try {
     const existing = localStorage.getItem('qr_device_id');
@@ -139,7 +264,14 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
 
   const [brand, setBrand] = useState<Brand>(initialBrand);
 
-  const deviceId = useMemo(() => getOrCreateDeviceId(), []);
+  // the fan's id is the server-issued session subject (qr_device_id is updated when the session arrives)
+  const [deviceId, setDeviceId] = useState(() => getOrCreateDeviceId());
+  useEffect(() => {
+    void getSessionToken('fan').then(() => {
+      const id = lsGet('qr_device_id');
+      if (id) setDeviceId(id);
+    });
+  }, []);
   const wsRef = useRef<WebSocket | null>(null);
   const sseRef = useRef<EventSource | null>(null);
 
@@ -293,7 +425,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       if (closed) return;
       try {
         sseRef.current?.close();
-        const es = new EventSource('/api/stream');
+        const es = new EventSource(`/api/stream?token=${encodeURIComponent(streamToken)}`);
         sseRef.current = es;
         es.onopen = () => {
           setConnected(true);
@@ -305,7 +437,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
           setTransport('offline');
           es.close();
           if (!closed) {
-            reconnectTimer = window.setTimeout(connectWs, 2500);
+            reconnectTimer = window.setTimeout(() => void connectWs(), 2500);
           }
         };
       } catch {
@@ -313,7 +445,10 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    const connectWs = () => {
+    let streamToken = '';
+    const connectWs = async () => {
+      if (closed) return;
+      streamToken = (await getSessionToken(pageSessionKey())) ?? '';
       if (closed) return;
       // Initial HTTP hydrate for instant first render
       fetch('/api/state')
@@ -324,7 +459,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         .catch(() => {});
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${proto}//${window.location.host}/ws`;
+      const wsUrl = `${proto}//${window.location.host}/ws?token=${encodeURIComponent(streamToken)}`;
       try {
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
@@ -355,7 +490,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
           if (closed) return;
           // A socket that never opened means no WebSocket on this host (e.g. Vercel): use SSE now.
           if (!opened) connectSse();
-          else reconnectTimer = window.setTimeout(connectWs, 2200);
+          else reconnectTimer = window.setTimeout(() => void connectWs(), 2200);
         };
         ws.onerror = () => {
           // handled by onclose / fallbackTimer
@@ -365,7 +500,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    connectWs();
+    void connectWs();
     return () => {
       closed = true;
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
