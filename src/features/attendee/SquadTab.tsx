@@ -142,7 +142,7 @@ function Avatar({ name, swatch, dim = false }: { name: string; swatch?: string; 
         placeItems: 'center',
         background: `color-mix(in srgb, ${c} ${dim ? 10 : 22}%, var(--raised))`,
         boxShadow: `inset 0 0 0 0.5px color-mix(in srgb, ${c} 35%, transparent)`,
-        color: `color-mix(in srgb, ${c} 70%, var(--ink))`,
+        color: `color-mix(in srgb, ${c} 55%, var(--ink))`,
         fontSize: 15,
         fontWeight: 700,
         letterSpacing: '-0.01em',

@@ -477,7 +477,7 @@ export function SquadActivity({
   const avatarStyle = {
     background: `color-mix(in srgb, ${swatch} 22%, var(--raised))`,
     boxShadow: `inset 0 0 0 0.5px color-mix(in srgb, ${swatch} 35%, transparent)`,
-    color: `color-mix(in srgb, ${swatch} 70%, var(--ink))`,
+    color: `color-mix(in srgb, ${swatch} 55%, var(--ink))`,
   };
 
   const bodyContent = (
