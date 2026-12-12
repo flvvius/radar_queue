@@ -371,7 +371,7 @@
   cursor: pointer;
 }
 
-.tp-wz-seg > button[aria-checked="true"] {
+.tp-wz-seg > button[aria-pressed="true"] {
   background: var(--ink);
   color: var(--bg);
 }

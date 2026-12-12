@@ -1,6 +1,7 @@
 import { useFanPrefs } from '@/lib/fan-prefs';
 import { FanRewards } from '@/features/rewards/Rewards';
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import { VENUE_BY_ID, funderLineRo, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
@@ -215,6 +216,9 @@ export function VoucherPassTab({
   const phase = currentVoucher ? voucherPhase(currentVoucher, nowSec) : null;
   const isExpired = phase === 'expired';
   const isLive = phase === 'claimed';
+  // a claim elsewhere switched to this tab under the pressed button: start reading here
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useFocusIfLost(titleRef, []);
 
   const venueInfo = useMemo(() => {
     if (!currentVoucher) return null;
@@ -286,7 +290,7 @@ export function VoucherPassTab({
         }}
       >
         <div style={{ minWidth: 0 }}>
-          <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
+          <h1 ref={titleRef} tabIndex={-1} className="text-title" style={{ margin: 0, color: 'var(--ink)', outline: 'none' }}>
             Vouchere
           </h1>
           {vouchers.length > 0 && (

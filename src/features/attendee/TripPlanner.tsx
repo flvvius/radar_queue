@@ -578,13 +578,12 @@ export function TripPlanner({
           {step === 'minutes' && (
             <>
               {STAGES.length > 1 && (
-                <div className="tp-wz-seg" role="radiogroup" aria-label="Scena">
+                <div className="tp-wz-seg" role="group" aria-label="Scena">
                   {STAGES.map((st) => (
                     <button
                       key={st.id}
                       type="button"
-                      role="radio"
-                      aria-checked={prefs.nextStageId === st.id}
+                      aria-pressed={prefs.nextStageId === st.id}
                       onClick={() => {
                         pauseScheduleFollow();
                         onUpdatePrefs({ nextStageId: st.id });
@@ -718,11 +717,15 @@ export function TripPlanner({
 
             {(reminderEndMs !== null || reminderDone) && (
               <div className="tp-remind-banner num" role="status">
-                <span>
-                  {reminderEndMs !== null
-                    ? `Te anunț când să pleci spre ${activePlan.venue.shortName}: ${formatCountdownSec(reminderLeftSec)}. Nu rezervă loc.`
-                    : 'Piesa s-a terminat. Verifică ora de mai sus înainte să pleci.'}
-                </span>
+                {/* the countdown ticks every second: only the fixed text is announced */}
+                {reminderEndMs !== null ? (
+                  <span>
+                    Te anunț când să pleci spre {activePlan.venue.shortName}:{' '}
+                    <span aria-hidden="true">{formatCountdownSec(reminderLeftSec)}</span>. Nu rezervă loc.
+                  </span>
+                ) : (
+                  <span>Piesa s-a terminat. Verifică ora de mai sus înainte să pleci.</span>
+                )}
                 <button
                   type="button"
                   className="qr-btn qr-btn-quiet"
@@ -785,11 +788,11 @@ export function TripPlanner({
 
         <div className="tp-wz-foot num">
           <span>Calculat cu</span>
-          <button type="button" onClick={cycleBuffer} aria-label="Schimbă marja de siguranță">
+          <button type="button" onClick={cycleBuffer} aria-label={`Marjă de siguranță ${prefs.safetyBufferMin} min, schimbă`}>
             {prefs.safetyBufferMin} min marjă
           </button>
           <span aria-hidden="true">·</span>
-          <button type="button" onClick={cycleSongDuration} aria-label="Schimbă durata estimată a unei piese">
+          <button type="button" onClick={cycleSongDuration} aria-label={`Piesă de ~${prefs.songDurationMin} min, schimbă durata estimată`}>
             piesă de ~{prefs.songDurationMin} min
           </button>
         </div>

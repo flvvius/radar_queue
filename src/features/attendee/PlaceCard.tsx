@@ -1,4 +1,5 @@
 import type React from 'react';
+import { useEffect } from 'react';
 import { Navigation, X } from 'lucide-react';
 import type { VenueLiveState } from '@/engine/types';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
@@ -22,6 +23,13 @@ export interface PlaceCardProps {
 
 /** Short card for a tapped place: name, wait, how far, and the route there. */
 export function PlaceCard({ place, live, from, routed = false, onRoute, onClose, style }: PlaceCardProps) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const Icon = PLACE_ICON[place.kind];
   const est = estimatePlaceWait(place, live);
   // Same numbers as the route the map draws to this place.
@@ -91,6 +99,13 @@ export interface ClusterCardProps {
 
 /** Places that sit on the same spot even at full zoom: one row each, with its wait. */
 export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCardProps) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const rows = places
     .map((p) => ({ p, est: estimatePlaceWait(p, live) }))
     .sort((a, b) => (a.est?.waitMin ?? 99) - (b.est?.waitMin ?? 99));

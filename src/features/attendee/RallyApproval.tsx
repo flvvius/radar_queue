@@ -307,7 +307,7 @@ export function RallyApproval({
               au votat
             </span>
             {state === 'voting' && (
-              <span className="ra-timer num" aria-label="Votul se închide în">
+              <span className="ra-timer num" aria-hidden="true">
                 <Clock size={14} aria-hidden="true" /> {mmss(voteLeft)}
               </span>
             )}
@@ -319,15 +319,14 @@ export function RallyApproval({
           după vot, fiecare confirmă barul câștigător.
         </p>
         {vt && (
-          <div className="ra-vote" role={state === 'voting' ? 'radiogroup' : undefined} aria-label="Vot bar">
+          <div className="ra-vote" role="group" aria-label="Vot bar">
             {vt.options.map((o) => {
               const mine = vt.yourChoice === o.venueId;
               return (
                 <button
                   key={o.venueId}
                   type="button"
-                  role={state === 'voting' ? 'radio' : undefined}
-                  aria-checked={state === 'voting' ? mine : undefined}
+                  aria-pressed={state === 'voting' ? mine : undefined}
                   className={`ra-vote-opt num${mine ? ' is-mine' : ''}`}
                   disabled={state !== 'voting' || busy || !isOnline}
                   onClick={() => void castBallot(o.venueId)}
@@ -404,7 +403,7 @@ export function RallyApproval({
             </strong>{' '}
             au confirmat · {barName}
           </span>
-          <span className="ra-timer num" aria-label="Expiră în">
+          <span className="ra-timer num" aria-hidden="true">
             <Clock size={14} aria-hidden="true" /> {mmss(leftMs)}
           </span>
         </div>

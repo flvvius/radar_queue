@@ -734,7 +734,13 @@ export default function AttendeeApp() {
   }, [activeToast, dismissToast]);
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(closeToast, 7000);
+    // a keyboard or screen-reader user inside the toast keeps it until they leave it
+    let t = 0;
+    const tick = () => {
+      if (document.activeElement?.closest('.qa-toast')) t = window.setTimeout(tick, 2000);
+      else closeToast();
+    };
+    t = window.setTimeout(tick, 7000);
     return () => window.clearTimeout(t);
   }, [toast, closeToast]);
 
@@ -1313,8 +1319,12 @@ export default function AttendeeApp() {
         )}
 
         {/* Voucher push / notices */}
+        {/* always mounted, so screen readers hear each new toast (a region born with its text is often skipped) */}
+        <p className="sr-only" role="status">
+          {toast ? `${toast.title}. ${toast.body}` : ''}
+        </p>
         {toast && (
-          <div key={toast.id} role="status" className="qa-toast surface-sheet animate-toast-in">
+          <div key={toast.id} className="qa-toast surface-sheet animate-toast-in">
             <button
               type="button"
               onClick={() => {

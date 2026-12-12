@@ -69,6 +69,7 @@ export function FlashActivationCard({
   const [skew, setSkew] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const merge = useCallback((incoming: IssuedVoucher[]) => {
@@ -119,7 +120,11 @@ export function FlashActivationCard({
       });
       const d = (await res.json().catch(() => null)) as { ok: boolean; pass?: IssuedVoucher; messageRo?: string } | null;
       if (!d) setError('Serverul nu răspunde acum. Încearcă din nou.');
-      else if (d.ok && d.pass) merge([d.pass]);
+      else if (d.ok && d.pass) {
+        merge([d.pass]);
+        // the button that was pressed is replaced by the pass: say what happened
+        setAnnounce(`Ai un loc la ${d.pass.venueName}. Cod ${d.pass.shortCode}.`);
+      }
       else setError(d.messageRo ?? 'Nu s-a putut lua un loc.');
     } catch {
       setError('Fără conexiune. Încearcă din nou când revine rețeaua.');
@@ -140,6 +145,9 @@ export function FlashActivationCard({
 
   return (
     <div className="fac-wrap">
+      <p className="sr-only" role="status">
+        {announce}
+      </p>
       {visible.map((a) => {
         const pass = passFor(a.id);
         // same policy as the server: walk from the fan's verified zone + buffer, never past the end

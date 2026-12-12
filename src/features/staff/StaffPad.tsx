@@ -282,7 +282,7 @@ const SCOPED_CSS = `
   display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 6px;
   background: var(--raised); box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow);
 }
-.sp-bar[aria-checked="true"] {
+.sp-bar[aria-pressed="true"] {
   background: linear-gradient(color-mix(in srgb, var(--accent) 14%, transparent), color-mix(in srgb, var(--accent) 14%, transparent)), var(--raised);
   box-shadow: inset 0 0 0 2px var(--accent), var(--card-shadow);
 }
@@ -385,7 +385,7 @@ const SCOPED_CSS = `
 .sp-bands { margin-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--r-sm); background: var(--fill-2); }
 .sp-band { height: 56px; border-radius: var(--r-xs); display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 2px; line-height: 1.1; background: transparent; color: var(--ink); }
-.sp-band[aria-checked="true"] { background: linear-gradient(var(--sp-tint), var(--sp-tint)), var(--raised); color: var(--sp-c);
+.sp-band[aria-pressed="true"] { background: linear-gradient(var(--sp-tint), var(--sp-tint)), var(--raised); color: var(--sp-c);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sp-c) 55%, transparent); }
 
 /* Verdict (Apple Pay-style) */
@@ -571,7 +571,11 @@ export default function StaffPad() {
   // ── Flash overlay ─────────────────────────────────────────────────────────
   const [flash, setFlash] = useState<Flash | null>(null);
   const flashOpenRef = useRef(false);
+  const flashReturnRef = useRef<HTMLElement | null>(null);
   const showFlash = useCallback((f: Flash) => {
+    // focus goes back where it was (the code field after a typed code), not to <body>;
+    // never to the input after a camera scan, which would pop the keyboard
+    if (!flashOpenRef.current) flashReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     flashOpenRef.current = true;
     setFlash(f);
     vibrate(f.kind === 'ok' ? [40, 30, 40] : [120, 60, 120]);
@@ -579,6 +583,9 @@ export default function StaffPad() {
   const closeFlash = useCallback(() => {
     flashOpenRef.current = false;
     setFlash(null);
+    const back = flashReturnRef.current;
+    flashReturnRef.current = null;
+    if (back && back.isConnected && back !== document.body) window.setTimeout(() => back.focus(), 0);
   }, []);
   useEffect(() => {
     if (!flash) return;
@@ -1376,7 +1383,7 @@ export default function StaffPad() {
         </div>
 
         <section className="sp-section" aria-label="Barul tău și conexiunea">
-          <div role="radiogroup" aria-label="Barul tău" className="sp-bars">
+          <div role="group" aria-label="Barul tău" className="sp-bars">
             {barOptions.map((b) => {
               const active = b.id === bar;
               const vs = state?.venues?.[b.id];
@@ -1385,8 +1392,7 @@ export default function StaffPad() {
                 <button
                   key={b.id}
                   type="button"
-                  role="radio"
-                  aria-checked={active}
+                  aria-pressed={active}
                   className="sp-btn sp-bar"
                   onClick={() => setBar(b.id)}
                 >
@@ -1428,7 +1434,6 @@ export default function StaffPad() {
               className="sp-btn sp-row"
               onClick={() => void syncNow()}
               disabled={offline || syncing || pending === 0}
-              aria-label={`Sincronizează acum, ${pending} în coadă`}
             >
               <span className="sp-tile" aria-hidden>
                 <RefreshCw size={18} />
@@ -1445,16 +1450,18 @@ export default function StaffPad() {
               </span>
             </button>
           </div>
+          <div role="status" aria-live="polite">
           {(syncMsg || (offline && pending > 0) || issues > 0) && (
             <p className="sp-foot">
               {offline && pending > 0
                 ? airplane
                   ? 'Oprește Mod avion ca să trimiți coada.'
-                  : 'Fără semnal. Coada pleacă singură când revine.'
+                  : 'Fără conexiune. Coada pleacă singură când revine.'
                 : (syncMsg ??
-                  `${issues} ${issues === 1 ? 'validare respinsă' : 'validări respinse'} de server. Nu sunt contabilizate; verifică lista de mai jos.`)}
+                  `${countRo(issues, 'validare respinsă', 'validări respinse')} de server. Nu sunt contabilizate; verifică lista de mai jos.`)}
             </p>
           )}
+          </div>
         </section>
 
         {/* ── 2. Pre-warm counter ───────────────────────────────────────── */}
@@ -1688,7 +1695,7 @@ export default function StaffPad() {
               <div role="alert" className="sp-lock">
                 <Lock size={20} aria-hidden />
                 <span>
-                  Blocat <span className="num">{Math.ceil(lockLeftMs / 1000)} s</span> · 3 coduri greșite într-un minut
+                  Blocat <span className="num" aria-hidden="true">{Math.ceil(lockLeftMs / 1000)} s</span> · 3 coduri greșite într-un minut
                 </span>
               </div>
             ) : (
@@ -1831,7 +1838,7 @@ export default function StaffPad() {
             <span>Pauză 10 min (fără gheață / POS)</span>
           )}
         </button>
-        <div role="radiogroup" aria-label="Coada acum la bar" className="sp-bands">
+        <div role="group" aria-label="Coada acum la bar" className="sp-bands">
           {(
             [
               { b: 'green', range: '0–5', word: 'Verde', glyph: '●', color: 'var(--clear)', bg: 'var(--clear-bg)' },
@@ -1845,8 +1852,7 @@ export default function StaffPad() {
               <button
                 key={x.b}
                 type="button"
-                role="radio"
-                aria-checked={active}
+                aria-pressed={active}
                 className="sp-btn sp-band"
                 onClick={() => void pickBand(x.b)}
                 style={vars}

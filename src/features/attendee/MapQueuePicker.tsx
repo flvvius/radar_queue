@@ -152,7 +152,12 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
                         {on}/{ids.length}
                       </span>
                     </button>
-                    <button type="button" className="mqp-link" onClick={() => visibility.setMany(ids, !allOn)}>
+                    <button
+                      type="button"
+                      className="mqp-link"
+                      aria-label={`${allOn ? t.L('Ascunde tot', 'Hide all') : t.L('Arată tot', 'Show all')}: ${t.L(g.label, g.en)}`}
+                      onClick={() => visibility.setMany(ids, !allOn)}
+                    >
                       {allOn ? t.L('Ascunde tot', 'Hide all') : t.L('Arată tot', 'Show all')}
                     </button>
                   </div>

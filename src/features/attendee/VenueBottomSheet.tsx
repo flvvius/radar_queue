@@ -28,6 +28,7 @@ import { estimateRedirect, type RedirectEstimate } from '@/engine/redirect-estim
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { allowanceCopyRo, redeemAllowance } from '@/engine/redemption-window';
 import type { HostAgeBand } from '@/lib/host-bridge';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 
 export interface VenueBottomSheetProps {
   selectedVenueId: string | null;
@@ -129,6 +130,9 @@ export function VenueBottomSheet({
   useEffect(() => {
     if (selectedVenueId) setCollapsed(false);
   }, [selectedVenueId, openRequest]);
+  // a venue opened from Cozi / Grup / chat switched tabs under the button: land on the venue name
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useFocusIfLost(headingRef, [selectedVenueId, openRequest]);
 
   // Report height to the map (ResizeObserver catches content changes too).
   useLayoutEffect(() => {
@@ -480,7 +484,7 @@ export function VenueBottomSheet({
             }}
           >
             <div style={{ minWidth: 0, paddingTop: 2 }}>
-              <h2 className="text-title" style={{ margin: 0, fontSize: 26, color: 'var(--ink)', textWrap: 'balance' }}>
+              <h2 ref={headingRef} tabIndex={-1} className="text-title" style={{ margin: 0, fontSize: 26, color: 'var(--ink)', textWrap: 'balance', outline: 'none' }}>
                 {headTitle}
               </h2>
               <div className="num" style={{ marginTop: 4, fontSize: 15, fontWeight: 500, color: 'var(--body)' }}>

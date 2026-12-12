@@ -83,7 +83,10 @@
 .mqp-link {
   border: 0;
   background: none;
-  padding: 4px 0;
+  /* 40 px tap height without moving the text: the padding is taken back by the margin */
+  min-height: 40px;
+  padding: 0 8px;
+  margin: -10px -8px -10px 0;
   font: 600 12px/1 var(--sans);
   color: var(--accent-text);
   text-transform: none;
