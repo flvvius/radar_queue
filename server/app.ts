@@ -355,6 +355,29 @@ export async function buildApp(
     return withState(r, g);
   });
 
+  /** Simulated timeline: speed (sim s per real s) and pause. Same gate as the demo conductor. */
+  app.post('/api/sim/speed', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!sessions.canDemo(g)) return deny(reply, g, 'DEMO_ONLY');
+    const b = body(req);
+    const r = store.setSimSpeed(
+      typeof b.speed === 'number' ? b.speed : undefined,
+      typeof b.paused === 'boolean' ? b.paused : undefined,
+    );
+    if (!r.ok) reply.code(400);
+    return withState(r, g);
+  });
+
+  /** Simulated timeline: jump forward to `toSimMin` (minutes since 22:55). Forward only. */
+  app.post('/api/sim/skip', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!sessions.canDemo(g)) return deny(reply, g, 'DEMO_ONLY');
+    const b = body(req);
+    const r = store.skipSim(typeof b.toSimMin === 'number' ? b.toSimMin : NaN);
+    if (!r.ok) reply.code(400);
+    return withState(r, g);
+  });
+
   app.post('/api/twin/what-if', async (req, reply) => {
     const g = grantsOf(req);
     if (!isOps(g)) return deny(reply, g);
