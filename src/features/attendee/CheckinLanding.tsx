@@ -15,7 +15,12 @@ export interface CheckinLandingProps {
   sig: string | null;
   squadId?: string | null;
   onCheckedIn: (zoneId: string) => void;
-  onBackToMap: (focusVenueId?: string) => void;
+  /** Where the normal return goes: the Cozi list the scan started from, or the map for an outside link. */
+  backTarget: 'queues' | 'map';
+  /** Normal return (top back button, and the finish button when the scan started in Cozi). */
+  onBack: () => void;
+  /** Explicit map action: open the map on this venue. */
+  onShowOnMap: (focusVenueId?: string) => void;
 }
 
 type RecordState = 'idle' | 'sending' | 'recorded' | 'queued' | 'failed' | 'invalid';
@@ -31,9 +36,12 @@ export function CheckinLanding({
   sig,
   squadId,
   onCheckedIn,
-  onBackToMap,
+  backTarget,
+  onBack,
+  onShowOnMap,
 }: CheckinLandingProps) {
   const t = useFanPrefs();
+  const fromQueues = backTarget === 'queues';
   const { state, sendCheckin, isOnline, offlineAgeSec } = useRadar();
   const venue = VENUE_BY_ID[zoneId] ?? null;
   // The poster secret lives on the server: here we only check the link is complete.
@@ -150,12 +158,12 @@ export function CheckinLanding({
       <div>
         <button
           type="button"
-          onClick={() => onBackToMap()}
+          onClick={onBack}
           className="qr-btn qr-btn-quiet"
           style={{ height: 44, padding: '0 14px 0 8px', fontSize: 15, color: 'var(--accent-text)' }}
         >
-          <ChevronLeft size={20} strokeWidth={2.4} />
-          Hartă
+          <ChevronLeft size={20} strokeWidth={2.4} aria-hidden="true" />
+          {fromQueues ? t.L('Cozi', 'Queues') : t.L('Hartă', 'Map')}
         </button>
       </div>
 
@@ -237,7 +245,7 @@ export function CheckinLanding({
           {alternative ? (
             <button
               type="button"
-              onClick={() => onBackToMap(alternative.venue.id)}
+              onClick={() => onShowOnMap(alternative.venue.id)}
               style={{
                 width: '100%',
                 textAlign: 'left',
@@ -286,11 +294,11 @@ export function CheckinLanding({
       <button
         type="button"
         className="qr-btn qr-btn-primary"
-        onClick={() => onBackToMap(alternative?.venue.id ?? venue?.id)}
+        onClick={() => (fromQueues ? onBack() : onShowOnMap(alternative?.venue.id ?? venue?.id))}
         style={{ width: '100%', height: 52, fontSize: 17, flexShrink: 0 }}
       >
-        Înapoi la hartă
-        <ArrowRight size={18} strokeWidth={2.4} />
+        {fromQueues ? t.L('Înapoi la Cozi', 'Back to Queues') : t.L('Înapoi la hartă', 'Back to the map')}
+        <ArrowRight size={18} strokeWidth={2.4} aria-hidden="true" />
       </button>
     </div>
   );

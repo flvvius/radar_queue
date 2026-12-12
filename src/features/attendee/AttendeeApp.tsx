@@ -27,10 +27,12 @@ import {
   type HostContext,
 } from '@/lib/host-bridge';
 import { NibiruMap2D, type SquadZoneBadge, type UserLocation } from './NibiruMap2D';
-import { userLocationFor } from './user-location';
+import { resolveUserZoneId, userLocationFor } from './user-location';
 import { WalkNavCard } from './WalkNavCard';
 import { VenueBottomSheet } from './VenueBottomSheet';
-import { QueueListTab } from './QueueListTab';
+import { QueueListTab, type CoziView } from './QueueListTab';
+import { checkinHistoryState, checkinOriginOf, homePath, isEmbeddedHost } from './attendee-navigation';
+import './embedded-nav.css';
 import { FanChat } from './FanChat';
 import { VoucherPassTab } from './VoucherPassTab';
 import { FlashActivationCard } from './FlashActivationCard';
@@ -60,6 +62,9 @@ const TABS: Array<{ id: Tab; label: string; en: string; Icon: typeof MapIcon }> 
   { id: 'squad', label: 'Grup', en: 'Squad', Icon: Users },
   { id: 'settings', label: 'Setări', en: 'Settings', Icon: Settings },
 ];
+
+/** Height of Radar's section switcher inside the festival app. */
+const SECTIONS_H = 48;
 
 const SQUAD_KEY = 'qr_my_squad_id';
 const ZONE_KEY = 'qr_last_zone_v2';
@@ -227,27 +232,35 @@ export default function AttendeeApp() {
   // ---- Routing (own pathname handling; App only decides "attendee") ----
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [search, setSearch] = useState(() => window.location.search);
+  /** Section a poster check-in was opened from inside the app (kept in history.state, so it survives a reload). */
+  const [checkinFrom, setCheckinFrom] = useState<Tab | null>(() => checkinOriginOf(window.history.state));
+  /** The poster entry this page pushed itself: leaving it goes Back instead of stacking another entry. */
+  const pushedCheckinRef = useRef<string | null>(null);
   useEffect(() => {
     const onPop = () => {
       setConfirmedCheckin(null);
+      setCheckinFrom(checkinOriginOf(window.history.state));
       setPathname(window.location.pathname);
       setSearch(window.location.search);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
-  const navigate = useCallback((to: string) => {
-    window.history.pushState(null, '', to);
+  const navigate = useCallback((to: string, historyState: Record<string, string> | null = null) => {
+    window.history.pushState(historyState, '', to);
     const u = new URL(to, window.location.origin);
+    setCheckinFrom(checkinOriginOf(historyState));
     setPathname(u.pathname);
     setSearch(u.search);
   }, []);
   const zonePath = parseZonePath(pathname);
   const params = useMemo(() => new URLSearchParams(search), [search]);
-  const edgeToEdge = params.get('hostSim') === '1';
 
   // ---- Host context ----
   const [hostContext, setHostContext] = useState<HostContext>(() => detectHostContext());
+  // Inside the festival app (WebView or the /bridge simulator) the host draws the header and the one
+  // bottom bar. Read from the host context, not the URL, so a poster link inside the app stays embedded.
+  const edgeToEdge = isEmbeddedHost(hostContext.mode);
   // Inside the Beach, Please! app the module wears the festival's look.
   useEffect(() => {
     if (hostContext.hostApp === 'beach-please') setBrand('beach-please');
@@ -446,10 +459,11 @@ export default function AttendeeApp() {
 
   const routeOnly = useCallback(
     (venueId: string) => {
-      const from = userZoneId ?? 'bar-nord';
+      const from = resolveUserZoneId(userZoneId);
       const meters = walkMetersBetween(from, venueId);
       setRouteTargetVenueId(venueId);
       setSelectedVenueId(venueId);
+      setSelectNonce((n) => n + 1);
       setTab('map');
       postToHost({
         type: 'route-request',
@@ -462,6 +476,22 @@ export default function AttendeeApp() {
       });
     },
     [userZoneId],
+  );
+
+  // Planner departure: the map opens on the venue with its route, distance and Start drum together.
+  // The map measures from the same zone the planner used (resolveUserZoneId): no location is set here,
+  // and starting the live walk stays a separate tap.
+  const previewRoute = useCallback(
+    (venueId: string, fromZoneId?: string) => {
+      if (resolveUserZoneId(fromZoneId ?? userZoneId) === venueId) {
+        // Already there: show the place, no zero-length route.
+        setRouteTargetVenueId(null);
+        selectVenue(venueId);
+        return;
+      }
+      routeOnly(venueId);
+    },
+    [routeOnly, selectVenue, userZoneId],
   );
 
   const claim = useCallback(
@@ -595,26 +625,63 @@ export default function AttendeeApp() {
       alive = false;
     };
   }, [tab, demoPosterOk]);
+  // Cozi remembers its filter, open sections and scroll position across a QR check-in.
+  const coziViewRef = useRef<CoziView | undefined>(undefined);
+  const saveCoziView = useCallback((v: CoziView) => {
+    coziViewRef.current = v;
+  }, []);
+  const coziScrollRef = useRef<{ win: number; box: number } | null>(null);
   const openDemoPoster = useCallback(async () => {
     const zone = selectedVenueId && VENUE_BY_ID[selectedVenueId]?.kind !== 'stage' ? selectedVenueId : 'bar-nord';
+    const from = tab;
     const path = await fetchDemoPosterPath(zone);
     if (path) {
+      coziScrollRef.current = {
+        win: window.scrollY,
+        box: document.querySelector<HTMLElement>('.qa-main .qa-scroll')?.scrollTop ?? 0,
+      };
       setConfirmedCheckin(null);
-      navigate(path);
+      // The signed link is used exactly as the server returned it; the origin rides in history.state.
+      navigate(path, checkinHistoryState(from));
+      pushedCheckinRef.current = path;
     } else {
       setDemoPosterOk(false);
       showNotice(tr('Scanează posterul', 'Scan the poster'), tr('Scanează un poster QR din zona ta ca să faci check-in.', 'Scan a QR poster in your area to check in.'));
     }
-  }, [navigate, selectedVenueId, showNotice]);
+  }, [navigate, selectedVenueId, showNotice, tab]);
 
-  const backToMap = useCallback(
-    (focusVenueId?: string) => {
+  /** Leave a poster page for a section. A page this app pushed goes Back (no loop on the next Back);
+   *  an outside link is replaced by the app's home, so Back never re-opens the check-in. */
+  const leaveCheckin = useCallback(
+    (to: Tab) => {
       setConfirmedCheckin(null);
-      navigate('/');
-      setTab('map');
-      if (focusVenueId) setSelectedVenueId(focusVenueId);
+      setTab(to);
+      const here = `${window.location.pathname}${window.location.search}`;
+      if (pushedCheckinRef.current === here && checkinOriginOf(window.history.state)) {
+        pushedCheckinRef.current = null;
+        window.history.back();
+        return;
+      }
+      pushedCheckinRef.current = null;
+      const home = homePath(hostContext.mode === 'iframe-simulator');
+      window.history.replaceState(null, '', home);
+      const u = new URL(home, window.location.origin);
+      setCheckinFrom(null);
+      setPathname(u.pathname);
+      setSearch(u.search);
     },
-    [navigate],
+    [hostContext.mode],
+  );
+  /** Normal return: the section the scan started in, or the map for a link opened from outside. */
+  const checkinBackTarget: Tab = checkinFrom ?? 'map';
+  const returnFromCheckin = useCallback(() => leaveCheckin(checkinBackTarget), [leaveCheckin, checkinBackTarget]);
+  /** Explicit map action from a poster page (alternative venue, "see the queue"). */
+  const showCheckinVenueOnMap = useCallback(
+    (focusVenueId?: string) => {
+      leaveCheckin('map');
+      if (focusVenueId) selectVenue(focusVenueId);
+    },
+    [leaveCheckin, selectVenue],
   );
 
   const selectSquadZone = useCallback(
@@ -622,18 +689,25 @@ export default function AttendeeApp() {
       // Open the Zone, never the friend's exact venue.
       const z = zoneOfVenue(zoneOrVenueId) ?? FAN_ZONES.find((fz) => fz.id === zoneOrVenueId);
       const focusId = z?.venueIds.find((id) => VENUE_BY_ID[id]?.kind !== 'stage') ?? zoneOrVenueId;
-      if (zonePath) {
-        setConfirmedCheckin(null);
-        navigate('/');
-      }
+      if (zonePath) leaveCheckin('map');
       selectVenue(focusId);
     },
-    [zonePath, navigate, selectVenue],
+    [zonePath, leaveCheckin, selectVenue],
+  );
+
+  /** Host selection, push tap or notice: reaches the map venue even from a poster page. */
+  const openVenue = useCallback(
+    (venueId: string) => {
+      if (!VENUE_BY_ID[venueId]) return;
+      if (zonePath) leaveCheckin('map');
+      selectVenue(venueId);
+    },
+    [zonePath, leaveCheckin, selectVenue],
   );
 
   // ---- Host bridge wiring ----
-  const selectVenueRef = useRef(selectVenue);
-  selectVenueRef.current = selectVenue;
+  const selectVenueRef = useRef(openVenue);
+  selectVenueRef.current = openVenue;
   useEffect(() => {
     // The handshake goes out once per page, even under StrictMode's double effect.
     const w = window as Window & { __qrReadySent?: boolean };
@@ -773,6 +847,18 @@ export default function AttendeeApp() {
   }, []);
   const offlineChip = !isOnline && !zonePath && !edgeToEdge && (tab === 'vouchers' || tab === 'squad');
   useEffect(() => {
+    // Back in Cozi after a QR check-in: the list opens where the fan left it.
+    const saved = coziScrollRef.current;
+    if (!zonePath && tab === 'queues' && saved) {
+      const raf = requestAnimationFrame(() => {
+        coziScrollRef.current = null;
+        window.scrollTo(0, saved.win);
+        const box = document.querySelector<HTMLElement>('.qa-main .qa-scroll');
+        if (box) box.scrollTop = saved.box;
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    if (!zonePath) coziScrollRef.current = null;
     window.scrollTo(0, 0);
   }, [tab, zonePath]);
 
@@ -791,6 +877,36 @@ export default function AttendeeApp() {
     ? activeSquad.members.filter((m) => m.memberId !== deviceId)
     : [];
 
+  // Page navigation, not an ARIA tablist (that promises arrow-key focus): aria-current marks the page.
+  const sectionButtons = (className: 'qa-tab' | 'qa-section', iconSize: number) =>
+    TABS.map(({ id, label, en, Icon }) => {
+      const on = !zonePath && tab === id;
+      return (
+        <button
+          key={id}
+          type="button"
+          aria-current={on ? 'page' : undefined}
+          className={className}
+          onClick={() => {
+            setRallyVenueId(null);
+            if (zonePath) leaveCheckin(id);
+            else setTab(id);
+          }}
+        >
+          <Icon size={iconSize} strokeWidth={on ? 2.25 : 1.75} aria-hidden="true" />
+          <span>{t.L(label, en)}</span>
+          {id === 'vouchers' && activeVoucherCount > 0 && (
+            <span
+              className={className === 'qa-tab' ? 'qa-tab-count' : 'qa-section-count'}
+              aria-label={t.count(activeVoucherCount, ['voucher activ', 'vouchere active'], ['active voucher', 'active vouchers'])}
+            >
+              {activeVoucherCount}
+            </span>
+          )}
+        </button>
+      );
+    });
+
   return (
     <div className="qa-root" data-edge={edgeToEdge ? '1' : '0'} data-flow={docFlow ? 'doc' : 'fixed'}>
       <style>{LAYOUT_CSS}</style>
@@ -800,8 +916,10 @@ export default function AttendeeApp() {
           // No app header: content starts under the status bar. Inside the festival app an
           // offline strip can still sit on top.
           ['--head-h' as string]: `calc(env(safe-area-inset-top) + ${
-            edgeToEdge ? (isOnline ? 0 : 40) : offlineChip ? 48 : 4
+            edgeToEdge ? (isOnline ? 0 : 40) + SECTIONS_H : offlineChip ? 48 : 4
           }px)`,
+          // The host's own tab bar sits below the WebView: no second dock, no second safe-area inset.
+          ...(edgeToEdge ? { ['--dock-h' as string]: '0px' } : null),
         }}
       >
         {/* Content layer: full-bleed, scrolls under the docked bars */}
@@ -814,7 +932,9 @@ export default function AttendeeApp() {
                 sig={checkinSig}
                 squadId={checkinConfirmed ? (confirmedCheckin?.shareSquadId ?? null) : null}
                 onCheckedIn={setZone}
-                onBackToMap={backToMap}
+                backTarget={checkinBackTarget === 'queues' ? 'queues' : 'map'}
+                onBack={returnFromCheckin}
+                onShowOnMap={showCheckinVenueOnMap}
               />
             ) : (
               <div
@@ -832,12 +952,12 @@ export default function AttendeeApp() {
                 <div>
                   <button
                     type="button"
-                    onClick={() => backToMap()}
+                    onClick={returnFromCheckin}
                     className="qr-btn qr-btn-quiet"
                     style={{ height: 44, padding: '0 14px 0 8px', fontSize: 15, color: 'var(--accent-text)' }}
                   >
-                    <ChevronLeft size={20} strokeWidth={2.4} />
-                    Hartă
+                    <ChevronLeft size={20} strokeWidth={2.4} aria-hidden="true" />
+                    {checkinBackTarget === 'queues' ? t.L('Cozi', 'Queues') : t.L('Hartă', 'Map')}
                   </button>
                 </div>
 
@@ -958,10 +1078,14 @@ export default function AttendeeApp() {
                   <button
                     type="button"
                     className="qr-btn qr-btn-quiet"
-                    onClick={() => backToMap(checkinVenue?.id)}
+                    onClick={() => (activeSquad ? showCheckinVenueOnMap(checkinVenue?.id) : returnFromCheckin())}
                     style={{ width: '100%', height: 48, fontSize: 15 }}
                   >
-                    {activeSquad ? 'Vezi coada fără să partajezi' : 'Înapoi la hartă'}
+                    {activeSquad
+                      ? 'Vezi coada fără să partajezi'
+                      : checkinBackTarget === 'queues'
+                        ? t.L('Înapoi la Cozi', 'Back to Queues')
+                        : t.L('Înapoi la hartă', 'Back to the map')}
                   </button>
                 </div>
               </div>
@@ -1073,7 +1197,9 @@ export default function AttendeeApp() {
                   onSelectVenueOnMap={selectVenue}
                   onSelectPlaceOnMap={selectPlace}
                   festival={state.mode === 'surge'}
-                  onRouteOnMap={routeOnly}
+                  onRouteOnMap={previewRoute}
+                  view={coziViewRef.current}
+                  onViewChange={saveCoziView}
                   onOpenDemoQrCheckin={demoPosterOk ? () => void openDemoPoster() : undefined}
                   onFlushOutbox={() => void radar.flushOutboxNow()}
                 />
@@ -1223,6 +1349,12 @@ export default function AttendeeApp() {
               {liveLabel}
             </div>
           )}
+          {/* Inside the festival app: Radar's sections as one compact switcher; the host keeps the only bottom bar. */}
+          {edgeToEdge && (
+            <nav className="qa-sections" aria-label={t.L('Secțiuni Radar', 'Radar sections')}>
+              {sectionButtons('qa-section', 16)}
+            </nav>
+          )}
         </div>
 
         {docFlow && <div className="qa-statusbar" aria-hidden="true" />}
@@ -1320,7 +1452,7 @@ export default function AttendeeApp() {
             <button
               type="button"
               onClick={() => {
-                if (toast.venueId) selectVenue(toast.venueId);
+                if (toast.venueId) openVenue(toast.venueId);
                 closeToast();
               }}
               style={{
@@ -1361,39 +1493,12 @@ export default function AttendeeApp() {
           onSelectZone={selectSquadZone}
         />
 
-        {/* Docked tab bar */}
-        <nav className="qa-dock" aria-label={t.L('Secțiuni', 'Sections')}>
-          {/* Page navigation, not an ARIA tablist (that promises arrow-key focus): aria-current marks the page. */}
-          <div className="qa-tabs">
-            {TABS.map(({ id, label, en, Icon }) => {
-              const on = !zonePath && tab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-current={on ? 'page' : undefined}
-                  className="qa-tab"
-                  onClick={() => {
-                    if (zonePath) {
-                      setConfirmedCheckin(null);
-                      navigate('/');
-                    }
-                    setRallyVenueId(null);
-                    setTab(id);
-                  }}
-                >
-                  <Icon size={22} strokeWidth={on ? 2.25 : 1.75} aria-hidden="true" />
-                  {t.L(label, en)}
-                  {id === 'vouchers' && activeVoucherCount > 0 && (
-                    <span className="qa-tab-count" aria-label={t.count(activeVoucherCount, ['voucher activ', 'vouchere active'], ['active voucher', 'active vouchers'])}>
-                      {activeVoucherCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {/* Docked tab bar: the standalone app only (inside the festival app the host owns the bottom bar) */}
+        {!edgeToEdge && (
+          <nav className="qa-dock" aria-label={t.L('Secțiuni', 'Sections')}>
+            <div className="qa-tabs">{sectionButtons('qa-tab', 22)}</div>
+          </nav>
+        )}
       </div>
     </div>
   );

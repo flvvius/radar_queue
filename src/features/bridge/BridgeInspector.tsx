@@ -7,9 +7,9 @@ import {
   ChevronRight,
   Copy,
   Lock,
-  Map as MapIcon,
   MapPin,
   Music,
+  Radar,
   RotateCw,
   Signal,
   Ticket,
@@ -703,7 +703,7 @@ export default function BridgeInspector() {
                           ? `Selectat: ${selection.name} · ~${selection.waitMin} min`
                           : zone
                             ? `Zona ta: ${venueName(zone)}`
-                            : 'Harta oficială · live'}
+                            : 'Queue Radar · cozi live'}
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
@@ -778,24 +778,31 @@ export default function BridgeInspector() {
 
                 {/* Native bottom tabs: floating capsule */}
                 <div style={{ flexShrink: 0, padding: '8px 14px 24px', background: 'var(--bg)' }}>
-                  <nav className="map-chip" style={{ display: 'flex', height: 60, padding: 4, borderRadius: 'var(--r-pill)' }}>
+                  {/* The one bottom bar. The module tab is "Radar" (Hartă is a section inside it); its id stays 'harta'. */}
+                  <nav
+                    className="map-chip"
+                    aria-label="Festival app"
+                    style={{ display: 'flex', height: 60, padding: 4, borderRadius: 'var(--r-pill)' }}
+                  >
                     {(
                       [
-                        ['lineup', 'Lineup', Music],
-                        ['harta', 'Hartă', MapIcon],
-                        ['wallet', 'Wallet', Wallet],
-                        ['bilete', 'Bilete', Ticket],
+                        ['lineup', 'Lineup', Music, undefined],
+                        ['harta', 'Radar', Radar, 'Queue Radar'],
+                        ['wallet', 'Wallet', Wallet, undefined],
+                        ['bilete', 'Bilete', Ticket, undefined],
                       ] as const
-                    ).map(([id, label, Icon]) => (
+                    ).map(([id, label, Icon, name]) => (
                       <button
                         key={id}
                         type="button"
                         className="bi-native-tab"
                         data-on={nativeTab === id}
+                        aria-current={nativeTab === id ? 'page' : undefined}
+                        aria-label={name}
                         onClick={() => setNativeTab(id)}
                         style={{ position: 'relative' }}
                       >
-                        <Icon size={20} />
+                        <Icon size={20} aria-hidden="true" />
                         {label}
                         {id === 'wallet' && walletVouchers > 0 && (
                           <span
@@ -917,7 +924,7 @@ export default function BridgeInspector() {
                     onClick={() => setWallet(null)}
                     style={{ width: '100%', height: 50, marginTop: 10, fontSize: 16 }}
                   >
-                    <Check size={17} strokeWidth={2.4} /> Gata, înapoi la hartă
+                    <Check size={17} strokeWidth={2.4} /> Gata, înapoi la Radar
                   </button>
                 </div>
 

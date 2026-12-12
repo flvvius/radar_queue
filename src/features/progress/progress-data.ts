@@ -134,6 +134,7 @@ export const FEATURES: Feature[] = [
       'When nothing fits, says “Mergi direct la” the stage from wherever the fan is, warns if even that is late, and keeps “Rămâi” for fans already there',
       'Local reminder that re-checks live waits and holds no capacity',
       'The answer leads with one recommendation and where to go, the time the fan reaches the stage and whether they make the start (spare minutes, at the limit or minutes late); then the go button, the editable plan (need, set, from) and the calculation on demand',
+      '“Mergi acum la …”, a feasible alternative or the stage opens Hartă with the venue, route, distance/time and Start drum at once, from the planner’s start zone; “Vezi …” only opens the place, an already-there answer shows the place without a route, and live tracking still starts only on Start drum',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -224,10 +225,15 @@ export const FEATURES: Feature[] = [
     title: 'Runs inside the festival app',
     what: 'The same fan page runs inside the official festival app and talks to it.',
     status: 'done',
-    have: ['WebView message contract', '/bridge inspector with a live message log'],
+    have: [
+      'WebView message contract', '/bridge inspector with a live message log',
+      'The festival app tab is named Radar (accessible name Queue Radar); Hartă stays the map inside it, and the wallet sheet returns to Radar',
+      'Inside the festival app (WebView or /bridge, both brands) there is one bottom bar, the host’s; Radar’s sections Hartă, Cozi, Vouchere, Grup and Setări sit in a compact switcher above the content with the voucher badge, and switching host tabs keeps the section and map',
+      'A host venue selection or push tap opens the venue on the map even from a QR check-in page',
+    ],
     missing: [],
-    updated: '2026-12-12',
-    where: ['src/lib/host-bridge.ts', 'src/features/bridge/'],
+    updated: '2026-12-13',
+    where: ['src/lib/host-bridge.ts', 'src/features/bridge/', 'src/features/attendee/AttendeeApp.tsx', 'src/features/attendee/embedded-nav.css'],
   },
 
   /* ----------------------------------------------------------------- Squads */
@@ -278,9 +284,10 @@ export const FEATURES: Feature[] = [
     have: [
       'See new check-ins across tabs with age and mute controls',
       'Hide expired or withdrawn locations',
+      'A QR check-in started from Cozi returns to Cozi (“Înapoi la Cozi”) with its filter, open planner and list position, on cancel, finish and Back; the alternative bar still opens the map, and a poster link opened from outside falls back to the map without a Back loop',
     ],
     missing: [],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
     where: ['src/features/attendee/SquadActivity.tsx', 'src/features/attendee/SquadTab.tsx', 'server/social.ts'],
   },
 
@@ -843,6 +850,21 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['festival-app-bridge'],
+    text: 'Inside the festival app the module tab is called Radar and there is only one bottom bar: Hartă, Cozi, Vouchere, Grup and Setări sit in a compact switcher at the top of Radar.',
+  },
+  {
+    date: '2026-12-13',
+    features: ['dont-miss-show'],
+    text: '“Mergi acum la …” in the break planner opens the map with the route, distance, time and Start drum already shown.',
+  },
+  {
+    date: '2026-12-13',
+    features: ['checkin-alerts'],
+    text: 'Scanning a QR from Cozi now returns to Cozi with the same filter and list position instead of jumping to the map.',
+  },
   {
     date: '2026-12-13',
     features: ['walk-navigation', 'live-waits'],

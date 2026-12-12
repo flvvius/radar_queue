@@ -34,6 +34,7 @@ import {
   type PersonalScheduleState,
 } from '@/engine/personal-schedule';
 import { buildTripVerdict } from './trip-verdict';
+import { isDepartureAction } from './attendee-navigation';
 import { readCachedStageSets, useStageSets } from './use-stage-sets';
 import './trip.css';
 
@@ -49,6 +50,8 @@ export interface TripPlannerProps {
   /** Fastest feasible venue across all categories. Not offered as the action: another category does not meet the need. */
   fallbackAnyFeasible: VenueTripPlan | null;
   onSelectVenueOnMap: (venueId: string) => void;
+  /** Departure buttons ("Mergi acum la …", an alternative, the stage): route preview from the planner's start zone. */
+  onPreviewRoute?: (venueId: string, fromZoneId: string) => void;
   /** What the fan wants (same filter as the list). Without a handler the wizard skips that question. */
   category?: TripCategory;
   onCategoryChange?: (cat: TripCategory) => void;
@@ -134,6 +137,7 @@ export function TripPlanner({
   categoryPlans,
   bestFeasible,
   onSelectVenueOnMap,
+  onPreviewRoute,
   category = 'all',
   onCategoryChange,
 }: TripPlannerProps) {
@@ -706,7 +710,11 @@ export function TripPlanner({
             <button
               type="button"
               className={`qr-btn ${cta.primary ? 'qr-btn-primary' : 'qr-btn-quiet'} tp-cta`}
-              onClick={() => onSelectVenueOnMap(cta.venueId)}
+              onClick={() =>
+                onPreviewRoute && isDepartureAction(cta.venueId, activePlan.venue.id, activePlan.recommendation)
+                  ? onPreviewRoute(cta.venueId, resolvedFromZoneId)
+                  : onSelectVenueOnMap(cta.venueId)
+              }
             >
               <Navigation size={15} strokeWidth={2.3} style={{ flexShrink: 0 }} />
               <span>{cta.label}</span>
