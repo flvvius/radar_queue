@@ -828,7 +828,26 @@ export default function OpsDashboard() {
               compact
             />
           </div>
-          <nav className="seg ops-tabs" role="tablist" aria-label="Panouri">
+          <nav
+            className="seg ops-tabs"
+            role="tablist"
+            aria-label="Panouri"
+            onKeyDown={(e) => {
+              // ARIA tabs: arrows / Home / End move between panels; Tab goes into the panel.
+              const i = TABS.findIndex((t) => t.id === tab);
+              const n = TABS.length;
+              const next =
+                e.key === 'ArrowRight' ? (i + 1) % n
+                : e.key === 'ArrowLeft' ? (i - 1 + n) % n
+                : e.key === 'Home' ? 0
+                : e.key === 'End' ? n - 1
+                : -1;
+              if (next < 0) return;
+              e.preventDefault();
+              setTab(TABS[next].id);
+              document.getElementById(`ops-tab-${TABS[next].id}`)?.focus();
+            }}
+          >
             {TABS.map((t) => (
               <button
                 key={t.id}
@@ -837,6 +856,7 @@ export default function OpsDashboard() {
                 role="tab"
                 aria-selected={tab === t.id}
                 aria-controls="ops-tabpanel"
+                tabIndex={tab === t.id ? 0 : -1}
                 onClick={() => setTab(t.id)}
               >
                 {t.label}
