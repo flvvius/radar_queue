@@ -491,14 +491,14 @@ export const FEATURES: Feature[] = [
     have: [
       'Count people in a photo, clip or live camera frame on this device with local offline WASM/model',
       'Staff can draw a queue zone on /staff and submit confirmed camera or manual headcounts to update the forecast',
-      'One tap plays a bundled, labelled demo clip of a real queue through the same detector on /ops and /staff',
+      'One tap plays bundled, labelled demo clips through the same local detector, including a stabilized stationary-camera example ("Exemplu · cameră fixă") with a fixed queue polygon, approximate timestamped manual references, excluded-passerby overlay, pause/replay/stop controls and strict exclusion of demo counts from live venue telemetry',
     ],
     missing: [
       'Validate camera accuracy on a physical phone at the venue',
       'Dense crowds are undercounted: about 5–8 found of ~20 on the demo queue clip, 3–7 of 40+ on the dense one',
     ],
-    updated: '2026-12-12',
-    where: ['src/features/vision/', 'src/engine/vision.ts', 'server/queue-observations.ts', 'public/vision/demo/'],
+    updated: '2026-12-13',
+    where: ['src/features/vision/', 'src/features/vision/fixed-queue.ts', 'src/engine/vision.ts', 'server/queue-observations.ts', 'public/vision/demo/'],
   },
   {
     id: 'live-feeds',
@@ -827,6 +827,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['camera-counting'],
+    text: 'Staff can play a bundled stationary-camera example ("Exemplu · cameră fixă") with a fixed queue polygon that excludes foreground walkers, approximate manual reference timestamps, pause/replay/stop controls and demo-only counting isolated from live venue telemetry.',
+  },
   {
     date: '2026-12-13',
     features: ['demo-markers'],

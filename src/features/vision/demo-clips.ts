@@ -2,17 +2,37 @@
 // reuse licences (see public/vision/demo/CREDITS.md). They play locally
 // through the same detector as the live camera; nothing is uploaded.
 import type { Polygon } from './count-core';
+import { FIXED_QUEUE_ACTION_LABEL, FIXED_QUEUE_CLIP, demoClipActionLabel } from './fixed-queue';
+
+export type ManualReferencePoint = {
+  /** Clip timestamp in seconds. */
+  atSec: number;
+  /** Approximate manual headcount inside the fixed queue polygon (occlusion noted). */
+  inQueueApprox: string;
+  /** Short note on passersby or crowd outside the polygon at this timestamp. */
+  outsideSummary: string;
+  /** Short Romanian note describing the frame at this timestamp. */
+  note: string;
+};
 
 export type DemoClip = {
   id: string;
   /** Short Romanian label for the button. */
   label: string;
+  /** Optional explicit button label (e.g. "Exemplu · cameră fixă"). */
+  actionLabel?: string;
+  /** Stationary camera with a fixed queue sub-zone vs. panning handheld clip. */
+  cameraMode?: 'handheld' | 'fixed';
   /** Path under public/, without the base URL. */
   file: string;
   /** Queue zone tuned for this clip (normalized 0..1). */
   zone: Polygon;
   /** Rough manual headcount of people visible in the clip, for comparison. */
   manualCount: string;
+  /** Timestamped approximate manual reference counts (stationary-camera clips). */
+  referenceCounts?: readonly ManualReferencePoint[];
+  /** Optional Romanian explanation of what the fixed polygon counts and excludes. */
+  zoneNote?: string;
   credit: string;
   licence: string;
   sourceUrl: string;
@@ -26,10 +46,11 @@ const FULL_FRAME: Polygon = [
   { x: -0.01, y: 1.01 },
 ];
 
-export const DEMO_CLIPS: readonly DemoClip[] = [
+export const HANDHELD_DEMO_CLIPS: readonly DemoClip[] = [
   {
     id: 'campclar-queue',
     label: 'Coadă la intrare',
+    cameraMode: 'handheld',
     file: 'vision/demo/campclar-queue.mp4',
     zone: FULL_FRAME,
     manualCount: '≈20',
@@ -40,6 +61,7 @@ export const DEMO_CLIPS: readonly DemoClip[] = [
   {
     id: 'nawaka-food-line',
     label: 'Coadă la mâncare, tabără',
+    cameraMode: 'handheld',
     file: 'vision/demo/nawaka-food-line.mp4',
     zone: FULL_FRAME,
     manualCount: '15–25',
@@ -50,6 +72,7 @@ export const DEMO_CLIPS: readonly DemoClip[] = [
   {
     id: 'portsmouth-queue',
     label: 'Mulțime densă',
+    cameraMode: 'handheld',
     file: 'vision/demo/portsmouth-queue.mp4',
     zone: FULL_FRAME,
     manualCount: '40+',
@@ -59,6 +82,10 @@ export const DEMO_CLIPS: readonly DemoClip[] = [
       'https://commons.wikimedia.org/wiki/File:Thousands_Of_Romanians_Queue_Around_The_Block_To_Vote_Presidential_Election_In_Portsmouth.webm',
   },
 ];
+
+export const DEMO_CLIPS: readonly DemoClip[] = [FIXED_QUEUE_CLIP, ...HANDHELD_DEMO_CLIPS];
+
+export { FIXED_QUEUE_ACTION_LABEL, FIXED_QUEUE_CLIP, demoClipActionLabel };
 
 export function demoClipUrl(clip: DemoClip, base: string = import.meta.env?.BASE_URL ?? '/'): string {
   return `${base.endsWith('/') ? base : `${base}/`}${clip.file}`;
