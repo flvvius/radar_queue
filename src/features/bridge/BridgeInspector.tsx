@@ -54,9 +54,6 @@ const MODULE_URL = 'https://radar-queue-nibiru.fly.dev/';
 const PUSH_VENUE = 'motans-bar';
 const MAX_LOG = 400;
 
-const TAP_TRANSITION =
-  'transform 140ms var(--ease-out), background-color 180ms ease, color 180ms ease, border-color 180ms ease, opacity 180ms ease';
-
 const DROP_IN_CODE = `import { forwardRef, useImperativeHandle, useRef } from 'react';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
@@ -96,32 +93,160 @@ export const QueueRadarWebView = forwardRef<QueueRadarHandle, { ctx: HostContext
   },
 );`;
 
+// Log grid: time · direction capsule · type + payload · chevron. EXPANDED_INDENT lines the JSON up under the type column.
+const LOG_COLS = '92px 72px minmax(0, 1fr) 16px';
+const EXPANDED_INDENT = 16 + 92 + 12 + 72 + 12;
+
 const PAGE_CSS = `
-.bi-root { height: 100vh; min-height: 640px; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); overflow: hidden; }
-.bi-btn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 9px; border: 0;
-  background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule-strong); font: 500 12.5px/1 var(--sans);
-  cursor: pointer; white-space: nowrap; transition: ${TAP_TRANSITION}; }
-.bi-btn:hover { background: var(--raised-2); }
-.bi-btn:active { transform: scale(0.97); }
-.bi-btn[data-on="true"] { background: var(--ink); color: var(--bg); box-shadow: none; }
-.bi-btn code { font: 500 11px/1 var(--mono); color: var(--muted); }
-.bi-btn[data-on="true"] code { color: var(--bg); opacity: 0.7; }
-.bi-tab { height: 40px; padding: 0 2px; margin-right: 22px; border: 0; background: none; cursor: pointer; color: var(--muted);
-  font: 500 13px/1 var(--sans); box-shadow: inset 0 -2px 0 transparent; transition: color 160ms ease, box-shadow 160ms ease; }
-.bi-tab[data-on="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
-.bi-row { display: grid; grid-template-columns: 96px 108px 1fr 16px; gap: 12px; align-items: center; width: 100%; padding: 8px 0;
-  border: 0; border-bottom: 1px solid var(--rule); background: none; color: var(--body); text-align: left; cursor: pointer;
-  font: 400 12px/1.35 var(--mono); transition: background-color 140ms ease; }
-.bi-row:hover { background: var(--raised); }
-.bi-native-tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding-top: 8px; border: 0;
-  background: none; cursor: pointer; font: 500 10px/1 var(--sans); transition: color 160ms ease; }
-.bi-input { height: 32px; border-radius: 8px; border: 0; box-shadow: inset 0 0 0 1px var(--rule-strong); background: transparent;
-  color: var(--ink); padding: 0 10px; font: 400 12px/1 var(--mono); outline: none; }
-.bi-input:focus { box-shadow: inset 0 0 0 1px var(--ink); }
-.bi-scroll::-webkit-scrollbar { width: 8px; } .bi-scroll::-webkit-scrollbar-thumb { background: var(--rule-strong); border-radius: 8px; }
-@keyframes biPushIn { from { transform: translateY(-120%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-@keyframes biRowIn { from { background-color: var(--raised-2); } to { background-color: transparent; } }
+.bi-root { height: 100vh; min-height: 640px; display: flex; flex-direction: column; color: var(--ink); overflow: hidden;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(45% 55% at 0% 0%, var(--wall-1), transparent 70%),
+    radial-gradient(40% 45% at 100% 100%, var(--wall-2), transparent 70%); }
+
+/* Xcode Previews-style canvas: soft colour fields + a faint dot grid. */
+.bi-canvas { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  min-height: 0; padding: 22px 24px 18px; border-radius: var(--r-xl); overflow: hidden;
+  background:
+    radial-gradient(circle, var(--rule-strong) 1px, transparent 1.4px) 0 0 / 20px 20px,
+    radial-gradient(60% 45% at 25% 12%, var(--wall-1), transparent 72%),
+    radial-gradient(55% 45% at 85% 90%, var(--wall-2), transparent 72%),
+    radial-gradient(50% 40% at 10% 95%, var(--wall-3), transparent 72%),
+    var(--raised);
+  box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow); }
+
+.bi-stat + .bi-stat { box-shadow: inset 0.5px 0 0 var(--rule); }
+.bi-h1 { font-size: 34px; letter-spacing: -0.035em; }
+.bi-h1 em { font-style: normal; color: var(--accent); }
+.bi-native-title { font-size: 20px; line-height: 1.1; letter-spacing: -0.025em; }
+.bi-app-icon { background: var(--accent); color: var(--accent-ink); }
+
+/* Beach, Please! brand (Shift+B): the simulated host chrome follows the festival app. */
+:root[data-brand="beach-please"] .bi-h1 { font-size: 46px; letter-spacing: 0; }
+:root[data-brand="beach-please"][data-theme="paper"] .bi-h1 em { color: var(--clear); }
+:root[data-brand="beach-please"] .bi-native-title { font-size: 26px; line-height: 0.9; letter-spacing: 0; }
+:root[data-brand="beach-please"] .bi-btn { font-weight: 800; }
+/* Labels that name API hooks or paths keep their real case. */
+:root[data-brand="beach-please"] .bi-kicker-code { text-transform: none; letter-spacing: 0.01em; }
+:root[data-brand="beach-please"] .bi-native-tab { font-weight: 800; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; }
+:root[data-brand="beach-please"] .bi-native-tab[data-on="true"] { color: var(--ink); }
+:root[data-brand="beach-please"] .bi-native-tab[data-on="true"] svg { color: var(--accent);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 55%, transparent)); }
+:root[data-brand="beach-please"][data-theme="paper"] .bi-native-tab[data-on="true"] svg { color: var(--clear); filter: none; }
+
+/* Capsule buttons (inspector controls). */
+.bi-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: var(--r-pill); border: 0;
+  background: var(--fill-2); color: var(--ink); font: 600 13px/1 var(--sans); letter-spacing: -0.01em;
+  cursor: pointer; white-space: nowrap;
+  transition: transform 180ms var(--ease-spring), background-color 180ms ease, color 180ms ease; }
+.bi-btn:active { transform: scale(0.96); }
+.bi-btn[data-on="true"] { background: var(--accent); color: var(--accent-ink); }
+.bi-btn code { font: 500 11.5px/1 var(--code); color: var(--muted); }
+.bi-btn[data-on="true"] code { color: inherit; opacity: 0.75; }
+@media (hover: hover) { .bi-btn:not([data-on="true"]):hover { background: var(--fill); } }
+.bi-root .seg > button { display: inline-flex; align-items: center; gap: 5px; height: 30px; }
+
+/* Native (host app) tab bar items inside the floating glass capsule. */
+.bi-native-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0;
+  border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer; font: 600 10px/1 var(--sans);
+  transition: color 160ms ease, background-color 220ms var(--ease-out), transform 180ms var(--ease-spring); }
+.bi-native-tab:active { transform: scale(0.94); }
+.bi-native-tab[data-on="true"] { color: var(--accent); background: var(--fill-2); }
+
+/* Dark code surfaces (console + sample). Fixed dark in both themes, like Xcode's console. */
+.bi-code { --code-bg: #161618; --code-ink: #F2F2F7; --code-body: #C7C7CC; --code-muted: #8E8E93; --code-rule: rgba(255, 255, 255, 0.07);
+  color-scheme: dark; background: var(--code-bg); color: var(--code-ink); border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1); }
+.bi-row { display: grid; grid-template-columns: ${LOG_COLS}; gap: 12px; align-items: center; width: 100%; padding: 8px 16px;
+  border: 0; box-shadow: inset 0 -0.5px 0 var(--code-rule); background: none; color: var(--code-body); text-align: left;
+  cursor: pointer; font: 400 12px/1.35 var(--code); transition: background-color 140ms ease; }
+.bi-row:hover { background: rgba(255, 255, 255, 0.045); }
+.bi-row[aria-expanded="true"] { background: rgba(255, 255, 255, 0.06); box-shadow: none; }
+.bi-dir { display: inline-flex; align-items: center; justify-self: start; height: 20px; padding: 0 8px; border-radius: var(--r-pill);
+  font: 600 11px/1 var(--sans); letter-spacing: 0; white-space: nowrap; }
+.bi-dir[data-dir="host"] { background: color-mix(in srgb, var(--accent) 24%, transparent); color: color-mix(in srgb, var(--accent) 62%, #FFFFFF); }
+.bi-dir[data-dir="web"] { background: rgba(48, 209, 88, 0.17); color: #30D158; }
+.bi-ln { display: block; padding-right: 24px; }
+.bi-ln-n { display: inline-block; width: 46px; padding-right: 18px; text-align: right; color: #5B5B60; user-select: none; -webkit-user-select: none; }
+.tk-kw { color: #FF7AB2; font-weight: 600; }
+.tk-str { color: #FF9F0A; }
+.tk-type { color: #64D2FF; }
+.tk-num { color: #FFD60A; }
+.tk-com { color: #8E8E93; font-style: italic; }
+.tk-key { color: #DA8FFF; }
+.bi-icode { font: 500 0.9em var(--code); padding: 2px 6px; border-radius: 6px; background: var(--fill-2); color: var(--ink); }
+
+.bi-scroll::-webkit-scrollbar { width: 11px; height: 11px; }
+.bi-scroll::-webkit-scrollbar-thumb { background: var(--rule-strong) padding-box; border: 3px solid transparent; border-radius: 11px; }
+.bi-code.bi-scroll::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.2); }
+.bi-scroll::-webkit-scrollbar-corner { background: transparent; }
+
+@keyframes biPushIn { from { transform: translateY(-18px) scale(0.95); opacity: 0; filter: blur(4px); } to { transform: none; opacity: 1; filter: blur(0); } }
+@keyframes biRowIn { from { background-color: color-mix(in srgb, var(--accent) 18%, transparent); } to { background-color: transparent; } }
 `;
+
+// Decorative device hardware: action button, volume up/down (left), side button (right).
+const SIDE_BUTTONS = [
+  { side: 'left', top: 120, h: 30 },
+  { side: 'left', top: 174, h: 58 },
+  { side: 'left', top: 244, h: 58 },
+  { side: 'right', top: 200, h: 94 },
+] as const;
+
+// ── Tiny highlighters for the dark code surfaces (iOS dark palette) ──
+const TS_TOKEN =
+  /(\/\/[^\n]*)|('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|\b(import|from|export|const|let|function|return|type|typeof|as|true|false|undefined|null|new|void)\b|\b([A-Z][A-Za-z0-9]*)\b|\b(\d+(?:\.\d+)?)\b/g;
+const TS_CLASSES = ['tk-com', 'tk-str', 'tk-kw', 'tk-type', 'tk-num'];
+
+function highlightTs(src: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  let k = 0;
+  for (const m of src.matchAll(TS_TOKEN)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push(src.slice(last, at));
+    const group = m.slice(1).findIndex((g) => g !== undefined);
+    out.push(
+      <span key={k++} className={TS_CLASSES[group]}>
+        {m[0]}
+      </span>,
+    );
+    last = at + m[0].length;
+  }
+  if (last < src.length) out.push(src.slice(last));
+  return out;
+}
+
+const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+
+function highlightJson(src: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  let k = 0;
+  for (const m of src.matchAll(JSON_TOKEN)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push(src.slice(last, at));
+    if (m[1] !== undefined) {
+      out.push(
+        <span key={k++} className={m[2] !== undefined ? 'tk-key' : 'tk-str'}>
+          {m[1]}
+        </span>,
+      );
+      if (m[2] !== undefined) out.push(m[2]);
+    } else {
+      out.push(
+        <span key={k++} className={m[3] !== undefined ? 'tk-kw' : 'tk-num'}>
+          {m[0]}
+        </span>,
+      );
+    }
+    last = at + m[0].length;
+  }
+  if (last < src.length) out.push(src.slice(last));
+  return out;
+}
+
+const DROP_IN_LINES = DROP_IN_CODE.split('\n').map((line) => highlightTs(line));
 
 function clock(tsMs: number): string {
   const d = new Date(tsMs);
@@ -405,19 +530,18 @@ export default function BridgeInspector() {
           display: 'flex',
           alignItems: 'flex-end',
           justifyContent: 'space-between',
-          gap: 24,
-          padding: '20px 40px 16px',
-          borderBottom: '1px solid var(--rule)',
+          gap: 32,
+          padding: '28px 40px 20px',
           flexShrink: 0,
         }}
       >
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div className="kicker">Queue Radar · Host App Bridge · for the Nibiru / Beach, Please! app team</div>
-          <h1 className="font-serif-display" style={{ margin: '8px 0 0', fontSize: 38 }}>
-            Your WebView, our module, <em style={{ color: 'var(--accent)' }}>same wire</em> as /harta.
+          <h1 className="text-title bi-h1" style={{ margin: '6px 0 0' }}>
+            Your WebView, our module, <em>same wire</em> as /harta.
           </h1>
         </div>
-        <div style={{ display: 'flex', gap: 28, alignItems: 'flex-end' }}>
+        <div className="glass-thick" style={{ display: 'flex', padding: '12px 4px', borderRadius: 'var(--r-lg)', flexShrink: 0 }}>
           <Stat label="Handshake" value={ready ? `ready · v${ready.version}` : 'waiting…'} tone={ready ? 'clear' : 'build'} />
           <Stat label="Web → host" value={String(webCount)} />
           <Stat label="Host → web" value={String(hostCount)} />
@@ -429,209 +553,312 @@ export default function BridgeInspector() {
           flex: 1,
           minHeight: 0,
           display: 'grid',
-          gridTemplateColumns: 'auto minmax(0, 1fr)',
-          gap: 40,
-          padding: '20px 40px 20px',
+          gridTemplateColumns: 'minmax(440px, 0.72fr) minmax(0, 1fr)',
+          gap: 24,
+          padding: '0 40px 28px',
         }}
       >
-        {/* ── Left: native app frame ── */}
-        <section style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 0 }}>
+        {/* ── Left: device on the preview canvas ── */}
+        <section className="bi-canvas">
+          {/* iPhone: titanium band (55) → black bezel (51) → screen (42), concentric */}
           <div
             style={{
               position: 'relative',
-              width: 380,
-              height: 'min(812px, 100%)',
-              borderRadius: 46,
-              padding: 10,
-              background: '#0A0908',
-              boxShadow: 'inset 0 0 0 1px var(--rule-strong), var(--panel-shadow)',
-              flexShrink: 0,
+              width: 392,
+              flex: '0 1 844px',
+              maxHeight: 844,
+              minHeight: 0,
+              borderRadius: 55,
+              padding: 4,
+              background: 'linear-gradient(145deg, #A1A1A6 0%, #55555A 18%, #2C2C2F 48%, #48484C 80%, #A8A8AD 100%)',
+              boxShadow:
+                'inset 0 0 0 0.5px rgba(255,255,255,0.5), inset 0 1px 1.5px rgba(255,255,255,0.4), 0 40px 80px -30px rgba(0,0,0,0.55), 0 12px 24px -12px rgba(0,0,0,0.35)',
             }}
           >
+            {SIDE_BUTTONS.map((b) => (
+              <span
+                key={`${b.side}-${b.top}`}
+                aria-hidden
+                style={{
+                  position: 'absolute',
+                  left: b.side === 'left' ? -2.5 : undefined,
+                  right: b.side === 'right' ? -2.5 : undefined,
+                  top: b.top,
+                  width: 3,
+                  height: b.h,
+                  borderRadius: b.side === 'left' ? '2px 0 0 2px' : '0 2px 2px 0',
+                  background:
+                    b.side === 'left'
+                      ? 'linear-gradient(90deg, #6E6E73, #B0B0B5)'
+                      : 'linear-gradient(90deg, #B0B0B5, #6E6E73)',
+                }}
+              />
+            ))}
             <div
               style={{
-                position: 'relative',
                 height: '100%',
-                borderRadius: 37,
-                overflow: 'hidden',
-                background: '#0E0D0B',
-                display: 'flex',
-                flexDirection: 'column',
-                color: '#F6F1E6',
+                borderRadius: 51,
+                padding: 9,
+                background: '#000',
+                boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
               }}
             >
-              {/* iOS status bar */}
               <div
                 style={{
-                  height: 44,
-                  flexShrink: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '0 26px 0 30px',
-                  font: '600 14px/1 var(--sans)',
                   position: 'relative',
+                  height: '100%',
+                  borderRadius: 42,
+                  overflow: 'hidden',
+                  isolation: 'isolate',
+                  background: 'var(--bg)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  color: 'var(--ink)',
                 }}
               >
-                <span>23:04</span>
-                <span
+                {/* iOS status bar + Dynamic Island */}
+                <div
                   style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: 10,
-                    width: 104,
-                    height: 28,
-                    marginLeft: -52,
-                    borderRadius: 20,
-                    background: '#000',
+                    height: 52,
+                    flexShrink: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '2px 28px 0 38px',
+                    font: '600 15px/1 var(--sans)',
+                    letterSpacing: '-0.01em',
                   }}
-                />
-                <span style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
-                  <Signal size={14} />
-                  <Wifi size={14} />
-                  <BatteryMedium size={18} />
-                </span>
-              </div>
-
-              {/* Native header */}
-              <div style={{ padding: '6px 18px 12px', borderBottom: '1px solid rgba(246,241,230,0.1)', flexShrink: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ font: '700 17px/1.1 var(--sans)', letterSpacing: '-0.02em' }}>Nibiru · Costinești</div>
-                    <div style={{ font: '400 11.5px/1.3 var(--sans)', color: '#A1978A', marginTop: 2 }}>
-                      {selection
-                        ? `Selectat: ${selection.name} · ~${selection.waitMin} min`
-                        : zone
-                          ? `Zona ta: ${venueName(zone)}`
-                          : 'Harta oficială · live'}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      onClick={() => setWallet({ provider: 'btpay', reason: 'topup', venueId: selection?.featureId ?? 'sunset-bar' })}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        height: 26,
-                        padding: '0 9px',
-                        borderRadius: 13,
-                        border: 0,
-                        cursor: 'pointer',
-                        background: 'rgba(246,241,230,0.08)',
-                        color: '#F6F1E6',
-                        font: '600 11.5px/1 var(--mono)',
-                      }}
-                    >
-                      <Wallet size={12} /> {balance} RON
-                    </button>
-                    <span
-                      title="Age band passed into the WebView"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        height: 26,
-                        padding: '0 8px',
-                        borderRadius: 13,
-                        font: '600 11px/1 var(--mono)',
-                        color: ageBand === '16+' ? 'var(--clear)' : 'var(--build)',
-                        boxShadow: `inset 0 0 0 1px ${ageBand === '16+' ? 'var(--clear)' : 'var(--build)'}`,
-                      }}
-                    >
-                      {ageBand === 'under16' && <Lock size={10} />}
-                      {ageBand === '16+' ? '16+' : '<16'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* WebView area */}
-              <div style={{ position: 'relative', flex: 1, minHeight: 0, background: 'var(--bg)' }}>
-                <iframe
-                  key={frameKey}
-                  ref={iframeRef}
-                  src={IFRAME_SRC}
-                  title="Queue Radar inside the festival app WebView"
-                  allow="geolocation; clipboard-write"
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    width: '100%',
-                    height: '100%',
-                    border: 0,
-                    visibility: nativeTab === 'harta' ? 'visible' : 'hidden',
-                  }}
-                />
-                {nativeTab !== 'harta' && <NativeScreen tab={nativeTab} balance={balance} vouchers={walletVouchers} />}
-
-                {/* Native toast */}
-                {toast && (
-                  <div
-                    className="animate-toast-in"
+                >
+                  <span className="num">23:04</span>
+                  <span
+                    aria-hidden
                     style={{
                       position: 'absolute',
-                      left: 14,
-                      right: 14,
-                      bottom: 12,
-                      padding: '10px 12px',
-                      borderRadius: 12,
-                      background: 'rgba(20,18,15,0.94)',
-                      boxShadow: 'inset 0 0 0 1px rgba(246,241,230,0.12)',
-                      font: '500 12.5px/1.3 var(--sans)',
-                      zIndex: 3,
+                      left: '50%',
+                      top: 11,
+                      width: 122,
+                      height: 35,
+                      marginLeft: -61,
+                      borderRadius: 'var(--r-pill)',
+                      background: '#000',
+                      zIndex: 12,
                     }}
                   >
-                    {toast}
-                  </div>
-                )}
+                    <span
+                      style={{
+                        position: 'absolute',
+                        right: 12,
+                        top: 11.5,
+                        width: 12,
+                        height: 12,
+                        borderRadius: '50%',
+                        background: 'radial-gradient(circle at 35% 35%, #2E3D5C 0%, #0B0F1A 55%, #000 100%)',
+                        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.05)',
+                      }}
+                    />
+                  </span>
+                  <span style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                    <Signal size={15} strokeWidth={2.4} />
+                    <Wifi size={15} strokeWidth={2.4} />
+                    <BatteryMedium size={22} strokeWidth={1.8} />
+                  </span>
+                </div>
 
-                {/* Wallet drawer (native sheet) */}
+                {/* Native header */}
+                <div style={{ padding: '4px 16px 12px', boxShadow: 'inset 0 -0.5px 0 var(--rule)', flexShrink: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="text-title bi-native-title">Nibiru · Costinești</div>
+                      <div
+                        style={{
+                          font: '400 12.5px/1.3 var(--sans)',
+                          color: 'var(--muted)',
+                          marginTop: 3,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {selection
+                          ? `Selectat: ${selection.name} · ~${selection.waitMin} min`
+                          : zone
+                            ? `Zona ta: ${venueName(zone)}`
+                            : 'Harta oficială · live'}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="qr-btn qr-btn-quiet num"
+                        onClick={() => setWallet({ provider: 'btpay', reason: 'topup', venueId: selection?.featureId ?? 'sunset-bar' })}
+                        style={{ height: 30, padding: '0 11px', gap: 5, fontSize: 12.5 }}
+                      >
+                        <Wallet size={13} /> {balance} RON
+                      </button>
+                      <span
+                        title="Age band passed into the WebView"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          height: 30,
+                          padding: '0 10px',
+                          borderRadius: 'var(--r-pill)',
+                          font: '600 12px/1 var(--sans)',
+                          color: ageBand === '16+' ? 'var(--clear)' : 'var(--build)',
+                          background: ageBand === '16+' ? 'var(--clear-bg)' : 'var(--build-bg)',
+                        }}
+                      >
+                        {ageBand === 'under16' && <Lock size={11} />}
+                        {ageBand === '16+' ? '16+' : '<16'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* WebView area */}
+                <div style={{ position: 'relative', flex: 1, minHeight: 0, background: 'var(--bg)' }}>
+                  <iframe
+                    key={frameKey}
+                    ref={iframeRef}
+                    src={IFRAME_SRC}
+                    title="Queue Radar inside the festival app WebView"
+                    allow="geolocation; clipboard-write"
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      border: 0,
+                      visibility: nativeTab === 'harta' ? 'visible' : 'hidden',
+                    }}
+                  />
+                  {nativeTab !== 'harta' && <NativeScreen tab={nativeTab} balance={balance} vouchers={walletVouchers} />}
+
+                  {/* Native toast */}
+                  {toast && (
+                    <div
+                      className="glass-thick animate-toast-in"
+                      style={{
+                        position: 'absolute',
+                        left: 12,
+                        right: 12,
+                        bottom: 12,
+                        padding: '12px 16px',
+                        borderRadius: 'var(--r-lg)',
+                        font: '600 13px/1.3 var(--sans)',
+                        letterSpacing: '-0.01em',
+                        zIndex: 3,
+                      }}
+                    >
+                      {toast}
+                    </div>
+                  )}
+                </div>
+
+                {/* Native bottom tabs: floating glass capsule */}
+                <div style={{ flexShrink: 0, padding: '8px 14px 24px', background: 'var(--bg)' }}>
+                  <nav className="glass" style={{ display: 'flex', height: 60, padding: 4, borderRadius: 'var(--r-pill)' }}>
+                    {(
+                      [
+                        ['lineup', 'Lineup', Music],
+                        ['harta', 'Hartă', MapIcon],
+                        ['wallet', 'Wallet', Wallet],
+                        ['bilete', 'Bilete', Ticket],
+                      ] as const
+                    ).map(([id, label, Icon]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className="bi-native-tab"
+                        data-on={nativeTab === id}
+                        onClick={() => setNativeTab(id)}
+                        style={{ position: 'relative' }}
+                      >
+                        <Icon size={20} />
+                        {label}
+                        {id === 'wallet' && walletVouchers > 0 && (
+                          <span
+                            className="num"
+                            style={{
+                              position: 'absolute',
+                              top: 3,
+                              left: '50%',
+                              marginLeft: 6,
+                              minWidth: 17,
+                              height: 17,
+                              padding: '0 5px',
+                              borderRadius: 'var(--r-pill)',
+                              background: 'var(--jam)',
+                              color: '#FFFFFF',
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              lineHeight: '17px',
+                              boxShadow: '0 0 0 2px var(--bg)',
+                            }}
+                          >
+                            {walletVouchers}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </nav>
+                </div>
+
+                {/* Wallet drawer (native sheet): floating glass, concentric with the screen */}
                 <div
                   aria-hidden={!wallet}
                   onClick={() => setWallet(null)}
                   style={{
                     position: 'absolute',
                     inset: 0,
-                    background: 'rgba(0,0,0,0.45)',
+                    background: 'rgba(0,0,0,0.32)',
                     opacity: wallet ? 1 : 0,
                     pointerEvents: wallet ? 'auto' : 'none',
                     transition: 'opacity 220ms ease',
-                    zIndex: 4,
+                    zIndex: 6,
                   }}
                 />
                 <div
                   role="dialog"
                   aria-label="Festival wallet"
+                  className="glass-thick"
                   style={{
                     position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    padding: '10px 20px 20px',
-                    borderRadius: '22px 22px 0 0',
-                    background: '#1B1814',
-                    boxShadow: '0 -1px 0 rgba(246,241,230,0.12)',
-                    transform: wallet ? 'translateY(0)' : 'translateY(105%)',
+                    left: 8,
+                    right: 8,
+                    bottom: 8,
+                    padding: '8px 18px 26px',
+                    borderRadius: 'var(--r-sheet)',
+                    transform: wallet ? 'translateY(0)' : 'translateY(calc(100% + 24px))',
                     transition: 'transform 380ms var(--ease-drawer)',
-                    zIndex: 5,
+                    zIndex: 7,
                   }}
                 >
-                  <div style={{ width: 38, height: 4, borderRadius: 2, background: 'rgba(246,241,230,0.25)', margin: '0 auto 14px' }} />
+                  <div
+                    style={{
+                      width: 36,
+                      height: 5,
+                      borderRadius: 'var(--r-pill)',
+                      background: 'var(--muted)',
+                      opacity: 0.45,
+                      margin: '0 auto 14px',
+                    }}
+                  />
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <div>
-                      <div className="kicker" style={{ color: '#A1978A' }}>
-                        {wallet?.provider === 'nibiru-wallet' ? 'Nibiru Wallet' : 'BT Pay'} · native
+                    <div style={{ minWidth: 0 }}>
+                      <div className="kicker">{wallet?.provider === 'nibiru-wallet' ? 'Nibiru Wallet' : 'BT Pay'} · native</div>
+                      <div className="text-display num" style={{ fontSize: 44, marginTop: 8 }}>
+                        {balance} <span style={{ fontSize: 22, fontWeight: 600, color: 'var(--muted)' }}>RON</span>
                       </div>
-                      <div className="font-serif-display" style={{ fontSize: 40, marginTop: 6 }}>
-                        {balance} <span style={{ fontSize: 22 }}>RON</span>
-                      </div>
-                      <div style={{ font: '400 12px/1.4 var(--sans)', color: '#A1978A', marginTop: 4 }}>
+                      <div style={{ font: '400 13px/1.4 var(--sans)', color: 'var(--muted)', marginTop: 6 }}>
                         {wallet?.reason === 'redeem' ? 'Plată la' : 'Alimentare pentru'} {venueName(wallet?.venueId)}
                         {wallet?.shortCode ? (
                           <>
-                            {' '}· cod <span style={{ fontFamily: 'var(--mono)', color: '#F6F1E6' }}>{wallet.shortCode}</span>
+                            {' '}· cod{' '}
+                            <span className="font-code" style={{ color: 'var(--ink)' }}>
+                              {wallet.shortCode}
+                            </span>
                           </>
                         ) : null}
                       </div>
@@ -639,20 +866,21 @@ export default function BridgeInspector() {
                     <button
                       type="button"
                       aria-label="Close wallet"
+                      className="qr-btn qr-btn-quiet"
                       onClick={() => setWallet(null)}
-                      style={{ border: 0, background: 'none', color: '#A1978A', cursor: 'pointer', padding: 4 }}
+                      style={{ width: 30, height: 30, padding: 0, flexShrink: 0, color: 'var(--body)' }}
                     >
-                      <X size={18} />
+                      <X size={16} strokeWidth={2.4} />
                     </button>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
                     {[30, 50, 100].map((amt) => (
                       <button
                         key={amt}
                         type="button"
-                        className="qr-btn qr-btn-quiet"
+                        className="qr-btn qr-btn-quiet num"
                         onClick={() => topUp(amt)}
-                        style={{ flex: 1, height: 44, color: '#F6F1E6' }}
+                        style={{ flex: 1, height: 44, fontSize: 15 }}
                       >
                         +{amt} RON
                       </button>
@@ -662,128 +890,116 @@ export default function BridgeInspector() {
                     type="button"
                     className="qr-btn qr-btn-accent"
                     onClick={() => setWallet(null)}
-                    style={{ width: '100%', height: 46, marginTop: 10 }}
+                    style={{ width: '100%', height: 50, marginTop: 10, fontSize: 16 }}
                   >
-                    <Check size={16} /> Gata, înapoi la hartă
+                    <Check size={17} strokeWidth={2.4} /> Gata, înapoi la hartă
                   </button>
                 </div>
-              </div>
 
-              {/* Native bottom tabs */}
-              <nav
-                style={{
-                  height: 62,
-                  flexShrink: 0,
-                  display: 'flex',
-                  borderTop: '1px solid rgba(246,241,230,0.1)',
-                  background: '#0E0D0B',
-                  paddingBottom: 6,
-                }}
-              >
-                {(
-                  [
-                    ['lineup', 'Lineup', Music],
-                    ['harta', 'Hartă', MapIcon],
-                    ['wallet', 'Wallet', Wallet],
-                    ['bilete', 'Bilete', Ticket],
-                  ] as const
-                ).map(([id, label, Icon]) => (
+                {/* Simulated OS push banner */}
+                {push && (
                   <button
-                    key={id}
+                    key={push.id}
                     type="button"
-                    className="bi-native-tab"
-                    onClick={() => setNativeTab(id)}
-                    style={{ color: nativeTab === id ? '#F2543A' : '#8B8274', position: 'relative' }}
-                  >
-                    <Icon size={20} />
-                    {label}
-                    {id === 'wallet' && walletVouchers > 0 && (
-                      <span
-                        style={{
-                          position: 'absolute',
-                          top: 5,
-                          left: '50%',
-                          marginLeft: 7,
-                          minWidth: 15,
-                          height: 15,
-                          borderRadius: 8,
-                          background: '#F2543A',
-                          color: '#FAF7EF',
-                          font: '700 9.5px/15px var(--mono)',
-                        }}
-                      >
-                        {walletVouchers}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </nav>
-
-              {/* Simulated OS push banner */}
-              {push && (
-                <button
-                  key={push.id}
-                  type="button"
-                  onClick={tapPush}
-                  style={{
-                    position: 'absolute',
-                    top: 50,
-                    left: 10,
-                    right: 10,
-                    display: 'flex',
-                    gap: 10,
-                    alignItems: 'flex-start',
-                    padding: '11px 12px',
-                    borderRadius: 18,
-                    border: 0,
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                    color: '#1A1613',
-                    background: 'rgba(242,237,225,0.92)',
-                    WebkitBackdropFilter: 'blur(20px)',
-                    backdropFilter: 'blur(20px)',
-                    boxShadow: '0 12px 30px -10px rgba(0,0,0,0.6)',
-                    animation: 'biPushIn 360ms var(--ease-drawer) both',
-                    zIndex: 10,
-                  }}
-                >
-                  <span
+                    className="glass-thick"
+                    onClick={tapPush}
                     style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 8,
-                      background: '#12100D',
-                      color: '#F2543A',
-                      display: 'grid',
-                      placeItems: 'center',
-                      flexShrink: 0,
-                      font: '400 20px/1 var(--serif)',
+                      position: 'absolute',
+                      top: 56,
+                      left: 8,
+                      right: 8,
+                      display: 'flex',
+                      gap: 11,
+                      alignItems: 'center',
+                      padding: '12px 14px',
+                      borderRadius: 'var(--r-lg)',
+                      border: 0,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      color: 'var(--ink)',
+                      animation: 'biPushIn 420ms var(--ease-spring) both',
+                      zIndex: 10,
                     }}
                   >
-                    N
-                  </span>
-                  <span style={{ minWidth: 0, flex: 1 }}>
-                    <span style={{ display: 'flex', justifyContent: 'space-between', font: '500 11px/1 var(--sans)', color: '#6F6556' }}>
-                      <span>NIBIRU</span>
-                      <span>acum</span>
+                    <span
+                      aria-hidden
+                      className="bi-app-icon"
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 10,
+                        display: 'grid',
+                        placeItems: 'center',
+                        flexShrink: 0,
+                        font: '700 20px/1 var(--display)',
+                        letterSpacing: '-0.03em',
+                        boxShadow: 'inset 0 0 0 0.5px rgba(255,255,255,0.25)',
+                      }}
+                    >
+                      N
                     </span>
-                    <span style={{ display: 'block', font: '600 13.5px/1.25 var(--sans)', marginTop: 4 }}>{push.title}</span>
-                    <span style={{ display: 'block', font: '400 12.5px/1.3 var(--sans)', color: '#3D352C', marginTop: 1 }}>
-                      {push.body}
+                    <span style={{ minWidth: 0, flex: 1 }}>
+                      <span
+                        style={{ display: 'flex', justifyContent: 'space-between', font: '600 12.5px/1 var(--sans)', color: 'var(--muted)' }}
+                      >
+                        <span>Nibiru</span>
+                        <span style={{ fontWeight: 400 }}>acum</span>
+                      </span>
+                      <span style={{ display: 'block', font: '600 14px/1.25 var(--sans)', letterSpacing: '-0.01em', marginTop: 4 }}>
+                        {push.title}
+                      </span>
+                      <span style={{ display: 'block', font: '400 13px/1.3 var(--sans)', color: 'var(--body)', marginTop: 2 }}>
+                        {push.body}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              )}
+                  </button>
+                )}
+
+                {/* Home indicator */}
+                <span
+                  aria-hidden
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    bottom: 8,
+                    width: 134,
+                    height: 5,
+                    marginLeft: -67,
+                    borderRadius: 'var(--r-pill)',
+                    background: 'var(--ink)',
+                    opacity: 0.85,
+                    pointerEvents: 'none',
+                    zIndex: 12,
+                  }}
+                />
+              </div>
             </div>
           </div>
-          <div className="kicker" style={{ marginTop: 10, textAlign: 'center' }}>
-            iframe <span style={{ color: 'var(--ink)' }}>{IFRAME_SRC}</span> · ReactNativeWebView shim
+          <div
+            className="glass kicker bi-kicker-code"
+            style={{ flexShrink: 0, padding: '8px 14px', borderRadius: 'var(--r-pill)', textAlign: 'center', color: 'var(--body)' }}
+          >
+            iframe{' '}
+            <span className="font-code" style={{ color: 'var(--ink)', fontSize: 12 }}>
+              {IFRAME_SRC}
+            </span>{' '}
+            · ReactNativeWebView shim
           </div>
         </section>
 
         {/* ── Right: inspector ── */}
-        <section style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 32, flexShrink: 0 }}>
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0, minWidth: 0 }}>
+          <div
+            className="glass-thick"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: '20px 28px',
+              padding: '18px 22px 20px',
+              borderRadius: 'var(--r-xl)',
+              flexShrink: 0,
+            }}
+          >
             <ControlGroup kicker="__nibiruSelectFeature · __nibiruClearSelection">
               <button type="button" className="bi-btn" onClick={() => selectFeature('motans-bar')}>
                 The Motans Karaoke Bar <code>motans-bar</code>
@@ -800,6 +1016,7 @@ export default function BridgeInspector() {
                 type="button"
                 className="bi-btn"
                 data-on={zone === 'nibiru-arena'}
+                aria-pressed={zone === 'nibiru-arena'}
                 onClick={() => pushLocation('nibiru-arena')}
               >
                 <MapPin size={13} /> Arena
@@ -808,6 +1025,7 @@ export default function BridgeInspector() {
                 type="button"
                 className="bi-btn"
                 data-on={zone === 'sunset-bar'}
+                aria-pressed={zone === 'sunset-bar'}
                 onClick={() => pushLocation('sunset-bar')}
               >
                 <MapPin size={13} /> Sunset
@@ -822,174 +1040,197 @@ export default function BridgeInspector() {
               </button>
             </ControlGroup>
             <ControlGroup kicker="setHostContext · age band (Law 190/2018, 16+)">
-              <button type="button" className="bi-btn" data-on={ageBand === '16+'} onClick={() => changeAge('16+')}>
-                16+
-              </button>
-              <button type="button" className="bi-btn" data-on={ageBand === 'under16'} onClick={() => changeAge('under16')}>
-                <Lock size={12} /> under 16
-              </button>
-              <span style={{ font: '400 11.5px/1.35 var(--sans)', color: 'var(--muted)', alignSelf: 'center' }}>
+              <div className="seg">
+                <button type="button" aria-pressed={ageBand === '16+'} onClick={() => changeAge('16+')}>
+                  16+
+                </button>
+                <button type="button" aria-pressed={ageBand === 'under16'} onClick={() => changeAge('under16')}>
+                  <Lock size={12} /> under 16
+                </button>
+              </div>
+              <span style={{ font: '400 12.5px/1.35 var(--sans)', color: 'var(--muted)' }}>
                 {ageBand === 'under16' ? 'Squad sharing locks; queues stay.' : 'Squad sharing available.'}
               </span>
             </ControlGroup>
           </div>
 
-          {/* Tabs */}
+          {/* Console / code card */}
           <div
+            className="glass-thick"
             style={{
+              flex: 1,
+              minHeight: 0,
               display: 'flex',
-              alignItems: 'center',
-              borderBottom: '1px solid var(--rule)',
-              marginTop: 6,
-              flexShrink: 0,
+              flexDirection: 'column',
+              padding: 6,
+              borderRadius: 'var(--r-xl)',
             }}
           >
-            <button type="button" className="bi-tab" data-on={rightTab === 'log'} onClick={() => setRightTab('log')}>
-              Message log <span style={{ fontFamily: 'var(--mono)', color: 'var(--muted)' }}>{log.length}</span>
-            </button>
-            <button type="button" className="bi-tab" data-on={rightTab === 'code'} onClick={() => setRightTab('code')}>
-              Drop-in code
-            </button>
-            <div style={{ flex: 1 }} />
-            {rightTab === 'log' ? (
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <input
-                  className="bi-input"
-                  placeholder="filter type or payload"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  style={{ width: 190 }}
-                />
-                {(['all', 'WEB -> HOST', 'HOST -> WEB'] as const).map((d) => (
-                  <button key={d} type="button" className="bi-btn" data-on={dir === d} onClick={() => setDir(d)} style={{ height: 32 }}>
-                    {d === 'all' ? 'All' : d.replace('->', '→')}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="bi-btn"
-                  onClick={() => {
-                    setLog([]);
-                    setExpanded(new Set());
-                  }}
-                  style={{ height: 32 }}
-                >
-                  <Trash2 size={13} /> Clear
+            {/* Toolbar */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 6px 12px', flexShrink: 0, flexWrap: 'wrap' }}>
+              <div className="seg">
+                <button type="button" aria-pressed={rightTab === 'log'} onClick={() => setRightTab('log')}>
+                  Message log{' '}
+                  <span className="num" style={{ color: 'var(--muted)' }}>
+                    {log.length}
+                  </span>
+                </button>
+                <button type="button" aria-pressed={rightTab === 'code'} onClick={() => setRightTab('code')}>
+                  Drop-in code
                 </button>
               </div>
+              <div style={{ flex: 1 }} />
+              {rightTab === 'log' ? (
+                <>
+                  <input
+                    className="field"
+                    placeholder="filter type or payload"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    style={{ width: 170, height: 34, padding: '0 14px', borderRadius: 'var(--r-pill)', fontSize: 13 }}
+                  />
+                  <div className="seg">
+                    {(['all', 'WEB -> HOST', 'HOST -> WEB'] as const).map((d) => (
+                      <button key={d} type="button" aria-pressed={dir === d} onClick={() => setDir(d)}>
+                        {d === 'all' ? 'All' : d === 'WEB -> HOST' ? 'Web → host' : 'Host → web'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="bi-btn"
+                    onClick={() => {
+                      setLog([]);
+                      setExpanded(new Set());
+                    }}
+                  >
+                    <Trash2 size={13} /> Clear
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="bi-btn" data-on={copied} onClick={copyCode}>
+                  {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copied' : 'Copy'}
+                </button>
+              )}
+            </div>
+
+            {rightTab === 'log' ? (
+              <div ref={logBoxRef} className="bi-code bi-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: LOG_COLS,
+                    gap: 12,
+                    padding: '12px 16px 10px',
+                    position: 'sticky',
+                    top: 0,
+                    background: 'var(--code-bg)',
+                    boxShadow: 'inset 0 -0.5px 0 rgba(255,255,255,0.12)',
+                    font: '600 12px/1 var(--sans)',
+                    color: 'var(--code-muted)',
+                    zIndex: 1,
+                  }}
+                >
+                  <span>Time</span>
+                  <span>Direction</span>
+                  <span>Type · payload</span>
+                  <span />
+                </div>
+                {filtered.length === 0 && (
+                  <div style={{ padding: '28px 16px', color: 'var(--code-muted)', font: '400 13px/1.5 var(--sans)' }}>
+                    {log.length === 0
+                      ? 'No traffic yet. The module posts `ready` once it boots; then tap a bar in the WebView or use the hooks above.'
+                      : 'No messages match this filter.'}
+                  </div>
+                )}
+                {filtered.map((e) => {
+                  const open = expanded.has(e.id);
+                  const web = e.direction === 'WEB -> HOST';
+                  return (
+                    <div key={e.id}>
+                      <button
+                        type="button"
+                        className="bi-row"
+                        onClick={() => toggleRow(e.id)}
+                        aria-expanded={open}
+                        style={{ animation: 'biRowIn 900ms ease-out' }}
+                      >
+                        <span className="num" style={{ color: 'var(--code-muted)', fontFamily: 'var(--code)' }}>
+                          {clock(e.tsMs)}
+                        </span>
+                        <span className="bi-dir" data-dir={web ? 'host' : 'web'} title={web ? 'WEB → HOST' : 'HOST → WEB'}>
+                          {web ? '→ host' : '← web'}
+                        </span>
+                        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span style={{ color: 'var(--code-ink)', fontWeight: 600 }}>{e.type}</span>{' '}
+                          <span style={{ color: 'var(--code-muted)' }}>{JSON.stringify(e.payload ?? null)}</span>
+                        </span>
+                        <ChevronRight
+                          size={14}
+                          style={{
+                            color: 'var(--code-muted)',
+                            transform: open ? 'rotate(90deg)' : 'none',
+                            transition: 'transform 160ms var(--ease-out)',
+                          }}
+                        />
+                      </button>
+                      {open && (
+                        <pre
+                          style={{
+                            margin: 0,
+                            padding: `2px 16px 14px ${EXPANDED_INDENT}px`,
+                            background: 'rgba(255,255,255,0.06)',
+                            boxShadow: 'inset 0 -0.5px 0 var(--code-rule)',
+                            font: '400 12px/1.55 var(--code)',
+                            color: 'var(--code-body)',
+                            whiteSpace: 'pre-wrap',
+                            wordBreak: 'break-word',
+                          }}
+                        >
+                          {highlightJson(JSON.stringify({ type: e.type, payload: e.payload }, null, 2))}
+                        </pre>
+                      )}
+                    </div>
+                  );
+                })}
+                <div ref={logEndRef} />
+              </div>
             ) : (
-              <button type="button" className="bi-btn" onClick={copyCode} style={{ height: 32 }}>
-                {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copied' : 'Copy'}
-              </button>
+              <div className="bi-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <p style={{ margin: 0, padding: '0 8px', maxWidth: 720, font: '400 14px/1.55 var(--sans)', color: 'var(--body)' }}>
+                  The whole native side. <code className="bi-icode">react-native-webview</code> gives{' '}
+                  <code className="bi-icode">onMessage</code> for web → host and{' '}
+                  <code className="bi-icode">injectJavaScript</code> for host → web: the same pattern{' '}
+                  <code className="bi-icode">nibiru.net/harta</code> already uses.
+                </p>
+                <pre
+                  className="bi-code bi-scroll"
+                  style={{
+                    margin: 0,
+                    padding: '16px 0',
+                    flexShrink: 0,
+                    font: '400 12.5px/1.65 var(--code)',
+                    whiteSpace: 'pre',
+                    overflowX: 'auto',
+                  }}
+                >
+                  <code>
+                    {DROP_IN_LINES.map((line, i) => (
+                      <span key={i} className="bi-ln">
+                        <span className="bi-ln-n">{i + 1}</span>
+                        {line}
+                      </span>
+                    ))}
+                  </code>
+                </pre>
+                {ready && (
+                  <p className="font-code" style={{ margin: 0, padding: '0 8px 8px', fontSize: 12, lineHeight: 1.5, color: 'var(--muted)' }}>
+                    capabilities announced by the module: {ready.capabilities.join(' · ') || '—'}
+                  </p>
+                )}
+              </div>
             )}
           </div>
-
-          {rightTab === 'log' ? (
-            <div ref={logBoxRef} className="bi-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-              <div
-                className="kicker"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '96px 108px 1fr 16px',
-                  gap: 12,
-                  padding: '10px 0 8px',
-                  borderBottom: '1px solid var(--rule-strong)',
-                  position: 'sticky',
-                  top: 0,
-                  background: 'var(--bg)',
-                  zIndex: 1,
-                }}
-              >
-                <span>Time</span>
-                <span>Direction</span>
-                <span>Type · payload</span>
-                <span />
-              </div>
-              {filtered.length === 0 && (
-                <div style={{ padding: '28px 0', color: 'var(--muted)', font: '400 13px/1.5 var(--sans)' }}>
-                  {log.length === 0
-                    ? 'No traffic yet. The module posts `ready` once it boots; then tap a bar in the WebView or use the hooks above.'
-                    : 'No messages match this filter.'}
-                </div>
-              )}
-              {filtered.map((e) => {
-                const open = expanded.has(e.id);
-                const web = e.direction === 'WEB -> HOST';
-                return (
-                  <div key={e.id}>
-                    <button
-                      type="button"
-                      className="bi-row"
-                      onClick={() => toggleRow(e.id)}
-                      aria-expanded={open}
-                      style={{ animation: 'biRowIn 900ms ease-out' }}
-                    >
-                      <span style={{ color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>{clock(e.tsMs)}</span>
-                      <span style={{ color: web ? 'var(--clear)' : 'var(--build)', fontWeight: 500 }}>
-                        {web ? 'WEB → HOST' : 'HOST → WEB'}
-                      </span>
-                      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <span style={{ color: 'var(--ink)', fontWeight: 500 }}>{e.type}</span>{' '}
-                        <span style={{ color: 'var(--muted)' }}>{JSON.stringify(e.payload ?? null)}</span>
-                      </span>
-                      <ChevronRight
-                        size={14}
-                        style={{
-                          color: 'var(--muted)',
-                          transform: open ? 'rotate(90deg)' : 'none',
-                          transition: 'transform 160ms var(--ease-out)',
-                        }}
-                      />
-                    </button>
-                    {open && (
-                      <pre
-                        style={{
-                          margin: 0,
-                          padding: '10px 0 12px 228px',
-                          borderBottom: '1px solid var(--rule)',
-                          font: '400 12px/1.5 var(--mono)',
-                          color: 'var(--body)',
-                          whiteSpace: 'pre-wrap',
-                          wordBreak: 'break-word',
-                        }}
-                      >
-                        {JSON.stringify({ type: e.type, payload: e.payload }, null, 2)}
-                      </pre>
-                    )}
-                  </div>
-                );
-              })}
-              <div ref={logEndRef} />
-            </div>
-          ) : (
-            <div className="bi-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingTop: 14 }}>
-              <p style={{ margin: '0 0 12px', maxWidth: 720, font: '400 13.5px/1.55 var(--sans)', color: 'var(--body)' }}>
-                The whole native side. <code style={{ fontFamily: 'var(--mono)' }}>react-native-webview</code> gives{' '}
-                <code style={{ fontFamily: 'var(--mono)' }}>onMessage</code> for web → host and{' '}
-                <code style={{ fontFamily: 'var(--mono)' }}>injectJavaScript</code> for host → web: the same pattern{' '}
-                <code style={{ fontFamily: 'var(--mono)' }}>nibiru.net/harta</code> already uses.
-              </p>
-              <pre
-                style={{
-                  margin: 0,
-                  padding: '16px 0',
-                  borderTop: '1px solid var(--rule)',
-                  borderBottom: '1px solid var(--rule)',
-                  font: '400 12.5px/1.6 var(--mono)',
-                  color: 'var(--ink)',
-                  whiteSpace: 'pre',
-                  overflowX: 'auto',
-                }}
-              >
-                {DROP_IN_CODE}
-              </pre>
-              {ready && (
-                <p style={{ margin: '12px 0 0', font: '400 12px/1.5 var(--mono)', color: 'var(--muted)' }}>
-                  capabilities announced by the module: {ready.capabilities.join(' · ') || '—'}
-                </p>
-              )}
-            </div>
-          )}
         </section>
       </main>
     </div>
@@ -998,12 +1239,27 @@ export default function BridgeInspector() {
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: 'clear' | 'build' }) {
   return (
-    <div style={{ textAlign: 'right' }}>
-      <div className="kicker">{label}</div>
+    <div className="bi-stat" style={{ padding: '2px 18px', minWidth: 96 }}>
+      <div className="kicker" style={{ fontSize: 12 }}>
+        {label}
+      </div>
       <div
-        className="font-mono-tabular"
-        style={{ marginTop: 6, fontSize: 15, fontWeight: 500, color: tone ? `var(--${tone})` : 'var(--ink)' }}
+        className="num"
+        style={{
+          marginTop: 5,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 7,
+          fontSize: 17,
+          fontWeight: 600,
+          letterSpacing: '-0.02em',
+          whiteSpace: 'nowrap',
+          color: tone ? `var(--${tone})` : 'var(--ink)',
+        }}
       >
+        {tone && (
+          <span className="live-dot" style={{ background: `var(--${tone})`, boxShadow: `0 0 0 3px var(--${tone}-bg)` }} />
+        )}
         {value}
       </div>
     </div>
@@ -1012,55 +1268,69 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'cl
 
 function ControlGroup({ kicker, children }: { kicker: string; children: ReactNode }) {
   return (
-    <div style={{ padding: '10px 0 12px', borderBottom: '1px solid var(--rule)' }}>
-      <div className="kicker" style={{ marginBottom: 8, textTransform: 'none', letterSpacing: '0.02em' }}>
+    <div style={{ minWidth: 0 }}>
+      <div className="kicker bi-kicker-code" style={{ marginBottom: 10 }}>
         {kicker}
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{children}</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{children}</div>
     </div>
   );
 }
 
+const NATIVE_ROW: CSSProperties = { padding: '12px 16px' };
+
 function NativeScreen({ tab, balance, vouchers }: { tab: Exclude<NativeTab, 'harta'>; balance: number; vouchers: number }) {
-  const wrap: CSSProperties = { position: 'absolute', inset: 0, background: '#0E0D0B', padding: '18px 20px', overflowY: 'auto' };
-  const row: CSSProperties = { padding: '12px 0', borderBottom: '1px solid rgba(246,241,230,0.1)' };
+  const wrap: CSSProperties = { position: 'absolute', inset: 0, background: 'var(--bg)', padding: '16px 16px 20px', overflowY: 'auto' };
+  const sub: CSSProperties = { fontSize: 13, lineHeight: 1.3, color: 'var(--muted)', marginTop: 3 };
   if (tab === 'lineup') {
     return (
-      <div style={wrap}>
-        <div className="kicker" style={{ color: '#A1978A' }}>Native screen · Lineup</div>
-        {STAGE_SCHEDULE.map((s) => (
-          <div key={s.stageId} style={row}>
-            <div style={{ font: '600 14px/1.3 var(--sans)' }}>{s.artist}</div>
-            <div style={{ font: '400 12px/1.3 var(--mono)', color: '#A1978A', marginTop: 3 }}>
-              ends {s.endClock} · ~{s.expectedExitCrowd} fans exit
+      <div style={wrap} className="no-scrollbar">
+        <div className="kicker" style={{ padding: '0 4px' }}>
+          Native screen · Lineup
+        </div>
+        <div className="group" style={{ marginTop: 8 }}>
+          {STAGE_SCHEDULE.map((s) => (
+            <div key={s.stageId} style={NATIVE_ROW}>
+              <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>{s.artist}</div>
+              <div className="num" style={sub}>
+                ends {s.endClock} · ~{s.expectedExitCrowd} fans exit
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     );
   }
   if (tab === 'wallet') {
     return (
-      <div style={wrap}>
-        <div className="kicker" style={{ color: '#A1978A' }}>Native screen · Wallet</div>
-        <div className="font-serif-display" style={{ fontSize: 48, marginTop: 14 }}>
-          {balance} <span style={{ fontSize: 24 }}>RON</span>
+      <div style={wrap} className="no-scrollbar">
+        <div className="kicker" style={{ padding: '0 4px' }}>
+          Native screen · Wallet
         </div>
-        <div style={{ ...row, marginTop: 10 }}>
-          <div style={{ font: '500 13px/1.3 var(--sans)' }}>Queue Radar vouchers</div>
-          <div style={{ font: '400 12px/1.3 var(--mono)', color: '#A1978A', marginTop: 3 }}>
-            {vouchers} claimed this session (via qr:voucher-claimed)
+        <div className="text-display num" style={{ fontSize: 52, margin: '14px 4px 0' }}>
+          {balance} <span style={{ fontSize: 24, fontWeight: 600, color: 'var(--muted)' }}>RON</span>
+        </div>
+        <div className="group" style={{ marginTop: 18 }}>
+          <div style={NATIVE_ROW}>
+            <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>Queue Radar vouchers</div>
+            <div className="num" style={sub}>
+              {vouchers} claimed this session (via <span className="font-code">qr:voucher-claimed</span>)
+            </div>
           </div>
         </div>
       </div>
     );
   }
   return (
-    <div style={wrap}>
-      <div className="kicker" style={{ color: '#A1978A' }}>Native screen · Bilete</div>
-      <div style={row}>
-        <div style={{ font: '600 14px/1.3 var(--sans)' }}>Abonament Nibiru · Costinești</div>
-        <div style={{ font: '400 12px/1.3 var(--mono)', color: '#A1978A', marginTop: 3 }}>owned by the host app, not the module</div>
+    <div style={wrap} className="no-scrollbar">
+      <div className="kicker" style={{ padding: '0 4px' }}>
+        Native screen · Bilete
+      </div>
+      <div className="group" style={{ marginTop: 8 }}>
+        <div style={NATIVE_ROW}>
+          <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>Abonament Nibiru · Costinești</div>
+          <div style={sub}>owned by the host app, not the module</div>
+        </div>
       </div>
     </div>
   );
