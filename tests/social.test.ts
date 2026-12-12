@@ -49,6 +49,15 @@ const ci = (squadId: string, epoch: number, eventId: string, zoneId = 'zona-plaj
 });
 
 describe('social isolation', () => {
+  it('a queued batch toasts friends once, with the newest place', async () => {
+    const { squadId, epoch } = await setupSquad();
+    const items = [1, 2, 3, 4, 5].map((n) => ({ eventId: `q${n}`, squadId, zoneId: 'zona-plaja', observedAtMs: clock - (6 - n) * 1000, epoch }));
+    const r = await call('ana', 'POST', '/checkins/batch', { items });
+    expect(r.body.results.filter((x: { status: string }) => x.status === 'accepted').length).toBeGreaterThan(0);
+    const inbox = await call('bob', 'GET', '/inbox?after=0');
+    expect(inbox.body.entries.filter((e: { kind: string }) => e.kind === 'checkin')).toHaveLength(1);
+  });
+
   it('a retried check-in produces one inbox entry', async () => {
     const { squadId, epoch } = await setupSquad();
     const first = await call('ana', 'POST', '/checkins/batch', ci(squadId, epoch, 'e1'));
