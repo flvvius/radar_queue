@@ -63,7 +63,7 @@ type WizardStep = Question | 'result';
 const QUESTIONS: Record<Question, { ro: string; en: string }> = {
   need: { ro: 'De ce ai nevoie?', en: 'What do you need?' },
   set: { ro: 'Ce set nu vrei să ratezi?', en: 'Which set don’t you want to miss?' },
-  minutes: { ro: 'Peste cât începe?', en: 'When does it start?' },
+  minutes: { ro: 'Peste cât începe?', en: 'How soon does it start?' },
   from: { ro: 'Unde ești acum?', en: 'Where are you now?' },
 };
 

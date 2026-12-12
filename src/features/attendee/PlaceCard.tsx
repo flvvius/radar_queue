@@ -133,7 +133,7 @@ export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCar
                 </span>
                 <span className="place-card-row-name">{p.name}</span>
                 <span className="num place-card-row-wait" style={{ color: est ? severityColor(est.severity) : 'var(--body)' }}>
-                  {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? t.L('liber', 'free') : `${est.waitMin} min`}` : '–'}
+                  {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? t.L('liber', 'no queue') : `${est.waitMin} min`}` : '–'}
                 </span>
               </button>
             </li>

@@ -212,7 +212,7 @@ export function groupWait(members: MapPlace[], estimates: Map<string, PlaceEstim
   return out;
 }
 
-const waitText = (e: PlaceEstimate | null | undefined, t: FanText) => (!e ? '–' : e.waitMin === 0 ? t.L('liber', 'free') : `${e.waitMin} min`);
+const waitText = (e: PlaceEstimate | null | undefined, t: FanText) => (!e ? '–' : e.waitMin === 0 ? t.L('liber', 'no queue') : `${e.waitMin} min`);
 
 
 export interface PlaceLayoutInput {
