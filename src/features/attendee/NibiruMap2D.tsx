@@ -563,25 +563,6 @@ export function NibiruMap2D({
           </g>
         )}
 
-        {/* Crowd density halos: flat tint, data-encoding only */}
-        {NIBIRU_VENUES.map((v) => {
-          const st = live[v.id];
-          if (!st || v.kind === 'stage' || isDimmed(v) || !queueVis.isShown(v.id)) return null;
-          if (st.severity !== 'jam' && st.severity !== 'build') return null;
-          const jam = st.severity === 'jam';
-          return (
-            <ellipse
-              key={`heat-${v.id}`}
-              cx={v.svgX}
-              cy={v.svgY}
-              rx={jam ? 34 : 24}
-              ry={jam ? 26 : 18}
-              fill={jam ? 'var(--jam-bg)' : 'var(--build-bg)'}
-              style={{ pointerEvents: 'none' }}
-            />
-          );
-        })}
-
         {/* Every place, Google Maps style: landmarks far out, then stalls, then names and rough waits up close */}
         <MapPlaces2D
           site={site}
@@ -977,14 +958,13 @@ export function NibiruMap2D({
       {/* Which queues show their wait on the map: the fan picks, the count is always visible */}
       <MapQueuePicker visibility={queueVis} places={places} live={live} isOnline={isOnline} style={{ top: 'calc(var(--head-h) + 56px)' }} />
 
-      {/* Crowd density toggle: simulated data, says so */}
+      {/* Crowd density toggle: one switch for all crowd shading and dots, independent of queue pins */}
       {crowd && (
         <button
           type="button"
           onClick={() => setShowCrowd((v) => !v)}
           className="qr-btn qr-btn-float"
           aria-pressed={showCrowd}
-          aria-label={showCrowd ? 'Ascunde aglomerația (simulată)' : 'Arată aglomerația (simulată)'}
           style={{
             position: 'absolute',
             right: 12,
@@ -995,12 +975,47 @@ export function NibiruMap2D({
             fontSize: 13,
             fontWeight: 600,
             zIndex: 6,
-            ...(showCrowd ? { background: 'var(--ink)', color: 'var(--bg)' } : null),
+            ...(showCrowd ? { background: 'var(--ink)', color: 'var(--bg)', borderColor: 'var(--ink)' } : null),
           }}
         >
           <Users size={14} strokeWidth={2.4} />
-          {showCrowd ? 'Aglomerație · simulată' : 'Aglomerație'}
+          Aglomerație
         </button>
+      )}
+
+      {/* Crowd legend: what the shades mean and that the data is a demo simulation, not a live count */}
+      {crowd && showCrowd && (
+        <div
+          className="map-chip"
+          role="note"
+          aria-label="Legendă aglomerație"
+          style={{
+            position: 'absolute',
+            left: 12,
+            top: 'calc(var(--head-h) + 46px)',
+            zIndex: 5,
+            padding: '8px 10px',
+            borderRadius: 'var(--r-sm)',
+            fontSize: 12,
+            lineHeight: 1.35,
+            pointerEvents: 'none',
+            maxWidth: 190,
+          }}
+        >
+          <div style={{ display: 'flex', gap: 10, fontWeight: 600 }}>
+            {[
+              ['var(--clear-fill)', 'Puțini'],
+              ['var(--build-fill)', 'Mulți'],
+              ['var(--jam-fill)', 'Înghesuit'],
+            ].map(([fill, label]) => (
+              <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 2, background: fill, opacity: 0.75 }} />
+                {label}
+              </span>
+            ))}
+          </div>
+          <div style={{ color: 'var(--body)', marginTop: 4 }}>Date demo simulate, nu o măsurătoare live.</div>
+        </div>
       )}
 
       {/* Zoom reset: solid chip top-right, under the theme button */}

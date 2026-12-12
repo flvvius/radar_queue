@@ -52,8 +52,8 @@ export const FEATURES: Feature[] = [
     title: 'Live queue map and waits',
     what: 'Fans see every bar on a map and list with its wait.',
     status: 'done',
-    have: ['2D map of the real site with wait pins, walk routes, gates, WC, first aid, info, top-up and place names that fill in as you zoom', 'From mid zoom every vendor (bar, stall, coffee, ride, shop, booth, top-up, gate, WC) always shows a wait pill (N min, worked out from the nearest measured queues but shown like any other wait); vendors too close to show apart share one pill with a count and a range, tapping it zooms in, and at full zoom it lists each one with its wait; tap a vendor for its wait and distance', 'Zoom and pan stay on the site', 'Optional simulated crowd-density overlay when the feed is live', 'Fans pick which queues show their wait on the map: the Cozi button lists all measured venues and every vendor (183 in festival mode), grouped by kind with search, show/hide per place or per kind; hidden ones stay on the map without a time, saved on the phone', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
-    where: ['src/features/attendee/', 'src/features/attendee/MapPlaces2D.tsx', 'src/features/attendee/place-queues.ts', 'src/features/attendee/PlaceCard.tsx', 'src/features/attendee/CrowdLayer2D.tsx', 'src/features/attendee/MapQueuePicker.tsx'],
+    have: ['2D map of the real site with wait pins, walk routes, gates, WC, first aid, info, top-up and place names that fill in as you zoom', 'From mid zoom every vendor (bar, stall, coffee, ride, shop, booth, top-up, gate, WC) always shows a wait pill (N min, worked out from the nearest measured queues but shown like any other wait); vendors too close to show apart share one pill with a count and a range, tapping it zooms in, and at full zoom it lists each one with its wait; tap a vendor for its wait and distance', 'Zoom and pan stay on the site', 'One Aglomerație button shows or hides all crowd shading and people dots (off by default, independent of queue pins); the shading follows the density cells, so walkways stay strips and separate busy spots stay apart; a legend says the data is a demo simulation', 'Fans pick which queues show their wait on the map: the Cozi button lists all measured venues and every vendor (183 in festival mode), grouped by kind with search, show/hide per place or per kind; hidden ones stay on the map without a time, saved on the phone', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
+    where: ['src/features/attendee/', 'src/features/attendee/MapPlaces2D.tsx', 'src/features/attendee/place-queues.ts', 'src/features/attendee/PlaceCard.tsx', 'src/features/attendee/CrowdLayer2D.tsx', 'src/features/attendee/crowd-contours.ts', 'src/features/attendee/MapQueuePicker.tsx'],
     missing: [],
     updated: '2026-12-12',
   },
@@ -582,6 +582,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['live-waits'],
+    text: 'Fans turn crowd shading on and off with one Aglomerație button; the shading follows where people actually are instead of fixed red ovals, and a legend marks it as demo data.',
+  },
   {
     date: '2026-12-12',
     features: ['voucher-claims'],
