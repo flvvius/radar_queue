@@ -17,6 +17,15 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
+        // Camera counter: the detector model and WASM are too big to precache;
+        // cache them on first use so a prepared venue device keeps working offline.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/vision/') || url.pathname.endsWith('.wasm'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'vision-assets', expiration: { maxEntries: 8 } },
+          },
+        ],
       },
     }),
   ],

@@ -255,10 +255,11 @@ export const FEATURES: Feature[] = [
     area: 'Ops',
     title: 'Camera crowd counting',
     what: 'A camera counts people in a queue zone on the device. No images leave it.',
-    status: 'todo',
-    have: [],
-    missing: ['On-device person detection in a drawn queue area', 'Compare with manual counts, mark weak sources', 'Manual count fallback'],
+    status: 'partial',
+    have: ['On-device person detection in a drawn queue area (MediaPipe, local model)', 'Compare with manual counts, mark weak sources', 'Manual count fallback', 'Server takes counts once, a late packet can’t reopen a paused bar'],
+    missing: ['Counter is not on any screen yet (goes in the staff pad)', 'Counts don’t change the live forecast yet', 'Not tried on a real phone camera'],
     updated: '2026-12-12',
+    where: ['src/features/vision/', 'server/observations.ts', 'src/engine/observations.ts'],
   },
   {
     id: 'live-feeds',
@@ -407,6 +408,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['camera-counting'],
+    text: 'The camera queue counter and the sensor intake are built; next they go on the staff pad and into the forecast.',
+  },
   {
     date: '2026-12-12',
     features: ['checkin-alerts', 'zone-finder', 'challenges', 'sponsor-report'],
