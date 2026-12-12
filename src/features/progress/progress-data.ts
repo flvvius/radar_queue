@@ -52,10 +52,10 @@ export const FEATURES: Feature[] = [
     title: 'Live queue map and waits',
     what: 'Fans see every bar on a map and list with its wait.',
     status: 'done',
-    have: ['2D map of the real site with wait pins, walk routes, gates, WC, first aid, info, top-up and place names that fill in as you zoom', 'From mid zoom every vendor (bar, stall, coffee, ride, shop, booth, top-up, gate, WC) always shows a wait pill (N min, worked out from the nearest measured queues but shown like any other wait); vendors too close to show apart share one pill with a count and a range, tapping it zooms in; from 7× zoom every vendor has its own tappable pill (stalls on the same spot spread out with a line to their real place); tap a vendor for its wait, distance and Arată traseul to that exact place (straight line marked ~ when its alleys are not measured, "Ești aici" when already there)', 'A redirect offers the route to the suggested bar and to the bar the fan picked (Tot la …)', 'Zoom and pan stay on the site', 'One Aglomerație button shows or hides all crowd shading and people dots (off by default, independent of queue pins); the shading follows the density cells, so walkways stay strips and separate busy spots stay apart; a legend says the data is a demo simulation', 'Fans pick which queues show their wait on the map: the Cozi button lists all measured venues and every vendor (183 in festival mode), grouped by kind with search, show/hide per place or per kind; hidden ones stay on the map without a time, saved on the phone', 'Cozi tab lists the same queues as the map picker (one shared catalog): icon filters Toate, Activări, Drinks, Mâncare, Apă, Toalete, then Cafea, Distracție, Activități, Magazine, Beauty, Top-up, Intrări; measured waits, estimated ones (~, dashed) and "fără date" look different; Activări lists live time-limited flash activations; tapping a vendor opens that exact place on the map', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
-    where: ['src/features/attendee/', 'src/features/attendee/MapPlaces2D.tsx', 'src/features/attendee/place-queues.ts', 'src/features/attendee/PlaceCard.tsx', 'src/features/attendee/map-route.ts', 'src/features/attendee/CrowdLayer2D.tsx', 'src/features/attendee/crowd-contours.ts', 'src/features/attendee/MapQueuePicker.tsx', 'src/features/attendee/queue-catalog.ts', 'src/features/attendee/QueueListTab.tsx'],
+    have: ['2D map of the real site with wait pins, walk routes, gates, WC, first aid, info, top-up and place names that fill in as you zoom', 'Dark and light map themes separate walkable paths, building footprints, site/arena enclosures and stage boundaries with crisp zoom-independent outlines', 'From mid zoom every vendor (bar, stall, coffee, ride, shop, booth, top-up, gate, WC) always shows a wait pill (N min, worked out from the nearest measured queues but shown like any other wait); vendors too close to show apart share one pill with a count and a range, tapping it zooms in; from 7× zoom every vendor has its own tappable pill (stalls on the same spot spread out with a line to their real place); tap a vendor for its wait, distance and Arată traseul to that exact place (straight line marked ~ when its alleys are not measured, "Ești aici" when already there)', 'A redirect offers the route to the suggested bar and to the bar the fan picked (Tot la …)', 'Zoom and pan stay on the site', 'One Aglomerație button shows or hides all crowd shading and people dots (off by default, independent of queue pins); the shading follows the density cells, so walkways stay strips and separate busy spots stay apart; a legend says the data is a demo simulation', 'Fans pick which queues show their wait on the map: the Cozi button lists all measured venues and every vendor (183 in festival mode), grouped by kind with search, show/hide per place or per kind; hidden ones stay on the map without a time, saved on the phone', 'Cozi tab lists the same queues as the map picker (one shared catalog): icon filters Toate, Activări, Drinks, Mâncare, Apă, Toalete, then Cafea, Distracție, Activități, Magazine, Beauty, Top-up, Intrări; measured waits, estimated ones (~, dashed) and "fără date" look different; Activări lists live time-limited flash activations; tapping a vendor opens that exact place on the map', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
+    where: ['src/features/attendee/', 'src/features/attendee/NibiruMap2D.tsx', 'src/features/attendee/map-summary.css', 'src/features/attendee/MapPlaces2D.tsx', 'src/features/attendee/place-queues.ts', 'src/features/attendee/PlaceCard.tsx', 'src/features/attendee/map-route.ts', 'src/features/attendee/CrowdLayer2D.tsx', 'src/features/attendee/crowd-contours.ts', 'src/features/attendee/MapQueuePicker.tsx', 'src/features/attendee/queue-catalog.ts', 'src/features/attendee/QueueListTab.tsx'],
     missing: [],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
   },
   {
     id: 'walk-navigation',
@@ -64,6 +64,7 @@ export const FEATURES: Feature[] = [
     what: 'Fans start a walk from the route preview and see metres and minutes left update as they move, with reroute, honest no-signal estimates and arrival.',
     status: 'done',
     have: [
+      'Route preview shows a compact unobstructed card above the sheet with destination, walking distance, ETA and Start drum, staying readable at any zoom even when the path midpoint is offscreen; dotted route paths keep constant screen-pixel dot size and spacing across pinch, pan, reset and max zoom',
       'Start drum on every route preview (map, chat and the planner\'s go button) opens a walk card with destination, metres left, ETA and Oprește',
       'Progress follows GPS (asked only on Start drum, kept on the phone) and host or manual zone updates along the real walkable path; time alone never counts as movement',
       'Reroutes after repeated off-route fixes; ignores vague fixes',
@@ -71,8 +72,8 @@ export const FEATURES: Feature[] = [
       'Ai ajuns stops tracking; picking another route mid-walk switches destination',
     ],
     missing: [],
-    updated: '2026-12-12',
-    where: ['src/features/attendee/walk-nav.ts', 'src/features/attendee/use-walk-nav.ts', 'src/features/attendee/WalkNavCard.tsx', 'tests/walk-nav.test.ts'],
+    updated: '2026-12-13',
+    where: ['src/features/attendee/map-route.ts', 'src/features/attendee/walk-nav.ts', 'src/features/attendee/use-walk-nav.ts', 'src/features/attendee/WalkNavCard.tsx', 'src/features/attendee/walk-nav.css', 'tests/map-route.test.ts', 'tests/walk-nav.test.ts'],
   },
   {
     id: 'voucher-claims',
@@ -80,10 +81,10 @@ export const FEATURES: Feature[] = [
     title: 'Voucher offers and passes',
     what: 'A fan at a jammed bar gets a capped discount at a quieter bar and a pass with a QR and short code.',
     status: 'done',
-    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', 'Validity = walk from the fan\'s verified spot to the bar issued + 10 min at the bar (farthest walk when the start is unknown), shown before the claim; expiry returns the slot', 'The sheet suggests another bar only when it saves at least 3 min from where the fan stands, with each queue forecast for when they get there; "Câștigi N min" shows that same figure, never a negative one', 'One active pass per fan across Vouchers, Squad Rally and flash passes: other offers and alerts hide on every tab and point to the pass until it is scanned or expires'],
+    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', 'Validity = walk from the fan\'s verified spot to the bar issued + 10 min at the bar (farthest walk when the start is unknown), shown before the claim; expiry returns the slot', 'The sheet suggests another bar only when it saves at least 3 min from where the fan stands, with each queue forecast for when they get there; "Câștigi N min" shows that same figure, never a negative one', 'Both collapsed and expanded redirect sheet states separate each venue name from its labeled queue wait with units, prioritize the recommended bar, show walk distance and time separately, and label real available discounts as "Reducere N%" (omitted when unavailable)', 'One active pass per fan across Vouchers, Squad Rally and flash passes: other offers and alerts hide on every tab and point to the pass until it is scanned or expires'],
     missing: [],
-    updated: '2026-12-12',
-    where: ['src/features/attendee/VoucherPassTab.tsx', 'src/engine/redirect-estimate.ts', 'src/engine/active-pass.ts', 'src/engine/redemption-window.ts'],
+    updated: '2026-12-13',
+    where: ['src/features/attendee/VenueBottomSheet.tsx', 'src/features/attendee/VoucherPassTab.tsx', 'src/engine/redirect-estimate.ts', 'src/engine/active-pass.ts', 'src/engine/redemption-window.ts'],
   },
   {
     id: 'voucher-arrival-pause',
@@ -842,6 +843,21 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['walk-navigation', 'live-waits'],
+    text: 'Map route dots and their outline now keep consistent screen-pixel size and spacing at every zoom, and destination, walking distance and ETA stay visible in a compact card above the sheet alongside Start drum.',
+  },
+  {
+    date: '2026-12-13',
+    features: ['voucher-claims'],
+    text: 'The map bottom sheet now separates each bar name from its labeled wait with units, puts the recommended bar first, shows walk and net savings consistently when collapsed or expanded, and labels real available discounts as "Reducere N%".',
+  },
+  {
+    date: '2026-12-13',
+    features: ['live-waits'],
+    text: 'Dark-mode map paths, building footprints, site/arena enclosures and stage boundaries now stand out with stronger tonal separation and crisp zoom-independent outlines.',
+  },
   {
     date: '2026-12-13',
     features: ['staff-workspace'],

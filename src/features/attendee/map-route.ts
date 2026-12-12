@@ -13,6 +13,43 @@ import { walkFromSvg, type MapPlace } from './place-queues';
 /** Closer than this the fan is already there: no line, the card says so. */
 export const ALREADY_THERE_M = 15;
 
+/** Target screen-pixel metrics for the dotted walking route at any zoom level (#8). */
+export const ROUTE_DOT_PX = 6;
+export const ROUTE_OUTLINE_PX = 9.5;
+export const ROUTE_SPACING_PX = 11;
+export const ROUTE_END_RADIUS_PX = 5;
+export const ROUTE_END_STROKE_PX = 2;
+
+export interface RouteDotMetrics {
+  outlineWidth: number;
+  dotWidth: number;
+  dashLength: number;
+  gapLength: number;
+  dashArray: string;
+  endRadius: number;
+  endStrokeWidth: number;
+}
+
+/**
+ * Compensate route dots and their outline for camera scale `k` (screen px per SVG unit),
+ * keeping dot diameter, halo thickness and center-to-center spacing constant in screen px.
+ */
+export function routeDotMetrics(k: number): RouteDotMetrics {
+  const safeK = Number.isFinite(k) && k > 0 ? k : 1;
+  const u = 1 / safeK;
+  const dashLength = 0.01 * u;
+  const gapLength = ROUTE_SPACING_PX * u;
+  return {
+    outlineWidth: ROUTE_OUTLINE_PX * u,
+    dotWidth: ROUTE_DOT_PX * u,
+    dashLength,
+    gapLength,
+    dashArray: `${dashLength.toFixed(4)} ${gapLength.toFixed(4)}`,
+    endRadius: ROUTE_END_RADIUS_PX * u,
+    endStrokeWidth: ROUTE_END_STROKE_PX * u,
+  };
+}
+
 export interface RouteFrom {
   svgX: number;
   svgY: number;
