@@ -569,6 +569,21 @@ export const FEATURES: Feature[] = [
     where: ['src/features/ops/DecisionReviewPage.tsx', 'server/decision-log.ts', 'src/engine/decision-review.ts', 'src/engine/festival-day.ts'],
   },
   {
+    id: 'demo-markers',
+    area: 'Trust',
+    title: 'Demo controls look different',
+    what: 'Operators and staff can tell at a glance which controls only drive the demo simulation or a debug tool.',
+    status: 'partial',
+    have: [
+      'One yellow-and-black police-tape frame with a Demo/Debug label (src/components/DemoTape.tsx)',
+      'Marked on /ops: scenario switch, Demo conductor (menu link and Shift+D panel), simulator pause/speed and skip-to-mark, camera demo clips; and the local demo login',
+      'Live views (fan app, KPIs, alerts, plan approval) carry no tape',
+    ],
+    missing: ['Staff demo controls (#48)', 'Squad "add demo friends" row'],
+    updated: '2026-12-13',
+    where: ['src/components/DemoTape.tsx', 'src/components/demo-tape.css'],
+  },
+  {
     id: 'demo-conductor',
     area: 'Ops',
     title: 'Demo conductor',
@@ -783,6 +798,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['demo-markers'],
+    text: 'Demo-only controls on /ops and the local demo login now sit inside a yellow-and-black police-tape frame labelled Demo, so operators can tell them from live actions.',
+  },
   {
     date: '2026-12-13',
     features: ['staff-arrivals'],
