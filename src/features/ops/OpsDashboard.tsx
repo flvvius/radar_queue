@@ -11,6 +11,7 @@ import { CameraPanel } from '../vision/CameraPanel';
 import { derivePreviewState, PREVIEW_POLICY_LABEL, type ActivePreview } from './preview-view';
 import { SponsorRoiPanel } from './SponsorRoiPanel';
 import { FlashActivationPanel } from './FlashActivationPanel';
+import { SurgeSuggestionsPanel } from './SurgeSuggestionsPanel';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { TimelineBar } from './TimelineBar';
@@ -286,6 +287,7 @@ function PlanPanel() {
           </p>
         </div>
         <TargetsTable state={state} />
+        <SurgeSuggestionsPanel state={state} />
       </div>
     );
   }
@@ -436,6 +438,7 @@ function PlanPanel() {
           ▲ {err}
         </p>
       )}
+      <SurgeSuggestionsPanel state={state} />
     </div>
   );
 }

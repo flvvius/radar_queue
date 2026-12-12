@@ -1,0 +1,244 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { RadarWorldState } from '@/engine/types';
+import {
+  revalidateSuggestion,
+  suggestSurgeCampaigns,
+  surgeInputFromWorld,
+  type SurgeBranch,
+  type SurgeResult,
+  type SurgeSuggestion,
+} from '@/engine/surge-suggestions';
+import { fmtEur, fmtInt, fmtMin } from './ops-format';
+import './surge-suggestions.css';
+
+/*
+ * Read-only campaign suggestions ahead of predicted surges (issue #40). Recomputes only when the
+ * rounded inputs change, never issues vouchers, commits spend or touches the live forecast.
+ * Editing and scheduling hand off to the campaign draft editor (#39) once it lands.
+ */
+
+const DEMO_CLOCK_START_MIN = 22 * 60 + 55;
+const clock = (simMin: number) => {
+  const t = Math.round(DEMO_CLOCK_START_MIN + simMin);
+  const h = Math.floor(t / 60) % 24;
+  return `${String(h).padStart(2, '0')}:${String(((t % 60) + 60) % 60).padStart(2, '0')}`;
+};
+
+const STATUS_TEXT: Record<SurgeSuggestion['status'], string> = {
+  recommended: 'Ofertă recomandată',
+  free_only: 'Doar direcții gratuite',
+  no_destination: 'Fără destinație viabilă',
+  budget_exhausted: 'Buget sponsori epuizat',
+  no_gain: 'Nicio acțiune nu ajută',
+};
+
+/** Coarse key: recompute when what matters moves, not on every tick. */
+function inputKey(s: RadarWorldState): string {
+  const venues = Object.values(s.venues)
+    .map((v) => `${v.id}:${Math.round(v.queueLengthEst / 10)}:${v.healthStatus ?? v.opStatus}:${v.isOfflineEstimate ? 1 : 0}:${Math.round(v.serviceEfficiencyEta * 10)}`)
+    .join(',');
+  const budget = Math.round(s.sponsorAuction.reduce((a, b) => a + b.budgetRemainingEur, 0) / 25);
+  const camp = s.activeCampaign ? `${s.activeCampaign.campaignId}:${s.activeCampaign.status}` : '-';
+  const minute = Math.floor(s.sim?.simMinute ?? (s.simSec ?? 0) / 60);
+  return [s.planRevision ?? 0, minute, s.setEndSimSec ?? '-', s.simulatedOffline ? 1 : 0, budget, camp, venues].join('|');
+}
+
+function BranchRow({ b, picked }: { b: SurgeBranch; picked: boolean }) {
+  const off = b.excluded.length > 0;
+  return (
+    <tr className={off ? 'sg-excl' : picked ? 'sg-picked' : undefined}>
+      <th scope="row">
+        {b.label}
+        {picked && <span className="sg-dim"> · recomandat</span>}
+      </th>
+      <td className="num">{fmtMin(b.originPeakWaitMin)}</td>
+      <td className="num">{fmtMin(b.destinationPeakWaitMin)}</td>
+      <td className="num">{b.action === 'none' ? '–' : fmtInt(b.savedFanMinutes)}</td>
+      <td className="num">{b.action === 'offer' ? `${fmtEur(b.expectedSpendCents / 100)} / ${fmtEur(b.maximumLiabilityCents / 100)}` : '€0'}</td>
+      <td className="sg-why">{off ? b.excluded[0] : ''}</td>
+    </tr>
+  );
+}
+
+function SuggestionCard({
+  s,
+  latest,
+  isNew,
+  onDismiss,
+}: {
+  s: SurgeSuggestion;
+  latest: SurgeResult;
+  isNew: boolean;
+  onDismiss: () => void;
+}) {
+  // Inspecting pins the suggestion: later forecast changes flag it stale instead of silently replacing it.
+  const [pinned, setPinned] = useState<SurgeSuggestion | null>(null);
+  const shown = pinned ?? s;
+  const check = pinned ? revalidateSuggestion(pinned, latest) : null;
+  const scheduleOnly = shown.confidence === 'schedule_only';
+  const approx = scheduleOnly ? '≈ ' : '';
+  const [lo, hi] = shown.uncertainty.peakRangeMin;
+
+  return (
+    <article className={`sg-card is-${shown.status}`} aria-label={`Sugestie ${shown.originName}`}>
+      <div className="sg-top">
+        <span className={`sg-chip is-${shown.status}`}>{STATUS_TEXT[shown.status]}</span>
+        {isNew && <span className="sg-chip is-new">nou</span>}
+        {scheduleOnly && <span className="sg-chip is-warn">doar din program</span>}
+        {shown.confidence === 'uncertain' && <span className="sg-chip is-warn">incert</span>}
+      </div>
+      <p className="sg-trigger">{shown.trigger}</p>
+      <dl className="sg-meta">
+        <div>
+          <dt>Pornire → oprire</dt>
+          <dd className="num">
+            {clock(shown.startMinute)} → {clock(shown.stopMinute)}
+          </dd>
+        </div>
+        <div>
+          <dt>Câștig</dt>
+          <dd className="num">
+            {approx}
+            {fmtInt(shown.benefitFanMinutes)} fan-min
+          </dd>
+        </div>
+        <div>
+          <dt>Cheltuială maximă</dt>
+          <dd className="num">
+            {fmtEur(shown.maxSpendCents / 100)}
+            <span className="sg-dim"> din {fmtEur(shown.availableBudgetCents / 100)} liber</span>
+          </dd>
+        </div>
+      </dl>
+      {shown.allocations.length > 0 ? (
+        <p className="sg-route">
+          <b>{shown.originName}</b> →{' '}
+          {shown.allocations.map((a, i) => (
+            <span key={a.venueId}>
+              {i > 0 && ', '}
+              <b>{a.venueName}</b> {fmtInt(a.people)} fani (vârf {fmtMin(a.predictedPeakWaitMin)} / plafon {a.capWaitMin})
+            </span>
+          ))}
+        </p>
+      ) : (
+        <p className="sg-route">
+          <b>{shown.originName}</b>: {shown.reason}
+        </p>
+      )}
+      <p className={`sg-risk is-${shown.bottleneckRisk.level}`}>Mutarea blocajului: {shown.bottleneckRisk.text}</p>
+      <p className="sg-note">{shown.confidenceNote}</p>
+
+      <details
+        className="sg-details"
+        onToggle={(e) => {
+          if ((e.currentTarget as HTMLDetailsElement).open) setPinned((p) => p ?? s);
+          else setPinned(null);
+        }}
+      >
+        <summary>Inspectează: aceeași prognoză, trei variante</summary>
+        {check?.stale && (
+          <div className="sg-stale" role="status">
+            ▲ Sugestie veche: {check.reasons.join('; ')}.{' '}
+            <button type="button" className="sg-link" onClick={() => setPinned(s)}>
+              Recalculează
+            </button>
+          </div>
+        )}
+        <div className="sg-scroll">
+          <table className="ops-table sg-table">
+            <thead>
+              <tr>
+                <th>Variantă</th>
+                <th className="num">Vârf origine</th>
+                <th className="num">Vârf destinații</th>
+                <th className="num">Fan-min salvate</th>
+                <th className="num">Cost așteptat / max</th>
+                <th>Exclus</th>
+              </tr>
+            </thead>
+            <tbody>
+              <BranchRow b={shown.branches.none} picked={shown.recommended === 'none'} />
+              <BranchRow b={shown.branches.free} picked={shown.recommended === 'free'} />
+              {shown.branches.offer && <BranchRow b={shown.branches.offer} picked={shown.recommended === 'offer'} />}
+            </tbody>
+          </table>
+        </div>
+        <p className="sg-note">
+          Incertitudine: vârful variantei alese atunci la −30% / +30% capacitate de servire este {fmtMin(lo)} / {fmtMin(hi)}
+          {shown.uncertainty.decisionChanges ? '; decizia se schimbă în acest interval.' : '.'} Include drumul pe jos, cozile
+          prognozate la destinații, pasele deja emise și bugetul rămas. Toate cifrele sunt modelate.
+        </p>
+      </details>
+
+      <div className="sg-actions">
+        <button type="button" className="qr-btn" onClick={onDismiss}>
+          Ignoră
+        </button>
+        <button type="button" className="qr-btn" disabled title="Editorul de campanii programate (#39) nu e încă disponibil">
+          Editează / programează
+        </button>
+      </div>
+    </article>
+  );
+}
+
+export function SurgeSuggestionsPanel({ state }: { state: RadarWorldState | null }) {
+  const latestState = useRef(state);
+  latestState.current = state;
+  const key = state ? inputKey(state) : '';
+  const result = useMemo(() => (latestState.current ? suggestSurgeCampaigns(surgeInputFromWorld(latestState.current)) : null), [key]);
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  // Fingerprints already shown: an unchanged opportunity is announced ("nou") only once.
+  const [seen, setSeen] = useState<Set<string>>(() => new Set());
+  const [fresh, setFresh] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!result) return;
+    const unseen = result.suggestions.filter((s) => !seen.has(s.fingerprint)).map((s) => s.fingerprint);
+    if (!unseen.length) return;
+    setFresh(new Set(unseen));
+    setSeen((prev) => new Set([...prev, ...unseen]));
+  }, [result, seen]);
+
+  if (!state || !result) return null;
+  const visible = result.suggestions.filter((s) => !dismissed.has(s.fingerprint));
+  const hiddenCount = result.suggestions.length - visible.length;
+
+  return (
+    <section className="sg" aria-label="Sugestii înainte de val">
+      <div className="ops-sec-head">
+        <h3 className="ops-h3 text-display">Înainte de val</h3>
+      </div>
+      <p className="sg-lede">
+        Propuneri din programul scenelor și prognoza de sosiri, revizia {result.revision}. Nu emit vouchere, nu angajează buget și nu
+        schimbă prognoza live.
+      </p>
+      {visible.map((s) => (
+        <SuggestionCard
+          key={s.key}
+          s={s}
+          latest={result}
+          isNew={fresh.has(s.fingerprint)}
+          onDismiss={() => setDismissed((d) => new Set([...d, s.fingerprint]))}
+        />
+      ))}
+      {!visible.length && <p className="sg-note">Nicio oportunitate în următoarele 45 min.</p>}
+      {hiddenCount > 0 && (
+        <p className="sg-note">
+          {hiddenCount} ignorate.{' '}
+          <button type="button" className="sg-link" onClick={() => setDismissed(new Set())}>
+            Arată din nou
+          </button>
+        </p>
+      )}
+      {result.quiet.length > 0 && (
+        <ul className="sg-quiet">
+          {result.quiet.map((q) => (
+            <li key={`${q.stageId}@${q.setEndMinute}`}>
+              {q.label} ({clock(q.setEndMinute)}): {q.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

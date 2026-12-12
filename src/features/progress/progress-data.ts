@@ -331,6 +331,23 @@ export const FEATURES: Feature[] = [
     updated: '2026-12-12',
   },
   {
+    id: 'surge-suggestions',
+    area: 'Ops',
+    title: 'Campaign ideas before the wave',
+    what: 'Before a set ends, Ops see a suggested campaign (when, which bars, how many fans, benefit, max spend) and can edit, dismiss or schedule it.',
+    status: 'partial',
+    have: [
+      'See upcoming stage-set surges in the Plan tab with start/stop time, origin, destination bars and fans per bar, benefit and maximum spend',
+      'Compare no action, free directions and a funded offer on the same forecast, counting walks, destination queues, passes already out and free budget',
+      'See uncertainty at ±30% service, the risk of moving the queue, a schedule-only label when sensors are missing, and why a set is quiet',
+      'Inspect a suggestion and see it marked stale when demand, bar availability or budget changes; dismiss it; an unchanged idea is marked new only once',
+      'Suggestions never issue vouchers, commit spend or change the live forecast',
+    ],
+    missing: ['Edit and schedule a suggestion: waits for the campaign draft/schedule editor (#39)'],
+    updated: '2026-12-12',
+    where: ['src/engine/surge-suggestions.ts', 'src/features/ops/SurgeSuggestionsPanel.tsx', 'tests/surge-suggestions.test.ts'],
+  },
+  {
     id: 'dynamic-pricing',
     area: 'Ops',
     title: 'Dynamic voucher pricing',
@@ -628,6 +645,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['surge-suggestions'],
+    text: 'Ops see a suggested campaign before an Arena or Central set ends, with bars, fans per bar, benefit, max spend and no-action/free/funded comparison, and can inspect or dismiss it; scheduling waits for the draft editor.',
+  },
   {
     date: '2026-12-12',
     features: ['honest-numbers'],
