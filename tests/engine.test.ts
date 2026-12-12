@@ -427,7 +427,7 @@ describe('demo numbers (scripted surge, SIM_SPEED 6, 1 s ticks)', () => {
       expect(c.discountPct).toBe(10);
       expect(c.allocations.every((a) => a.discountPct === c.discountPct)).toBe(true);
       expect(c.discountCapRon).toBe(7.5);
-      expect(s.kpis.worstWaitMin).toBe(Math.max(...Object.entries(s.venues).filter(([id]) => VENUE_KIND[id] === 'bar').map(([, v]) => v.effectiveWaitMin)));
+      expect(s.kpis.worstWaitMin).toBe(Math.round(Math.max(...Object.entries(s.venues).filter(([id, v]) => (VENUE_KIND[id] === 'bar' || VENUE_KIND[id] === 'food') && v.opStatus === 'open' && v.severity !== 'paused' && v.severity !== 'outage').map(([, v]) => v.effectiveWaitMin)) * 10) / 10);
     } finally {
       store.close();
     }

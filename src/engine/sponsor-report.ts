@@ -102,7 +102,7 @@ export function buildSponsorReport(state: RadarWorldState): SponsorReportProject
         { key: 'gmv_net_incremental_eur', label: 'GMV net incremental', value: ifScans(k.netIncrementalGmvEur), unit: 'eur', basis: 'modelled', note: 'model, fără grup de control' },
         { key: 'roas_direct', label: 'ROAS direct (estimat)', value: ifScans(k.directRoasAllIn), unit: 'ratio', basis: 'modelled' },
         { key: 'roas_net_incremental', label: 'ROAS incremental (nemăsurat)', value: ifScans(k.netRoasAllIn), unit: 'ratio', basis: 'modelled', note: 'necesită grup de control' },
-        { key: 'at_risk_gmv_eur_per_h', label: 'Vânzări în risc la barurile blocate', value: num(k.atRiskGmvEurPerHr), unit: 'eur_per_h', basis: 'modelled' },
+        { key: 'at_risk_gmv_eur_per_h', label: 'Vânzări în risc (baruri și mâncare deschise)', value: num(k.atRiskGmvEurPerHr), unit: 'eur_per_h', basis: 'modelled' },
       ],
     },
     {

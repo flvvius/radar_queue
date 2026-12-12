@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ArrowRight, BadgeEuro, Footprints, Settings2, Timer, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { OperatingMode, RadarWorldState, VenueLiveState } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
+import { longestQueue } from '@/engine/ops-kpis';
 import { QrSvg } from '@/components/QrSvg';
 import { useRadar, type RadarContextValue } from '@/lib/radar-client';
 import { NibiruCrowdTwin3D, severityGlyph, severityVar, type TwinFallbackReason, type TwinView } from './NibiruCrowdTwin3D';
@@ -162,7 +163,7 @@ function useKpiHistory(state: RadarWorldState | null, worstWait: number | undefi
     lastAt.current = t;
     const k = state.kpis;
     const sample: Record<KpiKey, number | undefined> = {
-      wait: k?.worstWaitMin ?? worstWait,
+      wait: worstWait,
       risk: k?.atRiskGmvEurPerHr,
       gmv: k?.directVerifiedGmvEur,
       fans: k?.fansShifted,
@@ -620,19 +621,19 @@ export default function OpsDashboard() {
     return actionErr ? [{ id: 'action-err', glyph: '▲', tone: 'jam' as const, text: actionErr }, ...base] : base;
   }, [state, isOnline, actionErr]);
 
+  // Number and name come from one eligible record (#36): the server's, else the same rule locally.
   const worst = useMemo(() => {
-    let best: { name: string; vs: VenueLiveState } | null = null;
-    for (const v of NIBIRU_VENUES) {
-      if (v.kind !== 'bar' && v.kind !== 'food') continue;
-      const vs = state?.venues[v.id];
-      if (!vs || stopped(vs)) continue;
-      if (!best || vs.effectiveWaitMin > best.vs.effectiveWaitMin) best = { name: v.shortName, vs };
-    }
-    return best;
+    if (!state) return null;
+    const id = state.kpis.worstVenueId !== undefined ? state.kpis.worstVenueId : longestQueue(NIBIRU_VENUES, state.venues)?.venueId;
+    const vs = id ? state.venues[id] : undefined;
+    const node = id ? VENUE_BY_ID[id] : undefined;
+    if (!vs || !node) return null;
+    const waitMin = state.kpis.worstVenueId !== undefined ? state.kpis.worstWaitMin : vs.effectiveWaitMin;
+    return { name: node.shortName, vs, waitMin };
   }, [state]);
 
   const k = state?.kpis;
-  const history = useKpiHistory(state, worst?.vs.effectiveWaitMin);
+  const history = useKpiHistory(state, worst?.waitMin);
   const mode = state?.mode ?? 'surge';
   const scenario = SCENARIO[mode];
   const headline = !state
@@ -778,15 +779,15 @@ export default function OpsDashboard() {
             <span className="ops-kpi-glyph" aria-hidden="true" style={{ color: severityVar(worst?.vs.severity) }}>
               {severityGlyph(worst?.vs.severity)}
             </span>
-            {fmtInt(k?.worstWaitMin ?? worst?.vs.effectiveWaitMin)}
-            {Number.isFinite(k?.worstWaitMin ?? worst?.vs.effectiveWaitMin ?? NaN) && <small> min</small>}
+            {fmtInt(worst?.waitMin)}
+            {worst && <small> min</small>}
           </KpiTile>
           <KpiTile
             icon={TriangleAlert}
             tone="var(--accent)"
             label="Vânzări în risc"
             values={history.risk}
-            foot="estimat din simulator"
+            foot="model: cerere × renunțări × coș presupus"
           >
             {fmtEurK(k?.atRiskGmvEurPerHr)}
             <small>/h</small>
@@ -798,7 +799,7 @@ export default function OpsDashboard() {
             values={history.gmv}
             foot={
               <>
-                coș estimat × răscumpărări · ROAS {fmtX(k?.directRoasAllIn)}
+                coș presupus × scanări reale · ROAS {k?.directRoasAllIn === null ? 'nedefinit (cost nedecontat)' : fmtX(k?.directRoasAllIn)}
                 {k?.simulatedGmvEur ? <> · +{fmtEurK(k.simulatedGmvEur)} simulat</> : null}
               </>
             }
@@ -812,7 +813,7 @@ export default function OpsDashboard() {
             values={history.fans}
             foot={
               <>
-                {fmtInt(k?.verifiedRedemptions)} observați · {fmtInt(k?.simulatedRedemptions ?? 0)} simulați
+                {fmtInt(k?.verifiedRedemptions)} scanate · {fmtInt(k?.simulatedRedemptions ?? 0)} simulate
               </>
             }
           >

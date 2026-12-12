@@ -76,6 +76,7 @@ import {
 } from '../src/engine/venue-health.js';
 import { ForecastAccuracyTracker } from '../src/engine/forecast-accuracy.js';
 import { createCrowdFeed, exitPeakMin, stepCrowdFeed, type CrowdFeedState } from '../src/engine/crowd-feed.js';
+import { longestQueue, ratioOrNull, salesAtRiskEurPerHr } from '../src/engine/ops-kpis.js';
 import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
@@ -1201,13 +1202,6 @@ export class RadarStore {
     }
   }
 
-  private worstBarWait(): number {
-    let worst = 0;
-    for (const v of this.venues.values()) {
-      if (v.node.kind === 'bar' && v.live.effectiveWaitMin > worst) worst = v.live.effectiveWaitMin;
-    }
-    return worst;
-  }
 
   private expireVouchers(nowMs: number): void {
     const expired: IssuedVoucher[] = [];
@@ -3044,7 +3038,7 @@ export class RadarStore {
     const real = all.filter((v) => v.campaignId !== STAFF_DEMO_CAMPAIGN_ID);
     // observed money and counts exclude the store's own synthetic crowd / conductor / demo squad
     const redeemed = real.filter((v) => v.status === 'redeemed' && sourceOfVoucher(v) === 'observed' && !this.ledger.get(v.voucherId)?.review);
-    const simulatedRedeemed = real.filter((v) => v.status === 'redeemed' && sourceOfVoucher(v) === 'simulation').length;
+    const simulatedRedeemed = real.filter((v) => v.status === 'redeemed' && sourceOfVoucher(v) === 'simulation' && !this.ledger.get(v.voucherId)?.review).length;
     const offlineRedeemed = redeemed.filter((v) => v.redeemedVia === 'offline').length;
     const econ = this.economicsParams();
     const c = this.activeCampaign;
@@ -3064,8 +3058,9 @@ export class RadarStore {
       destWaitMin: target?.live.effectiveWaitMin ?? 3,
       mode: this.mode,
     });
-    // Revenue at risk (Modelled): lost orders/h × AOV, only at jammed bars
-    const atRisk = Object.values(venues).reduce((s, v) => s + (v.severity === 'jam' ? v.atRiskGmvEurPerHr : 0), 0);
+    // Longest queue and sales at risk read the same eligible venues (open bars and food, #36)
+    const kpiNodes = [...this.venues.values()].map((v) => v.node);
+    const longest = longestQueue(kpiNodes, venues);
     const fansShifted = redeemed.length + simulatedRedeemed;
     const settled = redeemed.reduce((sum, v) => sum + (this.ledger.get(v.voucherId)?.settledCents ?? 0), 0) / 100;
     const mediaFees = Math.min(settled, e.mediaFeeRevenueEur);
@@ -3099,16 +3094,18 @@ export class RadarStore {
       sponsorAuction: bids,
       whatIfSummary: this.whatIfSummary,
       kpis: {
-        worstWaitMin: this.worstBarWait(),
-        atRiskGmvEurPerHr: Math.round(atRisk),
+        worstWaitMin: longest?.waitMin ?? 0,
+        worstVenueId: longest?.venueId ?? null,
+        atRiskGmvEurPerHr: salesAtRiskEurPerHr(kpiNodes, venues),
         directVerifiedGmvEur: e.directVerifiedGmvEur,
         netIncrementalGmvEur: e.netIncrementalDirectGmvEur,
         sponsorDiscountSpendEur: round2(settled - mediaFees),
         mediaFeeRevenueEur: mediaFees,
         totalSponsorSpendEur: settled,
-        directRoasAllIn: settled ? round2(e.directVerifiedGmvEur / settled) : 0,
-        netRoasAllIn: settled ? round2(e.netIncrementalDirectGmvEur / settled) : 0,
-        allInCpaEur: redeemed.length ? round2(settled / redeemed.length) : 0,
+        // no settled spend yet: ratios are undefined (null), never a real 0
+        directRoasAllIn: ratioOrNull(e.directVerifiedGmvEur, settled),
+        netRoasAllIn: ratioOrNull(e.netIncrementalDirectGmvEur, settled),
+        allInCpaEur: settled > 0 ? ratioOrNull(settled, redeemed.length) : null,
         verifiedRedemptions: redeemed.length,
         offlineVerifiedRedemptions: offlineRedeemed,
         fansShifted,

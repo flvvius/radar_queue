@@ -1,5 +1,6 @@
 import type { OperatingMode, QueueSeverity, RadarWorldState, VenueLiveState, VenueNode } from './types.js';
 import { NIBIRU_VENUES, STAGE_SCHEDULE, counterMinOf, walkMinBetween } from './nibiru-venues.js';
+import { longestQueue, salesAtRiskEurPerHr } from './ops-kpis.js';
 
 /** Reference festival clock start corresponding to simSec = 0 (22:55). */
 const DEMO_CLOCK_START_MIN = 22 * 60 + 55;
@@ -356,7 +357,7 @@ export function applyOfflineTimetableFallback(
  * Snapshot-level helper for `src/lib/radar-client.tsx`.
  * Uses the last received snapshot's schedule, sim time (`simSec` / `simClockLabel`),
  * optional `setDelayMin`, mode, heatwave state, and elapsed offline seconds to project
- * venues, advance `simClockLabel`, and refresh `kpis.worstWaitMin`.
+ * venues, advance `simClockLabel`, and refresh the queue KPIs (`worstWaitMin`, `worstVenueId`, `atRiskGmvEurPerHr`).
  */
 export function applyOfflineFallbackToSnapshot(
   snapshot: OfflineWorldSnapshot,
@@ -408,15 +409,7 @@ export function applyOfflineFallbackToSnapshot(
     }
   }
 
-  let worstBarWait = 0;
-  let hasBar = false;
-  for (const node of NIBIRU_VENUES) {
-    if (node.kind !== 'bar') continue;
-    const v = venues[node.id];
-    if (!v) continue;
-    hasBar = true;
-    if (v.effectiveWaitMin > worstBarWait) worstBarWait = v.effectiveWaitMin;
-  }
+  const longest = longestQueue(NIBIRU_VENUES, venues);
 
   return {
     ...snapshot,
@@ -424,7 +417,9 @@ export function applyOfflineFallbackToSnapshot(
     venues,
     kpis: {
       ...snapshot.kpis,
-      worstWaitMin: hasBar ? round1(worstBarWait) : snapshot.kpis.worstWaitMin,
+      worstWaitMin: longest?.waitMin ?? 0,
+      worstVenueId: longest?.venueId ?? null,
+      atRiskGmvEurPerHr: salesAtRiskEurPerHr(NIBIRU_VENUES, venues),
     },
   };
 }

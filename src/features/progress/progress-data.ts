@@ -536,9 +536,15 @@ export const FEATURES: Feature[] = [
     title: 'Simulated vs real numbers',
     what: 'Reports keep simulated, test and real events apart. Assumed basket value is "estimated GMV".',
     status: 'done',
-    have: ['Separate observed scans, simulations and staff tests', 'Distinguish estimated basket value from observed redemptions', 'Show sponsor account commitments and settled costs separately'],
+    have: [
+      'Separate observed scans, simulations and staff tests',
+      'Distinguish estimated basket value from observed redemptions',
+      'Show sponsor account commitments and settled costs separately',
+      'Ops header: longest queue and its venue come from the same open bar or food stand; ROAS reads "nedefinit" until spend settles, not 0',
+    ],
     missing: [],
     updated: '2026-12-12',
+    where: ['src/engine/ops-kpis.ts'],
   },
   {
     id: 'challenges',
@@ -622,6 +628,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['honest-numbers'],
+    text: 'Operators see the longest queue with its own venue (food stands included, paused venues left out), sales at risk from servable demand, and an undefined ROAS until sponsor spend settles; the API, header and report agree.',
+  },
   {
     date: '2026-12-12',
     features: ['twin-3d'],

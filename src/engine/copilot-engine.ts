@@ -157,15 +157,15 @@ export function toolSponsorRoi(ctx: CopilotContext): CopilotToolArtifact {
   const k = ctx.state.kpis;
   return {
     tool: 'get_sponsor_roi_report',
-    summary: `${k.verifiedRedemptions} redeemed (live) · direct ROAS ${k.directRoasAllIn}x (modelled)`,
+    summary: `${k.verifiedRedemptions} redeemed (live) · direct ROAS ${k.directRoasAllIn === null ? 'n/a (no settled spend)' : `${k.directRoasAllIn}x`} (modelled)`,
     metrics: {
       'verified redemptions (live)': k.verifiedRedemptions,
       'offline redemptions (live)': k.offlineVerifiedRedemptions,
       'direct GMV € (live)': k.directVerifiedGmvEur,
       'sponsor spend €': k.totalSponsorSpendEur,
-      'direct ROAS (modelled)': k.directRoasAllIn,
-      'net ROAS (modelled)': k.netRoasAllIn,
-      'all-in CPA €': k.allInCpaEur,
+      'direct ROAS (modelled)': k.directRoasAllIn ?? 'n/a',
+      'net ROAS (modelled)': k.netRoasAllIn ?? 'n/a',
+      'all-in CPA €': k.allInCpaEur ?? 'n/a',
     },
   };
 }

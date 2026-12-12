@@ -348,16 +348,21 @@ export interface RadarWorldState {
   sponsorAuction: SponsorAuctionBid[];
   whatIfSummary: Record<'NO_ACTION' | 'MAP_ONLY' | 'CAPPED_VOUCHERS', WhatIfBranchSummary>;
   kpis: {
+    /** Longest wait at an open bar or food stand (src/engine/ops-kpis.ts), min; 0 when none is eligible */
     worstWaitMin: number;
+    /** Venue of `worstWaitMin`, from the same record; null when none is eligible */
+    worstVenueId?: string | null;
+    /** Modelled €/h: current arrivals × walk-away at current wait × assumed basket, open bars and food */
     atRiskGmvEurPerHr: number;
     directVerifiedGmvEur: number;
     netIncrementalGmvEur: number;
     sponsorDiscountSpendEur: number;
     mediaFeeRevenueEur: number;
     totalSponsorSpendEur: number;
-    directRoasAllIn: number;
-    netRoasAllIn: number;
-    allInCpaEur: number;
+    /** null = no settled spend yet (undefined), distinct from a real 0 */
+    directRoasAllIn: number | null;
+    netRoasAllIn: number | null;
+    allInCpaEur: number | null;
     verifiedRedemptions: number;
     simulatedRedemptions?: number;
     simulatedGmvEur?: number;
