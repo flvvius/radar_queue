@@ -49,7 +49,11 @@ export const rephraseWithClaude: CopilotRephraser = async ({ query, locale, tool
         max_tokens: 1024,
         thinking: { type: 'disabled' },
         output_config: { effort: 'low', format: zodOutputFormat(Rewrite) },
-        system: `${SYSTEM} Answer in ${locale === 'ro' ? 'Romanian' : 'English'}.`,
+        system: `${SYSTEM} Answer in ${
+          locale === 'ro'
+            ? 'Romanian. Write decimals with a comma (16,4 not 16.4) and say "blocat" instead of "jam"'
+            : 'English'
+        }.`,
         messages: [{ role: 'user', content: `Question: ${query}\nTool output: ${toolDump}` }],
       },
       { timeout: timeoutMs },

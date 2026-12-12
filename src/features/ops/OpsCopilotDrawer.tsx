@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CopilotResponse, CopilotToolArtifact } from '@/engine/types';
 import { LoaderCircle, Mic } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
+import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { OfferReviewEditor } from './OfferReviewEditor';
 
 /*
@@ -11,6 +12,18 @@ import { OfferReviewEditor } from './OfferReviewEditor';
  */
 
 type Locale = 'ro' | 'en';
+
+/** First quick question: asks why the bar that is busy now fills up, never about a calm one. */
+function firstQuestion(locale: Locale, venues: Record<string, { effectiveWaitMin: number; opStatus?: string }> | undefined): string {
+  let best: { name: string; wait: number } | null = null;
+  for (const [id, v] of Object.entries(venues ?? {})) {
+    const node = VENUE_BY_ID[id];
+    if (!node || node.kind !== 'bar' || v.opStatus === 'closed') continue;
+    if (!best || v.effectiveWaitMin > best.wait) best = { name: node.shortName, wait: v.effectiveWaitMin };
+  }
+  if (best && best.wait >= 8) return locale === 'en' ? `Why is ${best.name} filling up now?` : `De ce se umple ${best.name} acum?`;
+  return locale === 'en' ? 'Where is the longest queue right now?' : 'Unde e cea mai lungă coadă acum?';
+}
 
 const QUICK: Record<Locale, string[]> = {
   ro: [
@@ -224,7 +237,7 @@ export function OpsCopilotDrawer() {
       </form>
 
       <div className="ops-quick">
-        {QUICK[locale].map((q) => (
+        {[firstQuestion(locale, state?.venues), ...QUICK[locale].slice(1)].map((q) => (
           <button key={q} type="button" className="ops-chip-btn" onClick={() => void ask(q)} disabled={busy}>
             {q}
           </button>
