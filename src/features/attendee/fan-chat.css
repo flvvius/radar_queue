@@ -28,5 +28,5 @@
 .fc-form { display: flex; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--rule); }
 .fc-input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--rule-strong);
   background: var(--raised); color: var(--ink); font-size: 16px; outline: none; }
-.fc-input:focus { border-color: var(--accent); }
+.fc-input:focus { border-color: var(--accent-text); }
 .fc-send { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: var(--r-sm); flex-shrink: 0; }

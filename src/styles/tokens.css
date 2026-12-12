@@ -227,7 +227,8 @@ button,
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  /* accent-text, not accent: the Beach, Please! paper green is ~1.5:1 on white */
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
 
@@ -463,7 +464,7 @@ button,
   transition: box-shadow 120ms ease;
 }
 .field:focus {
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent-text);
 }
 
 /* Status dot (live / offline). Static: it maps to a state, it does not pulse. */

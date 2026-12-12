@@ -1119,7 +1119,7 @@ const OPS_CSS = `
   padding:0 .9em;cursor:pointer;justify-self:start;max-width:100%}
 
 /* ---- Copilot */
-.ops-ask:focus-within{box-shadow:var(--ops-card-edge),inset 0 0 0 1.5px var(--accent)}
+.ops-ask:focus-within{box-shadow:var(--ops-card-edge),inset 0 0 0 1.5px var(--accent-text)}
 .ops-ask{display:flex;align-items:center;gap:.4em;margin-top:.1em;padding:.35em;border-radius:var(--r-pill);background:var(--ops-card);
   box-shadow:var(--ops-card-edge);transition:box-shadow 320ms ease}
 .ops-input{flex:1;min-width:0;height:2.5em;padding:0 .4em 0 .85em;border:0;background:transparent;color:var(--ink);font:inherit;font-size:1.02em;outline:none}
