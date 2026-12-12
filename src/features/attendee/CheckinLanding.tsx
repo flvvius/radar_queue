@@ -108,7 +108,7 @@ export function CheckinLanding({
         return {
           Icon: CloudOff,
           spin: false,
-          text: 'Fără semnal · check-in salvat, se trimite când revine rețeaua',
+          text: 'Fără conexiune · check-in salvat, se trimite când revine rețeaua',
           color: 'var(--build)',
           tint: 'var(--build-bg)',
         };
@@ -216,7 +216,7 @@ export function CheckinLanding({
             <div>
               <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>Coada aici acum</div>
               <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                {isOnline ? 'Live' : `Fără semnal · date de acum ${formatAge(offlineAgeSec)}`}
+                {isOnline ? 'Live' : `Fără conexiune · date de acum ${formatAge(offlineAgeSec)}`}
               </div>
             </div>
             {here && venue.kind !== 'stage' ? (

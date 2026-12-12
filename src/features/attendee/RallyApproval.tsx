@@ -377,7 +377,7 @@ export function RallyApproval({
             {notice}
           </p>
         )}
-        {!isOnline && <p className="ra-note">Fără semnal: votul cere conexiune.</p>}
+        {!isOnline && <p className="ra-note">Fără conexiune: votul cere conexiune.</p>}
       </div>
     );
   }
@@ -492,7 +492,7 @@ export function RallyApproval({
           {notice}
         </p>
       )}
-      {!isOnline && <p className="ra-note">Fără semnal: confirmarea cere conexiune.</p>}
+      {!isOnline && <p className="ra-note">Fără conexiune: confirmarea cere conexiune.</p>}
       <p className="ra-note">
         Fiecare confirmă pentru sine. Nu se rezervă nimic până nu confirmă toți; oferta expiră în 3 min.
       </p>

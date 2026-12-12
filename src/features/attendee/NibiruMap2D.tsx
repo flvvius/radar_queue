@@ -952,7 +952,7 @@ export function NibiruMap2D({
           }}
         >
           <WifiOff size={13} strokeWidth={2.4} />
-          Fără semnal · acum{' '}
+          Fără conexiune · date de acum{' '}
           {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
         </div>
       )}

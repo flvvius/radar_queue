@@ -117,7 +117,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
             <div>
               <div className="mqp-title">{t.L('Cozi pe hartă', 'Queues on the map')}</div>
               <div className="mqp-sub num">
-                {t.L(`${shown} din ${total} afișate`, `${shown} of ${total} shown`)} · {isOnline ? 'live' : t.L('fără semnal', 'offline')}
+                {t.L(`${shown} din ${total} afișate`, `${shown} of ${total} shown`)} · {isOnline ? 'live' : t.L('fără conexiune', 'offline')}
               </div>
             </div>
             <button type="button" className="mqp-close" aria-label={t.L('Închide', 'Close')} onClick={() => setOpen(false)}>

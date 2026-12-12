@@ -292,7 +292,7 @@ export function QueueListTab({
 
   const age = formatAge(offlineAgeSec);
   const freshnessText = !isOnline
-    ? t.L(`Fără semnal · date de acum ${age}`, `Offline · data from ${age} ago`)
+    ? t.L(`Fără conexiune · date de acum ${age}`, `Offline · data from ${age} ago`)
     : t.L(`Live · actualizat acum ${age}`, `Live · updated ${age} ago`);
   // Fresh live data needs no label; only stale, offline or unsent state earns a line.
   const showFreshness = !isOnline || offlineAgeSec > 60 || pendingOutboxCount > 0;
@@ -389,7 +389,7 @@ export function QueueListTab({
             type="button"
             onClick={onFlushOutbox}
             className="chip qr-btn num"
-            title={t.L('Acțiuni salvate pe telefon, se trimit când revine semnalul', 'Actions saved on this phone, sent when signal returns')}
+            title={t.L('Acțiuni salvate pe telefon, se trimit când revine conexiunea', 'Actions saved on this phone, sent when you are back online')}
             style={{
               height: 44,
               minHeight: 44,
@@ -496,7 +496,7 @@ export function QueueListTab({
                 'Nicio activare live acum. Apar aici pentru câteva minute, cu locuri limitate, lângă cozile mari.',
                 'No live activation right now. They show here for a few minutes, with limited spots, near long queues.',
               )}
-              {!isOnline && t.L(' Fără semnal: lista se actualizează când revine.', ' Offline: the list updates when signal returns.')}
+              {!isOnline && t.L(' Fără conexiune: lista se actualizează când revine.', ' Offline: the list updates when you are back online.')}
             </div>
           ) : (
             activations.items.map((a) => {
@@ -757,7 +757,7 @@ function BigWait({ st }: { st: VenueLiveState | undefined }) {
         <span aria-hidden="true" style={{ fontSize: 11, marginRight: 5 }}>
           {severityGlyph(sev)}
         </span>
-        {st.isOfflineEstimate ? t.L('fără semnal', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
+        {st.isOfflineEstimate ? t.L('fără conexiune', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
       </div>
     </div>
   );
@@ -862,7 +862,7 @@ function QueueRow({
             <span aria-hidden="true" style={{ fontSize: 10, marginRight: 4 }}>
               {severityGlyph(sev)}
             </span>
-            {st.isOfflineEstimate ? t.L('fără semnal', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
+            {st.isOfflineEstimate ? t.L('fără conexiune', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
           </>
         )}
         {!st && <span style={{ color: 'var(--muted)' }}>{t.L('fără date', 'no data')}</span>}

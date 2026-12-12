@@ -478,7 +478,7 @@ export default function AttendeeApp() {
       if (showHeldPass()) return;
       if (!isOnline) {
         showNotice(
-          tr('Fără semnal', 'No signal'),
+          tr('Fără conexiune', 'No connection'),
           tr('Conectează-te ca să revendici. Revendicarea are nevoie de rețea; harta rămâne disponibilă.', 'Go online to claim. Claiming needs a connection; the map still works.'),
         );
         return;
@@ -508,7 +508,7 @@ export default function AttendeeApp() {
         }
       } catch (err) {
         if (serverBusy(err)) showNotice(tr('Serverul e ocupat', 'Server busy'), tr('Nu s-a revendicat nimic. Reîncearcă în câteva secunde.', 'Nothing was claimed. Try again in a few seconds.'));
-        else showNotice(tr('Fără semnal', 'No signal'), tr('Conectează-te ca să revendici. Încearcă din nou.', 'Go online to claim. Try again.'));
+        else showNotice(tr('Fără conexiune', 'No connection'), tr('Conectează-te ca să revendici. Încearcă din nou.', 'Go online to claim. Try again.'));
       } finally {
         setClaiming(false);
       }
@@ -523,7 +523,7 @@ export default function AttendeeApp() {
       }
       if (showHeldPass()) throw new Error('ACTIVE_PASS');
       if (!isOnline) {
-        showNotice(tr('Fără semnal', 'No signal'), tr('Conectează-te ca să revendici pentru grup.', 'Go online to claim for the squad.'));
+        showNotice(tr('Fără conexiune', 'No connection'), tr('Conectează-te ca să revendici pentru grup.', 'Go online to claim for the squad.'));
         throw new Error('OFFLINE');
       }
       setClaiming(true);
@@ -532,7 +532,7 @@ export default function AttendeeApp() {
         res = await radar.claimSquadRally(squadId, venueId, hostContext.ageBand);
       } catch (err) {
         if (serverBusy(err)) showNotice(tr('Serverul e ocupat', 'Server busy'), tr('Nu s-a revendicat nimic. Reîncearcă în câteva secunde.', 'Nothing was claimed. Try again in a few seconds.'));
-        else showNotice(tr('Fără semnal', 'No signal'), tr('Conectează-te ca să revendici pentru grup.', 'Go online to claim for the squad.'));
+        else showNotice(tr('Fără conexiune', 'No connection'), tr('Conectează-te ca să revendici pentru grup.', 'Go online to claim for the squad.'));
         throw err;
       } finally {
         setClaiming(false);
@@ -751,7 +751,7 @@ export default function AttendeeApp() {
     ? t.L('Se conectează…', 'Connecting…')
     : isOnline
       ? `Live · ${state.simClockLabel}`
-      : t.L(`Fără semnal · date de acum ${formatAge(offlineAgeSec)}`, `Offline · data from ${formatAge(offlineAgeSec)} ago`);
+      : t.L(`Fără conexiune · date de acum ${formatAge(offlineAgeSec)}`, `Offline · data from ${formatAge(offlineAgeSec)} ago`);
 
 
   // List screens and check-in scroll the page (Safari then shrinks its bars); the map stays fixed.
@@ -1179,8 +1179,8 @@ export default function AttendeeApp() {
                       showNotice(
                         tr('Check-in în așteptare', 'Check-in pending'),
                         tr(
-                          'Fără semnal — zona se va partaja cu grupul când revine conexiunea.',
-                          'No signal: your area will be shared with the squad when the connection returns.',
+                          'Fără conexiune — zona se va partaja cu grupul când revine conexiunea.',
+                          'No connection: your area will be shared with the squad when the connection returns.',
                         ),
                       );
                     }

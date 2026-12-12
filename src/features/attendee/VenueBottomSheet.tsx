@@ -364,7 +364,7 @@ export function VenueBottomSheet({
             : single.venue.kind === 'water'
               ? t.L('gratuit', 'free')
               : singleLive?.isOfflineEstimate
-                ? t.L('fără semnal', 'offline')
+                ? t.L('fără conexiune', 'offline')
                 : singleLive
                   ? trendLabel(singleLive.severity, singleLive.waitVelocityPerMin, t.locale)
                   : null,
