@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, BadgeEuro, Footprints, Settings2, Timer, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ArrowRight, BadgeEuro, Footprints, PanelRightClose, PanelRightOpen, Settings2, Timer, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { OperatingMode, RadarWorldState, VenueLiveState } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { longestQueue } from '@/engine/ops-kpis';
@@ -499,6 +499,8 @@ export default function OpsDashboard() {
   const [preset, setPreset] = useState(0);
   const [tab, setTab] = useState<Tab>('plan');
   const [conductorOpen, setConductorOpen] = useState(false);
+  // Collapsing only hides the panel: it stays mounted, so tab, drafts and what-if keep their state.
+  const [panelOpen, setPanelOpen] = useState(true);
   const [conductorLast, setConductorLast] = useState<string | null>(null);
   const [modeBusy, setModeBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -666,7 +668,7 @@ export default function OpsDashboard() {
   const toneVar = (tone: Alert['tone']) => (tone === 'jam' ? 'jam' : tone === 'build' ? 'build' : null);
 
   return (
-    <div className="ops-root" data-mode={mode} ref={rootRef}>
+    <div className="ops-root" data-mode={mode} data-panel={panelOpen ? 'open' : 'closed'} ref={rootRef}>
       <style>{OPS_CSS}</style>
 
       {/* ------------------------------------------------- content: the twin */}
@@ -734,6 +736,18 @@ export default function OpsDashboard() {
                 2D <kbd>⇧G</kbd>
               </button>
             </div>
+            <button
+              type="button"
+              className="ops-panel-toggle"
+              aria-expanded={panelOpen}
+              aria-controls="ops-side-panel"
+              onClick={() => setPanelOpen((o) => !o)}
+              title={panelOpen ? 'Ascunde panoul lateral' : 'Arată panoul lateral'}
+            >
+              {panelOpen ? <PanelRightClose size={17} aria-hidden="true" /> : <PanelRightOpen size={17} aria-hidden="true" />}
+              <span>{panelOpen ? 'Ascunde panoul' : 'Panou'}</span>
+              {!panelOpen && state?.proposedCampaign?.status === 'proposed' && <span className="ops-dot" aria-label="propunere nouă" />}
+            </button>
             <div className="ops-settings" ref={settingsRef}>
               <button
                 type="button"
@@ -831,7 +845,7 @@ export default function OpsDashboard() {
         </section>
 
         {/* ------------------------------------------------------ side panel */}
-        <main className="ops-right surface-sheet">
+        <main className="ops-right surface-sheet" id="ops-side-panel" hidden={!panelOpen}>
           <div style={{ padding: '6px 10px 0' }}>
             <OfflineReadinessBanner
               surface="ops"
@@ -995,6 +1009,13 @@ const OPS_CSS = `
 .ops-clock{color:var(--muted);margin-right:.12em}
 .ops-timeline{grid-column:1;grid-row:4;min-width:0}
 .ops-settings{position:relative;display:flex}
+.ops-panel-toggle{display:inline-flex;align-items:center;gap:.45em;height:2.3em;padding:0 .8em;border:0;border-radius:var(--r-sm);
+  background:transparent;color:var(--body);font-weight:600;font-size:.9em;white-space:nowrap;cursor:pointer}
+.ops-panel-toggle[aria-expanded="false"]{background:var(--ops-seg-on);color:var(--ink)}
+.ops-panel-toggle:active{transform:scale(.97)}
+/* side panel folded away: the map takes its column back */
+.ops-root[data-panel="closed"]{--ops-panel-w:0px;--twin-safe-right:var(--ops-gutter)}
+.ops-root .ops-right[hidden]{display:none}
 .ops-settings-btn{display:inline-grid;place-items:center;width:2.3em;height:2.3em;border:0;border-radius:var(--r-sm);background:transparent;color:var(--body);cursor:pointer}
 .ops-settings-btn[aria-expanded="true"]{background:var(--ops-seg-on);color:var(--ink)}
 .ops-settings-btn:active{transform:scale(.97)}

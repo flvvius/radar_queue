@@ -316,14 +316,15 @@ export const FEATURES: Feature[] = [
     area: 'Ops',
     title: 'Compact ops dashboard',
     what: 'Operators see more of the map: a slim header, compact numbers and panels they can fold away.',
-    status: 'partial',
+    status: 'done',
     have: [
       'The /ops header no longer carries the fan-app QR card; title and controls use the freed width',
       'Slim status header and compact KPI tiles with an inline trend: the top area is 152 px instead of 254 px at 1366×768 (197 px instead of 324 px at 1920×1080); the scenario note moved to a tooltip',
+      'Fold the side panel from the header (the map takes its column; tab, drafts and what-if survive), the timeline to clock, play and speed, and the density card to its title',
     ],
-    missing: ['Collapse controls for the side panel, timeline and map menus (#34)'],
+    missing: [],
     updated: '2026-12-13',
-    where: ['src/features/ops/OpsDashboard.tsx'],
+    where: ['src/features/ops/OpsDashboard.tsx', 'src/features/ops/TimelineBar.tsx', 'src/features/ops/NibiruCrowdTwin3D.tsx'],
   },
   {
     id: 'ops-crowd-heatmap',
@@ -778,6 +779,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['ops-compact-layout'],
+    text: 'Operators can fold away the /ops side panel, timeline details and density card to see the whole map, and reopen them with the selected tab and drafts intact.',
+  },
   {
     date: '2026-12-13',
     features: ['voucher-arrival-pause'],
