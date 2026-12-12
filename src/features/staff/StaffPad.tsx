@@ -1277,6 +1277,9 @@ export default function StaffPad() {
             <span className="sp-title-sub">Staff</span>
             <span className="sp-title-main">{barName}</span>
           </h1>
+          <a className="sp-btn" href={`/staff/stats?venue=${encodeURIComponent(bar)}`} style={{ marginLeft: 'auto', textDecoration: 'none' }}>
+            Statistici
+          </a>
           <ConnBadge offline={offline} airplane={airplane} netOnline={netOnline} />
         </header>
 

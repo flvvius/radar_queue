@@ -25,6 +25,8 @@ import { FlashActivations, registerFlashRoutes } from './flash-activations.js';
 import { CampaignDrafts, registerCampaignDraftRoutes } from './campaign-drafts.js';
 import { createFanDemoSeeder } from './fan-demo.js';
 import { createDemoLife } from './demo-life.js';
+import { StaffStats, registerStaffStatsRoutes } from './staff-stats.js';
+import { festivalDayConfigFromEnv } from '../src/engine/festival-day.js';
 import {
   canStaffVenue,
   createSessionManager,
@@ -56,6 +58,7 @@ export async function buildApp(
   const flash = new FlashActivations(store);
   const campaignDrafts = new CampaignDrafts(store);
   const sessions = createSessionManager({ env: opts.env });
+  const staffStats = new StaffStats(store.db.db, festivalDayConfigFromEnv(opts.env ?? process.env));
   const tickets = new RealtimeTickets();
   const allowedOrigins = new Set(((opts.env ?? process.env).RADAR_WEB_ORIGINS ?? 'https://queues.live')
     .split(',').map((s) => s.trim()).filter(Boolean));
@@ -326,13 +329,26 @@ export async function buildApp(
     const b = body(req);
     const venueId = str(b.venueId);
     if (!isOps(g) && !canStaffVenue(g, venueId)) return deny(reply, g);
+    const num = (x: unknown) => (typeof x === 'number' ? x : undefined);
     const r = store.ingestTerminalFeed({
       venueId,
-      completedOrdersPerMin: typeof b.completedOrdersPerMin === 'number' ? b.completedOrdersPerMin : undefined,
+      completedOrdersPerMin: num(b.completedOrdersPerMin),
       posStatus: b.posStatus === 'fault' ? 'fault' : b.posStatus === 'ok' ? 'ok' : undefined,
-      observedAtMs: typeof b.observedAtMs === 'number' ? b.observedAtMs : undefined,
+      observedAtMs: num(b.observedAtMs),
     });
     if (!r.ok) reply.code(400);
+    else {
+      // #45: served totals need till counters; same clock clamp as the store
+      const nowMs = Date.now();
+      const at = num(b.observedAtMs);
+      staffStats.record({
+        venueId,
+        atMs: at !== undefined && Number.isFinite(at) ? Math.min(at, nowMs + 5_000) : nowMs,
+        completedOrdersPerMin: num(b.completedOrdersPerMin),
+        completedOrdersTotal: num(b.completedOrdersTotal),
+        customersServedTotal: num(b.customersServedTotal),
+      });
+    }
     return withState(r, g);
   });
 
@@ -868,6 +884,9 @@ export async function buildApp(
       };
     },
   });
+
+  // staff venue statistics (#45): served per minute and totals for one granted venue
+  registerStaffStatsRoutes(app, { stats: staffStats, grantsOf, subscribe: (fn) => store.subscribe(fn) });
 
   // flash activations: short-lived sponsor activations near a jam (own module)
   registerFlashRoutes(app, { flash, store, grantsOf });
