@@ -1,4 +1,4 @@
-import { useFanPrefs } from '@/lib/fan-prefs';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { FanRewards } from '@/features/rewards/Rewards';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
@@ -58,14 +58,14 @@ function formatCountdown(remainingSec: number): string {
 type PassTone = 'active' | 'redeemed' | 'expired';
 
 /* Lifecycle (GLOSSARY): Claimed -> Redeemed | Expired. */
-function getStateMeta(voucher: IssuedVoucher, nowSec: number): { label: string; tone: PassTone } {
+function getStateMeta(voucher: IssuedVoucher, nowSec: number, t: FanText): { label: string; tone: PassTone } {
   const phase = voucherPhase(voucher, nowSec);
   if (phase === 'redeemed') {
     const via = voucherRedeemedVia(voucher);
-    return { label: via === 'offline' ? 'Folosit · offline' : 'Folosit', tone: 'redeemed' };
+    return { label: via === 'offline' ? t.L('Folosit · offline', 'Used · offline') : t.L('Folosit', 'Used'), tone: 'redeemed' };
   }
-  if (phase === 'expired') return { label: 'Expirat', tone: 'expired' };
-  return { label: 'Revendicat', tone: 'active' };
+  if (phase === 'expired') return { label: t.L('Expirat', 'Expired'), tone: 'expired' };
+  return { label: t.L('Revendicat', 'Claimed'), tone: 'active' };
 }
 
 /* Header band per state: accent while live (accent-ink text), deep green once used, grey when expired. */
@@ -96,7 +96,8 @@ function queueMark(min: number): { glyph: string; color: string } {
 }
 
 function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number }) {
-  const meta = getStateMeta(voucher, nowSec);
+  const t = useFanPrefs();
+  const meta = getStateMeta(voucher, nowSec, t);
   const venueName = VENUE_BY_ID[voucher.venueId]?.shortName ?? voucher.venueName;
   return (
     <div
@@ -122,7 +123,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
             textOverflow: 'ellipsis',
           }}
         >
-          {funderLineRo(voucher.sponsorName)}
+          {funderLineRo(voucher.sponsorName, t.locale)}
         </div>
         <div style={{ fontSize: 13, fontWeight: 500, opacity: 0.85, marginTop: 1 }}>
           Voucher · {venueName}
@@ -144,7 +145,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
           whiteSpace: 'nowrap',
         }}
       >
-        {(voucher.rallySize ?? 1) > 1 ? `Grup ×${voucher.rallySize} · ${meta.label}` : meta.label}
+        {(voucher.rallySize ?? 1) > 1 ? `${t.L('Grup', 'Group')} ×${voucher.rallySize} · ${meta.label}` : meta.label}
       </span>
     </div>
   );
@@ -306,11 +307,11 @@ export function VoucherPassTab({
       >
         <div style={{ minWidth: 0 }}>
           <h1 ref={titleRef} tabIndex={-1} className="text-title" style={{ margin: 0, color: 'var(--ink)', outline: 'none' }}>
-            Vouchere
+            {t.L('Vouchere', 'Vouchers')}
           </h1>
           {vouchers.length > 0 && (
             <div className="num" style={{ fontSize: 15, color: 'var(--body)', marginTop: 6 }}>
-              {`${selectedIdx + 1} din ${vouchers.length} · ${isLive ? 'arată-l la casă' : isExpired ? 'expirat' : 'folosit'}`}
+              {`${selectedIdx + 1} ${t.L('din', 'of')} ${vouchers.length} · ${isLive ? t.L('arată-l la casă', 'show it at the till') : isExpired ? t.L('expirat', 'expired') : t.L('folosit', 'used')}`}
             </div>
           )}
         </div>
@@ -322,9 +323,9 @@ export function VoucherPassTab({
           <h2 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink)' }}>
             {bestAlloc
               ? bestDiscount
-                ? `Sari peste coadă, primești −${bestDiscount.pct}%.`
-                : 'Sari peste coadă.'
-              : 'Niciun voucher acum.'}
+                ? t.L(`Sari peste coadă, primești −${bestDiscount.pct}%.`, `Skip the queue, get −${bestDiscount.pct}%.`)
+                : t.L('Sari peste coadă.', 'Skip the queue.')
+              : t.L('Niciun voucher acum.', 'No vouchers right now.')}
           </h2>
           <p
             style={{
@@ -336,8 +337,17 @@ export function VoucherPassTab({
             }}
           >
             {bestAlloc
-              ? 'Barurile mari sunt pline. Mergi la un bar liber din apropiere și primești reducere. Voucherul merge și fără semnal.'
-              : 'Voucherele apar doar când un bar se aglomerează: primești reducere ca să mergi la un bar liber din apropiere. ' + (anyJam ? 'Acum nu rulează nicio ofertă.' : 'Acum cozile sunt mici, deci nu e nevoie.')}
+              ? t.L(
+                  'Barurile mari sunt pline. Mergi la un bar liber din apropiere și primești reducere. Voucherul merge și fără semnal.',
+                  'The big bars are packed. Go to a quiet bar nearby and get a discount. The voucher works without signal too.',
+                )
+              : t.L(
+                  'Voucherele apar doar când un bar se aglomerează: primești reducere ca să mergi la un bar liber din apropiere. ',
+                  'Vouchers only show up when a bar gets crowded: you get a discount to go to a quiet bar nearby. ',
+                ) +
+                (anyJam
+                  ? t.L('Acum nu rulează nicio ofertă.', 'No offer is running right now.')
+                  : t.L('Acum cozile sunt mici, deci nu e nevoie.', 'Queues are short right now, so there is no need.'))}
           </p>
 
           <div
@@ -359,7 +369,7 @@ export function VoucherPassTab({
                   fontSize: 15,
                 }}
               >
-                <span style={{ color: 'var(--body)' }}>Recomandat acum</span>
+                <span style={{ color: 'var(--body)' }}>{t.L('Recomandat acum', 'Best right now')}</span>
                 <span className="num" style={{ fontWeight: 600, color: 'var(--ink)', textAlign: 'right' }}>
                   {bestName}{' '}
                   <span style={{ color: bestMark.color }}>
@@ -378,7 +388,7 @@ export function VoucherPassTab({
                   textAlign: 'left',
                 }}
               >
-                Te anunțăm aici când apare unul.
+                {t.L('Te anunțăm aici când apare unul.', 'We’ll tell you here when one shows up.')}
               </div>
             )}
           </div>
@@ -392,11 +402,17 @@ export function VoucherPassTab({
                 lineHeight: 1.45,
               }}
             >
-              Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Consultă harta pentru punctele de Apă Gratuită.
+              {t.L(
+                'Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Consultă harta pentru punctele de Apă Gratuită.',
+                'Under-16 profile: bar vouchers are turned off. Check the map for Free Water points.',
+              )}
             </p>
           ) : hostContext.ageBand === '16-17' ? (
             <p style={{ margin: '16px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
-              Profil 16–17 ani: voucherele la bar cer 18+ (se servește alcool). Harta îți arată traseul și Apă Gratuită.
+              {t.L(
+                'Profil 16–17 ani: voucherele la bar cer 18+ (se servește alcool). Harta îți arată traseul și Apă Gratuită.',
+                'Age 16–17 profile: bar vouchers need 18+ (alcohol is served). The map shows your route and Free Water.',
+              )}
             </p>
           ) : (
             <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 16 }}>
@@ -410,10 +426,10 @@ export function VoucherPassTab({
                 >
                   {isOnline ? <Ticket size={18} /> : <WifiOff size={17} />}
                   {!isOnline
-                    ? 'Conectează-te ca să revendici'
+                    ? t.L('Conectează-te ca să revendici', 'Go online to claim')
                     : claiming
-                      ? 'Se revendică…'
-                      : `Revendică voucher · ${bestName}`}
+                      ? t.L('Se revendică…', 'Claiming…')
+                      : `${t.L('Revendică voucher', 'Claim voucher')} · ${bestName}`}
                 </button>
               )}
             </div>
@@ -428,7 +444,7 @@ export function VoucherPassTab({
                 key={v.voucherId}
                 type="button"
                 onClick={() => setSelectedIdx(idx)}
-                aria-label={`Arată voucherul ${v.shortCode} · ${VENUE_BY_ID[v.venueId]?.shortName ?? v.venueName}`}
+                aria-label={`${t.L('Arată voucherul', 'Show voucher')} ${v.shortCode} · ${VENUE_BY_ID[v.venueId]?.shortName ?? v.venueName}`}
                 style={{
                   position: 'relative',
                   zIndex: i,
@@ -466,8 +482,8 @@ export function VoucherPassTab({
               <PassBand voucher={currentVoucher} nowSec={nowSec} />
               {isLive && currentVoucher.rallyArrival && nowSec * 1000 < currentVoucher.rallyArrival.endMs && (
                 <div style={{ padding: '12px 18px 0', color: 'var(--paper-ink)', fontSize: 14 }}>
-                  <strong>Întâlnire la {currentVoucher.venueName} · {meetingTime.format(currentVoucher.rallyArrival.startMs)}–{meetingTime.format(currentVoucher.rallyArrival.endMs)}</strong>
-                  <div>Interval sugerat după cel mai lung drum din grup.</div>
+                  <strong>{t.L('Întâlnire la', 'Meet at')} {currentVoucher.venueName} · {meetingTime.format(currentVoucher.rallyArrival.startMs)}–{meetingTime.format(currentVoucher.rallyArrival.endMs)}</strong>
+                  <div>{t.L('Interval sugerat după cel mai lung drum din grup.', 'Time window set by the longest walk in the group.')}</div>
                 </div>
               )}
 
@@ -498,9 +514,13 @@ export function VoucherPassTab({
                   }}
                 >
                   <strong style={{ color: 'var(--paper-ink)', fontWeight: 600 }}>
-                    La orice băutură
+                    {t.L('La orice băutură', 'On any drink')}
                   </strong>
-                  {isLive ? '. Arată ecranul la casă sau spune codul.' : isExpired ? '. Voucherul a expirat.' : '. Voucherul a fost folosit.'}
+                  {isLive
+                    ? t.L('. Arată ecranul la casă sau spune codul.', '. Show this screen at the till or say the code.')
+                    : isExpired
+                      ? t.L('. Voucherul a expirat.', '. The voucher has expired.')
+                      : t.L('. Voucherul a fost folosit.', '. The voucher has been used.')}
                 </div>
 
                 <div
@@ -513,9 +533,9 @@ export function VoucherPassTab({
                     gap: 12,
                   }}
                 >
-                  <PassField label="Plafon" value={`${capRon ?? "—"} RON`} />
-                  <PassField label="Coadă acum" value={`${venueWait} min`} />
-                  <PassField label="Pe jos" value={`${venueInfo?.walkMin ?? 1} min`} />
+                  <PassField label={t.L('Plafon', 'Cap')} value={`${capRon ?? "—"} RON`} />
+                  <PassField label={t.L('Coadă acum', 'Queue now')} value={`${venueWait} min`} />
+                  <PassField label={t.L('Pe jos', 'Walk')} value={`${venueInfo?.walkMin ?? 1} min`} />
                 </div>
               </div>
 
@@ -547,7 +567,7 @@ export function VoucherPassTab({
                     size={172}
                     fg="currentColor"
                     bg="transparent"
-                    label={`Cod QR voucher ${currentVoucher.shortCode}`}
+                    label={`${t.L('Cod QR voucher', 'Voucher QR code')} ${currentVoucher.shortCode}`}
                   />
                 </div>
 
@@ -575,8 +595,11 @@ export function VoucherPassTab({
                   }}
                 >
                   {isLive
-                    ? 'Merge și fără internet. Casierul scanează QR-ul sau tastează codul la casă.'
-                    : 'Nu mai poate fi folosit la casă.'}
+                    ? t.L(
+                        'Merge și fără internet. Casierul scanează QR-ul sau tastează codul la casă.',
+                        'Works without internet too. The cashier scans the QR or types the code at the till.',
+                      )
+                    : t.L('Nu mai poate fi folosit la casă.', 'It can no longer be used at the till.')}
                 </div>
 
                 {/* Live-Activity style countdown: a capsule that drains as time runs out */}
@@ -628,7 +651,13 @@ export function VoucherPassTab({
                       }}
                     >
                       <Timer size={17} />
-                      {isLive ? (arrivalPaused ? 'Pe pauză, mai ai' : 'Expiră în') : isExpired ? 'Expirat' : 'Folosit la bar'}
+                      {isLive
+                        ? arrivalPaused
+                          ? t.L('Pe pauză, mai ai', 'Paused, time left')
+                          : t.L('Expiră în', 'Expires in')
+                        : isExpired
+                          ? t.L('Expirat', 'Expired')
+                          : t.L('Folosit la bar', 'Used at the bar')}
                     </span>
                     <span
                       className="num"
@@ -670,7 +699,7 @@ export function VoucherPassTab({
                     pointerEvents: 'none',
                   }}
                 >
-                  {isExpired ? 'Expirat' : 'Folosit'}
+                  {isExpired ? t.L('Expirat', 'Expired') : t.L('Folosit', 'Used')}
                 </div>
               )}
             </article>
@@ -762,12 +791,15 @@ export function VoucherPassTab({
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
-                  BT Pay · alimentează brățara
+                  {t.L('BT Pay · alimentează brățara', 'BT Pay · top up your wristband')}
                 </div>
                 <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
                   {hostContext.walletBalanceRon !== undefined
-                    ? `Sold brățară: ${hostContext.walletBalanceRon} RON · fără coadă`
-                    : 'Alimentează brățara înainte să ajungi la bar'}
+                    ? t.L(
+                        `Sold brățară: ${hostContext.walletBalanceRon} RON · fără coadă`,
+                        `Wristband balance: ${hostContext.walletBalanceRon} RON · no queue`,
+                      )
+                    : t.L('Alimentează brățara înainte să ajungi la bar', 'Top up your wristband before you reach the bar')}
                 </div>
               </div>
               <button
@@ -779,7 +811,7 @@ export function VoucherPassTab({
                 {walletOpenedAt && Date.now() - walletOpenedAt < 4000 ? (
                   <>
                     <Check size={14} />
-                    Deschis
+                    {t.L('Deschis', 'Opened')}
                   </>
                 ) : (
                   'Top-up'
@@ -809,7 +841,7 @@ export function VoucherPassTab({
             fontWeight: 600,
           }}
         >
-          <span>Joc sponsor: 2 ștampile = €1 (de test)</span>
+          <span>{t.L('Joc sponsor: 2 ștampile = €1 (de test)', 'Sponsor game: 2 stamps = €1 (test)')}</span>
           <ChevronRight
             size={17}
             strokeWidth={2.4}

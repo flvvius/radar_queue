@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { FAN_ZONES } from './fan-format';
 import './squad-inbox.css';
 
@@ -97,14 +98,15 @@ function save(key: string, value: unknown) {
   }
 }
 
-const zoneLabel = (id: string | null) => FAN_ZONES.find((z) => z.id === id)?.name ?? 'zonă necunoscută';
+const zoneLabel = (id: string | null, t?: FanText) =>
+  FAN_ZONES.find((z) => z.id === id)?.name ?? (t ? t.L('zonă necunoscută', 'unknown zone') : 'zonă necunoscută');
 
-function ago(ms: number): string {
+function ago(ms: number, t: FanText): string {
   const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 5) return 'acum';
-  if (s < 60) return `acum ${s} s`;
+  if (s < 5) return t.L('acum', 'now');
+  if (s < 60) return t.L(`acum ${s} s`, `${s} s ago`);
   const m = Math.floor(s / 60);
-  return m < 60 ? `acum ${m} min` : `acum ${Math.floor(m / 60)} h`;
+  return m < 60 ? t.L(`acum ${m} min`, `${m} min ago`) : t.L(`acum ${Math.floor(m / 60)} h`, `${Math.floor(m / 60)} h ago`);
 }
 
 function formatClockTime(ms: number): string {
@@ -115,11 +117,13 @@ function formatClockTime(ms: number): string {
   }
 }
 
-function formatInviteExpiry(expiresAtMs: number, nowMs: number): string {
+function formatInviteExpiry(expiresAtMs: number, nowMs: number, t: FanText): string {
   const clock = formatClockTime(expiresAtMs);
-  if (expiresAtMs <= nowMs) return clock ? `expirat (${clock})` : 'expirat';
+  if (expiresAtMs <= nowMs) return clock ? t.L(`expirat (${clock})`, `expired (${clock})`) : t.L('expirat', 'expired');
   const remMin = Math.max(1, Math.ceil((expiresAtMs - nowMs) / 60_000));
-  return clock ? `expiră la ${clock} (în ${remMin} min)` : `expiră în ${remMin} min`;
+  return clock
+    ? t.L(`expiră la ${clock} (în ${remMin} min)`, `expires at ${clock} (in ${remMin} min)`)
+    : t.L(`expiră în ${remMin} min`, `expires in ${remMin} min`);
 }
 
 const newId = () =>
@@ -128,6 +132,9 @@ const newId = () =>
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRotated }: SquadInboxProps) {
+  const t = useFanPrefs();
+  /** Built at render so a saved alert follows the current language. */
+  const alertText = (a: CheckinAlert) => `${a.pseudonym} · ${zoneLabel(a.zoneId, t)}`;
   const [view, setView] = useState<SquadView | null>(() => load<SquadView | null>(LS.view, null));
   const [pending, setPending] = useState<Pending[]>(() => load<Pending[]>(LS.pending, []));
   const [toasts, setToasts] = useState<CheckinAlert[]>([]);
@@ -342,7 +349,7 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
     try {
       await fn();
     } catch {
-      setError('Fără conexiune. Încearcă din nou.');
+      setError(t.L('Fără conexiune. Încearcă din nou.', 'No connection. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -362,7 +369,11 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
     run(async () => {
       const r = await api('POST', '/squads/join', { inviteCode: form.code, pseudonym: form.pseudonym });
       if (r.status !== 200) {
-        setError(r.json.error === 'SQUAD_FULL' ? 'Grupul e complet (max 8).' : 'Cod invalid sau expirat.');
+        setError(
+          r.json.error === 'SQUAD_FULL'
+            ? t.L('Grupul e complet (max 8).', 'The squad is full (max 8).')
+            : t.L('Cod invalid sau expirat.', 'Invalid or expired code.'),
+        );
         return;
       }
       forgetSquad();
@@ -392,7 +403,7 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
       if (!view) return;
       const r = await api('POST', `/squads/${encodeURIComponent(view.squadId)}/invite`);
       if (r.status !== 200 || typeof r.json.inviteCode !== 'string') {
-        setError('Nu am putut revoca codul de invitație. Încearcă din nou.');
+        setError(t.L('Nu am putut revoca codul de invitație. Încearcă din nou.', 'Could not revoke the invite code. Try again.'));
         return;
       }
       const nextCode = r.json.inviteCode as string;
@@ -424,14 +435,14 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
 
   const visibleToasts = view?.me.muted
     ? []
-    : toasts.filter((t) => nowMs - t.observedAtMs <= MAX_AGE_MS);
+    : toasts.filter((a) => nowMs - a.observedAtMs <= MAX_AGE_MS);
 
   const toastLayer = (
     <div className="sqi-toasts" aria-live="polite">
-      {visibleToasts.map((t) => (
-        <div key={t.id} className="sqi-toast" role="status" data-event-id={t.id}>
-          <span className="sqi-toast-text">{t.text}</span>
-          <span className="sqi-age num">{ago(nowMs - t.observedAtMs)}</span>
+      {visibleToasts.map((a) => (
+        <div key={a.id} className="sqi-toast" role="status" data-event-id={a.id}>
+          <span className="sqi-toast-text">{alertText(a)}</span>
+          <span className="sqi-age num">{ago(nowMs - a.observedAtMs, t)}</span>
         </div>
       ))}
     </div>
@@ -439,32 +450,37 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
 
   if (!view) {
     return (
-      <section className="sqi" aria-label="Zone prieteni">
+      <section className="sqi" aria-label={t.L('Zone prieteni', 'Friend zones')}>
         {toastLayer}
-        <h2 className="sqi-title">Zone prieteni</h2>
-        <p className="sqi-note">Partajarea e oprită implicit. Prietenii văd doar zona în care faci check-in, maxim 30 min.</p>
+        <h2 className="sqi-title">{t.L('Zone prieteni', 'Friend zones')}</h2>
+        <p className="sqi-note">
+          {t.L(
+            'Partajarea e oprită implicit. Prietenii văd doar zona în care faci check-in, maxim 30 min.',
+            'Sharing is off by default. Friends only see the zone you check in to, for 30 min at most.',
+          )}
+        </p>
         <input
           className="sqi-input"
-          placeholder="Pseudonim"
+          placeholder={t.L('Pseudonim', 'Nickname')}
           maxLength={16}
           value={form.pseudonym}
           onChange={(e) => setForm({ ...form, pseudonym: e.target.value })}
         />
         <div className="sqi-row">
           <button type="button" className="sqi-btn sqi-btn-primary" disabled={busy} onClick={() => void create()}>
-            Grup nou
+            {t.L('Grup nou', 'New squad')}
           </button>
         </div>
         <div className="sqi-row">
           <input
             className="sqi-input sqi-code"
-            placeholder="Cod invitație"
+            placeholder={t.L('Cod invitație', 'Invite code')}
             maxLength={8}
             value={form.code}
             onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
           />
           <button type="button" className="sqi-btn" disabled={busy || form.code.length < 6} onClick={() => void join()}>
-            Intră
+            {t.L('Intră', 'Join')}
           </button>
         </div>
         {error && <p className="sqi-error" role="alert">{error}</p>}
@@ -479,19 +495,24 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
   );
 
   return (
-    <section className="sqi" aria-label="Zone prieteni">
+    <section className="sqi" aria-label={t.L('Zone prieteni', 'Friend zones')}>
       {toastLayer}
       <div className="sqi-head">
-        <h2 className="sqi-title">Zone prieteni</h2>
+        <h2 className="sqi-title">{t.L('Zone prieteni', 'Friend zones')}</h2>
         {!online && <span className="sqi-pill">offline</span>}
       </div>
 
       <div className="sqi-card">
         <label className="sqi-toggle">
           <span>
-            Partajează zona
+            {t.L('Partajează zona', 'Share my zone')}
             <span className="sqi-sub num">
-              {view.me.sharing ? `Vizibil pentru ${view.audienceCount} ${view.audienceCount === 1 ? 'persoană' : 'persoane'}` : 'Oprit'}
+              {view.me.sharing
+                ? t.L(
+                    `Vizibil pentru ${view.audienceCount} ${view.audienceCount === 1 ? 'persoană' : 'persoane'}`,
+                    `Visible to ${view.audienceCount} ${view.audienceCount === 1 ? 'person' : 'people'}`,
+                  )
+                : t.L('Oprit', 'Off')}
             </span>
           </span>
           <input
@@ -503,21 +524,21 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
         </label>
         <label className="sqi-toggle">
           <span>
-            Fără notificări
-            <span className="sqi-sub">Primești zonele, fără toast-uri</span>
+            {t.L('Fără notificări', 'No alerts')}
+            <span className="sqi-sub">{t.L('Primești zonele, fără toast-uri', 'You still get zones, without pop-ups')}</span>
           </span>
           <input type="checkbox" checked={view.me.muted} disabled={busy} onChange={(e) => void patchMe({ muted: e.target.checked })} />
         </label>
         {view.me.sharing && (
           <button type="button" className="sqi-btn sqi-btn-danger" disabled={busy} onClick={() => void patchMe({ sharing: false })}>
-            Oprește partajarea
+            {t.L('Oprește partajarea', 'Stop sharing')}
           </button>
         )}
       </div>
 
       {view.me.sharing && (
         <div className="sqi-card">
-          <div className="sqi-label">Sunt în</div>
+          <div className="sqi-label">{t.L('Sunt în', 'I’m at')}</div>
           <div className="sqi-zones">
             {FAN_ZONES.map((z) => (
               <button key={z.id} type="button" className="sqi-btn" onClick={() => checkIn(z.id)}>
@@ -527,70 +548,76 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
           </div>
           {myPending.map((p) => (
             <p key={p.eventId} className="sqi-note num">
-              În așteptare · {zoneLabel(p.zoneId)} · {ago(nowMs - p.observedAtMs)}
+              {t.L('În așteptare', 'Waiting')} · {zoneLabel(p.zoneId, t)} · {ago(nowMs - p.observedAtMs, t)}
             </p>
           ))}
         </div>
       )}
 
       <ul className="sqi-list">
-        {others.length === 0 && <li className="sqi-note">Niciun prieten încă. Trimite codul de invitație.</li>}
+        {others.length === 0 && <li className="sqi-note">{t.L('Niciun prieten încă. Trimite codul de invitație.', 'No friends yet. Send the invite code.')}</li>}
         {others.map((m) => {
           const fresh = m.zoneId && m.observedAtMs !== null && nowMs - m.observedAtMs <= MAX_AGE_MS;
           return (
             <li key={m.memberKey} className="sqi-member">
               <span className="sqi-name">{m.pseudonym}</span>
-              <span className="sqi-sub num">{fresh ? `${zoneLabel(m.zoneId)} · ${ago(nowMs - m.observedAtMs!)}` : 'Zonă necunoscută'}</span>
+              <span className="sqi-sub num">{fresh ? `${zoneLabel(m.zoneId, t)} · ${ago(nowMs - m.observedAtMs!, t)}` : t.L('Zonă necunoscută', 'Unknown zone')}</span>
             </li>
           );
         })}
       </ul>
 
       {recentCheckins.length > 0 && (
-        <div className="sqi-card" aria-label="Istoric check-in-uri primite">
-          <div className="sqi-label">Activitate check-in</div>
+        <div className="sqi-card" aria-label={t.L('Istoric check-in-uri primite', 'Check-ins received')}>
+          <div className="sqi-label">{t.L('Activitate check-in', 'Check-in activity')}</div>
           <ul className="sqi-list">
             {recentCheckins.map((item) => (
               <li key={item.id} className="sqi-row" style={{ justifyContent: 'space-between' }} data-event-id={item.id}>
-                <span className="sqi-toast-text">{item.text}</span>
-                <span className="sqi-age num">{ago(nowMs - item.observedAtMs)}</span>
+                <span className="sqi-toast-text">{alertText(item)}</span>
+                <span className="sqi-age num">{ago(nowMs - item.observedAtMs, t)}</span>
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      <div className="sqi-card" aria-label="Invitație grup">
-        <div className="sqi-label">Cod invitație</div>
+      <div className="sqi-card" aria-label={t.L('Invitație grup', 'Squad invite')}>
+        <div className="sqi-label">{t.L('Cod invitație', 'Invite code')}</div>
         <div className="sqi-row">
           <button
             type="button"
             className="sqi-btn"
             disabled={busy}
-            aria-label="Revocă codul de invitație"
+            aria-label={t.L('Revocă codul de invitație', 'Revoke invite code')}
             onClick={() => void rotateInvite()}
           >
-            Revocă codul de invitație
+            {t.L('Revocă codul de invitație', 'Revoke invite code')}
           </button>
           {inviteCode && <span className="sqi-codeout num">{inviteCode}</span>}
         </div>
         {inviteCode && (
           <p className="sqi-note num">
-            Cod activ: <strong>{inviteCode}</strong> · {formatInviteExpiry(view.inviteExpiresAtMs, nowMs)}
+            {t.L('Cod activ:', 'Active code:')} <strong>{inviteCode}</strong> · {formatInviteExpiry(view.inviteExpiresAtMs, nowMs, t)}
           </p>
         )}
         {inviteRotatedAtMs !== null && (
           <p className="sqi-note" role="status">
-            Codul vechi a fost revocat și nu mai funcționează. Grupul a rămas neschimbat.
+            {t.L(
+              'Codul vechi a fost revocat și nu mai funcționează. Grupul a rămas neschimbat.',
+              'The old code is revoked and no longer works. Your squad stays the same.',
+            )}
           </p>
         )}
         <p className="sqi-note">
-          Revocarea generează un cod nou (valabil 2 h) și anulează imediat codul anterior, fără a înlocui grupul.
+          {t.L(
+            'Revocarea generează un cod nou (valabil 2 h) și anulează imediat codul anterior, fără a înlocui grupul.',
+            'Revoking makes a new code (valid 2 h) and cancels the old one right away. Your squad stays the same.',
+          )}
         </p>
       </div>
 
       <button type="button" className="sqi-btn sqi-btn-danger" disabled={busy} onClick={() => void leave()}>
-        Ieși din grup
+        {t.L('Ieși din grup', 'Leave squad')}
       </button>
       {error && <p className="sqi-error" role="alert">{error}</p>}
     </section>

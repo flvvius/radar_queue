@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { MapPin } from 'lucide-react';
 import type { IssuedVoucher } from '@/engine/types';
 import { MAX_PAUSE_MS, isPausedAt, pausedMs, type ArrivalPause } from '@/engine/arrival-pause';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 
 const SEND_EVERY_MS = 10_000;
 
@@ -107,17 +108,17 @@ export function withArrivalPause(v: IssuedVoucher, local: ArrivalPause | undefin
   return newer ? { ...v, arrivalPause: local } : v;
 }
 
-const COPY: Record<ArrivalCheckStatus, string> = {
+const copy = (t: FanText): Record<ArrivalCheckStatus, string> => ({
   off: '',
-  locating: 'Caut semnal GPS…',
-  away: 'Încă nu ești la casă. Timpul curge.',
-  paused: 'Ești la casă: timpul stă pe loc cât aștepți.',
-  weak: 'Semnal GPS slab. Timpul curge normal.',
-  denied: 'Fără acces la locație. Termenul rămâne cel de pe voucher.',
-  unsupported: 'Telefonul nu oferă locația. Termenul rămâne cel de pe voucher.',
-  cap: `Ai folosit toate cele ${MAX_PAUSE_MS / 60_000} minute de pauză.`,
-  offline: 'Fără internet: nu putem confirma sosirea. Timpul curge.',
-};
+  locating: t.L('Caut semnal GPS…', 'Looking for GPS…'),
+  away: t.L('Încă nu ești la casă. Timpul curge.', 'You’re not at the counter yet. The clock is running.'),
+  paused: t.L('Ești la casă: timpul stă pe loc cât aștepți.', 'You’re at the counter: the clock stops while you wait.'),
+  weak: t.L('Semnal GPS slab. Timpul curge normal.', 'Weak GPS signal. The clock runs as normal.'),
+  denied: t.L('Fără acces la locație. Termenul rămâne cel de pe voucher.', 'No location access. The deadline on the voucher stays.'),
+  unsupported: t.L('Telefonul nu oferă locația. Termenul rămâne cel de pe voucher.', 'This phone can’t share its location. The deadline on the voucher stays.'),
+  cap: t.L(`Ai folosit toate cele ${MAX_PAUSE_MS / 60_000} minute de pauză.`, `You’ve used all ${MAX_PAUSE_MS / 60_000} pause minutes.`),
+  offline: t.L('Fără internet: nu putem confirma sosirea. Timpul curge.', 'No internet: we can’t confirm you’ve arrived. The clock is running.'),
+});
 
 export function ArrivalPauseControl({
   check,
@@ -128,12 +129,14 @@ export function ArrivalPauseControl({
   voucher: IssuedVoucher;
   nowMs: number;
 }) {
+  const t = useFanPrefs();
+  const COPY = copy(t);
   const paused = isPausedAt(voucher.arrivalPause, nowMs);
   const usedMin = Math.floor(pausedMs(voucher.arrivalPause, nowMs) / 60_000);
   const text = paused
     ? COPY.paused
     : check.status === 'paused'
-      ? 'Nu mai avem semnal de la casă. Timpul curge din nou.'
+      ? t.L('Nu mai avem semnal de la casă. Timpul curge din nou.', 'Lost the signal at the counter. The clock is running again.')
       : COPY[check.status];
   return (
     <div style={{ alignSelf: 'stretch', marginTop: 10, fontSize: 13, color: 'var(--paper-body)' }}>
@@ -145,26 +148,29 @@ export function ArrivalPauseControl({
           style={{ width: '100%', minHeight: 44, fontSize: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
         >
           <MapPin size={16} />
-          Oprește timpul când ajung la casă
+          {t.L('Oprește timpul când ajung la casă', 'Stop the clock when I reach the counter')}
         </button>
       ) : (
         <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
           <span>
             {text}
-            {usedMin > 0 && ` Pauză folosită: ${usedMin} min.`}
+            {usedMin > 0 && ` ${t.L('Pauză folosită', 'Pause used')}: ${usedMin} min.`}
           </span>
           <button
             type="button"
             onClick={check.stop}
             style={{ background: 'transparent', border: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer', minHeight: 44 }}
           >
-            Oprește GPS
+            {t.L('Oprește GPS', 'Stop GPS')}
           </button>
         </div>
       )}
       {check.status === 'off' && (
         <div style={{ marginTop: 6, fontSize: 12 }}>
-          Folosește GPS-ul doar pentru acest voucher, la casa lui. Locația nu se păstrează și nu ajunge la grup.
+          {t.L(
+            'Folosește GPS-ul doar pentru acest voucher, la casa lui. Locația nu se păstrează și nu ajunge la grup.',
+            'Uses GPS only for this voucher, at its counter. Your location isn’t kept and never reaches your group.',
+          )}
         </div>
       )}
     </div>

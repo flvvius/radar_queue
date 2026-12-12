@@ -33,6 +33,7 @@ import {
   writePersonalSchedule,
   type PersonalScheduleState,
 } from '@/engine/personal-schedule';
+import { useFanPrefs } from '@/lib/fan-prefs';
 import { buildTripVerdict } from './trip-verdict';
 import { isDepartureAction } from './attendee-navigation';
 import { readCachedStageSets, useStageSets } from './use-stage-sets';
@@ -61,18 +62,18 @@ type TripCategory = 'all' | VenueKind;
 type Question = 'need' | 'set' | 'minutes' | 'from';
 type WizardStep = Question | 'result';
 
-const QUESTIONS: Record<Question, string> = {
-  need: 'De ce ai nevoie?',
-  set: 'Ce set nu vrei să ratezi?',
-  minutes: 'Peste cât începe?',
-  from: 'Unde ești acum?',
+const QUESTIONS: Record<Question, { ro: string; en: string }> = {
+  need: { ro: 'De ce ai nevoie?', en: 'What do you need?' },
+  set: { ro: 'Ce set nu vrei să ratezi?', en: 'Which set don’t you want to miss?' },
+  minutes: { ro: 'Peste cât începe?', en: 'When does it start?' },
+  from: { ro: 'Unde ești acum?', en: 'Where are you now?' },
 };
 
-const NEEDS: Array<{ id: VenueKind; label: string; short: string; icon: typeof Beer }> = [
-  { id: 'bar', label: 'Ceva de băut', short: 'Băutură', icon: Beer },
-  { id: 'food', label: 'Ceva de mâncat', short: 'Mâncare', icon: Utensils },
-  { id: 'water', label: 'Apă', short: 'Apă', icon: GlassWater },
-  { id: 'toilet', label: 'Toaletă', short: 'Toaletă', icon: Toilet },
+const NEEDS: Array<{ id: VenueKind; label: string; labelEn: string; short: string; shortEn: string; icon: typeof Beer }> = [
+  { id: 'bar', label: 'Ceva de băut', labelEn: 'A drink', short: 'Băutură', shortEn: 'Drink', icon: Beer },
+  { id: 'food', label: 'Ceva de mâncat', labelEn: 'Some food', short: 'Mâncare', shortEn: 'Food', icon: Utensils },
+  { id: 'water', label: 'Apă', labelEn: 'Water', short: 'Apă', shortEn: 'Water', icon: GlassWater },
+  { id: 'toilet', label: 'Toaletă', labelEn: 'Toilet', short: 'Toaletă', shortEn: 'Toilet', icon: Toilet },
 ];
 
 /** Answers stay for this browser session, so reopening goes straight to the answer. */
@@ -141,6 +142,7 @@ export function TripPlanner({
   category = 'all',
   onCategoryChange,
 }: TripPlannerProps) {
+  const t = useFanPrefs();
   // Local-only reminder timer (consumes no capacity; re-quotes live state automatically).
   // Kept in sessionStorage so switching tabs (which unmounts this view) keeps it running.
   const [reminderEndMs, setReminderEndMs] = useState<number | null>(() => readReminderEnd());
@@ -343,7 +345,7 @@ export function TripPlanner({
   }, [simClockLabel, stageSets]);
 
   const autoZoneLabel = userZoneId && VENUE_BY_ID[userZoneId]
-    ? `Zona mea · ${VENUE_BY_ID[userZoneId].shortName}`
+    ? `${t.L('Zona mea', 'My zone')} · ${VENUE_BY_ID[userZoneId].shortName}`
     : `Auto · ${VENUE_BY_ID[resolvedFromZoneId]?.shortName ?? 'Nibiru Arena'}`;
 
   const cycleBuffer = () => {
@@ -386,14 +388,15 @@ export function TripPlanner({
         bestFeasible,
         direct,
         stageId: nextStage?.id ?? prefs.nextStageId,
-        stageName: nextStage?.shortName ?? 'scenă',
+        stageName: nextStage?.shortName ?? t.L('scenă', 'the stage'),
         safetyBufferMin: prefs.safetyBufferMin,
         songDurationMin: prefs.songDurationMin,
+        locale: t.locale,
       }),
-    [activePlan, bestFeasible, direct, nextStage, prefs.nextStageId, prefs.safetyBufferMin, prefs.songDurationMin],
+    [activePlan, bestFeasible, direct, nextStage, prefs.nextStageId, prefs.safetyBufferMin, prefs.songDurationMin, t],
   );
   const cta = verdictCopy.cta;
-  const backWord = direct.atStage ? 'înapoi' : 'la scenă';
+  const backWord = direct.atStage ? t.L('înapoi', 'back') : t.L('la scenă', 'at the stage');
 
   const nowReturnClock = activePlan ? addMinutesToClock(simClockLabel, activePlan.now.backMin) : null;
   const delayedReturnClock = activePlan ? addMinutesToClock(simClockLabel, activePlan.delayed.backMin) : null;
@@ -461,35 +464,39 @@ export function TripPlanner({
     advanceFrom('from');
   };
 
-  const needLabel = NEEDS.find((n) => n.id === category)?.short ?? 'Toate';
+  const need = NEEDS.find((n) => n.id === category);
+  const needLabel = need ? t.L(need.short, need.shortEn) : t.L('Toate', 'All');
+  const stageLabel = nextStage?.shortName ?? t.L('Scena', 'Stage');
   const setLabel =
     prefs.deadlineMode === 'clock' && prefs.deadlineClock
-      ? `${nextStage?.shortName ?? 'Scena'} ${prefs.deadlineClock}`
-      : `${nextStage?.shortName ?? 'Scena'} · ${nextSetInMin} min`;
+      ? `${stageLabel} ${prefs.deadlineClock}`
+      : `${stageLabel} · ${nextSetInMin} min`;
   const fromLabel =
     prefs.fromZoneId !== 'auto' && VENUE_BY_ID[prefs.fromZoneId]
       ? VENUE_BY_ID[prefs.fromZoneId].shortName
       : (VENUE_BY_ID[resolvedFromZoneId]?.shortName ?? 'Nibiru Arena');
 
   if (step !== 'result') {
-    const q = QUESTIONS[step];
+    const q = t.L(QUESTIONS[step].ro, QUESTIONS[step].en);
     const at = questionOrder.indexOf(step === 'minutes' ? 'set' : step);
     const canGoBack = step === 'minutes' || at > 0 || editing;
     return (
-      <section className="card tp-card" aria-label="Nu rata setul">
+      <section className="card tp-card" aria-label={t.L('Nu rata setul', 'Don’t miss the set')}>
         <div className="tp-wz-head">
           {canGoBack ? (
             <button type="button" className="tp-wz-back" onClick={back}>
               <ChevronLeft size={18} strokeWidth={2.4} aria-hidden="true" />
-              Înapoi
+              {t.L('Înapoi', 'Back')}
             </button>
           ) : (
             <span className="tp-wz-kicker num">
-              {editing ? 'Schimbă răspunsul' : `Pasul ${at + 1} din ${questionOrder.length}`}
+              {editing
+                ? t.L('Schimbă răspunsul', 'Change answer')
+                : t.L(`Pasul ${at + 1} din ${questionOrder.length}`, `Step ${at + 1} of ${questionOrder.length}`)}
             </span>
           )}
           {!editing && questionOrder.length > 1 && (
-            <span className="tp-wz-dots" aria-label={`Întrebarea ${at + 1} din ${questionOrder.length}`}>
+            <span className="tp-wz-dots" aria-label={t.L(`Întrebarea ${at + 1} din ${questionOrder.length}`, `Question ${at + 1} of ${questionOrder.length}`)}>
               {questionOrder.map((id, i) => (
                 <span key={id} data-on={i <= at ? 'true' : 'false'} />
               ))}
@@ -515,7 +522,7 @@ export function TripPlanner({
                     onClick={() => pickNeed(n.id)}
                   >
                     <Icon size={22} strokeWidth={2} aria-hidden="true" />
-                    <span>{n.label}</span>
+                    <span>{t.L(n.label, n.labelEn)}</span>
                   </button>
                 );
               })}
@@ -526,7 +533,10 @@ export function TripPlanner({
             <div className="tp-wz-list">
               {upcomingSlots.length === 0 && (
                 <p style={{ margin: '0 0 4px', fontSize: 15, lineHeight: 1.4, color: 'var(--muted)' }}>
-                  Niciun set din program nu începe în următoarele 90 de minute. Spune-ne tu cât mai e.
+                  {t.L(
+                    'Niciun set din program nu începe în următoarele 90 de minute. Spune-ne tu cât mai e.',
+                    'No set in the schedule starts in the next 90 minutes. Tell us how long is left.',
+                  )}
                 </p>
               )}
               {upcomingSlots.map((slot) => {
@@ -550,8 +560,8 @@ export function TripPlanner({
                         {(slot.demo !== false || (st.minutesUntil !== null && st.minutesUntil > 0)) && (
                           <small className="num">
                             {[
-                              st.minutesUntil !== null && st.minutesUntil > 0 ? `în ${st.minutesUntil} min` : null,
-                              slot.demo !== false ? 'program demo' : null,
+                              st.minutesUntil !== null && st.minutesUntil > 0 ? t.L(`în ${st.minutesUntil} min`, `in ${st.minutesUntil} min`) : null,
+                              slot.demo !== false ? t.L('program demo', 'demo schedule') : null,
                             ]
                               .filter(Boolean)
                               .join(' · ')}
@@ -564,7 +574,7 @@ export function TripPlanner({
                       type="button"
                       className="tp-wz-star"
                       aria-pressed={fav}
-                      aria-label={`${fav ? 'Scoate din' : 'Pune în'} programul meu: ${slot.label} ${slot.clock}`}
+                      aria-label={`${fav ? t.L('Scoate din programul meu', 'Remove from my schedule') : t.L('Pune în programul meu', 'Add to my schedule')}: ${slot.label} ${slot.clock}`}
                       onClick={() => handleToggleSlot(slot.id)}
                     >
                       <Star size={18} strokeWidth={2.2} fill={fav ? 'currentColor' : 'none'} />
@@ -573,11 +583,14 @@ export function TripPlanner({
                 );
               })}
               <button type="button" className="tp-wz-opt" onClick={() => go('minutes')}>
-                <span className="tp-wz-label">Alt set · spun eu cât mai e</span>
+                <span className="tp-wz-label">{t.L('Alt set · spun eu cât mai e', 'Another set · I’ll say how long is left')}</span>
                 <ChevronRight size={16} strokeWidth={2.4} className="tp-wz-chev" aria-hidden="true" />
               </button>
               <p className="tp-wz-note">
-                Ore demo. Steaua pune setul în programul tău: planul trece singur la următorul.
+                {t.L(
+                  'Ore demo. Steaua pune setul în programul tău: planul trece singur la următorul.',
+                  'Demo times. The star adds the set to your schedule: the plan moves on to the next one by itself.',
+                )}
               </p>
             </div>
           )}
@@ -585,7 +598,7 @@ export function TripPlanner({
           {step === 'minutes' && (
             <>
               {STAGES.length > 1 && (
-                <div className="tp-wz-seg" role="group" aria-label="Scena">
+                <div className="tp-wz-seg" role="group" aria-label={t.L('Scena', 'Stage')}>
                   {STAGES.map((st) => (
                     <button
                       key={st.id}
@@ -637,7 +650,7 @@ export function TripPlanner({
                 aria-pressed={prefs.fromZoneId === 'auto'}
                 onClick={() => pickFrom('auto')}
               >
-                {userZoneId ? autoZoneLabel : 'Nu știu · scanează un QR pe hartă'}
+                {userZoneId ? autoZoneLabel : t.L('Nu știu · scanează un QR pe hartă', 'Not sure · scan a QR on the map')}
               </button>
             </div>
           )}
@@ -647,8 +660,8 @@ export function TripPlanner({
   }
 
   const key = verdictCopy.key;
-  const arriveClock = key ? (key.arriveInMin <= 1e-9 ? 'acum' : addMinutesToClock(simClockLabel, key.arriveInMin)) : null;
-  const arriveFigure = arriveClock ?? (key ? `în ${displayMinutes(key.arriveInMin)} min` : '');
+  const arriveClock = key ? (key.arriveInMin <= 1e-9 ? t.L('acum', 'now') : addMinutesToClock(simClockLabel, key.arriveInMin)) : null;
+  const arriveFigure = arriveClock ?? (key ? t.L(`în ${displayMinutes(key.arriveInMin)} min`, `in ${displayMinutes(key.arriveInMin)} min`) : '');
   // A skipped detour still colours by whether the fan makes the set when sent to the stage instead.
   const verdictRec: VenueTripPlan['recommendation'] =
     activePlan && activePlan.recommendation !== 'skip'
@@ -660,7 +673,7 @@ export function TripPlanner({
           : 'skip';
 
   const summary = (
-    <div className="tp-wz-answers" role="group" aria-label="Planul tău · apasă ca să schimbi">
+    <div className="tp-wz-answers" role="group" aria-label={t.L('Planul tău · apasă ca să schimbi', 'Your plan · tap to change')}>
       {needAsked && (
         <button type="button" className="tp-wz-answer" onClick={() => edit('need')}>
           {needLabel}
@@ -672,19 +685,19 @@ export function TripPlanner({
         <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
       </button>
       <button type="button" className="tp-wz-answer" onClick={() => edit('from')}>
-        din {fromLabel}
+        {t.L('din', 'from')} {fromLabel}
         <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
       </button>
     </div>
   );
 
   return (
-    <section className="card tp-card" aria-label="Nu rata setul">
+    <section className="card tp-card" aria-label={t.L('Nu rata setul', 'Don’t miss the set')}>
       <div key="result" className="tp-wz-pane" data-dir={direction}>
         <div className="tp-verdict" data-rec={verdictRec} role="status">
           <div className="tp-verdict-head">
-            <span className="tp-wz-kicker">Recomandarea</span>
-            {activePlan?.isOfflineEstimate && <span className="tp-wz-meta num">fără conexiune</span>}
+            <span className="tp-wz-kicker">{t.L('Recomandarea', 'Recommendation')}</span>
+            {activePlan?.isOfflineEstimate && <span className="tp-wz-meta num">{t.L('fără conexiune', 'offline')}</span>}
           </div>
           <h2 className="tp-verdict-title">
             <span className="tp-verdict-glyph" aria-hidden="true">
@@ -727,10 +740,16 @@ export function TripPlanner({
                 type="button"
                 className="qr-btn qr-btn-quiet tp-remind-btn num"
                 onClick={toggleReminder}
-                aria-label={reminderEndMs !== null ? 'Oprește memento-ul' : `Amintește-mi peste ${prefs.songDurationMin} min`}
+                aria-label={
+                  reminderEndMs !== null
+                    ? t.L('Oprește memento-ul', 'Stop the reminder')
+                    : t.L(`Amintește-mi peste ${prefs.songDurationMin} min`, `Remind me in ${prefs.songDurationMin} min`)
+                }
               >
                 <Bell size={14} strokeWidth={2.2} />
-                {reminderEndMs !== null ? formatCountdownSec(reminderLeftSec) : `Peste ${prefs.songDurationMin} min`}
+                {reminderEndMs !== null
+                  ? formatCountdownSec(reminderLeftSec)
+                  : t.L(`Peste ${prefs.songDurationMin} min`, `In ${prefs.songDurationMin} min`)}
               </button>
             )}
           </div>
@@ -741,11 +760,11 @@ export function TripPlanner({
             {/* the countdown ticks every second: only the fixed text is announced */}
             {reminderEndMs !== null ? (
               <span>
-                Te anunț când să pleci spre {activePlan.venue.shortName}:{' '}
-                <span aria-hidden="true">{formatCountdownSec(reminderLeftSec)}</span>. Nu rezervă loc.
+                {t.L('Te anunț când să pleci spre', 'I’ll tell you when to leave for')} {activePlan.venue.shortName}:{' '}
+                <span aria-hidden="true">{formatCountdownSec(reminderLeftSec)}</span>. {t.L('Nu rezervă loc.', 'It doesn’t hold a spot.')}
               </span>
             ) : (
-              <span>Piesa s-a terminat. Verifică ora de mai sus înainte să pleci.</span>
+              <span>{t.L('Piesa s-a terminat. Verifică ora de mai sus înainte să pleci.', 'The song is over. Check the time above before you leave.')}</span>
             )}
             <button
               type="button"
@@ -756,47 +775,52 @@ export function TripPlanner({
                 setReminderDone(false);
               }}
             >
-              Închide
+              {t.L('Închide', 'Close')}
             </button>
           </div>
         )}
 
         <div className="tp-summary">
-          <span className="tp-summary-label">Planul tău · apasă ca să schimbi</span>
+          <span className="tp-summary-label">{t.L('Planul tău · apasă ca să schimbi', 'Your plan · tap to change')}</span>
           {summary}
         </div>
 
         {key && (
           <details className="tp-details">
             <summary className="tp-wz-more">
-              De ce? Vezi calculul
+              {t.L('De ce? Vezi calculul', 'Why? See the math')}
               <ChevronDown size={15} strokeWidth={2.4} aria-hidden="true" />
             </summary>
             <p className="tp-verdict-sub num">{verdictCopy.sub}</p>
             {activePlan?.available && (
               <dl className="tp-wz-times num">
                 <div data-on={activePlan.recommendation === 'leave_now' ? 'true' : 'false'}>
-                  <dt>Pleci acum</dt>
+                  <dt>{t.L('Pleci acum', 'Leave now')}</dt>
                   <dd>
-                    {activePlan.now.feasible ? `${backWord} ~${nowReturnClock ?? `${displayMinutes(activePlan.now.backMin)} min`}` : 'ratezi începutul'}
+                    {activePlan.now.feasible ? `${backWord} ~${nowReturnClock ?? `${displayMinutes(activePlan.now.backMin)} min`}` : t.L('ratezi începutul', 'you miss the start')}
                   </dd>
                 </div>
                 <div data-on={activePlan.recommendation === 'stay' ? 'true' : 'false'}>
-                  <dt>După o piesă</dt>
+                  <dt>{t.L('După o piesă', 'After one song')}</dt>
                   <dd>
-                    {activePlan.delayed.feasible ? `${backWord} ~${delayedReturnClock ?? `${displayMinutes(activePlan.delayed.backMin)} min`}` : 'ratezi începutul'}
+                    {activePlan.delayed.feasible ? `${backWord} ~${delayedReturnClock ?? `${displayMinutes(activePlan.delayed.backMin)} min`}` : t.L('ratezi începutul', 'you miss the start')}
                   </dd>
                 </div>
               </dl>
             )}
             <div className="tp-wz-foot num">
-              <span>Calculat cu</span>
-              <button type="button" onClick={cycleBuffer} aria-label={`Marjă de siguranță ${prefs.safetyBufferMin} min, schimbă`}>
-                {prefs.safetyBufferMin} min marjă
+              <span>{t.L('Calculat cu', 'Based on')}</span>
+              <button type="button" onClick={cycleBuffer} aria-label={t.L(`Marjă de siguranță ${prefs.safetyBufferMin} min, schimbă`, `Safety margin ${prefs.safetyBufferMin} min, change`)}
+              >
+                {prefs.safetyBufferMin} {t.L('min marjă', 'min margin')}
               </button>
               <span aria-hidden="true">·</span>
-              <button type="button" onClick={cycleSongDuration} aria-label={`Piesă de ~${prefs.songDurationMin} min, schimbă durata estimată`}>
-                piesă de ~{prefs.songDurationMin} min
+              <button type="button" onClick={cycleSongDuration} aria-label={t.L(
+                  `Piesă de ~${prefs.songDurationMin} min, schimbă durata estimată`,
+                  `Song of ~${prefs.songDurationMin} min, change the estimated length`,
+                )}
+              >
+                {t.L(`piesă de ~${prefs.songDurationMin} min`, `~${prefs.songDurationMin} min song`)}
               </button>
             </div>
           </details>
@@ -810,11 +834,13 @@ export function TripPlanner({
               aria-expanded={showOthers}
               onClick={() => setShowOthers((v) => !v)}
             >
-              {showOthers ? 'Ascunde' : `Alt loc? Compară ${categoryPlans.length}`}
+              {showOthers
+                ? t.L('Ascunde', 'Hide')
+                : t.L(`Alt loc? Compară ${categoryPlans.length}`, `Another place? Compare ${categoryPlans.length}`)}
               <ChevronDown size={15} strokeWidth={2.4} data-open={showOthers ? 'true' : 'false'} aria-hidden="true" />
             </button>
             {showOthers && (
-              <div className="group tp-wz-others" role="group" aria-label="Compară locurile">
+              <div className="group tp-wz-others" role="group" aria-label={t.L('Compară locurile', 'Compare places')}>
                 {categoryPlans.map((p) => (
                   <button
                     key={p.venue.id}
@@ -829,10 +855,13 @@ export function TripPlanner({
                     <span className="tp-wz-label">{p.venue.shortName}</span>
                     <span className="tp-wz-meta">
                       {!p.available
-                        ? 'închis'
+                        ? t.L('închis', 'closed')
                         : p.recommendation === 'skip'
-                          ? 'nu încapi'
-                          : `${displayMinutes(p.recommendedOption.backMin)} min dus-întors`}
+                          ? t.L('nu încapi', 'no time')
+                          : t.L(
+                              `${displayMinutes(p.recommendedOption.backMin)} min dus-întors`,
+                              `${displayMinutes(p.recommendedOption.backMin)} min round trip`,
+                            )}
                     </span>
                   </button>
                 ))}

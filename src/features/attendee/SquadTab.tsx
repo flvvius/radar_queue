@@ -1,4 +1,4 @@
-import { useFanPrefs } from '@/lib/fan-prefs';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Bell,
@@ -67,18 +67,20 @@ export interface SquadTabProps {
 
 const AGE_ATTEST_KEY = 'qr_law190_age_attest';
 
-function formatRelativeAge(secAgo: number): string {
-  if (secAgo < 60) return `acum ${Math.max(1, secAgo)} s`;
+function formatRelativeAge(secAgo: number, t: FanText): string {
+  const ago = (x: string) => t.L(`acum ${x}`, `${x} ago`);
+  if (secAgo < 60) return ago(`${Math.max(1, secAgo)} s`);
   const min = Math.floor(secAgo / 60);
-  if (min < 60) return `acum ${min} min`;
+  if (min < 60) return ago(`${min} min`);
   const h = Math.floor(min / 60);
   const remM = min % 60;
-  return remM > 0 ? `acum ${h}h ${remM}m` : `acum ${h}h`;
+  return remM > 0 ? ago(`${h}h ${remM}m`) : ago(`${h}h`);
 }
 
 /* ---------- Presentation helpers ---------- */
 
 const KIND_RO: Record<string, string> = { bar: 'bar', food: 'mâncare', water: 'apă', toilet: 'toalete', stage: 'scenă' };
+const KIND_EN: Record<string, string> = { bar: 'bar', food: 'food', water: 'water', toilet: 'toilets', stage: 'stage' };
 
 const FOOTNOTE: CSSProperties = { fontSize: 13, lineHeight: 1.4, color: 'var(--muted)', margin: 0 };
 
@@ -170,6 +172,13 @@ function SectionHeader({ title, detail }: { title: string; detail?: string }) {
     </div>
   );
 }
+
+/** English for the Romanian reasons rally-destinations gives. */
+const UNAVAILABLE_EN: Record<string, string> = {
+  'Nu mai are locuri cu voucher.': 'No voucher places left.',
+  'Oferta s-a oprit aici.': 'The offer has stopped here.',
+  'E închis sau în pauză acum.': 'Closed or paused right now.',
+};
 
 export function SquadTab({
   squad,
@@ -291,17 +300,24 @@ export function SquadTab({
   const destinations = useMemo(
     () =>
       rallyDestinations(activeCampaign, live, effectiveNowMs).map((d) =>
-        !d.unavailable && d.needs18 && minorForAlcohol ? { ...d, unavailable: 'Cere 18+ (se servește alcool).' } : d,
+        !d.unavailable && d.needs18 && minorForAlcohol
+          ? { ...d, unavailable: t.L('Cere 18+ (se servește alcool).', 'Needs 18+ (alcohol is served).') }
+          : d.unavailable && t.locale === 'en'
+            ? { ...d, unavailable: UNAVAILABLE_EN[d.unavailable] ?? d.unavailable }
+            : d,
       ),
-    [activeCampaign, live, effectiveNowMs, minorForAlcohol],
+    [activeCampaign, live, effectiveNowMs, minorForAlcohol, t],
   );
   const selectedDestination = destinations.find((d) => d.venueId === selectedRallyVenue) ?? null;
   const selectionProblem = !selectedRallyVenue
     ? null
     : !selectedDestination
-      ? `${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Destinația aleasă'} nu mai are ofertă. Alege altă destinație.`
+      ? t.L(
+          `${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Destinația aleasă'} nu mai are ofertă. Alege altă destinație.`,
+          `${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Your pick'} has no offer anymore. Pick another place.`,
+        )
       : selectedDestination.unavailable
-        ? `${selectedDestination.name}: ${selectedDestination.unavailable} Alege altă destinație.`
+        ? `${selectedDestination.name}: ${selectedDestination.unavailable} ${t.L('Alege altă destinație.', 'Pick another place.')}`
         : null;
 
   useEffect(() => {
@@ -358,7 +374,7 @@ export function SquadTab({
     e.preventDefault();
     const clean = displayName.trim();
     if (!clean) {
-      setFormError('Introdu un prenume scurt (max 16 caractere).');
+      setFormError(t.L('Introdu un prenume scurt (max 16 caractere).', 'Enter a short first name (max 16 characters).'));
       return;
     }
     setFormError(null);
@@ -366,7 +382,7 @@ export function SquadTab({
     try {
       await onCreateSquad(clean.slice(0, 16));
     } catch {
-      setFormError('Nu am putut crea grupul. Verifică conexiunea.');
+      setFormError(t.L('Nu am putut crea grupul. Verifică conexiunea.', 'Could not create the squad. Check your connection.'));
     } finally {
       setSubmitting(false);
     }
@@ -377,7 +393,7 @@ export function SquadTab({
     const cleanName = displayName.trim() || 'Prieten';
     const cleanCode = joinCodeInput.trim().toUpperCase();
     if (cleanCode.length < 4) {
-      setFormError('Introdu codul de 6 caractere primit de la prieteni.');
+      setFormError(t.L('Introdu codul de 6 caractere primit de la prieteni.', 'Enter the 6-character code your friends sent you.'));
       return;
     }
     setFormError(null);
@@ -388,14 +404,14 @@ export function SquadTab({
       const code = err instanceof Error ? err.message : '';
       setFormError(
         code === 'NOT_FOUND'
-          ? 'Nu există un grup cu acest cod. Verifică literele.'
+          ? t.L('Nu există un grup cu acest cod. Verifică literele.', 'No squad has this code. Check the letters.')
           : code === 'SQUAD_FULL'
-            ? 'Grupul e deja complet (max 8).'
+            ? t.L('Grupul e deja complet (max 8).', 'This squad is already full (max 8).')
             : code === 'RATE_LIMITED'
-              ? 'Prea multe încercări. Așteaptă un minut.'
+              ? t.L('Prea multe încercări. Așteaptă un minut.', 'Too many tries. Wait a minute.')
               : /^[A-Z_]+$/.test(code)
-                ? 'Nu am putut intra în grup. Încearcă din nou.'
-                : 'Fără conexiune. Încearcă din nou când revine semnalul.',
+                ? t.L('Nu am putut intra în grup. Încearcă din nou.', 'Could not join the squad. Try again.')
+                : t.L('Fără conexiune. Încearcă din nou când revine semnalul.', 'No connection. Try again when you have signal.'),
       );
     } finally {
       setSubmitting(false);
@@ -410,7 +426,7 @@ export function SquadTab({
       await onPingMember(activeSquad.squadId, memberId, myName);
       setPingSentMap((prev) => ({ ...prev, [memberId]: Date.now() }));
     } catch {
-      setFriendsError('Nu am putut trimite semnalul. Verifică conexiunea.');
+      setFriendsError(t.L('Nu am putut trimite semnalul. Verifică conexiunea.', 'Could not send the ping. Check your connection.'));
     }
   };
 
@@ -438,9 +454,9 @@ export function SquadTab({
         }
       }
       setLocallyStoppedAtMs(effectiveNowMs);
-      setStopNotice('Gata, prietenii nu te mai văd.');
+      setStopNotice(t.L('Gata, prietenii nu te mai văd.', 'Done, your friends can’t see you now.'));
     } catch {
-      setStopError('Nu am putut opri partajarea. Verifică conexiunea și încearcă din nou.');
+      setStopError(t.L('Nu am putut opri partajarea. Verifică conexiunea și încearcă din nou.', 'Could not stop sharing. Check your connection and try again.'));
     } finally {
       setStoppingSharing(false);
     }
@@ -455,7 +471,7 @@ export function SquadTab({
       setLocallyStoppedAtMs(null);
       await onSelfCheckinZone(zoneId, activeSquad.squadId);
     } catch {
-      setStopError('Nu am putut trimite check-in-ul. Încearcă din nou.');
+      setStopError(t.L('Nu am putut trimite check-in-ul. Încearcă din nou.', 'Could not send the check-in. Try again.'));
     } finally {
       setCheckingInSelf(false);
     }
@@ -475,7 +491,7 @@ export function SquadTab({
       const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
       if (!res.ok || !data?.ok) throw new Error(`HTTP_${res.status}`);
     } catch {
-      setFriendsError('Nu am putut adăuga prietenii demo.');
+      setFriendsError(t.L('Nu am putut adăuga prietenii demo.', 'Could not add the demo friends.'));
     } finally {
       setAddingFriends(false);
     }
@@ -489,7 +505,7 @@ export function SquadTab({
       await onLeaveSquad(activeSquad.squadId);
       clearSquadLocalState(activeSquad.squadId);
     } catch {
-      setLeaveError('Nu am putut ieși din grup. Verifică conexiunea și încearcă din nou.');
+      setLeaveError(t.L('Nu am putut ieși din grup. Verifică conexiunea și încearcă din nou.', 'Could not leave the squad. Check your connection and try again.'));
     } finally {
       setLeaving(false);
     }
@@ -514,15 +530,15 @@ export function SquadTab({
       : 0;
   const activeMembers = memberBuckets.active;
   const unknownMembers = memberBuckets.unknown;
-  const pingLabel = (name: string) => `Întreabă-l pe ${name} unde e`;
+  const pingLabel = (name: string) => t.L(`Întreabă-l pe ${name} unde e`, `Ask ${name} where they are`);
 
   const renderPingButton = (memberId: string, name: string, justPinged: boolean) => (
     <button
       type="button"
       onClick={() => void handlePing(memberId)}
       className="qr-btn qr-btn-quiet"
-      aria-label={justPinged ? `Cerere trimisă către ${name}` : pingLabel(name)}
-      title="Întreabă unde e"
+      aria-label={justPinged ? t.L(`Cerere trimisă către ${name}`, `Request sent to ${name}`) : pingLabel(name)}
+      title={t.L('Întreabă unde e', 'Ask where they are')}
       style={{
         width: 44,
         height: 44,
@@ -550,16 +566,19 @@ export function SquadTab({
       {top ? <div style={{ marginBottom: 12 }}>{top}</div> : null}
       <div style={{ paddingTop: 4 }}>
         <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
-          Grupul tău
+          {t.L('Grupul tău', 'Your squad')}
         </h1>
       </div>
 
       {/* HARD BLOCK: Under-16 Romania Law 190/2018 Art. 8 */}
       {effectiveAgeBand === 'under16' ? (
         <div style={HERO_CARD}>
-          <h2 style={HERO_TITLE}>Indisponibil sub 16 ani</h2>
+          <h2 style={HERO_TITLE}>{t.L('Indisponibil sub 16 ani', 'Not available under 16')}</h2>
           <p style={HERO_BODY}>
-            Grupurile sunt doar pentru 16+ (Legea 190/2018). Harta și cozile merg în continuare.
+            {t.L(
+              'Grupurile sunt doar pentru 16+ (Legea 190/2018). Harta și cozile merg în continuare.',
+              'Squads are for 16+ only (Romanian Law 190/2018). The map and queues still work.',
+            )}
           </p>
           <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 20 }}>
             <button
@@ -568,7 +587,7 @@ export function SquadTab({
               onClick={() => onSelectZoneOnMap('water-sud')}
               style={PRIMARY_BTN}
             >
-              Vezi Apă Gratuită pe hartă
+              {t.L('Vezi Apă Gratuită pe hartă', 'See Free Water on the map')}
             </button>
             {hostContext.mode === 'standalone-pwa' && (
               <button
@@ -584,7 +603,7 @@ export function SquadTab({
                 }}
                 style={SECONDARY_BTN}
               >
-                Reverifică selecția de vârstă
+                {t.L('Reverifică selecția de vârstă', 'Change my age answer')}
               </button>
             )}
           </div>
@@ -592,9 +611,9 @@ export function SquadTab({
       ) : effectiveAgeBand === 'unknown' ? (
         /* Explicit 16+ gate in standalone PWA */
         <div style={HERO_CARD}>
-          <h2 style={HERO_TITLE}>Ai cel puțin 16 ani?</h2>
+          <h2 style={HERO_TITLE}>{t.L('Ai cel puțin 16 ani?', 'Are you 16 or older?')}</h2>
           <p style={HERO_BODY}>
-            Grupurile sunt doar pentru 16+.
+            {t.L('Grupurile sunt doar pentru 16+.', 'Squads are for 16+ only.')}
           </p>
           <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 20 }}>
             <button
@@ -603,7 +622,7 @@ export function SquadTab({
               onClick={() => setAgeAttest('16+')}
               style={PRIMARY_BTN}
             >
-              Da, am cel puțin 16 ani
+              {t.L('Da, am cel puțin 16 ani', 'Yes, I’m 16 or older')}
             </button>
             <button
               type="button"
@@ -611,7 +630,7 @@ export function SquadTab({
               onClick={() => setAgeAttest('under16')}
               style={SECONDARY_BTN}
             >
-              Am sub 16 ani
+              {t.L('Am sub 16 ani', 'I’m under 16')}
             </button>
           </div>
         </div>
@@ -619,14 +638,17 @@ export function SquadTab({
         /* Create or join an ephemeral max-8 night squad */
         <div className="animate-fade-up">
           <div style={HERO_CARD}>
-            <h2 style={HERO_TITLE}>Găsiți-vă în mulțime</h2>
+            <h2 style={HERO_TITLE}>{t.L('Găsiți-vă în mulțime', 'Find each other in the crowd')}</h2>
             <p style={HERO_BODY}>
-              Vezi în ce zonă sunt prietenii și mergeți împreună la un bar liber, cu voucher.
+              {t.L(
+                'Vezi în ce zonă sunt prietenii și mergeți împreună la un bar liber, cu voucher.',
+                'See which zone your friends are in and go together to a quiet bar, with a voucher.',
+              )}
             </p>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
-            <div className="seg" role="group" aria-label="Creează sau intră într-un grup" style={{ width: '100%' }}>
+            <div className="seg" role="group" aria-label={t.L('Creează sau intră într-un grup', 'Create or join a squad')} style={{ width: '100%' }}>
               <button
                 type="button"
                 aria-pressed={mode === 'create'}
@@ -636,7 +658,7 @@ export function SquadTab({
                 }}
                 style={{ flex: 1, fontSize: 14 }}
               >
-                Grup nou
+                {t.L('Grup nou', 'New squad')}
               </button>
               <button
                 type="button"
@@ -647,7 +669,7 @@ export function SquadTab({
                 }}
                 style={{ flex: 1, fontSize: 14 }}
               >
-                Am un cod
+                {t.L('Am un cod', 'I have a code')}
               </button>
             </div>
           </div>
@@ -659,7 +681,7 @@ export function SquadTab({
             {mode === 'join' && (
               <div style={{ display: 'grid', gap: 6 }}>
                 <label htmlFor="qr-squad-code" className="kicker" style={{ paddingLeft: 4 }}>
-                  Codul primit de la un prieten
+                  {t.L('Codul primit de la un prieten', 'Code from a friend')}
                 </label>
                 <input
                   id="qr-squad-code"
@@ -667,7 +689,7 @@ export function SquadTab({
                   maxLength={8}
                   value={joinCodeInput}
                   onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                  placeholder="ex. NIB42K"
+                  placeholder={t.L('ex. NIB42K', 'e.g. NIB42K')}
                   autoCapitalize="characters"
                   autoComplete="off"
                   spellCheck={false}
@@ -687,7 +709,7 @@ export function SquadTab({
 
             <div style={{ display: 'grid', gap: 6 }}>
               <label htmlFor="qr-squad-name" className="kicker" style={{ paddingLeft: 4 }}>
-                Prenumele tău în grup
+                {t.L('Prenumele tău în grup', 'Your first name in the squad')}
               </label>
               <input
                 id="qr-squad-name"
@@ -695,7 +717,7 @@ export function SquadTab({
                 maxLength={16}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="ex. Andrei"
+                placeholder={t.L('ex. Andrei', 'e.g. Andrei')}
                 autoComplete="given-name"
                 className="field"
                 style={{ width: '100%' }}
@@ -717,16 +739,16 @@ export function SquadTab({
               <Users size={18} />
               {mode === 'create'
                 ? submitting
-                  ? 'Se creează…'
-                  : 'Creează grup nou'
+                  ? t.L('Se creează…', 'Creating…')
+                  : t.L('Creează grup nou', 'Create new squad')
                 : submitting
-                  ? 'Se intră…'
-                  : 'Intră în grup'}
+                  ? t.L('Se intră…', 'Joining…')
+                  : t.L('Intră în grup', 'Join squad')}
             </button>
           </form>
 
           <p style={{ ...FOOTNOTE, margin: '14px 4px 0', textAlign: 'center' }}>
-            Maxim 8 prieteni. Se șterge la 06:00.
+            {t.L('Maxim 8 prieteni. Se șterge la 06:00.', 'Up to 8 friends. Deleted at 06:00.')}
           </p>
         </div>
       ) : (
@@ -736,7 +758,7 @@ export function SquadTab({
           <div className="card" style={{ marginTop: 20, padding: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div style={{ minWidth: 0 }}>
-                <div className="kicker">Cod invitație</div>
+                <div className="kicker">{t.L('Cod invitație', 'Invite code')}</div>
                 <div
                   className="font-code"
                   style={{
@@ -751,7 +773,7 @@ export function SquadTab({
                   {activeSquad.joinCode}
                 </div>
                 <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                  Se șterge la{' '}
+                  {t.L('Se șterge la', 'Deleted at')}{' '}
                   {new Date(activeSquad.expiresAtMs).toLocaleTimeString('ro-RO', {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -766,7 +788,7 @@ export function SquadTab({
                 style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
               >
                 <QrCode size={15} />
-                {showInviteQr ? 'Ascunde' : 'Invită'}
+                {showInviteQr ? t.L('Ascunde', 'Hide') : t.L('Invită', 'Invite')}
               </button>
             </div>
 
@@ -792,10 +814,10 @@ export function SquadTab({
                     boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
                   }}
                 >
-                  <QrSvg value={inviteUrl} size={152} fg="currentColor" bg="transparent" label="QR invitație grup" />
+                  <QrSvg value={inviteUrl} size={152} fg="currentColor" bg="transparent" label={t.L('QR invitație grup', 'Squad invite QR')} />
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--body)', textAlign: 'center' }}>
-                  Prietenii scanează QR-ul sau scriu codul.
+                  {t.L('Prietenii scanează QR-ul sau scriu codul.', 'Friends scan the QR or type the code.')}
                 </div>
               </div>
             )}
@@ -831,7 +853,7 @@ export function SquadTab({
                 <strong style={{ fontWeight: 600 }}>
                   {recentSquadPings[recentSquadPings.length - 1].fromName}
                 </strong>{' '}
-                vrea să știe unde ești.
+                {t.L('vrea să știe unde ești.', 'wants to know where you are.')}
               </span>
               <button
                 type="button"
@@ -840,13 +862,13 @@ export function SquadTab({
                 onClick={() => void handleManualCheckin(userZoneId ?? 'bar-nord')}
                 style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
               >
-                Confirmă {zoneName(userZoneId ?? 'bar-nord', 'zona')}
+                {t.L('Confirmă', 'Confirm')} {zoneName(userZoneId ?? 'bar-nord', t.L('zona', 'zone'))}
               </button>
             </div>
           )}
 
           {/* My sharing state + alert mute */}
-          <SectionHeader title="Unde ești" />
+          <SectionHeader title={t.L('Unde ești', 'Where you are')} />
           <div className="group">
             <div className="sa-privacy-row">
               <div className="sa-privacy-head">
@@ -859,13 +881,16 @@ export function SquadTab({
                 <div className="sa-privacy-text">
                   <div className="sa-privacy-title">
                     {mySharingActive && me
-                      ? `Prietenii te văd în ${zoneName(me.lastZoneId, me.lastZoneName)}`
-                      : 'Prietenii nu te văd'}
+                      ? t.L(
+                          `Prietenii te văd în ${zoneName(me.lastZoneId, me.lastZoneName)}`,
+                          `Friends see you in ${zoneName(me.lastZoneId, me.lastZoneName)}`,
+                        )
+                      : t.L('Prietenii nu te văd', 'Friends can’t see you')}
                   </div>
                   <div className="sa-privacy-sub num">
                     {mySharingActive
-                      ? `Încă ${myRemainingMin} min, apoi dispare`
-                      : 'Scanează un poster QR ca să le arăți zona'}
+                      ? t.L(`Încă ${myRemainingMin} min, apoi dispare`, `${myRemainingMin} more min, then it disappears`)
+                      : t.L('Scanează un poster QR ca să le arăți zona', 'Scan a QR poster to show them your zone')}
                   </div>
                 </div>
               </div>
@@ -880,7 +905,7 @@ export function SquadTab({
                       className="qr-btn sa-stop-btn sa-stop-btn--active"
                     >
                       <EyeOff size={15} />
-                      {stoppingSharing ? 'Se oprește…' : 'Ascunde-mă'}
+                      {stoppingSharing ? t.L('Se oprește…', 'Stopping…') : t.L('Ascunde-mă', 'Hide me')}
                     </button>
                   ) : (
                     userZoneId && (
@@ -892,8 +917,11 @@ export function SquadTab({
                       >
                         <MapPin size={15} />
                         {checkingInSelf
-                          ? 'Se trimite…'
-                          : `Arată-le ${zoneName(userZoneId, VENUE_BY_ID[userZoneId].shortName)}`}
+                          ? t.L('Se trimite…', 'Sending…')
+                          : t.L(
+                              `Arată-le ${zoneName(userZoneId, VENUE_BY_ID[userZoneId].shortName)}`,
+                              `Show them ${zoneName(userZoneId, VENUE_BY_ID[userZoneId].shortName)}`,
+                            )}
                       </button>
                     )
                   )}
@@ -921,7 +949,7 @@ export function SquadTab({
               </span>
               <div className="sa-privacy-text">
                 <div id="sa-mute-label" className="sa-privacy-title">
-                  Anunță-mă când apare un prieten
+                  {t.L('Anunță-mă când apare un prieten', 'Tell me when a friend shows up')}
                 </div>
               </div>
               <button
@@ -939,12 +967,15 @@ export function SquadTab({
 
           {/* Group invitation: the fan picks a destination deliberately, then sends it (#22) */}
           <div ref={rallySectionRef}>
-            <SectionHeader title="Mergeți împreună" detail="voucher pentru fiecare" />
+            <SectionHeader title={t.L('Mergeți împreună', 'Go together')} detail={t.L('voucher pentru fiecare', 'a voucher each')} />
             <div className="card" style={{ padding: 16 }}>
               <p style={{ ...FOOTNOTE, marginBottom: 10 }}>
-                Alege unde vreți să mergeți. Alegerea rămâne a ta până trimiți invitația.
+                {t.L(
+                  'Alege unde vreți să mergeți. Alegerea rămâne a ta până trimiți invitația.',
+                  'Pick where you want to go. Only you see your pick until you send the invite.',
+                )}
               </p>
-              <div role="radiogroup" aria-label="Alege destinația" style={{ display: 'grid', gap: 8 }}>
+              <div role="radiogroup" aria-label={t.L('Alege destinația', 'Pick a place')} style={{ display: 'grid', gap: 8 }}>
                 {destinations.map((d) => {
                   const active = selectedRallyVenue === d.venueId;
                   const mark = d.waitMin != null ? queueMark(d.waitMin) : null;
@@ -973,7 +1004,7 @@ export function SquadTab({
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
                           {active && <Check size={14} aria-hidden="true" />}
                           {d.name}
-                          <span style={{ fontWeight: 400, color: 'var(--muted)' }}> · {KIND_RO[d.kind] ?? d.kind}</span>
+                          <span style={{ fontWeight: 400, color: 'var(--muted)' }}> · {(t.locale === 'en' ? KIND_EN : KIND_RO)[d.kind] ?? d.kind}</span>
                         </span>
                         {mark && (
                           <span className="num" style={{ color: mark.color, fontSize: 14 }}>
@@ -987,8 +1018,8 @@ export function SquadTab({
                       <span style={{ fontSize: 13, color: d.unavailable ? 'var(--jam)' : 'var(--muted)' }}>
                         {d.unavailable ??
                           [
-                            d.placesLeft != null ? `${d.placesLeft} locuri cu voucher` : null,
-                            d.needs18 ? 'doar 18+' : 'fără limită de vârstă',
+                            d.placesLeft != null ? t.L(`${d.placesLeft} locuri cu voucher`, `${d.placesLeft} voucher spots`) : null,
+                            d.needs18 ? t.L('doar 18+', '18+ only') : t.L('fără limită de vârstă', 'all ages'),
                           ]
                             .filter(Boolean)
                             .join(' · ')}
@@ -998,7 +1029,7 @@ export function SquadTab({
                 })}
               </div>
               {destinations.length === 0 && (
-                <div style={{ ...FOOTNOTE }}>Nicio ofertă acum. Invitația se poate trimite când pornește una.</div>
+                <div style={{ ...FOOTNOTE }}>{t.L('Nicio ofertă acum. Invitația se poate trimite când pornește una.', 'No offer right now. You can send an invite once one starts.')}</div>
               )}
               {selectionProblem && (
                 <p role="alert" style={{ ...FOOTNOTE, color: 'var(--jam)', marginTop: 10 }}>
@@ -1016,14 +1047,17 @@ export function SquadTab({
                 />
               ) : (
                 <p style={{ ...FOOTNOTE, marginTop: 12 }}>
-                  Invită prieteni în grup: după ce toți confirmă aceeași destinație, fiecare primește un voucher.
+                  {t.L(
+                    'Invită prieteni în grup: după ce toți confirmă aceeași destinație, fiecare primește un voucher.',
+                    'Invite friends to the squad: once everyone confirms the same place, each of you gets a voucher.',
+                  )}
                 </p>
               )}
             </div>
           </div>
 
           {/* Members: zone of the last check-in within 30 min, otherwise unknown */}
-          <SectionHeader title="Membri" detail={`${activeSquad.members.length} din 8`} />
+          <SectionHeader title={t.L('Membri', 'Members')} detail={t.L(`${activeSquad.members.length} din 8`, `${activeSquad.members.length} of 8`)} />
           <div className="group">
             {activeMembers.map(({ m, secAgo }) => {
               const isFaded = secAgo >= 900;
@@ -1079,7 +1113,7 @@ export function SquadTab({
                       >
                         {m.displayName}
                         {isMe && (
-                          <span style={{ fontWeight: 500, color: 'var(--muted)' }}> · Tu</span>
+                          <span style={{ fontWeight: 500, color: 'var(--muted)' }}> · {t.L('Tu', 'You')}</span>
                         )}
                       </span>
                       <span
@@ -1094,7 +1128,7 @@ export function SquadTab({
                           textOverflow: 'ellipsis',
                         }}
                       >
-                        {zoneName(m.lastZoneId, m.lastZoneName)} · {formatRelativeAge(secAgo)}
+                        {zoneName(m.lastZoneId, m.lastZoneName)} · {formatRelativeAge(secAgo, t)}
                       </span>
                     </span>
                     {distM !== null && (
@@ -1122,10 +1156,10 @@ export function SquadTab({
                     <div className="sa-unknown-name">
                       {m.displayName}
                       {isMe && (
-                        <span style={{ fontWeight: 500, color: 'var(--muted)' }}> · Tu</span>
+                        <span style={{ fontWeight: 500, color: 'var(--muted)' }}> · {t.L('Tu', 'You')}</span>
                       )}
                     </div>
-                    <div className="sa-unknown-sub num">Zonă necunoscută</div>
+                    <div className="sa-unknown-sub num">{t.L('Zonă necunoscută', 'Unknown zone')}</div>
                   </div>
                   {!isMe && renderPingButton(m.memberId, m.displayName, justPinged)}
                 </div>
@@ -1147,7 +1181,7 @@ export function SquadTab({
                   <UserPlus size={18} />
                 </span>
                 <span style={{ fontSize: 16, fontWeight: 600 }}>
-                  {addingFriends ? 'Se adaugă…' : 'Adaugă 3 prieteni demo'}
+                  {addingFriends ? t.L('Se adaugă…', 'Adding…') : t.L('Adaugă 3 prieteni demo', 'Add 3 demo friends')}
                 </span>
               </button>
               </DemoTape>
@@ -1168,7 +1202,7 @@ export function SquadTab({
             style={{ ...SECONDARY_BTN, width: '100%', marginTop: 28, color: 'var(--jam)' }}
           >
             <LogOut size={16} />
-            {leaving ? 'Se iese…' : 'Ieși din grup'}
+            {leaving ? t.L('Se iese…', 'Leaving…') : t.L('Ieși din grup', 'Leave squad')}
           </button>
           {leaveError && (
             <div role="alert" className="sa-feedback-err" style={{ marginTop: 8 }}>

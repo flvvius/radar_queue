@@ -6,6 +6,7 @@ import {
   loadCachedSnapshot,
   OUTBOX_CHANGED_EVENT,
 } from '@/lib/outbox-db';
+import { useFanPrefs } from '@/lib/fan-prefs';
 import './offline-readiness.css';
 
 export type OfflineReadinessStatus = 'ready' | 'partial' | 'offline';
@@ -56,6 +57,18 @@ export function formatDataAgeRo(ageSec: number | null): string {
   return remM > 0 ? `acum ${h} h ${remM} min` : `acum ${h} h`;
 }
 
+function formatDataAgeEn(ageSec: number | null): string {
+  if (ageSec === null || !Number.isFinite(ageSec)) return 'never synced';
+  const s = Math.max(0, Math.floor(ageSec));
+  if (s < 10) return 'just now';
+  if (s < 60) return `${s} s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  return remM > 0 ? `${h} h ${remM} min ago` : `${h} h ago`;
+}
+
 function getInitialSwState(): SwState {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !navigator.serviceWorker) {
     return 'unsupported';
@@ -73,6 +86,10 @@ export function OfflineReadinessBanner({
   estimatedFromSchedule = false,
   compact = true,
 }: OfflineReadinessBannerProps) {
+  // Fans pick their language; staff and ops screens stay Romanian.
+  const prefs = useFanPrefs();
+  const en = surface === 'fan' && prefs.locale === 'en';
+  const L = (ro: string, enText: string) => (en ? enText : ro);
   const [expanded, setExpanded] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [swState, setSwState] = useState<SwState>(getInitialSwState);
@@ -167,7 +184,7 @@ export function OfflineReadinessBanner({
   const effectiveLastSyncMs = lastSyncMs ?? idbSnapshotMs;
   const dataAgeSec =
     lastSyncMs !== null ? Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000)) : null;
-  const ageText = formatDataAgeRo(dataAgeSec);
+  const ageText = en ? formatDataAgeEn(dataAgeSec) : formatDataAgeRo(dataAgeSec);
 
   const swReady = swState === 'active';
   const effectivePending = pendingCount ?? idbPendingCount;
@@ -182,15 +199,15 @@ export function OfflineReadinessBanner({
   const summaryText =
     status === 'offline'
       ? lastSyncMs !== null
-        ? `Offline · date de ${ageText}`
-        : 'Offline · fără sincronizare'
+        ? L(`Offline · date de ${ageText}`, `Offline · data from ${ageText}`)
+        : L('Offline · fără sincronizare', 'Offline · never synced')
       : status === 'ready'
-        ? `Pregătit offline · ${ageText}`
-        : `Pregătire offline parțială · ${ageText}`;
+        ? L(`Pregătit offline · ${ageText}`, `Ready offline · ${ageText}`)
+        : L(`Pregătire offline parțială · ${ageText}`, `Partly ready offline · ${ageText}`);
 
   const offlineSurfaceNote =
     surface === 'fan'
-      ? 'Rezervările noi sunt oprite offline'
+      ? L('Rezervările noi sunt oprite offline', 'New claims are off while offline')
       : surface === 'ops'
         ? 'Aprobările sunt oprite offline'
         : staffKeysOk
@@ -199,20 +216,20 @@ export function OfflineReadinessBanner({
 
   const swRow: { text: string; tone: CheckTone } =
     swState === 'active'
-      ? { text: 'Activ', tone: 'ok' }
+      ? { text: L('Activ', 'Active'), tone: 'ok' }
       : swState === 'installing'
-        ? { text: 'În instalare', tone: 'warn' }
+        ? { text: L('În instalare', 'Installing'), tone: 'warn' }
         : swState === 'unsupported'
-          ? { text: 'Indisponibil', tone: 'warn' }
-          : { text: 'Neînregistrat', tone: 'warn' };
+          ? { text: L('Indisponibil', 'Unavailable'), tone: 'warn' }
+          : { text: L('Neînregistrat', 'Not registered'), tone: 'warn' };
 
   // Fans just see that data is saved; staff also see it comes from the schedule.
   const fromSchedule = estimatedFromSchedule && surface !== 'fan';
   const localDataRow: { text: string; tone: CheckTone } = fromSchedule
     ? { text: 'Estimat din program', tone: 'warn' }
     : effectiveLastSyncMs !== null
-      ? { text: 'Salvat local', tone: 'ok' }
-      : { text: 'Fără copie locală', tone: 'bad' };
+      ? { text: L('Salvat local', 'Saved on phone'), tone: 'ok' }
+      : { text: L('Fără copie locală', 'No local copy'), tone: 'bad' };
 
   const passesKeysRow: { text: string; tone: CheckTone } =
     surface === 'staff'
@@ -230,11 +247,11 @@ export function OfflineReadinessBanner({
             text:
               typeof cachedPassCount === 'number'
                 ? cachedPassCount === 1
-                  ? '1 permis salvat'
-                  : `${cachedPassCount} permise salvate`
+                  ? L('1 permis salvat', '1 pass saved')
+                  : L(`${cachedPassCount} permise salvate`, `${cachedPassCount} passes saved`)
                 : effectiveLastSyncMs !== null
-                  ? 'Cache pregătit'
-                  : '0 permise salvate',
+                  ? L('Cache pregătit', 'Cache ready')
+                  : L('0 permise salvate', '0 passes saved'),
             tone: typeof cachedPassCount === 'number' && cachedPassCount > 0 ? 'ok' : effectiveLastSyncMs !== null ? 'ok' : 'warn',
           }
         : {
@@ -252,11 +269,11 @@ export function OfflineReadinessBanner({
       ? {
           text:
             effectivePending === 1
-              ? '1 eveniment în așteptare'
-              : `${effectivePending} evenimente în așteptare`,
+              ? L('1 eveniment în așteptare', '1 event waiting')
+              : L(`${effectivePending} evenimente în așteptare`, `${effectivePending} events waiting`),
           tone: 'warn',
         }
-      : { text: '0 · sincronizat', tone: 'ok' };
+      : { text: L('0 · sincronizat', '0 · synced'), tone: 'ok' };
 
   return (
     <div
@@ -264,7 +281,7 @@ export function OfflineReadinessBanner({
       data-status={status}
       data-surface={surface}
       role="region"
-      aria-label="Stare pregătire offline"
+      aria-label={L('Stare pregătire offline', 'Offline readiness')}
     >
       <button
         type="button"
@@ -283,7 +300,7 @@ export function OfflineReadinessBanner({
             <span className="orb-tag orb-tag--warn">Estimat din program</span>
           )}
           {effectivePending > 0 && (
-            <span className="orb-tag orb-tag--pending num">{effectivePending} în coadă</span>
+            <span className="orb-tag orb-tag--pending num">{L(`${effectivePending} în coadă`, `${effectivePending} queued`)}</span>
           )}
           <span className="orb-chevron" data-open={expanded ? 'true' : 'false'} aria-hidden="true">
             <ChevronDown size={15} />
@@ -298,7 +315,7 @@ export function OfflineReadinessBanner({
       )}
 
       {expanded && (
-        <ul className="orb-checklist" aria-label="Listă verificare offline">
+        <ul className="orb-checklist" aria-label={L('Listă verificare offline', 'Offline checklist')}>
           <li className="orb-check-row">
             <span className="orb-check-label">Service Worker</span>
             <span className="orb-check-value">
@@ -309,7 +326,7 @@ export function OfflineReadinessBanner({
             </span>
           </li>
           <li className="orb-check-row">
-            <span className="orb-check-label">Hartă &amp; program local</span>
+            <span className="orb-check-label">{L('Hartă & program local', 'Map & schedule on phone')}</span>
             <span className="orb-check-value">
               <span className="orb-state-glyph" data-tone={localDataRow.tone} aria-hidden="true">
                 {TONE_GLYPH[localDataRow.tone]}
@@ -319,7 +336,7 @@ export function OfflineReadinessBanner({
           </li>
           <li className="orb-check-row">
             <span className="orb-check-label">
-              {surface === 'staff' ? 'Chei & scanări salvate' : 'Permise / date salvate'}
+              {surface === 'staff' ? 'Chei & scanări salvate' : L('Permise / date salvate', 'Passes / saved data')}
             </span>
             <span className="orb-check-value">
               <span className="orb-state-glyph" data-tone={passesKeysRow.tone} aria-hidden="true">
@@ -329,7 +346,7 @@ export function OfflineReadinessBanner({
             </span>
           </li>
           <li className="orb-check-row">
-            <span className="orb-check-label">Vârstă date</span>
+            <span className="orb-check-label">{L('Vârstă date', 'Data age')}</span>
             <span className="orb-check-value num">
               <span className="orb-state-glyph" data-tone={ageRow.tone} aria-hidden="true">
                 {TONE_GLYPH[ageRow.tone]}
@@ -338,7 +355,7 @@ export function OfflineReadinessBanner({
             </span>
           </li>
           <li className="orb-check-row">
-            <span className="orb-check-label">Evenimente în coadă</span>
+            <span className="orb-check-label">{L('Evenimente în coadă', 'Queued events')}</span>
             <span className="orb-check-value num">
               <span className="orb-state-glyph" data-tone={queueRow.tone} aria-hidden="true">
                 {TONE_GLYPH[queueRow.tone]}

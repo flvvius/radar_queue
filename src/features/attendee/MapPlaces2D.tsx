@@ -20,7 +20,7 @@ import type { VenueKind, VenueLiveState } from '@/engine/types';
 import { siteToSvg, type Flat, type SiteModel } from '@/lib/site-model';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
 import { estimatePlaceWait, hasQueue, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
-import { countRo } from '@/lib/ro-plural';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 
 /**
  * Every place on the fan map, like a maps app: far out only landmarks, gates, WC and first aid;
@@ -54,12 +54,12 @@ export const PLACE_ICON: Record<PlaceKind, ComponentType<LucideProps>> = {
 };
 
 /** Landmarks from the official map, in site metres (x east, z south). */
-const LANDMARKS: { text: string; x: number; z: number; tone?: 'sea' | 'strong' }[] = [
+const LANDMARKS: { text: string; en?: string; x: number; z: number; tone?: 'sea' | 'strong' }[] = [
   { text: 'Nibiru Arena', x: -72, z: 190, tone: 'strong' },
   { text: 'Central Stage', x: 182, z: -62, tone: 'strong' },
-  { text: 'Berăria', x: -196, z: -186 },
+  { text: 'Berăria', en: 'Beer Garden', x: -196, z: -186 },
   { text: 'Camping', x: -20, z: -330 },
-  { text: 'Marea Neagră', x: 430, z: 330, tone: 'sea' },
+  { text: 'Marea Neagră', en: 'Black Sea', x: 430, z: 330, tone: 'sea' },
   { text: 'Costinești', x: -40, z: 420 },
 ];
 
@@ -99,18 +99,18 @@ function area(r: Flat): number {
   return Math.abs(a / 2);
 }
 
-function buildAreaNames(site: SiteModel | null, festival: boolean): Place[] {
-  const out: Place[] = LANDMARKS.map((l) => ({ text: l.text, ...siteToSvg(l.x, l.z), tier: 0 as const, tone: l.tone }));
+function buildAreaNames(site: SiteModel | null, festival: boolean, t: FanText): Place[] {
+  const out: Place[] = LANDMARKS.map((l) => ({ text: t.L(l.text, l.en), ...siteToSvg(l.x, l.z), tier: 0 as const, tone: l.tone }));
   if (!site) return out;
   if (festival) {
     const [x, z] = site.festival.mainStage.c;
     out.push({ text: 'Main Stage', ...siteToSvg(x, z), tier: 0, tone: 'strong' });
   }
   const beach = [...site.beaches].sort((a, b) => area(b) - area(a))[0];
-  if (beach) out.push({ text: 'Plajă', ...siteToSvg(...centroid(beach)), tier: 1, tone: 'sea' });
+  if (beach) out.push({ text: t.L('Plajă', 'Beach'), ...siteToSvg(...centroid(beach)), tier: 1, tone: 'sea' });
   for (const p of site.pads) {
     if (!p.name || SKIP_PADS.has(p.name)) continue;
-    out.push({ text: PAD_NAME[p.name] ?? p.name, ...siteToSvg(...centroid(p.r)), tier: 1 });
+    out.push({ text: t.L(PAD_NAME[p.name] ?? p.name, p.name), ...siteToSvg(...centroid(p.r)), tier: 1 });
   }
   for (const s of site.stages) {
     if (s.id === 'nib-350') continue; // Central Stage is a landmark already
@@ -212,7 +212,7 @@ export function groupWait(members: MapPlace[], estimates: Map<string, PlaceEstim
   return out;
 }
 
-const waitText = (e: PlaceEstimate | null | undefined) => (!e ? '–' : e.waitMin === 0 ? 'liber' : `${e.waitMin} min`);
+const waitText = (e: PlaceEstimate | null | undefined, t: FanText) => (!e ? '–' : e.waitMin === 0 ? t.L('liber', 'free') : `${e.waitMin} min`);
 
 
 export interface PlaceLayoutInput {
@@ -370,7 +370,8 @@ function MapPlaces2DImpl({
   onSelectPlace,
   onSelectCluster,
 }: MapPlaces2DProps) {
-  const areaNames = useMemo(() => buildAreaNames(site, festival), [site, festival]);
+  const t = useFanPrefs();
+  const areaNames = useMemo(() => buildAreaNames(site, festival, t), [site, festival, t]);
   const estimates = useMemo(() => {
     const m = new Map<string, PlaceEstimate | null>();
     for (const p of places) m.set(p.id, estimatePlaceWait(p, live));
@@ -475,12 +476,12 @@ function MapPlaces2DImpl({
         let a11y: string;
         if (single) {
           const est = estimates.get(single.id);
-          label = waitText(est);
+          label = waitText(est, t);
           sev = est?.severity ?? 'clear';
           const Icon = PLACE_ICON[single.kind];
           leadW = 13;
           lead = <Icon width={iconS} height={iconS} x={0} y={0} color="var(--ink)" strokeWidth={2.4} aria-hidden="true" />;
-          a11y = `${single.name}, ${est ? (est.waitMin === 0 ? 'fără coadă' : countRo(est.waitMin, 'minut', 'minute')) : 'fără date'}`;
+          a11y = `${single.name}, ${est ? (est.waitMin === 0 ? t.L('fără coadă', 'no queue') : t.count(est.waitMin, ['minut', 'minute'], ['minute', 'minutes'])) : t.L('fără date', 'no data')}`;
         } else {
           const g = groupWait(q.members, estimates);
           label = !g ? '–' : g.min === g.max ? `~${g.max} min` : `${g.min}–${g.max} min`;
@@ -501,7 +502,7 @@ function MapPlaces2DImpl({
               </text>
             </>
           );
-          a11y = `${countRo(q.members.length, 'loc', 'locuri')}, ${g ? label : 'fără date'}`;
+          a11y = `${t.count(q.members.length, ['loc', 'locuri'], ['place', 'places'])}, ${g ? label : t.L('fără date', 'no data')}`;
         }
         const glyph = severityGlyph(sev);
         const textPx = 9 + 3 + textW(label, WAIT_PX);

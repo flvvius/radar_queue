@@ -190,17 +190,16 @@ export const FEATURES: Feature[] = [
     area: 'Fan app',
     title: 'Language and distance units',
     what: 'Fans switch the app between Romanian and English and between metres and miles, and the choice sticks after a reload.',
-    status: 'partial',
+    status: 'done',
     have: [
       'One saved setting for language and units, Romanian and metres by default, restored after an offline reload',
       'Map, Queues, venue sheet, place cards, live walk card, alerts and tab names follow the language at once',
+      'Vouchers, Squad, trip planner, flash offer card, rally approval and the offline banner follow it too; offer and place names stay as the organiser wrote them',
       'Distances show in metres or miles (feet for short walks, never "0 mi") on the map, lists, vouchers, squad and walk card',
       'The chat language switch changes the whole app',
       'A fifth bottom tab, Setări, holds the day/night theme, language and distance switches; the map no longer has a floating theme button',
     ],
-    missing: [
-      'Vouchers, Squad, trip planner, flash offer card and offline banner texts are still Romanian in English mode',
-    ],
+    missing: [],
     updated: '2026-12-13',
     where: ['src/lib/fan-prefs.ts', 'src/features/attendee/SettingsTab.tsx', 'tests/fan-prefs.test.ts'],
   },
@@ -869,6 +868,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['fan-language-units'],
+    text: 'In English mode the Vouchers and Squad tabs, the trip planner, flash offers and the offline banner now read in English too.',
+  },
   {
     date: '2026-12-13',
     features: ['venue-entrances'],
