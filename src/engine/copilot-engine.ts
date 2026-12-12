@@ -14,8 +14,8 @@ import type {
   VenueLiveState,
   WhatIfBranchSummary,
   WhatIfParams,
-} from './types';
-import { VENUE_BY_ID, TARGET_BAR_IDS } from './nibiru-venues';
+} from './types.js';
+import { VENUE_BY_ID, TARGET_BAR_IDS } from './nibiru-venues.js';
 
 type Policy = WhatIfParams['policy'];
 type ToolName = CopilotToolArtifact['tool'];

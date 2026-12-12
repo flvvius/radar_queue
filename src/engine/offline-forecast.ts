@@ -1,5 +1,5 @@
-import type { VenueLiveState } from './types';
-import { NIBIRU_VENUES, STAGE_SCHEDULE, walkMinBetween } from './nibiru-venues';
+import type { VenueLiveState } from './types.js';
+import { NIBIRU_VENUES, STAGE_SCHEDULE, walkMinBetween } from './nibiru-venues.js';
 
 /**
  * Client-side deterministic offline stage-timetable fallback forecast.

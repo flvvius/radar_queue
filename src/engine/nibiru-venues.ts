@@ -1,4 +1,4 @@
-import type { VenueNode } from './types';
+import type { VenueNode } from './types.js';
 
 export const NIBIRU_VENUES: VenueNode[] = [
   {

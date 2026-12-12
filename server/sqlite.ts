@@ -6,7 +6,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { IssuedVoucher, SquadGroup, VoucherCampaign } from '../src/engine/types';
+import type { IssuedVoucher, SquadGroup, VoucherCampaign } from '../src/engine/types.js';
 
 export interface CheckinRow {
   id: string;

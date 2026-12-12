@@ -2,7 +2,7 @@
  * Queue Radar server: one long-running Node process (Docker, Fly, `pnpm start`).
  * Routes live in ./app; Vercel uses api/index.ts instead.
  */
-import { buildApp } from './app';
+import { buildApp } from './app.js';
 
 const PORT = Number(process.env.PORT || 3001);
 const HOST = process.env.HOST || '0.0.0.0';

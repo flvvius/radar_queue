@@ -1,7 +1,7 @@
 import * as ed from '@noble/ed25519';
 import { sha512 } from '@noble/hashes/sha512';
 import { sha256 } from '@noble/hashes/sha256';
-import { VENUE_BY_IDX, VENUE_BY_ID } from './nibiru-venues';
+import { VENUE_BY_IDX, VENUE_BY_ID } from './nibiru-venues.js';
 
 // Synchronous SHA-512 enables <2ms Ed25519 sign/verify on Node 22, iOS 15+ Safari, and Android Chrome
 ed.etc.sha512Sync = (...m) => sha512(ed.etc.concatBytes(...m));

@@ -4,7 +4,7 @@
  * WebSockets, so clients use the SSE fallback at /api/stream.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { buildApp } from '../server/app';
+import { buildApp } from '../server/app.js';
 
 const ready = buildApp({ serveStatic: false }).then(async (built) => {
   await built.app.ready();

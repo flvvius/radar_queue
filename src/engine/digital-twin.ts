@@ -15,15 +15,15 @@
  * Everything here is a Modelled figure.
  */
 
-import type { WhatIfBranchSummary, WhatIfParams } from './types';
-import { VENUE_BY_ID, walkMinBetween } from './nibiru-venues';
-import { barclaycardWalkAwayProb } from './economics';
+import type { WhatIfBranchSummary, WhatIfParams } from './types.js';
+import { VENUE_BY_ID, walkMinBetween } from './nibiru-venues.js';
+import { barclaycardWalkAwayProb } from './economics.js';
 import {
   CIRCUIT_BREAKER_WAIT_MIN,
   MAX_TARGET_WAIT_MIN,
   waterFill,
   type WaterFillResult,
-} from './water-filling';
+} from './water-filling.js';
 
 export type TwinPolicy = WhatIfParams['policy'];
 export const TWIN_POLICIES: TwinPolicy[] = ['NO_ACTION', 'MAP_ONLY', 'CAPPED_VOUCHERS'];

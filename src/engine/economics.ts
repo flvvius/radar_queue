@@ -1,5 +1,5 @@
-import type { OperatingMode, SponsorAuctionBid } from './types';
-import { SPONSOR_SEEDS } from './nibiru-venues';
+import type { OperatingMode, SponsorAuctionBid } from './types.js';
+import { SPONSOR_SEEDS } from './nibiru-venues.js';
 
 export interface WaveEconomicsInput {
   capSlots: number; // e.g. 220

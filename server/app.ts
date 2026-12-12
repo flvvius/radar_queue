@@ -10,9 +10,9 @@ import fastifyStatic from '@fastify/static';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { FrictionCode, StaffOverrideBand, VenueOperationalStatus } from '../src/engine/types';
-import { runCopilot } from '../src/engine/copilot-engine';
-import { RadarStore, type ConductorAction, type RedeemRequest, type ServerMessage } from './store';
+import type { FrictionCode, StaffOverrideBand, VenueOperationalStatus } from '../src/engine/types.js';
+import { runCopilot } from '../src/engine/copilot-engine.js';
+import { RadarStore, type ConductorAction, type RedeemRequest, type ServerMessage } from './store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.resolve(__dirname, '..', 'dist');

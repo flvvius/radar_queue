@@ -20,8 +20,8 @@
  * All figures produced here are Modelled figures (GLOSSARY).
  */
 
-import type { StaffOverrideBand } from './types';
-import { barclaycardWalkAwayProb } from './economics';
+import type { StaffOverrideBand } from './types.js';
+import { barclaycardWalkAwayProb } from './economics.js';
 
 export type EstimatorMode = 'NOMINAL' | 'POS_OUTAGE';
 

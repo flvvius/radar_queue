@@ -26,7 +26,7 @@ import type {
   VoucherCampaign,
   WhatIfBranchSummary,
   WhatIfParams,
-} from '../src/engine/types';
+} from '../src/engine/types.js';
 import {
   NIBIRU_VENUES,
   SPONSOR_SEEDS,
@@ -35,20 +35,20 @@ import {
   VENUE_BY_ID,
   walkMinBetween,
   walkSecBetween,
-} from '../src/engine/nibiru-venues';
-import { barclaycardWalkAwayProb, computeWaveEconomics, runSponsorAuction } from '../src/engine/economics';
+} from '../src/engine/nibiru-venues.js';
+import { barclaycardWalkAwayProb, computeWaveEconomics, runSponsorAuction } from '../src/engine/economics.js';
 import {
   DEMO_ED25519_PUBLIC_KEY_HEX,
   signVoucherPayload,
   verifyPosterSig,
   verifyVoucherOffline,
-} from '../src/engine/crypto-voucher';
+} from '../src/engine/crypto-voucher.js';
 import {
   createEstimatorState,
   stageOutflowPrior,
   stepEstimator,
   type EstimatorState,
-} from '../src/engine/imm-ekf';
+} from '../src/engine/imm-ekf.js';
 import {
   circuitBreakerTripped,
   createDiscountStepper,
@@ -56,10 +56,10 @@ import {
   stepDiscount,
   waterFill,
   type DiscountStepperState,
-} from '../src/engine/water-filling';
-import { mulberry32, runDigitalTwin, TWIN_POLICIES, type TwinRunResult } from '../src/engine/digital-twin';
-import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine';
-import { RadarDb, type CheckinRow } from './sqlite';
+} from '../src/engine/water-filling.js';
+import { mulberry32, runDigitalTwin, TWIN_POLICIES, type TwinRunResult } from '../src/engine/digital-twin.js';
+import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine.js';
+import { RadarDb, type CheckinRow } from './sqlite.js';
 
 // ------------------------------------------------------------------
 // Constants
