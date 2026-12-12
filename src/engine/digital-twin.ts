@@ -16,7 +16,7 @@
  */
 
 import type { WhatIfBranchSummary, WhatIfParams } from './types';
-import { VENUE_BY_ID, walkMinBetween } from './nibiru-venues';
+import { counterMinOf, VENUE_BY_ID, walkMinBetween } from './nibiru-venues';
 import { barclaycardWalkAwayProb } from './economics';
 import {
   CIRCUIT_BREAKER_WAIT_MIN,
@@ -33,7 +33,7 @@ export const TWIN_BAR_IDS = ['bar-nord', 'sunset-bar', 'beer-garden', 'motans-ba
 const TARGET_IDS = ['sunset-bar', 'beer-garden', 'motans-bar'];
 
 /** Base preference after the Arena headliner (renormalised STAGE_SCHEDULE spillover over bars) */
-const BASE_PREF = [0.62, 0.13, 0.14, 0.11];
+const BASE_PREF = [0.877, 0.055, 0.041, 0.027];
 
 export interface TwinParams {
   agents?: number; // default 2000
@@ -156,6 +156,7 @@ function runBranch(
     q0: Float64Array;
     caps: number[]; // per bar idx (0 = origin unused)
     baseline: Float64Array; // arrivals/min per bar
+    counter: Float64Array; // minutes at the counter per bar (added to displayed waits)
     aov: number;
     cpa: number;
   },
@@ -185,13 +186,15 @@ function runBranch(
   // fans already queued at the Origin who leave for another bar (mass, deterministic)
   const transfers: Array<{ j: number; at: number; n: number; voucher: boolean }> = [];
 
+  // line wait (drives walk-aways) and displayed wait = line + time at the counter
   const waitOf = (j: number) => q[j] / Math.max(0.05, opts.mu[j]);
-  for (let j = 0; j < B; j++) shown[j] = waitOf(j);
+  const dispOf = (j: number) => waitOf(j) + opts.counter[j];
+  for (let j = 0; j < B; j++) shown[j] = dispOf(j);
 
   const record = () => {
     let worst = 0;
     for (let j = 0; j < B; j++) {
-      const w = round1(waitOf(j));
+      const w = round1(dispOf(j));
       waitSeries[j].push(w);
       if (w > worst) worst = w;
     }
@@ -205,11 +208,11 @@ function runBranch(
     const t = s * dt;
     const refresh = t % DISPLAY_REFRESH_SEC < dt;
     if (refresh) {
-      for (let j = 0; j < B; j++) shown[j] = waitOf(j);
+      for (let j = 0; j < B; j++) shown[j] = dispOf(j);
     }
     // circuit breaker on live (not displayed) waits
     if (policy === 'CAPPED_VOUCHERS') {
-      for (let j = 1; j < B; j++) if (waitOf(j) >= CIRCUIT_BREAKER_WAIT_MIN) withdrawn[j] = 1;
+      for (let j = 1; j < B; j++) if (dispOf(j) >= CIRCUIT_BREAKER_WAIT_MIN) withdrawn[j] = 1;
     }
 
     // 0. the Origin queue reacts to what the map / Vouchers show
@@ -336,19 +339,19 @@ function runBranch(
     }
 
     if (t % 60 < dt) record();
-    const ow = waitOf(0);
+    const ow = dispOf(0);
     if (ow > originPeak) originPeak = ow;
-    for (let j = 1; j < B; j++) if (waitOf(j) > targetMax) targetMax = waitOf(j);
+    for (let j = 1; j < B; j++) if (dispOf(j) > targetMax) targetMax = dispOf(j);
   }
 
   const redeemed = Math.round(redemptions);
   const directGmv = redeemed * opts.aov;
   // Net incremental: voucher fans would otherwise have queued (and partly balked) at the Origin
-  const originEnd = waitOf(0);
+  const originEnd = dispOf(0);
   const net = directGmv * Math.min(0.85, Math.max(0.35, barclaycardWalkAwayProb(originPeak) + 0.35));
   const spend = redeemed * opts.cpa;
   const waitsByVenue: Record<string, number> = {};
-  TWIN_BAR_IDS.forEach((id, j) => (waitsByVenue[id] = round1(waitOf(j))));
+  TWIN_BAR_IDS.forEach((id, j) => (waitsByVenue[id] = round1(dispOf(j))));
 
   return {
     summary: {
@@ -392,7 +395,9 @@ export function runDigitalTwin(params: TwinParams = {}): TwinRunResult {
   const mu = new Float64Array(B);
   const q0 = new Float64Array(B);
   const baseline = new Float64Array(B);
+  const counter = new Float64Array(B);
   TWIN_BAR_IDS.forEach((id, j) => {
+    counter[j] = counterMinOf(VENUE_BY_ID[id]);
     baseline[j] = Math.max(0, params.baselineArrivalsPerMin?.[id] ?? 0);
     const node = VENUE_BY_ID[id];
     mu[j] = (node?.serviceRatePerMin ?? 10) * (id === p.brokenVenueId ? 0.08 : 1);
@@ -410,7 +415,7 @@ export function runDigitalTwin(params: TwinParams = {}): TwinRunResult {
         const j = TWIN_BAR_IDS.indexOf(id as (typeof TWIN_BAR_IDS)[number]);
         return {
           venueId: id,
-          waitMin: q0[j] / Math.max(0.05, mu[j]),
+          waitMin: q0[j] / Math.max(0.05, mu[j]) + counter[j],
           serviceRatePerMin: mu[j],
           open: id !== p.brokenVenueId,
         };
@@ -430,6 +435,7 @@ export function runDigitalTwin(params: TwinParams = {}): TwinRunResult {
     q0,
     caps,
     baseline,
+    counter,
     aov: p.aovEur,
     cpa: p.allInCpaEur,
   };

@@ -7,6 +7,7 @@ import {
   walkMetersBetween,
 } from '@/engine/nibiru-venues';
 import { severityColor, severityGlyph, waitTrend } from '@/components/WaitBadge';
+import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
 
 export interface QueueListTabProps {
   live: Record<string, VenueLiveState>;
@@ -18,7 +19,8 @@ export interface QueueListTabProps {
   offlineAgeSec: number;
   pendingOutboxCount: number;
   onSelectVenueOnMap: (venueId: string) => void;
-  onOpenDemoQrCheckin: () => void;
+  /** Absent when the server offers no signed demo poster. */
+  onOpenDemoQrCheckin?: () => void;
   onFlushOutbox?: () => void;
 }
 
@@ -58,14 +60,13 @@ export function QueueListTab({
   }, [category]);
 
   const { shortest, avoidNext15 } = useMemo(() => {
+    const claimable = claimableAllocations(activeCampaign, live);
     const withData = serviceVenues.map((v) => {
       const st = live[v.id];
-      const wait = st?.effectiveWaitMin ?? 0;
+      const wait = displayWait(st);
       const forecast15 = st?.waitForecastT15NoAction ?? wait;
       const walkM = walkMetersBetween(fromId, v.id);
-      const alloc = activeCampaign?.allocations.find(
-        (a) => a.venueId === v.id && a.status === 'active' && a.claimed < a.cap,
-      );
+      const alloc = claimable.find((a) => a.venueId === v.id);
       return { v, st, wait, forecast15, walkM, alloc };
     });
 
@@ -125,6 +126,7 @@ export function QueueListTab({
             Cozi acum
           </h1>
         </div>
+        {onOpenDemoQrCheckin && (
         <button
           type="button"
           onClick={onOpenDemoQrCheckin}
@@ -134,6 +136,7 @@ export function QueueListTab({
           <QrCode size={16} strokeWidth={2.2} />
           Scanează QR
         </button>
+        )}
       </div>
 
       {/* Honest freshness line + offline outbox */}
@@ -232,7 +235,7 @@ export function QueueListTab({
                   <span className="num">{walkM} m</span>
                   {alloc && (
                     <span className="num" style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
-                      · −{alloc.discountPct}% activ ({alloc.sponsorName})
+                      · −{allocationDiscount(alloc, activeCampaign)?.pct ?? alloc.discountPct}% cu voucher ({alloc.sponsorName})
                     </span>
                   )}
                   {!alloc && v.kind === 'water' && <span>· gratuit Lidl CSR</span>}
@@ -263,7 +266,7 @@ export function QueueListTab({
                       ? `${walkM} m · pauză reîncărcare gheață`
                       : st?.opStatus === 'paused_pos'
                         ? `${walkM} m · POS în revenire`
-                        : `${walkM} m · T+15 estimat ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
+                        : `${walkM} m · în 15 min ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
                 </span>
               }
             />
@@ -321,7 +324,7 @@ function QueueRow({
 }) {
   const sev = st?.severity ?? 'clear';
   const off = sev === 'paused' || sev === 'outage';
-  const wait = Math.round(st?.effectiveWaitMin ?? 0);
+  const wait = displayWait(st);
   // Load capsule: 30 min of queue fills it. Paused / outage shows empty.
   const load = off ? 0 : Math.max(0.04, Math.min(1, wait / 30));
   const color = severityColor(sev);

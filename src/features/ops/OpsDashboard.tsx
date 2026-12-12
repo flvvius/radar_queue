@@ -8,7 +8,7 @@ import { NibiruCrowdTwin3D, severityGlyph, severityVar, type TwinFallbackReason,
 import { ForecastWhatIfPanel } from './ForecastWhatIfPanel';
 import { SponsorRoiPanel } from './SponsorRoiPanel';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
-import { Estimat, fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
+import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 
 /*
  * Ops command center for the 16:9 stage projector (1920×1080 and 1280×720).
@@ -272,7 +272,7 @@ function PlanPanel() {
               <span className="ops-route-glyph" aria-hidden="true">
                 {severityGlyph(ovs?.severity)}
               </span>
-              <BigMin v={ovs?.waitForecastT15NoAction ?? ovs?.effectiveWaitMin} />
+              <BigMin v={camp.originCurrentWaitMin ?? ovs?.effectiveWaitMin} />
             </div>
           </div>
           <div className="ops-route-line" aria-hidden="true">
@@ -283,7 +283,7 @@ function PlanPanel() {
           <div className="ops-route-end is-right">
             <div className="ops-route-k">după</div>
             <div className="ops-route-v text-display num">
-              <BigMin v={ovs?.waitForecastT15Capped} />
+              <BigMin v={camp.originForecastCappedMin ?? ovs?.waitForecastT15Capped} />
             </div>
           </div>
         </div>
@@ -338,10 +338,10 @@ function PlanPanel() {
                 <b>{VENUE_BY_ID[a.venueId]?.shortName ?? a.venueName}</b>
                 {off && <span className="ops-flag">✕ oprit</span>}
                 <span className="ops-subtle">
-                  {a.tripWaitMin} min pe jos · {a.sponsorName}
+                  {a.walkMin} min pe jos · {a.sponsorName}
                 </span>
               </span>
-              <span className="num">{fmtMin(a.expectedWaitBeforeMin)}</span>
+              <span className="num">{fmtMin(a.currentWaitMin ?? a.expectedWaitBeforeMin)}</span>
               <span className="ops-arrow" aria-hidden="true">→</span>
               <span className="num">{fmtMin(a.expectedWaitAfterMin)}</span>
               <span className="num">
@@ -618,7 +618,7 @@ export default function OpsDashboard() {
             tone="var(--ops-purple)"
             label="Vânzări în risc"
             values={history.risk}
-            foot={<Estimat className="is-flush" />}
+            foot="estimat din simulator"
           >
             {fmtEurK(k?.atRiskGmvEurPerHr)}
             <small>/h</small>
@@ -630,7 +630,7 @@ export default function OpsDashboard() {
             values={history.gmv}
             foot={
               <>
-                ROAS {fmtX(k?.directRoasAllIn)} <Estimat />
+                ROAS {fmtX(k?.directRoasAllIn)} · estimat
               </>
             }
           >
@@ -641,7 +641,7 @@ export default function OpsDashboard() {
             tone="var(--ops-indigo)"
             label="Fani mutați"
             values={history.fans}
-            foot={<>{fmtInt(k?.verifiedRedemptions)} răscumpărați</>}
+            foot={<>{fmtInt(k?.verifiedRedemptions)} răscumpărați · live</>}
           >
             {fmtInt(k?.fansShifted)}
             <small> fani</small>
@@ -821,6 +821,8 @@ const OPS_CSS = `
 .ops-table th:last-child,.ops-table td:last-child{padding-right:1em}
 .ops-table .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ops-table tr.is-pick td{font-weight:650;background:color-mix(in srgb,var(--accent) 13%,transparent)}
+.ops-est-word{color:var(--muted);font-weight:600}
+.ops-est-note{margin:.2em .25em .9em;color:var(--muted);font-size:.86em;line-height:1.4}
 
 /* ---- Plan AI: flight-card */
 .ops-flight{background:var(--ops-card);box-shadow:var(--ops-card-edge);border-radius:var(--r-lg);padding:1em 1.2em 1.1em}

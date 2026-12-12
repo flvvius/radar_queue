@@ -1,5 +1,7 @@
 import type { FrictionCode, RadarWorldState } from '@/engine/types';
-import { DEMO_ED25519_PUBLIC_KEY_HEX } from '@/engine/crypto-voucher';
+
+/** The server's Ed25519 public key arrives in every snapshot; until the first one, there is none. */
+const NO_KEY = '';
 
 export interface OutboxAction {
   id: string;
@@ -50,18 +52,13 @@ export async function saveCachedSnapshot(state: RadarWorldState): Promise<void> 
     const db = await openDb();
     const tx = db.transaction('kv', 'readwrite');
     tx.objectStore('kv').put({ key: 'last_snapshot', value: state, savedAtMs: Date.now() });
-    tx.objectStore('kv').put({
-      key: 'ed25519_pubkey',
-      value: state.ed25519PublicKeyHex || DEMO_ED25519_PUBLIC_KEY_HEX,
-      savedAtMs: Date.now(),
-    });
+    if (state.ed25519PublicKeyHex) {
+      tx.objectStore('kv').put({ key: 'ed25519_pubkey', value: state.ed25519PublicKeyHex, savedAtMs: Date.now() });
+    }
   } catch {
     try {
       localStorage.setItem('qr_last_snapshot', JSON.stringify(state));
-      localStorage.setItem(
-        'qr_ed25519_pubkey',
-        state.ed25519PublicKeyHex || DEMO_ED25519_PUBLIC_KEY_HEX,
-      );
+      if (state.ed25519PublicKeyHex) localStorage.setItem('qr_ed25519_pubkey', state.ed25519PublicKeyHex);
     } catch {
       // ignore storage quota
     }
@@ -102,9 +99,9 @@ export async function loadCachedPublicKeyHex(): Promise<string> {
       req.onsuccess = () => resolve((req.result as { value?: string } | undefined)?.value ?? null);
       req.onerror = () => resolve(null);
     });
-    return res || DEMO_ED25519_PUBLIC_KEY_HEX;
+    return res || NO_KEY;
   } catch {
-    return localStorage.getItem('qr_ed25519_pubkey') || DEMO_ED25519_PUBLIC_KEY_HEX;
+    return localStorage.getItem('qr_ed25519_pubkey') || NO_KEY;
   }
 }
 

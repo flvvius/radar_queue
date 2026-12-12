@@ -14,6 +14,12 @@ import type { SquadGroup, SquadPing, VenueLiveState } from '@/engine/types';
 import { TARGET_BAR_IDS, VENUE_BY_ID, walkMetersBetween } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
 import type { HostContext } from '@/lib/host-bridge';
+import { zoneOfVenue } from './fan-format';
+
+/** Friends are shown per Zone, never per exact Venue (GLOSSARY: Zone). */
+function zoneName(venueId: string, fallback: string): string {
+  return zoneOfVenue(venueId)?.name ?? fallback;
+}
 
 export interface SquadTabProps {
   squad: SquadGroup | null;
@@ -29,6 +35,8 @@ export interface SquadTabProps {
   onClaimSquadRally: (squadId: string, venueId: string) => Promise<void>;
   onSelectZoneOnMap: (zoneId: string) => void;
   onSelfCheckinZone: (zoneId: string, squadId: string) => Promise<void>;
+  /** Called when the fan self-declares an age band in the plain PWA. */
+  onAgeAttest?: (band: '16+' | 'under16') => void;
   /** Zone of the fan's last poster check-in; used for "Confirmă zona" */
   userZoneId?: string | null;
   /** Prefilled from an invite link (?join=CODE) */
@@ -172,6 +180,7 @@ export function SquadTab({
   onSelfCheckinZone,
   userZoneId = null,
   initialJoinCode = '',
+  onAgeAttest,
 }: SquadTabProps) {
   const [selfAgeChoice, setSelfAgeChoice] = useState<'unknown' | '16+' | 'under16'>(() => {
     try {
@@ -209,6 +218,7 @@ export function SquadTab({
 
   const setAgeAttest = (band: '16+' | 'under16') => {
     setSelfAgeChoice(band);
+    onAgeAttest?.(band);
     try {
       sessionStorage.setItem(AGE_ATTEST_KEY, band);
     } catch {
@@ -815,7 +825,7 @@ export function SquadTab({
                             textOverflow: 'ellipsis',
                           }}
                         >
-                          {m.lastZoneName} · {formatRelativeAge(secAgo)}
+                          {zoneName(m.lastZoneId, m.lastZoneName)} · {formatRelativeAge(secAgo)}
                         </span>
                       </span>
                       {distM !== null && (
@@ -888,7 +898,7 @@ export function SquadTab({
                           {m.displayName}
                         </div>
                         <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 1 }}>
-                          {m.lastZoneName} · {formatRelativeAge(secAgo)} · ascuns de pe hartă
+                          {zoneName(m.lastZoneId, m.lastZoneName)} · {formatRelativeAge(secAgo)} · ascuns de pe hartă
                         </div>
                       </div>
                       {m.memberId !== deviceId && renderPingButton(m.memberId, m.displayName, justPinged)}

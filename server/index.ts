@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FrictionCode, StaffOverrideBand, VenueOperationalStatus } from '../src/engine/types';
-import { runCopilot } from '../src/engine/copilot-engine';
+import { LLM_REFINE_TIMEOUT_MS, runCopilot } from '../src/engine/copilot-engine';
+import { llmConfigured, rephraseWithClaude } from './copilot-llm';
 import { RadarStore, type ConductorAction, type RedeemRequest, type ServerMessage } from './store';
 
 const PORT = Number(process.env.PORT || 3001);
@@ -75,8 +76,11 @@ app.get('/api/health', async () => ({
   uptimeSec: Math.round((Date.now() - startedAt) / 1000),
   tick: store.snapshot().tick,
   db: store.db.file,
-  llm: process.env.ANTHROPIC_API_KEY ? 'configured' : 'deterministic',
+  llm: llmConfigured() ? 'claude-haiku-5-5 (fallback: deterministic)' : 'deterministic',
 }));
+
+/** Ed25519 public key for offline Voucher checks (also in every snapshot as ed25519PublicKeyHex) */
+app.get('/api/crypto/public-key', async () => ({ ok: true, ed25519PublicKeyHex: store.publicKeyHex }));
 
 app.get('/api/state', async () => store.snapshot());
 
@@ -111,7 +115,12 @@ app.post('/api/copilot/query', async (req) => {
   const b = body(req);
   const locale = b.locale === 'en' ? 'en' : 'ro';
   // no `state` key here: the client reads CopilotResponse directly
-  return runCopilot(store.copilotContext(), str(b.query).slice(0, 500), locale);
+  const query = str(b.query).slice(0, 500);
+  // mode 'fast': fixed answer only (instant). 'refine': Haiku rewrite with a longer budget,
+  // fetched in the background by the drawer. No mode: one call with the 1.75 s budget.
+  if (b.mode === 'fast') return runCopilot(store.copilotContext(), query, locale);
+  if (b.mode === 'refine') return runCopilot(store.copilotContext(), query, locale, rephraseWithClaude, LLM_REFINE_TIMEOUT_MS);
+  return runCopilot(store.copilotContext(), query, locale, rephraseWithClaude);
 });
 
 // ---------------- fans ----------------
@@ -164,6 +173,28 @@ app.post('/api/checkins', async (req, reply) => {
   return withState(r);
 });
 
+/** Demo "Scanează QR": a server-signed Zone poster link. Body { zoneId, posterId? } */
+app.post('/api/checkins/poster-link', async (req, reply) => {
+  const b = body(req);
+  const r = store.posterLink(str(b.zoneId), str(b.posterId) || undefined);
+  if (!r.ok) reply.code(400);
+  return r;
+});
+
+/** Same, as GET ?zoneId=&posterId= (what the fan app's demo button calls) */
+app.get('/api/demo/poster-link', async (req, reply) => {
+  const q = (req.query ?? {}) as Record<string, unknown>;
+  const r = store.posterLink(str(q.zoneId), str(q.posterId) || undefined);
+  if (!r.ok) reply.code(400);
+  return r;
+});
+
+/** Is this poster signature genuine? Query ?zoneId=&p=&s= -> { ok, valid } */
+app.get('/api/checkins/verify-poster', async (req) => {
+  const q = (req.query ?? {}) as Record<string, unknown>;
+  return { ok: true, valid: store.verifyPoster(str(q.zoneId), str(q.p), str(q.s)) };
+});
+
 app.post('/api/friction', async (req) => {
   const b = body(req);
   return withState(
@@ -195,6 +226,14 @@ app.post('/api/staff/redeem', async (req, reply) => {
   const r = store.redeem(toRedeem(b));
   if (r.error === 'RATE_LIMITED') reply.code(429);
   return withState(r);
+});
+
+/** /staff demo panel tokens for one bar: ?venueId=sunset-bar -> { valid, tampered, wrongBar } */
+app.get('/api/staff/demo-tokens', async (req, reply) => {
+  const q = (req.query ?? {}) as Record<string, unknown>;
+  const r = store.demoTokens(str(q.venueId));
+  if (!r.ok) reply.code(400);
+  return r;
 });
 
 app.post('/api/staff/status', async (req) => {

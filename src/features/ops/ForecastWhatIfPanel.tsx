@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 
 import type { ForecastPoint, RadarWorldState, WhatIfBranchSummary } from '@/engine/types';
 import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
-import { Estimat, fmtEur, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
+import { EstimatNote, fmtEur, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 
 /*
  * T+15 forecast for the Origin bar + what-if controls.
@@ -249,10 +249,9 @@ export function ForecastWhatIfPanel() {
     <div className="ops-panel-scroll">
       <div className="ops-sec-head">
         <h2 className="ops-h2 text-display">Coada la {originName}, T+15</h2>
-        <span className="ops-kicker kicker">
-          prognoză <Estimat />
-        </span>
+        <span className="ops-kicker kicker">prognoză</span>
       </div>
+      <EstimatNote>prognoza și cele trei politici de mai jos vin din simulator.</EstimatNote>
 
       <div className="ops-chart">
         <ForecastChart points={state?.forecast ?? []} originName={originName} />
@@ -302,7 +301,6 @@ export function ForecastWhatIfPanel() {
 
       <div className="ops-sec-head" style={{ marginTop: 22 }}>
         <h3 className="ops-h3 text-display">Trei politici, aceeași seară</h3>
-        <Estimat />
       </div>
       <table className="ops-table">
         <thead>

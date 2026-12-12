@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { ChevronRight, CreditCard, Map as MapIcon, Navigation, Ticket, Check, Timer } from 'lucide-react';
+import { ChevronRight, CreditCard, Map as MapIcon, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
 import type { HostContext } from '@/lib/host-bridge';
+import {
+  allocationDiscount,
+  claimableAllocations,
+  displayWait,
+  voucherDiscount,
+  voucherPhase,
+  voucherRedeemedVia,
+} from './fan-format';
 
 export interface VoucherPassTabProps {
   vouchers: IssuedVoucher[];
@@ -11,6 +19,7 @@ export interface VoucherPassTabProps {
   activeCampaign: VoucherCampaign | null;
   userZoneId: string | null;
   hostContext: HostContext;
+  isOnline: boolean;
   claiming: boolean;
   onClaimQuickVoucher: (venueId?: string) => void;
   onOpenRouteOnMap: (venueId: string) => void;
@@ -36,14 +45,15 @@ function formatCountdown(remainingSec: number): string {
 
 type PassTone = 'active' | 'redeemed' | 'expired';
 
-function getStateMeta(
-  voucher: IssuedVoucher,
-  remainingSec: number,
-): { label: string; tone: PassTone } {
-  if (voucher.state === 'redeemed_online') return { label: 'Validat POS', tone: 'redeemed' };
-  if (voucher.state === 'redeemed_offline') return { label: 'Validat offline', tone: 'redeemed' };
-  if (voucher.state === 'expired' || remainingSec <= 0) return { label: 'Expirat', tone: 'expired' };
-  return { label: 'Activ', tone: 'active' };
+/* Lifecycle (GLOSSARY): Claimed -> Redeemed | Expired. */
+function getStateMeta(voucher: IssuedVoucher, nowSec: number): { label: string; tone: PassTone } {
+  const phase = voucherPhase(voucher, nowSec);
+  if (phase === 'redeemed') {
+    const via = voucherRedeemedVia(voucher);
+    return { label: via === 'offline' ? 'Folosit · offline' : 'Folosit', tone: 'redeemed' };
+  }
+  if (phase === 'expired') return { label: 'Expirat', tone: 'expired' };
+  return { label: 'Revendicat', tone: 'active' };
 }
 
 /* Header band per state: accent while live (accent-ink text), deep green once used, grey when expired. */
@@ -76,14 +86,8 @@ function queueMark(min: number): { glyph: string; color: string } {
   return { glyph: '◆', color: 'var(--jam)' };
 }
 
-function PassBand({
-  voucher,
-  remainingSec,
-}: {
-  voucher: IssuedVoucher;
-  remainingSec: number;
-}) {
-  const meta = getStateMeta(voucher, remainingSec);
+function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number }) {
+  const meta = getStateMeta(voucher, nowSec);
   const venueName = VENUE_BY_ID[voucher.venueId]?.shortName ?? voucher.venueName;
   return (
     <div
@@ -131,7 +135,7 @@ function PassBand({
           whiteSpace: 'nowrap',
         }}
       >
-        {voucher.partySize > 1 ? `Grup ×${voucher.partySize} · ${meta.label}` : meta.label}
+        {(voucher.rallySize ?? 1) > 1 ? `Squad ×${voucher.rallySize} · ${meta.label}` : meta.label}
       </span>
     </div>
   );
@@ -168,6 +172,7 @@ export function VoucherPassTab({
   activeCampaign,
   userZoneId,
   hostContext,
+  isOnline,
   claiming,
   onClaimQuickVoucher,
   onOpenRouteOnMap,
@@ -197,9 +202,9 @@ export function VoucherPassTab({
     ? Math.max(0, Math.min(100, (remainingSec / totalWindowSec) * 100))
     : 0;
 
-  const isExpired =
-    currentVoucher !== null &&
-    (currentVoucher.state === 'expired' || (currentVoucher.state === 'active' && remainingSec <= 0));
+  const phase = currentVoucher ? voucherPhase(currentVoucher, nowSec) : null;
+  const isExpired = phase === 'expired';
+  const isLive = phase === 'claimed';
 
   const venueInfo = useMemo(() => {
     if (!currentVoucher) return null;
@@ -216,22 +221,29 @@ export function VoucherPassTab({
     setWalletOpenedAt(Date.now());
   };
 
-  const capRon = currentVoucher
-    ? (currentVoucher.discountCapEur * 5).toFixed(1).replace('.', ',')
-    : '7,5';
+  // Cap in RON: the Allocation's own figure when its Campaign is still loaded, else the Voucher's EUR cap.
+  const capRon = useMemo(() => {
+    if (!currentVoucher) return null;
+    const alloc =
+      activeCampaign?.campaignId === currentVoucher.campaignId
+        ? activeCampaign.allocations.find((a) => a.venueId === currentVoucher.venueId)
+        : undefined;
+    return allocationDiscount(alloc, activeCampaign)?.capRon ?? voucherDiscount(currentVoucher).capRon;
+  }, [currentVoucher, activeCampaign]);
 
-  const bestTargetId = useMemo(() => {
-    const alloc = activeCampaign?.allocations.find((a) => a.status === 'active' && a.claimed < a.cap);
-    return alloc?.venueId ?? 'sunset-bar';
-  }, [activeCampaign]);
+  // Best Target bar a fan can still Claim at (lowest live wait); none when no Campaign is live.
+  const bestAlloc = useMemo(() => {
+    const list = claimableAllocations(activeCampaign, live);
+    return [...list].sort((a, b) => displayWait(live[a.venueId]) - displayWait(live[b.venueId]))[0] ?? null;
+  }, [activeCampaign, live]);
+  const bestDiscount = allocationDiscount(bestAlloc, activeCampaign);
 
-  const bestName = VENUE_BY_ID[bestTargetId]?.shortName ?? 'Sunset Bar';
-  const bestWait = Math.round(live[bestTargetId]?.effectiveWaitMin ?? 3);
+  const bestName = bestAlloc ? (VENUE_BY_ID[bestAlloc.venueId]?.shortName ?? bestAlloc.venueName) : null;
+  const bestWait = bestAlloc ? displayWait(live[bestAlloc.venueId]) : 0;
   const bestMark = queueMark(bestWait);
 
-  const passLive = currentVoucher !== null && currentVoucher.state === 'active' && remainingSec > 0;
-  const urgent = passLive && remainingSec < 120;
-  const venueWait = Math.round(venueInfo?.st?.effectiveWaitMin ?? 3);
+  const urgent = isLive && remainingSec < 120;
+  const venueWait = displayWait(venueInfo?.st);
   const stackedOthers = vouchers
     .map((v, idx) => ({ v, idx }))
     .filter(({ idx }) => idx !== selectedIdx);
@@ -309,7 +321,7 @@ export function VoucherPassTab({
             <Ticket size={34} strokeWidth={2} />
           </div>
           <h2 className="text-title" style={{ margin: '18px 0 8px', color: 'var(--ink)' }}>
-            Sari peste coadă, primești −15%.
+            {bestDiscount ? `Sari peste coadă, primești −${bestDiscount.pct}%.` : 'Sari peste coadă.'}
           </h2>
           <p
             style={{
@@ -332,25 +344,40 @@ export function VoucherPassTab({
               boxShadow: 'none',
             }}
           >
-            <div
-              style={{
-                minHeight: 48,
-                padding: '0 16px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 12,
-                fontSize: 15,
-              }}
-            >
-              <span style={{ color: 'var(--body)' }}>Recomandat acum</span>
-              <span className="num" style={{ fontWeight: 600, color: 'var(--ink)' }}>
-                {bestName}{' '}
-                <span style={{ color: bestMark.color }}>
-                  {bestMark.glyph} {bestWait} min
+            {bestAlloc ? (
+              <div
+                style={{
+                  minHeight: 48,
+                  padding: '0 16px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  fontSize: 15,
+                }}
+              >
+                <span style={{ color: 'var(--body)' }}>Recomandat acum</span>
+                <span className="num" style={{ fontWeight: 600, color: 'var(--ink)', textAlign: 'right' }}>
+                  {bestName}{' '}
+                  <span style={{ color: bestMark.color }}>
+                    {bestMark.glyph} {bestWait} min
+                  </span>
+                  {bestDiscount ? ` · −${bestDiscount.pct}%` : ''}
                 </span>
-              </span>
-            </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: '12px 16px',
+                  fontSize: 15,
+                  lineHeight: 1.45,
+                  color: 'var(--muted)',
+                  textAlign: 'left',
+                }}
+              >
+                Nicio campanie activă acum. Te anunțăm când un bar din apropiere are vouchere.
+              </div>
+            )}
           </div>
 
           {hostContext.ageBand === 'under16' ? (
@@ -362,20 +389,26 @@ export function VoucherPassTab({
                 lineHeight: 1.45,
               }}
             >
-              Profil sub 16 ani: voucherele pentru baruri alcoolice sunt dezactivate. Consultă harta pentru punctele de Apă Gratuită.
+              Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Consultă harta pentru punctele de Apă Gratuită.
             </p>
           ) : (
             <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 16 }}>
-              <button
-                type="button"
-                className="qr-btn qr-btn-accent"
-                disabled={claiming}
-                onClick={() => onClaimQuickVoucher(bestTargetId)}
-                style={{ height: 52, fontSize: 17, padding: '0 20px' }}
-              >
-                <Ticket size={18} />
-                {claiming ? 'Se generează biletul…' : `Revendică voucher · ${bestName}`}
-              </button>
+              {bestAlloc && (
+                <button
+                  type="button"
+                  className="qr-btn qr-btn-accent"
+                  disabled={claiming || !isOnline}
+                  onClick={() => onClaimQuickVoucher(bestAlloc.venueId)}
+                  style={{ height: 52, fontSize: isOnline ? 17 : 15, padding: '0 20px' }}
+                >
+                  {isOnline ? <Ticket size={18} /> : <WifiOff size={17} />}
+                  {!isOnline
+                    ? 'Conectează-te ca să revendici'
+                    : claiming
+                      ? 'Se revendică…'
+                      : `Revendică voucher · ${bestName}`}
+                </button>
+              )}
               <button
                 type="button"
                 className="qr-btn qr-btn-quiet"
@@ -416,7 +449,7 @@ export function VoucherPassTab({
                   transition: 'transform 220ms var(--ease-spring)',
                 }}
               >
-                <PassBand voucher={v} remainingSec={Math.max(0, v.expiresAtSec - nowSec)} />
+                <PassBand voucher={v} nowSec={nowSec} />
               </button>
             ))}
 
@@ -431,7 +464,7 @@ export function VoucherPassTab({
                 ['--notch-y' as string]: `${NOTCH_Y}px`,
               }}
             >
-              <PassBand voucher={currentVoucher} remainingSec={remainingSec} />
+              <PassBand voucher={currentVoucher} nowSec={nowSec} />
 
               {/* Front of the pass: offer + fields. Height ends exactly on the tear line. */}
               <div
@@ -473,7 +506,7 @@ export function VoucherPassTab({
                     gap: 12,
                   }}
                 >
-                  <PassField label="Plafon" value={`${capRon} RON`} />
+                  <PassField label="Plafon" value={`${capRon ?? "—"} RON`} />
                   <PassField label="Coadă acum" value={`${venueWait} min`} />
                   <PassField label="Pe jos" value={`${venueInfo?.walkMin ?? 1} min`} />
                 </div>
@@ -498,7 +531,7 @@ export function VoucherPassTab({
                     background: 'var(--paper)',
                     color: 'var(--paper-ink)',
                     boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
-                    opacity: passLive ? 1 : 0.35,
+                    opacity: isLive ? 1 : 0.35,
                     transition: 'opacity 300ms ease',
                   }}
                 >
@@ -558,7 +591,7 @@ export function VoucherPassTab({
                       inset: 0,
                       zIndex: -1,
                       transformOrigin: 'left center',
-                      transform: `scaleX(${(currentVoucher.state === 'active' ? progressPct : 0) / 100})`,
+                      transform: `scaleX(${(isLive ? progressPct : 0) / 100})`,
                       background: urgent
                         ? 'color-mix(in srgb, var(--jam) 22%, transparent)'
                         : 'color-mix(in srgb, var(--accent) 16%, transparent)',
@@ -586,11 +619,7 @@ export function VoucherPassTab({
                       }}
                     >
                       <Timer size={17} />
-                      {currentVoucher.state === 'active'
-                        ? remainingSec > 0
-                          ? 'Expiră în'
-                          : 'Expirat'
-                        : 'Utilizat'}
+                      {isLive ? 'Expiră în' : isExpired ? 'Expirat' : 'Folosit la bar'}
                     </span>
                     <span
                       className="num"
@@ -601,15 +630,13 @@ export function VoucherPassTab({
                         color: urgent ? onPaper('--jam') : 'var(--paper-ink)',
                       }}
                     >
-                      {currentVoucher.state === 'active'
-                        ? formatCountdown(remainingSec)
-                        : '00:00'}
+                      {isLive ? formatCountdown(remainingSec) : '00:00'}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {!passLive && (
+              {!isLive && (
                 <div
                   aria-hidden="true"
                   style={{

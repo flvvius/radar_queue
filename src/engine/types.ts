@@ -29,6 +29,11 @@ export interface VenueNode {
   svgY: number; // 0..520
   footprint_m: [number, number];
   serviceRatePerMin: number; // nominal orders/min
+  /** Festival-night background demand as a multiple of serviceRatePerMin (surge mode).
+   *  Below 1 leaves spare capacity; slightly above 1 holds a steady line in place by walk-aways. */
+  baselineLoad?: number;
+  /** Minutes at the counter once you reach it (order, pay, pour). Every displayed wait = line + this. */
+  counterMin?: number;
   capacityPersons: number;
   avgTicketEur: number;
   targetEligible: boolean;
@@ -65,14 +70,28 @@ export interface CampaignAllocation {
   venueId: string;
   venueName: string;
   sponsorName: string;
+  /** Most Vouchers committed at once (Claimed + Redeemed). Expired gives its slot back. */
   cap: number;
+  /** Vouchers currently Claimed and not yet Redeemed or Expired */
   claimed: number;
   redeemed: number;
+  /** Live discount % (closed-loop stepper: 10 -> 15 -> 20). Show this, never a constant. */
   discountPct: number;
+  /** Most the discount can be worth, in EUR */
   discountCapEur: number;
+  /** Same cap in RON (display currency for fans and staff) */
+  discountCapRon: number;
   discountTier: DiscountTier;
+  /** Target bar wait when the plan was made (Modelled) */
   expectedWaitBeforeMin: number;
+  /** Projected Target bar wait once its Cap fills (Modelled) */
   expectedWaitAfterMin: number;
+  /** Live display wait at this Target bar = venues[venueId].effectiveWaitMin, refreshed every tick */
+  currentWaitMin: number;
+  /** Walking time Origin bar -> this Target bar, minutes (show this as "min pe jos") */
+  walkMin: number;
+  walkMeters: number;
+  /** walkMin + expectedWaitAfterMin: door-to-drink time. Not a walking time. */
   tripWaitMin: number;
   status: 'proposed' | 'active' | 'withdrawn' | 'exhausted';
 }
@@ -90,7 +109,21 @@ export interface VoucherCampaign {
   mediaFeePerRedeemEur: number;
   fanCopyRo: string;
   allocations: CampaignAllocation[];
+  /** Live display wait at the Origin bar = venues[originVenueId].effectiveWaitMin */
+  originCurrentWaitMin: number;
+  /** T+15 forecast at the Origin bar, no action / capped Vouchers (Modelled) */
+  originForecastNoActionMin: number;
+  originForecastCappedMin: number;
+  /** Current discount of the Campaign (all Allocations share the stepper tier) */
+  discountPct: number;
+  discountCapEur: number;
+  discountCapRon: number;
 }
+
+/** Voucher lifecycle (GLOSSARY): Claimed -> Redeemed | Expired */
+export type VoucherStatus = 'claimed' | 'redeemed' | 'expired';
+/** @deprecated legacy state names; read `status` + `redeemedVia` instead */
+export type LegacyVoucherState = 'active' | 'redeemed_online' | 'redeemed_offline' | 'expired';
 
 export interface IssuedVoucher {
   voucherId: string; // 12-char hex (6 bytes)
@@ -106,9 +139,17 @@ export interface IssuedVoucher {
   qrPayload: string; // Q1:<108 b64url chars> = 111 chars total
   issuedAtMs: number;
   expiresAtSec: number;
-  partySize: number; // 1 for solo, 2..8 for Squad Rally
+  /** @deprecated always 1: a Voucher is for one fan. A Squad Rally issues one Voucher per member (see rallyId / rallySize). */
+  partySize: number;
   squadId?: string;
-  state: 'active' | 'redeemed_online' | 'redeemed_offline' | 'expired';
+  /** Set on every Voucher of one Squad Rally; rallySize = how many Vouchers that Rally issued */
+  rallyId?: string;
+  rallySize?: number;
+  status: VoucherStatus;
+  /** Only when status === 'redeemed': whether the till was online or offline at that moment */
+  redeemedVia?: 'online' | 'offline';
+  /** @deprecated derived from status + redeemedVia ('claimed' -> 'active') */
+  state: LegacyVoucherState;
   redeemedAtMs?: number;
   claimedByDeviceId: string;
 }

@@ -1,13 +1,16 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Beer, Check, ChevronDown, ChevronUp, Droplets, Navigation, Ticket, Users } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronUp, Droplets, Navigation, Ticket, Users } from 'lucide-react';
 import type {
+  CampaignAllocation,
   FrictionCode,
   QueueSeverity,
   SquadGroup,
   VenueLiveState,
+  VenueNode,
   VoucherCampaign,
 } from '@/engine/types';
 import {
+  NIBIRU_VENUES,
   TARGET_BAR_IDS,
   VENUE_BY_ID,
   walkMetersBetween,
@@ -19,6 +22,7 @@ import {
   severityGlyph as sevGlyph,
   waitTrend as trendLabel,
 } from '@/components/WaitBadge';
+import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
 
 export interface VenueBottomSheetProps {
   selectedVenueId: string | null;
@@ -29,12 +33,15 @@ export interface VenueBottomSheetProps {
   ambientTempC: number;
   squad: SquadGroup | null;
   ageBand: '16+' | 'under16' | 'unknown';
+  isOnline: boolean;
   claiming: boolean;
   onClaimVoucher: (venueId: string) => void;
   onClaimSquadRally: (squadId: string, venueId: string) => void;
   onRouteOnly: (venueId: string) => void;
   onSendFriction: (venueId: string, code: FrictionCode) => void;
   onSelectVenue: (venueId: string) => void;
+  /** Reports the sheet's visible height so the map can frame Venues above it. */
+  onHeightChange?: (px: number) => void;
 }
 
 const FRICTION_CHIPS: Array<{ code: FrictionCode; label: string }> = [
@@ -55,11 +62,37 @@ const KIND_KICKER: Record<string, string> = {
   toilet: 'Toalete',
 };
 
+/** A bar counts as busy when it is jammed, or building past 8 min. */
+const BUSY_MIN = 8;
+
 function nearestWaterId(fromZoneId: string | null): string {
   const from = fromZoneId ?? 'bar-nord';
-  const waters = ['water-sud', 'water-center'];
-  return waters.sort((a, b) => walkMetersBetween(from, a) - walkMetersBetween(from, b))[0];
+  return ['water-sud', 'water-center'].sort((a, b) => walkMetersBetween(from, a) - walkMetersBetween(from, b))[0];
 }
+
+function isBusyBar(v: VenueNode, st: VenueLiveState | undefined): boolean {
+  if (!st || v.kind !== 'bar' || st.opStatus !== 'open') return false;
+  return st.severity === 'jam' || (st.severity === 'build' && displayWait(st) >= BUSY_MIN);
+}
+
+type Decision =
+  | {
+      mode: 'redirect';
+      origin: VenueNode;
+      target: VenueNode;
+      fromWait: number;
+      toWait: number;
+      fromSeverity: QueueSeverity;
+      toSeverity: QueueSeverity;
+      walkM: number;
+      walkMin: number;
+      alloc: CampaignAllocation | undefined;
+    }
+  | { mode: 'single'; venue: VenueNode; walkM: number; walkMin: number }
+  | {
+      mode: 'calm';
+      nearby: Array<{ venue: VenueNode; wait: number; severity: QueueSeverity; walkM: number }>;
+    };
 
 export function VenueBottomSheet({
   selectedVenueId,
@@ -70,17 +103,36 @@ export function VenueBottomSheet({
   ambientTempC,
   squad,
   ageBand,
+  isOnline,
   claiming,
   onClaimVoucher,
   onClaimSquadRally,
   onRouteOnly,
   onSendFriction,
   onSelectVenue,
+  onHeightChange,
 }: VenueBottomSheetProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  // Start at the peek so the whole map is visible; a tap on a Venue opens the sheet.
+  const [collapsed, setCollapsed] = useState(true);
   const [sentFriction, setSentFriction] = useState<Record<string, number>>({});
   const [dragY, setDragY] = useState(0);
   const dragRef = useRef<{ startY: number; id: number } | null>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (selectedVenueId) setCollapsed(false);
+  }, [selectedVenueId]);
+
+  // Report height to the map (ResizeObserver catches content changes too).
+  useLayoutEffect(() => {
+    const el = sheetRef.current;
+    if (!el || !onHeightChange) return;
+    const report = () => onHeightChange(el.offsetHeight);
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [onHeightChange]);
 
   // Two snap points: expanded and peek. Drag the grabber; release past 40 px flips the snap.
   const onGrabDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -105,135 +157,178 @@ export function VenueBottomSheet({
     setDragY(0);
   };
 
-  // Pick the best quiet bar when comparing from a jammed bar (e.g. Bar Nord -> Sunset Bar)
-  const decision = useMemo(() => {
-    const selected = selectedVenueId ? VENUE_BY_ID[selectedVenueId] : null;
-    const originId = userZoneId ?? 'bar-nord';
+  const decision: Decision = useMemo(() => {
+    const selected = selectedVenueId ? VENUE_BY_ID[selectedVenueId] ?? null : null;
+    const here = userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : 'bar-nord';
+    const claimable = claimableAllocations(activeCampaign, live);
+    const claimableIds = new Set(claimable.map((a) => a.venueId));
 
-    // Determine best active allocation target or quietest open target bar
-    const openTargets = TARGET_BAR_IDS.map((id) => ({
-      id,
-      venue: VENUE_BY_ID[id],
-      st: live[id],
-      alloc: activeCampaign?.allocations.find(
-        (a) => a.venueId === id && a.status === 'active' && a.claimed < a.cap,
-      ),
-    }))
-      .filter((t) => t.st && t.st.opStatus === 'open' && t.st.severity !== 'paused')
-      .sort((a, b) => {
-        // Prefer bars with active campaign allocation and lowest effective wait
-        const aScore = (a.st?.effectiveWaitMin ?? 30) - (a.alloc ? 3 : 0);
-        const bScore = (b.st?.effectiveWaitMin ?? 30) - (b.alloc ? 3 : 0);
-        return aScore - bScore;
-      });
+    // Origin bar: a tapped busy bar, else the Campaign's Origin bar, else the busy bar nearest the fan.
+    let originId: string | null = null;
+    if (selected && isBusyBar(selected, live[selected.id]) && !claimableIds.has(selected.id)) {
+      originId = selected.id;
+    } else if (activeCampaign?.status === 'active' && claimable.length > 0) {
+      originId = activeCampaign.originVenueId;
+    } else {
+      const busy = NIBIRU_VENUES.filter((v) => isBusyBar(v, live[v.id])).sort(
+        (a, b) => walkMetersBetween(here, a.id) - walkMetersBetween(here, b.id),
+      );
+      originId = busy[0]?.id ?? null;
+    }
+    const origin = originId ? VENUE_BY_ID[originId] : null;
 
-    const bestTarget = openTargets[0]?.venue ?? VENUE_BY_ID['sunset-bar'];
+    // Target bars: Campaign Allocations first; with no Campaign, any quiet open Target bar.
+    const pool: string[] =
+      claimable.length > 0
+        ? claimable.map((a) => a.venueId)
+        : TARGET_BAR_IDS.filter((id) => {
+            const st = live[id];
+            return st && st.opStatus === 'open' && !isBusyBar(VENUE_BY_ID[id], st);
+          });
+    const candidates = pool
+      .filter((id) => id !== originId)
+      .map((id) => ({
+        id,
+        score: displayWait(live[id]) + (origin ? walkMinBetween(origin.id, id) : walkMinBetween(here, id)),
+      }))
+      .sort((a, b) => a.score - b.score);
 
-    // If user selected a jammed venue (e.g. Bar Nord) or nothing, show Origin -> Best Quiet Target comparison
-    if (!selected || selected.id === 'bar-nord' || (selected.kind === 'bar' && (live[selected.id]?.effectiveWaitMin ?? 0) >= 14)) {
-      const fromVenue = selected ?? VENUE_BY_ID[originId] ?? VENUE_BY_ID['bar-nord'];
-      const toVenue = bestTarget;
-      const fromSt = live[fromVenue.id];
-      const toSt = live[toVenue.id];
-      const alloc = activeCampaign?.allocations.find((a) => a.venueId === toVenue.id);
-      const walkM = walkMetersBetween(fromVenue.id, toVenue.id);
-      const walkMin = walkMinBetween(fromVenue.id, toVenue.id);
+    let targetId: string | null = null;
+    if (selected && candidates.some((c) => c.id === selected.id)) targetId = selected.id;
+    else if (!selected || selected.id === originId) targetId = candidates[0]?.id ?? null;
+
+    if (origin && targetId) {
+      const target = VENUE_BY_ID[targetId];
+      const fromWait = displayWait(live[origin.id]);
+      const toWait = displayWait(live[target.id]);
+      const alloc = claimable.find((x) => x.venueId === target.id);
+      const sameOrigin = origin.id === activeCampaign?.originVenueId;
+      const walkMinOT = (sameOrigin ? alloc?.walkMin : undefined) ?? walkMinBetween(origin.id, target.id);
+      // Only compare when the switch really pays off: a busy Origin bar and at least 3 min saved.
+      if (isBusyBar(origin, live[origin.id]) && fromWait - toWait - walkMinOT >= 3) {
+        return {
+          mode: 'redirect',
+          origin,
+          target,
+          fromWait,
+          toWait,
+          fromSeverity: live[origin.id]?.severity ?? 'clear',
+          toSeverity: live[target.id]?.severity ?? 'clear',
+          // The server's canonical Origin -> Target walk when an Allocation exists
+          walkM: (sameOrigin ? alloc?.walkMeters : undefined) ?? walkMetersBetween(origin.id, target.id),
+          walkMin: walkMinOT,
+          alloc,
+        };
+      }
+    }
+
+    if (selected) {
       return {
-        mode: 'redirect' as const,
-        focusVenue: toVenue,
-        fromVenue,
-        toVenue,
-        fromWait: Math.round(fromSt?.effectiveWaitMin ?? 26),
-        toWait: Math.round(toSt?.effectiveWaitMin ?? 3),
-        fromSeverity: fromSt?.severity ?? 'jam',
-        toSeverity: toSt?.severity ?? 'clear',
-        walkM,
-        walkMin,
-        alloc,
+        mode: 'single',
+        venue: selected,
+        walkM: walkMetersBetween(here, selected.id),
+        walkMin: walkMinBetween(here, selected.id),
       };
     }
 
-    // If user tapped a quiet target bar (Sunset Bar, Beer Garden, The Motans Bar)
-    if (selected.targetEligible) {
-      const fromVenue = VENUE_BY_ID['bar-nord'];
-      const fromSt = live[fromVenue.id];
-      const toSt = live[selected.id];
-      const alloc = activeCampaign?.allocations.find((a) => a.venueId === selected.id);
-      const walkM = walkMetersBetween(originId, selected.id);
-      const walkMin = walkMinBetween(originId, selected.id);
-      return {
-        mode: 'redirect' as const,
-        focusVenue: selected,
-        fromVenue,
-        toVenue: selected,
-        fromWait: Math.round(fromSt?.effectiveWaitMin ?? 26),
-        toWait: Math.round(toSt?.effectiveWaitMin ?? 3),
-        fromSeverity: fromSt?.severity ?? 'jam',
-        toSeverity: toSt?.severity ?? 'clear',
-        walkM,
-        walkMin,
-        alloc,
-      };
-    }
-
-    // Any other venue (stage, water, food, toilet)
-    const st = live[selected.id];
-    const walkM = walkMetersBetween(originId, selected.id);
-    const walkMin = walkMinBetween(originId, selected.id);
-    return {
-      mode: 'single' as const,
-      focusVenue: selected,
-      fromVenue: selected,
-      toVenue: bestTarget,
-      fromWait: Math.round(st?.effectiveWaitMin ?? 0),
-      toWait: Math.round(live[bestTarget.id]?.effectiveWaitMin ?? 3),
-      fromSeverity: st?.severity ?? 'clear',
-      toSeverity: live[bestTarget.id]?.severity ?? 'clear',
-      walkM,
-      walkMin,
-      alloc: undefined,
-    };
+    // Calm: no jam, no Campaign. Shortest waits among the Venues closest to the fan.
+    const nearby = NIBIRU_VENUES.filter((v) => v.kind !== 'stage' && live[v.id]?.opStatus === 'open')
+      .map((v) => ({
+        venue: v,
+        wait: displayWait(live[v.id]),
+        severity: live[v.id]?.severity ?? 'clear',
+        walkM: walkMetersBetween(here, v.id),
+      }))
+      .sort((a, b) => a.walkM - b.walkM)
+      .slice(0, 5)
+      .sort((a, b) => a.wait - b.wait || a.walkM - b.walkM)
+      .slice(0, 3);
+    return { mode: 'calm', nearby };
   }, [selectedVenueId, userZoneId, live, activeCampaign]);
 
+  const frictionVenue: VenueNode | null =
+    (selectedVenueId ? VENUE_BY_ID[selectedVenueId] : null) ??
+    (decision.mode === 'redirect' ? decision.origin : decision.mode === 'single' ? decision.venue : null);
+
   const handleFriction = (code: FrictionCode) => {
-    const targetId = selectedVenueId ?? decision.focusVenue.id;
-    onSendFriction(targetId, code);
-    const key = `${targetId}:${code}`;
-    setSentFriction((prev) => ({ ...prev, [key]: Date.now() }));
+    if (!frictionVenue) return;
+    onSendFriction(frictionVenue.id, code);
+    setSentFriction((prev) => ({ ...prev, [`${frictionVenue.id}:${code}`]: Date.now() }));
   };
 
-  const focusVenue = decision.focusVenue;
-  const focusLive = live[focusVenue.id];
-  const canSponsorDiscount =
-    decision.mode === 'redirect' && focusVenue.kind === 'bar' && focusLive?.opStatus === 'open';
   const heatFirst = heatwaveActive && ambientTempC > 30;
+  const isUnder16 = ageBand === 'under16';
 
-  const discountPct = decision.alloc?.discountPct ?? 15;
-  const discountCapRon = decision.alloc
-    ? (decision.alloc.discountCapEur * 5).toFixed(1).replace('.', ',')
-    : '7,5';
-  const sponsorName = decision.alloc?.sponsorName ?? focusVenue.sponsorAffinity ?? 'Ursus';
-  const slotsLeft = decision.alloc ? Math.max(0, decision.alloc.cap - decision.alloc.claimed) : null;
-  const isAlcoholRestricted = ageBand === 'under16' && focusVenue.kind === 'bar';
-  const canSquadRally =
-    squad !== null &&
-    ageBand !== 'under16' &&
-    decision.mode === 'redirect' &&
-    focusVenue.targetEligible &&
-    focusLive?.opStatus === 'open';
-
-  const savedMin = Math.max(0, decision.fromWait - decision.toWait - decision.walkMin);
-
-  const kicker =
-    decision.mode === 'redirect'
-      ? `Lângă tine · ${KIND_KICKER[focusVenue.kind]}`
-      : `${KIND_KICKER[focusVenue.kind]} · ${focusVenue.zoneLabel}`;
-
+  const redirect = decision.mode === 'redirect' ? decision : null;
+  const single = decision.mode === 'single' ? decision : null;
+  const singleLive = single ? live[single.venue.id] : undefined;
+  const targetLive = redirect ? live[redirect.target.id] : undefined;
+  const discount = redirect ? allocationDiscount(redirect.alloc, activeCampaign) : null;
+  const slotsLeft = redirect?.alloc ? Math.max(0, redirect.alloc.cap - redirect.alloc.claimed) : null;
+  const canClaim = Boolean(redirect?.alloc && discount && !isUnder16 && targetLive?.opStatus === 'open');
+  const canSquadRally = canClaim && squad !== null && isOnline;
+  const savedMin = redirect ? Math.max(0, redirect.fromWait - redirect.toWait - redirect.walkMin) : 0;
   const squadSeats = squad ? Math.min(8, squad.members.length) : 0;
-  const frictionVenueName = (selectedVenueId ? VENUE_BY_ID[selectedVenueId] : focusVenue)?.shortName;
+
+  // ---- Peek line ----
+  let peekKicker = 'Lângă tine';
+  let peekTitle: React.ReactNode = 'Cozi scurte în jur';
+  let peekBadge: React.ReactNode = null;
+  if (redirect) {
+    peekKicker = discount ? `Mai liber · −${discount.pct}%` : 'Mai liber';
+    peekTitle = (
+      <>
+        {redirect.origin.shortName}{' '}
+        <span className="num" style={{ color: sevColor(redirect.fromSeverity) }}>
+          {redirect.fromWait}
+        </span>{' '}
+        → {redirect.target.shortName}{' '}
+        <span className="num" style={{ color: sevColor(redirect.toSeverity) }}>
+          {redirect.toWait} min
+        </span>
+      </>
+    );
+  } else if (single) {
+    peekKicker = KIND_KICKER[single.venue.kind];
+    peekTitle = <PlaceWithDistance name={single.venue.shortName} walkM={single.walkM} />;
+    if (singleLive && single.venue.kind !== 'stage') {
+      peekBadge = (
+        <WaitBadge
+          waitMin={displayWait(singleLive)}
+          severity={singleLive.severity}
+          compact
+          isOfflineEstimate={singleLive.isOfflineEstimate}
+        />
+      );
+    }
+  } else if (decision.mode === 'calm' && decision.nearby[0]) {
+    const n = decision.nearby[0];
+    peekTitle = <PlaceWithDistance name={n.venue.shortName} walkM={n.walkM} />;
+    peekBadge = (
+      <WaitBadge
+        waitMin={n.wait}
+        severity={n.severity}
+        compact
+        isOfflineEstimate={live[n.venue.id]?.isOfflineEstimate}
+      />
+    );
+  }
+
+  // ---- Place card header ----
+  const headTitle = redirect
+    ? redirect.target.shortName
+    : single
+      ? single.venue.name
+      : 'Cele mai scurte cozi lângă tine';
+  const headSub = redirect
+    ? `${redirect.origin.shortName} e ${redirect.fromSeverity === 'jam' ? 'plin' : 'aglomerat'} · ${redirect.walkM} m · ${redirect.walkMin} min de mers`
+    : single
+      ? `${KIND_KICKER[single.venue.kind]} · ${single.venue.zoneLabel}`
+      : 'Lângă tine · fără aglomerație';
 
   return (
     <section
+      ref={sheetRef}
       aria-label="Detalii punct selectat"
       className="glass-thick animate-sheet-in no-scrollbar"
       style={{
@@ -300,11 +395,7 @@ export function VenueBottomSheet({
           }}
         >
           <div style={{ minWidth: 0 }}>
-            <div className="kicker">
-              {decision.mode === 'redirect'
-                ? `Lângă tine · ${KIND_KICKER[focusVenue.kind]}`
-                : KIND_KICKER[focusVenue.kind]}
-            </div>
+            <div className="kicker">{peekKicker}</div>
             <div
               style={{
                 marginTop: 2,
@@ -317,22 +408,11 @@ export function VenueBottomSheet({
                 textOverflow: 'ellipsis',
               }}
             >
-              {focusVenue.shortName}
-              <span className="num" style={{ color: 'var(--muted)', fontWeight: 500 }}>
-                {' '}
-                · {decision.walkM} m
-              </span>
+              {peekTitle}
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            {focusLive && focusVenue.kind !== 'stage' && (
-              <WaitBadge
-                waitMin={focusLive.effectiveWaitMin}
-                severity={focusLive.severity}
-                compact
-                isOfflineEstimate={focusLive.isOfflineEstimate}
-              />
-            )}
+            {peekBadge}
             <RoundIconButton label="Deschide detalii" onClick={() => setCollapsed(false)}>
               <ChevronUp size={18} strokeWidth={2.4} />
             </RoundIconButton>
@@ -352,12 +432,10 @@ export function VenueBottomSheet({
           >
             <div style={{ minWidth: 0, paddingTop: 2 }}>
               <h2 className="text-title" style={{ margin: 0, fontSize: 24, color: 'var(--ink)', textWrap: 'balance' }}>
-                {decision.mode === 'redirect' ? focusVenue.shortName : focusVenue.name}
+                {headTitle}
               </h2>
               <div className="num" style={{ marginTop: 3, fontSize: 14, fontWeight: 500, color: 'var(--muted)' }}>
-                {decision.mode === 'redirect'
-                  ? `${kicker} · ${decision.walkM} m · ${decision.walkMin} min pe jos`
-                  : kicker}
+                {headSub}
               </div>
             </div>
             <RoundIconButton label="Restrânge panoul" onClick={() => setCollapsed(true)}>
@@ -365,8 +443,8 @@ export function VenueBottomSheet({
             </RoundIconButton>
           </div>
 
-          {/* Active sponsor discount */}
-          {canSponsorDiscount && !isAlcoholRestricted && (
+          {/* Sponsor discount from the live Allocation */}
+          {canClaim && discount && redirect && (
             <div
               style={{
                 display: 'flex',
@@ -393,16 +471,16 @@ export function VenueBottomSheet({
                   flexShrink: 0,
                 }}
               >
-                −{discountPct}%
+                −{discount.pct}%
               </span>
               <span className="num" style={{ lineHeight: 1.35, minWidth: 0 }}>
-                plafonat la {discountCapRon} RON · {sponsorName}
-                {slotsLeft !== null ? ` · ${slotsLeft} locuri` : ' · 15 min'}
+                plafonat la {discount.capRon} RON · {redirect.alloc?.sponsorName}
+                {slotsLeft !== null ? ` · ${slotsLeft} locuri` : ''}
               </span>
             </div>
           )}
 
-          {isAlcoholRestricted && (
+          {isUnder16 && redirect?.alloc && (
             <p
               style={{
                 margin: '10px 0 0',
@@ -412,134 +490,177 @@ export function VenueBottomSheet({
                 lineHeight: 1.45,
               }}
             >
-              Profil sub 16 ani: promoțiile alcoolice sunt dezactivate. Poți folosi ruta rapidă sau punctele de Apă
-              Gratuită.
+              Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Poți folosi traseul sau Apa Gratuită.
             </p>
           )}
 
-          {/* Action tiles: equal width, one blue primary */}
-          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-            {decision.mode === 'redirect' && !isAlcoholRestricted ? (
-              <>
+          {/* Action tiles: equal width, one accent primary */}
+          {(redirect || single) && (
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+              {redirect && canClaim ? (
+                <>
+                  <ActionTile
+                    primary
+                    icon={<Ticket size={20} strokeWidth={2.2} />}
+                    label={!isOnline ? 'Conectează-te ca să revendici' : claiming ? 'Se revendică…' : 'Vreau voucherul'}
+                    disabled={claiming || !isOnline}
+                    onClick={() => onClaimVoucher(redirect.target.id)}
+                  />
+                  <ActionTile
+                    icon={<Navigation size={19} strokeWidth={2.2} />}
+                    label="Doar traseul"
+                    onClick={() => onRouteOnly(redirect.target.id)}
+                  />
+                  {canSquadRally && squad && (
+                    <ActionTile
+                      icon={<Users size={20} strokeWidth={2.2} />}
+                      label={`Squad Rally · ${squadSeats}`}
+                      ariaLabel={`Squad Rally · ${redirect.target.shortName} · ${squadSeats} vouchere`}
+                      disabled={claiming}
+                      onClick={() => onClaimSquadRally(squad.squadId, redirect.target.id)}
+                    />
+                  )}
+                </>
+              ) : redirect ? (
                 <ActionTile
                   primary
-                  icon={<Ticket size={20} strokeWidth={2.2} />}
-                  label={claiming ? 'Se emite…' : 'Vreau voucherul'}
-                  disabled={claiming || focusLive?.opStatus !== 'open'}
-                  onClick={() => onClaimVoucher(focusVenue.id)}
-                />
-                <ActionTile
                   icon={<Navigation size={19} strokeWidth={2.2} />}
-                  label="Doar traseul"
-                  onClick={() => onRouteOnly(focusVenue.id)}
+                  label={`Traseu spre ${redirect.target.shortName} · ${redirect.walkM} m`}
+                  ariaLabel={`Traseu spre ${redirect.target.shortName} (${redirect.walkM} m)`}
+                  onClick={() => onRouteOnly(redirect.target.id)}
                 />
-                {/* Squad Rally when in a 16+ squad */}
-                {canSquadRally && squad && (
-                  <ActionTile
-                    icon={<Users size={20} strokeWidth={2.2} />}
-                    label={`Grupul · ${squadSeats}`}
-                    ariaLabel={`Strânge grupul · ${focusVenue.shortName} · ${squadSeats} locuri`}
-                    disabled={claiming}
-                    onClick={() => onClaimSquadRally(squad.squadId, focusVenue.id)}
-                  />
-                )}
-              </>
-            ) : (
-              <>
+              ) : single ? (
                 <ActionTile
                   primary
                   icon={<Navigation size={19} strokeWidth={2.2} />}
-                  label={`Arată traseul · ${decision.walkM} m`}
-                  ariaLabel={`Arată traseul (${decision.walkM} m)`}
-                  onClick={() => onRouteOnly(focusVenue.id)}
+                  label={`Arată traseul · ${single.walkM} m`}
+                  ariaLabel={`Arată traseul (${single.walkM} m)`}
+                  onClick={() => onRouteOnly(single.venue.id)}
                 />
-                {focusVenue.kind !== 'bar' && (
-                  <ActionTile
-                    icon={<Beer size={20} strokeWidth={2.2} />}
-                    label="Cel mai liber bar"
-                    onClick={() => onSelectVenue(decision.toVenue.id)}
-                  />
-                )}
-              </>
-            )}
-          </div>
+              ) : null}
+            </div>
+          )}
 
           {/* Info grid: rounded stat tiles */}
-          <div
-            style={{ display: 'flex', gap: 8, marginTop: 8 }}
-          >
-            {decision.mode === 'redirect' ? (
-              <>
+          {redirect ? (
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <StatTile
+                label="Coadă"
+                value={<WaitValue sev={redirect.toSeverity} min={redirect.toWait} />}
+                foot={redirect.target.shortName}
+              />
+              <StatTile
+                label="Pe jos"
+                value={<Figure n={redirect.walkMin} unit="min" />}
+                foot={`${redirect.walkM} m`}
+              />
+              <StatTile
+                label="Câștigi"
+                value={
+                  <Figure
+                    n={savedMin > 0 ? `−${savedMin}` : '0'}
+                    unit="min"
+                    color={savedMin > 0 ? 'var(--clear)' : 'var(--ink)'}
+                  />
+                }
+                foot={
+                  <>
+                    {redirect.origin.shortName} acum{' '}
+                    <span style={{ color: sevColor(redirect.fromSeverity), whiteSpace: 'nowrap' }}>
+                      {sevGlyph(redirect.fromSeverity)} {redirect.fromWait} min
+                    </span>
+                  </>
+                }
+              />
+            </div>
+          ) : single ? (
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              {single.venue.kind !== 'stage' && (
                 <StatTile
                   label="Coadă"
-                  value={<WaitValue sev={decision.toSeverity} min={decision.toWait} />}
-                  foot={decision.toVenue.shortName}
-                />
-                <StatTile
-                  label="Pe jos"
-                  value={<Figure n={decision.walkMin} unit="min" />}
-                  foot={`${decision.walkM} m`}
-                />
-                <StatTile
-                  label="Câștigi"
                   value={
-                    <Figure
-                      n={savedMin > 0 ? `−${savedMin}` : '0'}
-                      unit="min"
-                      color={savedMin > 0 ? 'var(--clear)' : 'var(--ink)'}
-                    />
+                    singleLive ? (
+                      <WaitValue sev={singleLive.severity} min={displayWait(singleLive)} />
+                    ) : (
+                      <Figure n="—" />
+                    )
                   }
                   foot={
-                    <>
-                      {decision.fromVenue.shortName}{' '}
-                      <span style={{ color: sevColor(decision.fromSeverity), whiteSpace: 'nowrap' }}>
-                        {sevGlyph(decision.fromSeverity)} {decision.fromWait} min
-                      </span>
-                    </>
+                    !singleLive
+                      ? 'fără date'
+                      : singleLive.isOfflineEstimate
+                        ? 'estimat orar'
+                        : trendLabel(singleLive.severity, singleLive.waitVelocityPerMin)
                   }
                 />
-              </>
-            ) : (
-              <>
-                {focusVenue.kind !== 'stage' && (
-                  <StatTile
-                    label="Coadă"
-                    value={
-                      focusLive ? (
-                        <WaitValue sev={focusLive.severity} min={Math.round(focusLive.effectiveWaitMin)} />
-                      ) : (
-                        <Figure n="—" />
-                      )
-                    }
-                    foot={
-                      !focusLive
-                        ? 'fără date'
-                        : focusLive.isOfflineEstimate
-                          ? 'estimat orar'
-                          : trendLabel(focusLive.severity, focusLive.waitVelocityPerMin)
-                    }
-                  />
-                )}
+              )}
+              <StatTile
+                label="Pe jos"
+                value={<Figure n={single.walkMin} unit="min" />}
+                foot={`${single.walkM} m de tine`}
+              />
+              {single.venue.kind === 'stage' && (
                 <StatTile
-                  label="Pe jos"
-                  value={<Figure n={decision.walkMin} unit="min" />}
-                  foot={`${decision.walkM} m`}
+                  label="Capacitate"
+                  value={<Figure n={single.venue.capacityPersons.toLocaleString('ro-RO')} />}
+                  foot="persoane"
                 />
-                {focusVenue.kind === 'stage' && (
-                  <StatTile
-                    label="Capacitate"
-                    value={<Figure n={focusVenue.capacityPersons.toLocaleString('ro-RO')} />}
-                    foot="persoane"
-                  />
-                )}
-                {focusVenue.kind === 'water' && (
-                  <StatTile label="Apă potabilă" value={<Figure n="Gratuit" small />} foot="Lidl CSR" />
-                )}
-              </>
-            )}
-          </div>
+              )}
+              {single.venue.kind === 'water' && (
+                <StatTile label="Apă potabilă" value={<Figure n="Gratuit" small />} foot="Lidl CSR" />
+              )}
+            </div>
+          ) : decision.mode === 'calm' && decision.nearby.length > 0 ? (
+            /* Calm: inset grouped list of the shortest queues nearby */
+            <ul
+              style={{
+                listStyle: 'none',
+                margin: '14px 0 0',
+                padding: 0,
+                borderRadius: TILE_R,
+                background: 'var(--fill-2)',
+                overflow: 'hidden',
+              }}
+            >
+              {decision.nearby.map((n, i) => (
+                <li key={n.venue.id} style={{ borderTop: i === 0 ? undefined : '1px solid var(--rule)' }}>
+                  <button
+                    type="button"
+                    className="qr-btn"
+                    onClick={() => onSelectVenue(n.venue.id)}
+                    style={{
+                      width: '100%',
+                      minHeight: 56,
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '6px 12px 6px 14px',
+                      borderRadius: 0,
+                      background: 'transparent',
+                      color: 'inherit',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
+                        {n.venue.shortName}
+                      </span>
+                      <span className="num" style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--muted)' }}>
+                        {KIND_KICKER[n.venue.kind]} · {n.walkM} m
+                      </span>
+                    </span>
+                    <WaitBadge
+                      waitMin={n.wait}
+                      severity={n.severity}
+                      compact
+                      isOfflineEstimate={live[n.venue.id]?.isOfflineEstimate}
+                    />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
 
-          {heatFirst && focusVenue.kind !== 'water' && (
+          {heatFirst && !(single && single.venue.kind === 'water') && (
             <button
               type="button"
               onClick={() => onSelectVenue(nearestWaterId(userZoneId))}
@@ -581,51 +702,65 @@ export function VenueBottomSheet({
             </button>
           )}
 
-          {/* 1-tap Zone Friction Pulse chips */}
-          <div style={{ marginTop: 18 }}>
-            <div className="kicker" style={{ padding: '0 6px', marginBottom: 8 }}>
-              Semnalează rapid · {frictionVenueName}
+          {/* 1-tap friction pulse */}
+          {frictionVenue && frictionVenue.kind !== 'stage' && (
+            <div style={{ marginTop: 18 }}>
+              <div className="kicker" style={{ padding: '0 6px', marginBottom: 8 }}>
+                Semnalează rapid · {frictionVenue.shortName}
+              </div>
+              <div
+                className="no-scrollbar"
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  overflowX: 'auto',
+                  margin: '0 -14px',
+                  padding: '0 14px',
+                }}
+              >
+                {FRICTION_CHIPS.map((chip) => {
+                  const key = `${frictionVenue.id}:${chip.code}`;
+                  const wasSent = Boolean(sentFriction[key] && Date.now() - sentFriction[key] < 12000);
+                  return (
+                    <button
+                      key={chip.code}
+                      type="button"
+                      onClick={() => handleFriction(chip.code)}
+                      className="chip qr-btn"
+                      aria-pressed={wasSent}
+                      style={{
+                        flex: 'none',
+                        height: 40,
+                        padding: '0 16px',
+                        fontSize: 14,
+                        background: wasSent ? 'var(--clear-bg)' : 'var(--fill)',
+                        color: wasSent ? 'var(--clear)' : 'var(--ink)',
+                      }}
+                    >
+                      {wasSent && <Check size={14} strokeWidth={2.6} />}
+                      {wasSent ? 'Trimis' : chip.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div
-              className="no-scrollbar"
-              style={{
-                display: 'flex',
-                gap: 8,
-                overflowX: 'auto',
-                margin: '0 -14px',
-                padding: '0 14px',
-              }}
-            >
-              {FRICTION_CHIPS.map((chip) => {
-                const targetId = selectedVenueId ?? focusVenue.id;
-                const key = `${targetId}:${chip.code}`;
-                const wasSent = Boolean(sentFriction[key] && Date.now() - sentFriction[key] < 12000);
-                return (
-                  <button
-                    key={chip.code}
-                    type="button"
-                    onClick={() => handleFriction(chip.code)}
-                    className="chip qr-btn"
-                    aria-pressed={wasSent}
-                    style={{
-                      flex: 'none',
-                      height: 40,
-                      padding: '0 16px',
-                      fontSize: 14,
-                      background: wasSent ? 'var(--clear-bg)' : 'var(--fill)',
-                      color: wasSent ? 'var(--clear)' : 'var(--ink)',
-                    }}
-                  >
-                    {wasSent && <Check size={14} strokeWidth={2.6} />}
-                    {wasSent ? 'Trimis' : chip.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          )}
         </div>
       )}
     </section>
+  );
+}
+
+/** Place name with its walking distance in a muted tabular suffix. */
+function PlaceWithDistance({ name, walkM }: { name: string; walkM: number }) {
+  return (
+    <>
+      {name}
+      <span className="num" style={{ color: 'var(--muted)', fontWeight: 500 }}>
+        {' '}
+        · {walkM} m
+      </span>
+    </>
   );
 }
 
@@ -672,7 +807,7 @@ function RoundIconButton({
   );
 }
 
-/** Equal-width action tile (Apple Maps place card): icon over label, blue when primary. */
+/** Equal-width action tile (Apple Maps place card): icon over label, accent when primary. */
 function ActionTile({
   icon,
   label,
@@ -698,24 +833,28 @@ function ActionTile({
       style={{
         flex: '1 1 0',
         minWidth: 0,
-        height: 60,
+        minHeight: 60,
         flexDirection: 'column',
         gap: 4,
-        padding: '0 8px',
+        padding: '6px 8px',
         borderRadius: TILE_R,
         fontSize: 13,
         fontWeight: 600,
-        color: primary ? undefined : 'var(--accent)',
+        color: primary ? undefined : 'var(--accent-text)',
       }}
     >
       {icon}
+      {/* Two lines at most, so longer states (offline claim) still read whole. */}
       <span
         className="num"
         style={{
           maxWidth: '100%',
-          whiteSpace: 'nowrap',
+          display: '-webkit-box',
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: 'vertical',
           overflow: 'hidden',
-          textOverflow: 'ellipsis',
+          lineHeight: 1.15,
+          textAlign: 'center',
           color: primary ? 'var(--accent-ink)' : 'var(--ink)',
         }}
       >

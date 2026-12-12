@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronLeft, ChevronRight, CloudOff, Loader2, MapPin, ShieldAlert } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
-import { verifyPosterSig } from '@/engine/crypto-voucher';
 import { WaitBadge } from '@/components/WaitBadge';
 import { useRadar } from '@/lib/radar-client';
 import { postToHost } from '@/lib/host-bridge';
@@ -34,10 +33,9 @@ export function CheckinLanding({
 }: CheckinLandingProps) {
   const { state, sendCheckin, isOnline, offlineAgeSec } = useRadar();
   const venue = VENUE_BY_ID[zoneId] ?? null;
-  const sigValid = useMemo(
-    () => Boolean(venue && posterId && sig && verifyPosterSig(zoneId, posterId, sig)),
-    [venue, zoneId, posterId, sig],
-  );
+  // The poster secret lives on the server: here we only check the link is complete.
+  // The server rejects a bad signature (BAD_SIGNATURE) when the Check-in arrives.
+  const sigValid = Boolean(venue && posterId && sig && /^[A-Za-z0-9_-]{6,}$/.test(sig));
   const [rec, setRec] = useState<RecordState>(sigValid ? 'idle' : 'invalid');
   const sentRef = useRef<string | null>(null);
 
@@ -53,7 +51,7 @@ export function CheckinLanding({
     sendCheckin(zoneId, { posterId, sig, squadId: squadId ?? undefined, source: 'qr_poster' })
       .then((res) => {
         if (!res.ok) {
-          setRec('failed');
+          setRec(res.error === 'BAD_SIGNATURE' ? 'invalid' : 'failed');
           return;
         }
         setRec(res.queuedOffline ? 'queued' : 'recorded');

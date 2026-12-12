@@ -78,9 +78,16 @@ export function OpsCopilotDrawer() {
       setActionState('idle');
       const t0 = performance.now();
       try {
-        const res = await askCopilot(text, locale);
+        const res = await askCopilot(text, locale, 'fast');
         if (!res || typeof res.headline !== 'string') throw new Error('bad response');
         setAnswer({ ...res, latencyMs: res.latencyMs || Math.round(performance.now() - t0) });
+        // Haiku rewrite in the background; swap it in only if this question is still on screen.
+        void askCopilot(text, locale, 'refine')
+          .then((refined) => {
+            if (refined?.engineMode !== 'llm_tools' || typeof refined.headline !== 'string') return;
+            setAnswer((cur) => (cur && cur.id === res.id ? { ...refined, id: res.id } : cur));
+          })
+          .catch(() => undefined);
       } catch {
         setError(locale === 'ro' ? 'Copilotul nu a răspuns. Încearcă din nou.' : 'The copilot did not answer. Try again.');
       } finally {

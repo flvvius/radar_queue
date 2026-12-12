@@ -87,7 +87,7 @@ export interface RadarContextValue {
     extra?: Record<string, unknown>,
   ) => Promise<void>;
   runWhatIf: (params: Omit<WhatIfParams, 'policy'>) => Promise<void>;
-  askCopilot: (query: string, locale: 'ro' | 'en') => Promise<CopilotResponse>;
+  askCopilot: (query: string, locale: 'ro' | 'en', mode?: 'fast' | 'refine') => Promise<CopilotResponse>;
   flushOutboxNow: () => Promise<number>;
 }
 
@@ -575,8 +575,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   );
 
   const askCopilot = useCallback(
-    async (query: string, locale: 'ro' | 'en'): Promise<CopilotResponse> => {
-      return postJson<CopilotResponse>('/api/copilot/query', { query, locale });
+    async (query: string, locale: 'ro' | 'en', mode?: 'fast' | 'refine'): Promise<CopilotResponse> => {
+      return postJson<CopilotResponse>('/api/copilot/query', { query, locale, mode });
     },
     [postJson],
   );

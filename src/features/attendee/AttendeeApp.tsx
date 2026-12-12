@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Droplets, List, Map as MapIcon, Moon, Sun, Ticket, Users, X } from 'lucide-react';
 import type { FrictionCode, SquadGroup, VenueKind } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween } from '@/engine/nibiru-venues';
-import { signPosterSig } from '@/engine/crypto-voucher';
+import { fetchDemoPosterPath } from './demo-poster';
+import { displayWait, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
 import { useRadar } from '@/lib/radar-client';
 import {
   detectHostContext,
@@ -27,7 +28,11 @@ const TABS: Array<{ id: Tab; label: string; Icon: typeof MapIcon }> = [
 ];
 
 const SQUAD_KEY = 'qr_my_squad_id';
-const ZONE_KEY = 'qr_last_zone';
+const ZONE_KEY = 'qr_last_zone_v2';
+/** Shared with SquadTab's one-tap age self-declaration (session only). */
+const AGE_KEY = 'qr_law190_age_attest';
+/** A remembered location goes stale fast at a festival; after this the fan is back near the Arena. */
+const ZONE_TTL_MS = 20 * 60 * 1000;
 const APP_VERSION = '1.0.0';
 
 function readLs(key: string): string | null {
@@ -43,6 +48,18 @@ function writeLs(key: string, value: string | null) {
     else localStorage.setItem(key, value);
   } catch {
     // ignore
+  }
+}
+
+function readZone(): string | null {
+  const raw = readLs(ZONE_KEY);
+  if (!raw) return null;
+  try {
+    const { zoneId, ts } = JSON.parse(raw) as { zoneId?: string; ts?: number };
+    if (!zoneId || !ts || Date.now() - ts > ZONE_TTL_MS || !VENUE_BY_ID[zoneId]) return null;
+    return zoneId;
+  } catch {
+    return null;
   }
 }
 
@@ -71,7 +88,6 @@ const LAYOUT_CSS = `
   --dock-h: calc(env(safe-area-inset-bottom) + 96px);
   position: relative; width: 100%; max-width: 440px; height: 100%; overflow: hidden; color: var(--ink);
 }
-.qa-col[data-heat="1"] { --head-h: calc(env(safe-area-inset-top) + 120px); }
 @media (min-width: 520px) {
   .qa-col { margin: 12px 0; height: calc(100% - 24px); border-radius: 44px; background: var(--bg);
     box-shadow: inset 0 0 0 0.5px var(--rule-strong), 0 40px 120px -40px rgba(0,0,0,.6); }
@@ -175,14 +191,22 @@ export default function AttendeeApp() {
     null,
   );
   const [userZoneId, setUserZoneId] = useState<string | null>(
-    () => hostContext.injectedZoneId ?? readLs(ZONE_KEY),
+    () => hostContext.injectedZoneId ?? readZone(),
   );
+  const [selfDeclared16, setSelfDeclared16] = useState(() => {
+    try {
+      return sessionStorage.getItem(AGE_KEY) === '16+';
+    } catch {
+      return false;
+    }
+  });
+  const [sheetPx, setSheetPx] = useState(96);
   const [mySquadId, setMySquadId] = useState<string | null>(() => readLs(SQUAD_KEY));
 
   const setZone = useCallback((zoneId: string) => {
     if (!VENUE_BY_ID[zoneId]) return;
     setUserZoneId(zoneId);
-    writeLs(ZONE_KEY, zoneId);
+    writeLs(ZONE_KEY, JSON.stringify({ zoneId, ts: Date.now() }));
   }, []);
 
   const live = state?.venues ?? {};
@@ -208,38 +232,52 @@ export default function AttendeeApp() {
     }
   }, [state, mySquadId, mySquad]);
 
-  const squadAllowed = hostContext.ageBand !== 'under16';
+  // 16+: the host app's age band inside the festival app, or a one-tap self-declaration in the plain PWA.
+  const squadAllowed =
+    hostContext.ageBand === '16+' || (hostContext.ageBand === 'unknown' && selfDeclared16);
+  const onAgeAttest = useCallback((band: '16+' | 'under16') => setSelfDeclared16(band === '16+'), []);
 
+  // Friends are shown per Zone (several Venues), never per exact bar.
   const squadZoneBadges: SquadZoneBadge[] = useMemo(() => {
     if (!mySquad || !squadAllowed) return [];
     const now = Date.now();
     const byZone = new Map<string, SquadZoneBadge>();
     for (const m of mySquad.members) {
+      if (m.memberId === deviceId) continue;
       const secAgo = Math.max(0, Math.floor((now - m.checkedInAtMs) / 1000));
       if (secAgo >= 3 * 3600) continue;
-      const cur = byZone.get(m.lastZoneId);
+      const zone = zoneOfVenue(m.lastZoneId);
+      if (!zone) continue;
+      const cur = byZone.get(zone.id);
       const initial = (m.displayName.trim()[0] ?? '?').toUpperCase();
       if (cur) {
         cur.memberCount += 1;
         cur.memberInitials.push(initial);
         cur.freshestSecAgo = Math.min(cur.freshestSecAgo, secAgo);
       } else {
-        byZone.set(m.lastZoneId, {
-          zoneId: m.lastZoneId,
-          zoneName: m.lastZoneName,
+        const c = zoneCentroid(zone);
+        byZone.set(zone.id, {
+          zoneId: zone.id,
+          zoneName: zone.name,
           memberCount: 1,
           memberInitials: [initial],
           freshestSecAgo: secAgo,
+          svgX: c.svgX,
+          svgY: c.svgY,
+          focusVenueId: zone.venueIds.find((id) => VENUE_BY_ID[id]?.kind !== 'stage') ?? zone.venueIds[0],
         });
       }
     }
     return [...byZone.values()];
     // offlineAgeSec ticks every second; reuse it to refresh staleness tiers
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mySquad, squadAllowed, Math.floor(offlineAgeSec / 30)]);
+  }, [mySquad, squadAllowed, deviceId, Math.floor(offlineAgeSec / 30)]);
 
   const userLocation: UserLocation = useMemo(() => {
-    const v = VENUE_BY_ID[userZoneId ?? 'bar-nord'] ?? VENUE_BY_ID['bar-nord'];
+    const id = userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : 'bar-nord';
+    // Default: the post-set crowd between Nibiru Arena and Bar Nord.
+    if (id === 'bar-nord') return { svgX: 76, svgY: 226, zoneId: userZoneId };
+    const v = VENUE_BY_ID[id];
     // Sit just beside the venue marker so the dot never hides the wait figure.
     return { svgX: v.svgX + 16, svgY: v.svgY + 20, zoneId: userZoneId };
   }, [userZoneId]);
@@ -260,7 +298,7 @@ export default function AttendeeApp() {
         payload: {
           featureId: v.id,
           name: v.name,
-          waitMin: Math.round(live[v.id]?.effectiveWaitMin ?? 0),
+          waitMin: displayWait(live[v.id]),
           category: v.kind,
         },
       });
@@ -295,7 +333,7 @@ export default function AttendeeApp() {
         return;
       }
       if (!isOnline) {
-        showNotice('Fără semnal', 'Voucherul se emite doar online. Încearcă din nou când revine rețeaua.');
+        showNotice('Fără semnal', 'Conectează-te ca să revendici. Claim-ul are nevoie de rețea; harta rămâne disponibilă.');
         return;
       }
       setClaiming(true);
@@ -316,10 +354,10 @@ export default function AttendeeApp() {
           setRouteTargetVenueId(v.venueId);
           setTab('vouchers');
         } else {
-          showNotice('Nu am putut emite voucherul', res.reason ?? 'Locurile s-au terminat. Încearcă alt bar.');
+          showNotice('Nu am putut revendica voucherul', res.reason ?? 'Locurile s-au terminat. Încearcă alt bar.');
         }
       } catch {
-        showNotice('Fără semnal', 'Voucherul se emite doar online. Încearcă din nou.');
+        showNotice('Fără semnal', 'Conectează-te ca să revendici. Încearcă din nou.');
       } finally {
         setClaiming(false);
       }
@@ -331,7 +369,7 @@ export default function AttendeeApp() {
     async (squadId: string, venueId: string) => {
       if (!squadAllowed) return;
       if (!isOnline) {
-        showNotice('Fără semnal', 'Voucherul de grup se emite doar online.');
+        showNotice('Fără semnal', 'Conectează-te ca să revendici pentru Squad.');
         return;
       }
       setClaiming(true);
@@ -352,10 +390,10 @@ export default function AttendeeApp() {
           setRouteTargetVenueId(v.venueId);
           setTab('vouchers');
         } else {
-          showNotice('Nu am putut strânge grupul', res.reason ?? 'Nu mai sunt destule locuri la barul ales.');
+          showNotice('Squad Rally nereușit', res.reason ?? 'Nu mai sunt destule locuri la barul ales.');
         }
       } catch {
-        showNotice('Fără semnal', 'Voucherul de grup se emite doar online.');
+        showNotice('Fără semnal', 'Conectează-te ca să revendici pentru Squad.');
       } finally {
         setClaiming(false);
       }
@@ -386,11 +424,26 @@ export default function AttendeeApp() {
     postToHost({ type: 'pin-filter', payload: { category: cat } });
   }, []);
 
-  const openDemoPoster = useCallback(() => {
+  // Demo poster: the server signs the /z/ link (the poster secret never ships to the client).
+  // Probed when the Cozi tab opens; the button stays hidden if the route is missing.
+  const [demoPosterOk, setDemoPosterOk] = useState(false);
+  useEffect(() => {
+    if (tab !== 'queues' || demoPosterOk) return;
+    let alive = true;
+    void fetchDemoPosterPath('bar-nord').then((p) => alive && setDemoPosterOk(Boolean(p)));
+    return () => {
+      alive = false;
+    };
+  }, [tab, demoPosterOk]);
+  const openDemoPoster = useCallback(async () => {
     const zone = selectedVenueId && VENUE_BY_ID[selectedVenueId]?.kind !== 'stage' ? selectedVenueId : 'bar-nord';
-    const posterId = 'poster-demo';
-    navigate(`/z/${encodeURIComponent(zone)}?p=${posterId}&s=${signPosterSig(zone, posterId)}`);
-  }, [navigate, selectedVenueId]);
+    const path = await fetchDemoPosterPath(zone);
+    if (path) navigate(path);
+    else {
+      setDemoPosterOk(false);
+      showNotice('Scanează posterul', 'Scanează un poster QR din zona ta ca să faci Check-in.');
+    }
+  }, [navigate, selectedVenueId, showNotice]);
 
   const backToMap = useCallback(
     (focusVenueId?: string) => {
@@ -405,6 +458,10 @@ export default function AttendeeApp() {
   const selectVenueRef = useRef(selectVenue);
   selectVenueRef.current = selectVenue;
   useEffect(() => {
+    // The handshake goes out once per page, even under StrictMode's double effect.
+    const w = window as Window & { __qrReadySent?: boolean };
+    const sendReady = !w.__qrReadySent;
+    w.__qrReadySent = true;
     const off = registerNibiruHostHooks({
       onSelectFeature: (id) => selectVenueRef.current(id),
       onClearSelection: () => {
@@ -415,7 +472,7 @@ export default function AttendeeApp() {
       onHostContextUpdate: (ctx) => setHostContext((prev) => ({ ...prev, ...ctx })),
       onNativePushTap: (venueId) => selectVenueRef.current(venueId),
     });
-    postToHost({
+    if (sendReady) postToHost({
       type: 'ready',
       payload: {
         module: 'queue-radar',
@@ -430,12 +487,22 @@ export default function AttendeeApp() {
   const sponsorKey = activeCampaign
     ? [...new Set(activeCampaign.allocations.map((a) => a.sponsorName))].join('|')
     : '';
+  const lastLogosRef = useRef<string | null>(null);
   useEffect(() => {
+    // wait for the first snapshot, then post only real changes
+    if (!state) return;
+    const w = window as Window & { __qrLastLogos?: string };
+    if (lastLogosRef.current === sponsorKey || w.__qrLastLogos === sponsorKey) {
+      lastLogosRef.current = sponsorKey;
+      return;
+    }
+    lastLogosRef.current = sponsorKey;
+    w.__qrLastLogos = sponsorKey;
     postToHost({
       type: 'logos',
       payload: { visible: sponsorKey !== '', sponsors: sponsorKey ? sponsorKey.split('|') : [] },
     });
-  }, [sponsorKey]);
+  }, [sponsorKey, state]);
 
   // Ask the host for a native reminder when a Voucher has under 2 minutes left
   const remindedRef = useRef<Set<string>>(new Set());
@@ -443,7 +510,7 @@ export default function AttendeeApp() {
     const nowSec = Date.now() / 1000;
     for (const v of myVouchers) {
       const left = v.expiresAtSec - nowSec;
-      if (v.state === 'active' && left > 0 && left < 120 && !remindedRef.current.has(v.voucherId)) {
+      if (voucherPhase(v) === 'claimed' && left > 0 && left < 120 && !remindedRef.current.has(v.voucherId)) {
         remindedRef.current.add(v.voucherId);
         postToHost({
           type: 'qr:notify-request',
@@ -489,12 +556,12 @@ export default function AttendeeApp() {
 
   // ---- Render ----
   const activeVoucherCount = myVouchers.filter(
-    (v) => v.state === 'active' && v.expiresAtSec > Date.now() / 1000,
+    (v) => voucherPhase(v) === 'claimed',
   ).length;
-  const activeVoucherVenueIds = myVouchers.filter((v) => v.state === 'active').map((v) => v.venueId);
+  const activeVoucherVenueIds = myVouchers.filter((v) => voucherPhase(v) === 'claimed').map((v) => v.venueId);
   const waterId = nearestWaterId(userZoneId);
   const water = VENUE_BY_ID[waterId];
-  const waterWait = Math.round(live[waterId]?.effectiveWaitMin ?? 0);
+  const waterWait = displayWait(live[waterId]);
 
   const liveLabel = !state
     ? 'Se conectează…'
@@ -508,7 +575,16 @@ export default function AttendeeApp() {
   return (
     <div className="qa-root" data-edge={edgeToEdge ? '1' : '0'}>
       <style>{LAYOUT_CSS}</style>
-      <div className="qa-col" data-heat={heatFirst && !zonePath ? '1' : '0'}>
+      <div
+        className="qa-col"
+        style={{
+          // Room the floating controls take at the top. Inside the festival app the native
+          // header replaces ours, so only the heatwave / offline strips float there.
+          ['--head-h' as string]: `calc(env(safe-area-inset-top) + ${
+            (edgeToEdge ? 10 : 68) + (heatFirst && !zonePath ? 52 : 0) + (edgeToEdge && !isOnline ? 44 : 0)
+          }px)`,
+        }}
+      >
         {/* Content layer: full-bleed, scrolls under the floating glass controls */}
         <main className="qa-main">
           {zonePath ? (
@@ -544,7 +620,12 @@ export default function AttendeeApp() {
                     routeTargetVenueId={routeTargetVenueId}
                     activeVoucherVenueIds={activeVoucherVenueIds}
                     squadZoneBadges={squadZoneBadges}
-                    onSquadZoneBadgeClick={selectVenue}
+                    onSquadZoneBadgeClick={(zoneId) => {
+                      const b = squadZoneBadges.find((x) => x.zoneId === zoneId);
+                      if (b?.focusVenueId) selectVenue(b.focusVenueId);
+                    }}
+                    topInsetPx={52}
+                    bottomInsetPx={sheetPx}
                   />
                   <div
                     className="qa-legend map-glass num"
@@ -569,7 +650,9 @@ export default function AttendeeApp() {
                     ambientTempC={state.ambientTempC}
                     squad={squadAllowed ? mySquad : null}
                     ageBand={hostContext.ageBand}
+                    isOnline={isOnline}
                     claiming={claiming}
+                    onHeightChange={setSheetPx}
                     onClaimVoucher={(id) => void claim(id)}
                     onClaimSquadRally={(sq, id) => void claimRally(sq, id)}
                     onRouteOnly={routeOnly}
@@ -589,7 +672,7 @@ export default function AttendeeApp() {
                   offlineAgeSec={offlineAgeSec}
                   pendingOutboxCount={pendingOutboxCount}
                   onSelectVenueOnMap={selectVenue}
-                  onOpenDemoQrCheckin={openDemoPoster}
+                  onOpenDemoQrCheckin={demoPosterOk ? () => void openDemoPoster() : undefined}
                   onFlushOutbox={() => void radar.flushOutboxNow()}
                 />
               )}
@@ -600,6 +683,7 @@ export default function AttendeeApp() {
                   activeCampaign={activeCampaign}
                   userZoneId={userZoneId}
                   hostContext={hostContext}
+                  isOnline={isOnline}
                   claiming={claiming}
                   onClaimQuickVoucher={(id) => void claim(id)}
                   onOpenRouteOnMap={routeOnly}
@@ -617,6 +701,7 @@ export default function AttendeeApp() {
                   claiming={claiming}
                   userZoneId={userZoneId}
                   initialJoinCode={initialJoin.current}
+                  onAgeAttest={onAgeAttest}
                   onCreateSquad={async (name) => {
                     const sq = await radar.createSquad(name);
                     if (!sq) throw new Error('create failed');
@@ -636,7 +721,11 @@ export default function AttendeeApp() {
                   }}
                   onPingMember={(squadId, target, from) => radar.pingSquadMember(squadId, target, from)}
                   onClaimSquadRally={(squadId, venueId) => claimRally(squadId, venueId)}
-                  onSelectZoneOnMap={selectVenue}
+                  onSelectZoneOnMap={(venueId) => {
+                    // open the Zone, not the friend's exact bar
+                    const z = zoneOfVenue(venueId);
+                    selectVenue(z?.venueIds.find((id) => VENUE_BY_ID[id]?.kind !== 'stage') ?? venueId);
+                  }}
                   onSelfCheckinZone={async (zoneId, squadId) => {
                     await radar.sendCheckin(zoneId, { squadId, source: 'self_confirm' });
                     setZone(zoneId);
@@ -656,6 +745,28 @@ export default function AttendeeApp() {
 
         {/* Floating glass header: live status, temperature, theme */}
         <div className="qa-top">
+          {edgeToEdge && !isOnline && (
+            <div
+              className="glass num"
+              role="status"
+              style={{
+                height: 36,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '0 14px',
+                borderRadius: 'var(--r-pill)',
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: 'var(--build)',
+                alignSelf: 'flex-start',
+              }}
+            >
+              ▲ {liveLabel}
+            </div>
+          )}
+          {/* Inside the festival app the native header replaces this one. */}
+          {!edgeToEdge && (
           <header className="qa-head">
             <div className="qa-status glass">
               <span
@@ -714,6 +825,7 @@ export default function AttendeeApp() {
               {theme === 'night' ? <Sun size={19} strokeWidth={2} /> : <Moon size={19} strokeWidth={2} />}
             </button>
           </header>
+          )}
 
           {/* Heatwave: free water first */}
           {heatFirst && !zonePath && (

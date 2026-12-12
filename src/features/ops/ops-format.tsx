@@ -1,3 +1,4 @@
+import type React from 'react';
 /* Small shared formatters + markers for the Ops command center. */
 
 const nf0 = new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 0 });
@@ -74,7 +75,16 @@ export function smoothPath(pts: { x: number; y: number }[]): string {
   return d;
 }
 
-/** Quiet marker for Modelled figures (GLOSSARY: "estimated"). Styled as a small rounded chip (.ops-est). */
+/** One muted note per panel naming its Modelled figures (GLOSSARY: "estimated"). Live counts get no marker. */
+export function EstimatNote({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="ops-note ops-est-note" title="Cifre modelate de simulator, nu numărate">
+      <span className="ops-est-word">estimat</span> · {children}
+    </p>
+  );
+}
+
+/** @deprecated use one EstimatNote per panel instead of a tag on every number. */
 export function Estimat({ className }: { className?: string }) {
   return (
     <span className={`ops-est ${className ?? ''}`} title="Cifră modelată de simulator, nu numărată">

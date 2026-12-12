@@ -82,6 +82,10 @@ export class RadarDb {
         source TEXT NOT NULL,
         at_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS secrets (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS redemptions (
         voucher_id TEXT PRIMARY KEY,
         venue_id TEXT NOT NULL,
@@ -132,6 +136,18 @@ export class RadarDb {
     return { campaigns, vouchers, squads, checkins, redemptions };
   }
 
+  /** Server-only secrets (signing key, HMAC secrets). Values are never logged. */
+  getSecret(name: string): string | null {
+    const row = this.db.prepare('SELECT value FROM secrets WHERE name = ?').get(name) as { value?: string } | undefined;
+    return row?.value ?? null;
+  }
+
+  setSecret(name: string, value: string): void {
+    this.db
+      .prepare('INSERT INTO secrets (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value')
+      .run(name, value);
+  }
+
   upsertCampaign(c: VoucherCampaign): void {
     this.db
       .prepare(
@@ -147,7 +163,7 @@ export class RadarDb {
          VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(voucher_id) DO UPDATE SET state = excluded.state, json = excluded.json`,
       )
-      .run(v.voucherId, v.campaignId, v.venueId, v.shortCode, v.state, v.issuedAtMs, JSON.stringify(v));
+      .run(v.voucherId, v.campaignId, v.venueId, v.shortCode, v.status, v.issuedAtMs, JSON.stringify(v));
   }
 
   upsertSquad(s: SquadGroup): void {

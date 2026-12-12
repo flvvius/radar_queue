@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw, WifiOff } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
@@ -11,6 +11,10 @@ export interface SquadZoneBadge {
   memberInitials: string[];
   /** seconds since the freshest member check-in in this zone */
   freshestSecAgo: number;
+  /** Zone anchor on the map (SVG units); falls back to the Venue with id zoneId */
+  svgX?: number;
+  svgY?: number;
+  focusVenueId?: string;
 }
 
 export interface UserLocation {
@@ -33,28 +37,52 @@ export interface NibiruMap2DProps {
   activeVoucherVenueIds?: string[];
   squadZoneBadges?: SquadZoneBadge[];
   onSquadZoneBadgeClick?: (zoneId: string) => void;
-  /** @deprecated reset control now sits top-right */
-  bottomOffsetPx?: number;
+  /**
+   * Screen px covered by overlays at the top (legend) and bottom (sheet); the fit keeps Venues clear of them.
+   * Measured from below the floating header and above the tab bar: the map adds var(--head-h) and
+   * var(--dock-h) itself (0 when the shell does not set them).
+   */
+  topInsetPx?: number;
+  bottomInsetPx?: number;
 }
 
 const VB_W = 344;
 const VB_H = 560;
-const MIN_SCALE = 1;
-const MAX_SCALE = 6;
+/** Every Venue marker and label plus the south entrance: always in view. */
+const FIT = { x0: 28, x1: 300, y0: 124, y1: 484 };
+/** Shoreline: shown with any spare width, for orientation. */
+const SEA_X = 336;
+/** px per SVG unit the marker sizes were drawn for. */
+const K_REF = 1.35;
+const ZOOM_MAX = 6;
 
 interface CamState {
-  scale: number;
-  tx: number; // viewBox min-x in [0, VB_W - VB_W/scale]
-  ty: number; // viewBox min-y in [0, VB_H - VB_H/scale]
+  k: number; // screen px per SVG unit
+  tx: number; // SVG x at the container's left edge
+  ty: number; // SVG y at the container's top edge
 }
 
-function clampCam(c: CamState): CamState {
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, c.scale));
-  const vw = VB_W / scale;
-  const vh = VB_H / scale;
-  const tx = Math.max(0, Math.min(VB_W - vw, c.tx));
-  const ty = Math.max(0, Math.min(VB_H - vh, c.ty));
-  return { scale, tx, ty };
+function fitCam(w: number, h: number, topPx: number, bottomPx: number): CamState {
+  const bw = FIT.x1 - FIT.x0;
+  const bh = FIT.y1 - FIT.y0;
+  const availH = Math.max(140, h - topPx - bottomPx);
+  const k = Math.min(w / bw, availH / bh);
+  // Spare width goes mostly to the sea side, up to the shoreline.
+  const spare = w / k - bw;
+  const towardSea = Math.min(spare * 0.75, Math.max(0, SEA_X - FIT.x1));
+  const tx = FIT.x0 - (spare - towardSea);
+  const cy = (FIT.y0 + FIT.y1) / 2;
+  return { k, tx, ty: cy - (topPx + availH / 2) / k };
+}
+
+function clampCam(c: CamState, w: number, h: number, minK: number): CamState {
+  const k = Math.min(minK * ZOOM_MAX, Math.max(minK * 0.8, c.k));
+  // keep the view centre on the site
+  const halfW = w / 2 / k;
+  const halfH = h / 2 / k;
+  const cx = Math.max(0, Math.min(VB_W, c.tx + halfW));
+  const cy = Math.max(0, Math.min(VB_H, c.ty + halfH));
+  return { k, tx: cx - halfW, ty: cy - halfH };
 }
 
 export function NibiruMap2D({
@@ -71,38 +99,97 @@ export function NibiruMap2D({
   activeVoucherVenueIds = [],
   squadZoneBadges = [],
   onSquadZoneBadgeClick,
+  topInsetPx = 52,
+  bottomInsetPx = 0,
 }: NibiruMap2DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const camRef = useRef<CamState>({ scale: 1, tx: 0, ty: 0 });
-  const gestureRef = useRef<{
-    cam: CamState;
-    midX: number;
-    midY: number;
-    dist: number;
-  } | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const camRef = useRef<CamState>({ k: 0, tx: 0, ty: 0 });
+  const [cam, setCam] = useState<CamState>({ k: 0, tx: 0, ty: 0 });
+  const gestureRef = useRef<{ cam: CamState; midX: number; midY: number; dist: number } | null>(null);
   const movedRef = useRef(false);
+  const userCamRef = useRef(false); // true once the fan pans or zooms
+  const [userCam, setUserCam] = useState(false);
+  const tweenRef = useRef(0);
 
-  const [cam, setCam] = useState<CamState>({ scale: 1, tx: 0, ty: 0 });
+  // Floating shell chrome (header / tab bar) read from the CSS vars via probes
+  const headProbeRef = useRef<HTMLDivElement>(null);
+  const dockProbeRef = useRef<HTMLDivElement>(null);
+  const [chrome, setChrome] = useState({ head: 0, dock: 0 });
+  const topPx = topInsetPx + chrome.head;
+  const bottomPx = bottomInsetPx + chrome.dock;
+
+  const fit = useMemo(
+    () => (size.w > 0 ? fitCam(size.w, size.h, topPx, bottomPx) : null),
+    [size.w, size.h, topPx, bottomPx],
+  );
+  const minKRef = useRef(1);
+  if (size.w > 0) minKRef.current = fitCam(size.w, size.h, topPx, 0).k * 0.6;
 
   const commitCam = useCallback((next: CamState) => {
-    const clamped = clampCam(next);
+    const { w, h } = sizeRef.current;
+    const clamped = w > 0 ? clampCam(next, w, h, minKRef.current) : next;
     camRef.current = clamped;
     setCam(clamped);
   }, []);
 
-  const screenToSvgRatio = useCallback(() => {
+  // Track the container size
+  useLayoutEffect(() => {
     const el = containerRef.current;
-    if (!el) return { rx: 1, ry: 1, rect: { left: 0, top: 0, width: VB_W, height: VB_H } };
-    const rect = el.getBoundingClientRect();
-    // preserveAspectRatio="xMidYMid slice"
-    const vw = VB_W / camRef.current.scale;
-    const vh = VB_H / camRef.current.scale;
-    const sx = rect.width / vw;
-    const sy = rect.height / vh;
-    const s = Math.max(sx, sy);
-    return { rx: 1 / s, ry: 1 / s, rect };
+    if (!el) return;
+    const head = headProbeRef.current;
+    const dock = dockProbeRef.current;
+    const read = () => {
+      setSize({ w: el.clientWidth, h: el.clientHeight });
+      setChrome((c) => {
+        const next = { head: head?.offsetHeight ?? 0, dock: dock?.offsetHeight ?? 0 };
+        return next.head === c.head && next.dock === c.dock ? c : next;
+      });
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    if (head) ro.observe(head);
+    if (dock) ro.observe(dock);
+    return () => ro.disconnect();
+  }, []);
+
+  // Auto-fit every Venue above the sheet until the fan takes over the camera
+  useLayoutEffect(() => {
+    if (!fit || userCamRef.current) return;
+    cancelAnimationFrame(tweenRef.current);
+    const from = camRef.current;
+    if (from.k === 0) {
+      camRef.current = fit;
+      setCam(fit);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / 240);
+      const e = 1 - Math.pow(1 - t, 3);
+      const next = {
+        k: from.k + (fit.k - from.k) * e,
+        tx: from.tx + (fit.tx - from.tx) * e,
+        ty: from.ty + (fit.ty - from.ty) * e,
+      };
+      camRef.current = next;
+      setCam(next);
+      if (t < 1) tweenRef.current = requestAnimationFrame(step);
+    };
+    tweenRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(tweenRef.current);
+  }, [fit]);
+
+  const takeCamera = useCallback(() => {
+    if (userCamRef.current) return;
+    cancelAnimationFrame(tweenRef.current);
+    userCamRef.current = true;
+    setUserCam(true);
   }, []);
 
   const captureGestureStart = useCallback(() => {
@@ -113,24 +200,15 @@ export function NibiruMap2D({
     }
     const midX = pts.reduce((a, p) => a + p.x, 0) / pts.length;
     const midY = pts.reduce((a, p) => a + p.y, 0) / pts.length;
-    const dist =
-      pts.length >= 2 ? Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)) : 1;
-    gestureRef.current = {
-      cam: { ...camRef.current },
-      midX,
-      midY,
-      dist,
-    };
+    const dist = pts.length >= 2 ? Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)) : 1;
+    gestureRef.current = { cam: { ...camRef.current }, midX, midY, dist };
   }, []);
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      // Allow clicking buttons inside the HUD without capturing drag
       if ((e.target as HTMLElement).closest('button')) return;
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointersRef.current.size === 1) {
-        movedRef.current = false;
-      }
+      if (pointersRef.current.size === 1) movedRef.current = false;
       captureGestureStart();
     },
     [captureGestureStart],
@@ -140,10 +218,9 @@ export function NibiruMap2D({
     (e: React.PointerEvent<HTMLDivElement>) => {
       const prev = pointersRef.current.get(e.pointerId);
       if (!prev) return;
-      const dxSingle = e.clientX - prev.x;
-      const dySingle = e.clientY - prev.y;
-      if (Math.hypot(dxSingle, dySingle) > 4 && !movedRef.current) {
+      if (Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > 4 && !movedRef.current) {
         movedRef.current = true;
+        takeCamera();
         // Capture only once it is a drag, so plain taps still reach venue markers.
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -151,63 +228,30 @@ export function NibiruMap2D({
           // pointer already released
         }
       }
+      if (!movedRef.current) return;
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
       const g = gestureRef.current;
       const el = containerRef.current;
       if (!g || !el) return;
-
+      const rect = el.getBoundingClientRect();
       const pts = [...pointersRef.current.values()];
       const midX = pts.reduce((a, p) => a + p.x, 0) / pts.length;
       const midY = pts.reduce((a, p) => a + p.y, 0) / pts.length;
-
-      const rect = el.getBoundingClientRect();
-      const baseVw = VB_W / g.cam.scale;
-      const baseVh = VB_H / g.cam.scale;
-      const basePxPerSvg = Math.max(rect.width / baseVw, rect.height / baseVh);
-
-      if (pts.length >= 2) {
-        const dist = Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
-        const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, g.cam.scale * (dist / g.dist)));
-        const nextVw = VB_W / nextScale;
-        const nextVh = VB_H / nextScale;
-
-        // Keep SVG point under start midpoint anchored to current midpoint
-        const offsetX = (g.midX - rect.left - rect.width / 2) / basePxPerSvg;
-        const offsetY = (g.midY - rect.top - rect.height / 2) / basePxPerSvg;
-        const anchorSvgX = g.cam.tx + baseVw / 2 + offsetX;
-        const anchorSvgY = g.cam.ty + baseVh / 2 + offsetY;
-
-        const nextPxPerSvg = Math.max(rect.width / nextVw, rect.height / nextVh);
-        const curOffsetX = (midX - rect.left - rect.width / 2) / nextPxPerSvg;
-        const curOffsetY = (midY - rect.top - rect.height / 2) / nextPxPerSvg;
-
-        commitCam({
-          scale: nextScale,
-          tx: anchorSvgX - nextVw / 2 - curOffsetX,
-          ty: anchorSvgY - nextVh / 2 - curOffsetY,
-        });
-      } else {
-        const deltaSvgX = (midX - g.midX) / basePxPerSvg;
-        const deltaSvgY = (midY - g.midY) / basePxPerSvg;
-        commitCam({
-          scale: g.cam.scale,
-          tx: g.cam.tx - deltaSvgX,
-          ty: g.cam.ty - deltaSvgY,
-        });
-      }
+      const dist = pts.length >= 2 ? Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)) : g.dist;
+      const k = g.cam.k * (pts.length >= 2 ? dist / g.dist : 1);
+      // keep the SVG point under the gesture start under the fingers
+      const sx = g.cam.tx + (g.midX - rect.left) / g.cam.k;
+      const sy = g.cam.ty + (g.midY - rect.top) / g.cam.k;
+      commitCam({ k, tx: sx - (midX - rect.left) / k, ty: sy - (midY - rect.top) / k });
     },
-    [commitCam],
+    [commitCam, takeCamera],
   );
 
   const onPointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       pointersRef.current.delete(e.pointerId);
-      if (pointersRef.current.size > 0) {
-        captureGestureStart();
-      } else {
-        gestureRef.current = null;
-      }
+      if (pointersRef.current.size > 0) captureGestureStart();
+      else gestureRef.current = null;
     },
     [captureGestureStart],
   );
@@ -215,27 +259,19 @@ export function NibiruMap2D({
   const onWheel = useCallback(
     (e: WheelEvent) => {
       e.preventDefault();
-      const { rect } = screenToSvgRatio();
+      const el = containerRef.current;
+      if (!el) return;
+      takeCamera();
+      const rect = el.getBoundingClientRect();
       const cur = camRef.current;
-      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-      const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, cur.scale * factor));
-      if (Math.abs(nextScale - cur.scale) < 0.001) return;
-
-      const curVw = VB_W / cur.scale;
-      const curVh = VB_H / cur.scale;
-      const curPxPerSvg = Math.max(rect.width / curVw, rect.height / curVh);
-      const cursorSvgX = cur.tx + curVw / 2 + (e.clientX - rect.left - rect.width / 2) / curPxPerSvg;
-      const cursorSvgY = cur.ty + curVh / 2 + (e.clientY - rect.top - rect.height / 2) / curPxPerSvg;
-
-      const nextVw = VB_W / nextScale;
-      const nextVh = VB_H / nextScale;
-      const nextPxPerSvg = Math.max(rect.width / nextVw, rect.height / nextVh);
-      const nextTx = cursorSvgX - nextVw / 2 - (e.clientX - rect.left - rect.width / 2) / nextPxPerSvg;
-      const nextTy = cursorSvgY - nextVh / 2 - (e.clientY - rect.top - rect.height / 2) / nextPxPerSvg;
-
-      commitCam({ scale: nextScale, tx: nextTx, ty: nextTy });
+      const k = cur.k * (e.deltaY < 0 ? 1.18 : 1 / 1.18);
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const sx = cur.tx + px / cur.k;
+      const sy = cur.ty + py / cur.k;
+      commitCam({ k, tx: sx - px / k, ty: sy - py / k });
     },
-    [commitCam, screenToSvgRatio],
+    [commitCam, takeCamera],
   );
 
   useEffect(() => {
@@ -246,8 +282,10 @@ export function NibiruMap2D({
   }, [onWheel]);
 
   const handleResetZoom = useCallback(() => {
-    commitCam({ scale: 1, tx: 0, ty: 0 });
-  }, [commitCam]);
+    userCamRef.current = false;
+    setUserCam(false);
+    if (fit) commitCam(fit);
+  }, [commitCam, fit]);
 
   const handleVenueTap = useCallback(
     (id: string) => {
@@ -271,15 +309,13 @@ export function NibiruMap2D({
     return { path, meters, mins, pillX, pillY };
   }, [routeTarget, userLocation]);
 
-  const isDimmed = useCallback(
-    (v: VenueNode) => pinFilter !== 'all' && v.kind !== pinFilter,
-    [pinFilter],
-  );
+  const isDimmed = useCallback((v: VenueNode) => pinFilter !== 'all' && v.kind !== pinFilter, [pinFilter]);
 
-  const vw = VB_W / cam.scale;
-  const vh = VB_H / cam.scale;
-  const viewBox = `${cam.tx.toFixed(2)} ${cam.ty.toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`;
-  const isZoomed = cam.scale > 1.03 || cam.tx > 1 || cam.ty > 1;
+  const viewBox =
+    cam.k > 0 && size.w > 0
+      ? `${cam.tx.toFixed(2)} ${cam.ty.toFixed(2)} ${(size.w / cam.k).toFixed(2)} ${(size.h / cam.k).toFixed(2)}`
+      : `0 0 ${VB_W} ${VB_H}`;
+  const zoomRel = fit ? cam.k / fit.k : 1;
 
   // Put selected venue last so its marker sits on top cleanly
   const orderedVenues = useMemo(() => {
@@ -292,7 +328,8 @@ export function NibiruMap2D({
     });
   }, [selectedVenueId]);
 
-  const invScale = 1 / Math.sqrt(cam.scale);
+  // Markers keep a readable on-screen size: grow slowly when zoomed in, never shrink below ~85 %.
+  const invScale = cam.k > 0 ? Math.max(0.85 * (K_REF / cam.k), 1 / Math.sqrt(cam.k / K_REF)) : 1;
 
   const zoneLabelStyle: React.CSSProperties = {
     fontFamily: 'var(--sans)',
@@ -318,10 +355,20 @@ export function NibiruMap2D({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
     >
+      <div
+        ref={headProbeRef}
+        aria-hidden="true"
+        style={{ position: 'absolute', top: 0, left: 0, width: 0, height: 'var(--head-h, 0px)', visibility: 'hidden', pointerEvents: 'none' }}
+      />
+      <div
+        ref={dockProbeRef}
+        aria-hidden="true"
+        style={{ position: 'absolute', top: 0, left: 0, width: 0, height: 'var(--dock-h, 0px)', visibility: 'hidden', pointerEvents: 'none' }}
+      />
       <svg
         ref={svgRef}
         viewBox={viewBox}
-        preserveAspectRatio="xMidYMid slice"
+        preserveAspectRatio="xMinYMin meet"
         role="img"
         aria-label="Harta live Nibiru Costinești"
         style={{
@@ -337,22 +384,23 @@ export function NibiruMap2D({
           <filter id="qr-pin-shadow" x="-40%" y="-60%" width="180%" height="240%">
             <feDropShadow dx="0" dy="1.5" stdDeviation="1.8" floodColor="#000" floodOpacity="0.28" />
           </filter>
-          <linearGradient id="qr-sea-fade" x1="0" x2="1" y1="0" y2="0">
+          {/* Fade only at the shoreline (294–344); the sea past it extends with the last stop */}
+          <linearGradient id="qr-sea-fade" gradientUnits="userSpaceOnUse" x1="294" x2="344" y1="0" y2="0">
             <stop offset="0" stopColor="var(--sea)" stopOpacity="0.7" />
             <stop offset="0.35" stopColor="var(--sea)" />
           </linearGradient>
         </defs>
 
-        {/* Ground */}
-        <rect width={VB_W} height={VB_H} fill="var(--bg)" />
+        {/* Ground: oversized so any fitted aspect ratio stays covered */}
+        <rect x={-600} y={-600} width={VB_W + 1200} height={VB_H + 1200} fill="var(--bg)" />
 
         {/* Costinești sand strip & Marea Neagră coastline (east) */}
         <path
-          d="M254 0 C266 86 244 168 260 258 C274 338 250 418 266 516 L266 560 L344 560 L344 0 Z"
+          d="M254 -600 L254 0 C266 86 244 168 260 258 C274 338 250 418 266 516 L266 1160 L944 1160 L944 -600 Z"
           fill="var(--sand)"
         />
         <path
-          d="M294 0 C302 80 286 168 298 258 C308 338 290 418 302 516 L302 560 L344 560 L344 0 Z"
+          d="M294 -600 L294 0 C302 80 286 168 298 258 C308 338 290 418 302 516 L302 1160 L944 1160 L944 -600 Z"
           fill="url(#qr-sea-fade)"
         />
         <g stroke="var(--sea-wave)" strokeWidth="1.2" strokeLinecap="round" fill="none" opacity="0.7">
@@ -475,12 +523,6 @@ export function NibiruMap2D({
             </text>
           </g>
           <g fill="var(--muted)">
-            <text x="72" y="341" textAnchor="middle">
-              Food
-            </text>
-            <text x="72" y="352" textAnchor="middle">
-              Court
-            </text>
             <text x="34" y="480">
               Intrare sud · Costinești
             </text>
@@ -507,12 +549,12 @@ export function NibiruMap2D({
         {/* 16+ Squad zones: Find My-style avatar stack, 4-tier staleness opacity */}
         {squadZoneBadges.map((badge) => {
           const venue = VENUE_BY_ID[badge.zoneId];
-          if (!venue) return null;
-          // <15m full (1.0), 15-60m faded (0.5), 1-3h drawer-only (hidden on map), >3h hidden
+          const x = badge.svgX ?? venue?.svgX;
+          const y = badge.svgY ?? venue?.svgY;
+          if (x === undefined || y === undefined) return null;
+          // <15 min full, 15-60 min faded, older: list only
           if (badge.freshestSecAgo >= 3600) return null;
           const tierOpacity = badge.freshestSecAgo < 900 ? 1 : 0.48;
-          const bx = venue.svgX + 30;
-          const by = venue.svgY - 8;
           const shown = badge.memberInitials.slice(0, 3);
           const extra = badge.memberCount - shown.length;
           const stackW = 18 + (shown.length - 1) * 11 + (extra > 0 ? 16 : 0);
@@ -520,25 +562,14 @@ export function NibiruMap2D({
             <g
               key={`sq-${badge.zoneId}`}
               opacity={tierOpacity}
+              transform={`translate(${x} ${y}) scale(${invScale})`}
               style={{ cursor: onSquadZoneBadgeClick ? 'pointer' : 'default' }}
               onClick={() => {
                 if (movedRef.current || !onSquadZoneBadgeClick) return;
                 onSquadZoneBadgeClick(badge.zoneId);
               }}
             >
-              <rect
-                x={venue.svgX - 26}
-                y={venue.svgY - 16}
-                width="54"
-                height="32"
-                rx="14"
-                fill="color-mix(in srgb, var(--accent) 8%, transparent)"
-                stroke="var(--accent)"
-                strokeWidth="1"
-                strokeDasharray="3 3"
-                opacity="0.6"
-              />
-              <g transform={`translate(${bx} ${by}) scale(${invScale})`} filter="url(#qr-pin-shadow)">
+              <g filter="url(#qr-pin-shadow)">
                 <rect
                   x={-stackW / 2 - 3}
                   y="-12"
@@ -547,32 +578,32 @@ export function NibiruMap2D({
                   rx="12"
                   fill="var(--raised)"
                 />
-                {shown.map((initial, i) => (
-                  <g key={i} transform={`translate(${-stackW / 2 + 9 + i * 11} 0)`}>
-                    <circle r="9" fill="var(--accent)" stroke="var(--raised)" strokeWidth="1.5" />
-                    <text
-                      y="3.3"
-                      textAnchor="middle"
-                      fill="var(--accent-ink)"
-                      style={{ fontFamily: 'var(--sans)', fontSize: 9, fontWeight: 700 }}
-                    >
-                      {initial}
-                    </text>
-                  </g>
-                ))}
-                {extra > 0 && (
+              </g>
+              {shown.map((initial, i) => (
+                <g key={i} transform={`translate(${-stackW / 2 + 9 + i * 11} 0)`}>
+                  <circle r="9" fill="var(--accent)" stroke="var(--raised)" strokeWidth="1.5" />
                   <text
-                    x={stackW / 2 - 7}
                     y="3.3"
                     textAnchor="middle"
-                    fill="var(--ink)"
-                    style={{ fontFamily: 'var(--sans)', fontSize: 9, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+                    fill="var(--accent-ink)"
+                    style={{ fontFamily: 'var(--sans)', fontSize: 9, fontWeight: 700 }}
                   >
-                    +{extra}
+                    {initial}
                   </text>
-                )}
-                <title>{`Grup · ${badge.memberCount} în ${badge.zoneName}`}</title>
-              </g>
+                </g>
+              ))}
+              {extra > 0 && (
+                <text
+                  x={stackW / 2 - 7}
+                  y="3.3"
+                  textAnchor="middle"
+                  fill="var(--ink)"
+                  style={{ fontFamily: 'var(--sans)', fontSize: 9, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+                >
+                  +{extra}
+                </text>
+              )}
+              <title>{`Grup · ${badge.memberCount} în ${badge.zoneName}`}</title>
             </g>
           );
         })}
@@ -793,7 +824,7 @@ export function NibiruMap2D({
       )}
 
       {/* Zoom reset: glass capsule top-right, level with the legend */}
-      {isZoomed && (
+      {userCam && (
         <button
           type="button"
           onClick={handleResetZoom}
@@ -811,7 +842,7 @@ export function NibiruMap2D({
           }}
         >
           <RotateCcw size={14} strokeWidth={2.4} />
-          <span className="num">{cam.scale.toFixed(1)}×</span>
+          <span className="num">{zoomRel.toFixed(1)}×</span>
         </button>
       )}
     </div>
