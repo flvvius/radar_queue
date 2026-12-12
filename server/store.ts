@@ -649,15 +649,25 @@ export class RadarStore {
       sponsorName: v.sponsorName,
       campaignId: v.campaignId,
       source: sourceOfVoucher(v),
-      heldCents: holdCents(v.discountCapEur, this.economicsParams().mediaFee),
+      heldCents: holdCents(v.discountCapEur, this.voucherEconomics(v).mediaFee),
       settledCents: 0,
       review: null,
       updatedAtMs: this.now(),
     };
   }
 
+  /**
+   * The terms a Voucher was issued under: its campaign's frozen fee and mode, not the
+   * current scenario (ops may switch to promenade while a campaign is still live).
+   */
+  private voucherEconomics(v: IssuedVoucher): { aov: number; mediaFee: number } {
+    const c = this.campaignOf(v);
+    const econ = this.economicsParams(c?.mode);
+    return { aov: econ.aov, mediaFee: c?.mediaFeePerRedeemEur ?? econ.mediaFee };
+  }
+
   private settledEntry(v: IssuedVoucher, review: RedeemReview | null): LedgerEntry {
-    const econ = this.economicsParams();
+    const econ = this.voucherEconomics(v);
     return {
       voucherId: v.voucherId,
       sponsorName: v.sponsorName,
@@ -699,7 +709,8 @@ export class RadarStore {
   /** Observed Claims need sponsor headroom for every Voucher's maximum liability */
   private hasHeadroom(a: CampaignAllocation, count: number, source: EventSource): boolean {
     if (source !== 'observed') return true;
-    return this.sponsorAvailableCents(a.sponsorName) >= count * holdCents(a.discountCapEur, this.economicsParams().mediaFee);
+    const fee = this.activeCampaign?.mediaFeePerRedeemEur ?? this.economicsParams().mediaFee;
+    return this.sponsorAvailableCents(a.sponsorName) >= count * holdCents(a.discountCapEur, fee);
   }
 
   // ---------------- hooks for other incentives (server/flash-activations.ts) ----------------
@@ -1328,8 +1339,8 @@ export class RadarStore {
     return Math.round(backlog + Math.max(0, inflow - 15 * mu));
   }
 
-  private economicsParams() {
-    return this.mode === 'promenade'
+  private economicsParams(mode: VoucherCampaign['mode'] = this.mode) {
+    return mode === 'promenade'
       ? { aov: 15, discountCap: 2.0, mediaFee: 0.75 }
       : { aov: 12, discountCap: 1.5, mediaFee: 0.5 };
   }

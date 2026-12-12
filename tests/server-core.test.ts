@@ -130,6 +130,17 @@ describe('plan ledger', () => {
     expect(count(s, "SELECT COUNT(*) AS n FROM ledger WHERE effect_key LIKE 'sim:hold:%'")).toBeGreaterThan(0);
   });
 
+  it('a live campaign keeps its own fee when ops switch to promenade', () => {
+    const s = store();
+    s.conductor('approve_220');
+    const c = s.snapshot().activeCampaign!;
+    s.conductor('set_mode', { mode: 'promenade' });
+    const v = s.claim({ deviceId: 'dev-mode01' }).voucher!;
+    // hold = discount cap + the campaign's frozen media fee (not promenade's €0.75)
+    const feeCents = Math.round(c.mediaFeePerRedeemEur * 100);
+    expect(s.plan.budget(c.campaignId)!.held_cents).toBe(Math.round(v.discountCapEur * 100) + feeCents);
+  });
+
   it('a restart on the same file rebuilds balances from the ledger', () => {
     const file = path.join(os.tmpdir(), `radar-core-${process.pid}-${Date.now()}.sqlite`);
     files.push(file);
