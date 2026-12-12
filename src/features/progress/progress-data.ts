@@ -185,7 +185,7 @@ export const FEATURES: Feature[] = [
     title: 'What-if scenarios',
     what: 'Ops preview a set delay, heatwave or outage without changing what fans see.',
     status: 'done',
-    have: ['Preview set delay, heat and outages privately', 'Compare three policies for 15 minutes without changing live venue forecasts'],
+    have: ['Preview set delay, heat and outages privately', 'Compare three policies for 15 minutes without changing live venue forecasts', 'An approval reviewed on an older plan revision is refused'],
     missing: [],
     updated: '2026-12-12',
     where: ['src/features/ops/ForecastWhatIfPanel.tsx'],
@@ -389,7 +389,7 @@ export const FEATURES: Feature[] = [
     title: 'Sponsor budget is never overspent',
     what: 'Caps and the sponsor budget hold through retries, offline scans and restarts.',
     status: 'partial',
-    have: ['Reserve sponsor liability when claiming, even for groups', 'Restore balances and pause state after restart', 'Reconcile late scans without charging cases flagged for review'],
+    have: ['Reserve sponsor liability when claiming, even for groups', 'Restore balances and pause state after restart', 'Reconcile late scans without charging cases flagged for review', 'Each claim takes its place and budget hold in the shared slot ledger in the same transaction; balances rebuild from ledger entries'],
     missing: ['Review conflicts across disconnected scanners before real payouts'],
     updated: '2026-12-12',
   },
@@ -410,6 +410,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ["budget-safety","what-if"],
+    text: "Claims now reserve a place and budget in one shared ledger, and ops cannot approve a plan that changed after they reviewed it.",
+  },
   {
     date: '2026-12-12',
     features: ["private-data","protected-controls","offline-scanner","staff-pause","budget-safety","fan-offline"],

@@ -70,6 +70,7 @@ import { Rewards } from './reward-fund.js';
 import { CampaignReports } from './campaign-reports.js';
 import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine.js';
 import { RadarDb, type CheckinRow } from './sqlite.js';
+import { LedgerConflict, PlanLedger, effectPrefix } from './ledger.js';
 import {
   SponsorLedger,
   holdCents,
@@ -323,6 +324,10 @@ function baselineFactor(kind: string, mode: OperatingMode): number {
 
 export class RadarStore {
   readonly db: RadarDb;
+  /** Plan-schema slots, budgets and ledger effects, written inside the claim / redeem transactions */
+  readonly plan: PlanLedger;
+  /** Bumps when the approvable plan changes (proposal, pause, approval, reset); approvals may name it */
+  private planRevision = 1;
   readonly rewards: Rewards;
   readonly reports: CampaignReports;
   private readonly now: () => number;
@@ -392,6 +397,8 @@ export class RadarStore {
     this.crowdUptake = opts.crowdUptake ?? process.env.SIM_CROWD_UPTAKE !== '0';
     this.rand = mulberry32(opts.seed ?? 7);
     this.db = new RadarDb(opts.dbPath);
+    this.plan = new PlanLedger(this.db.db);
+    this.plan.rebuildBalances();
     this.rewards = new Rewards(this.db);
     this.reports = new CampaignReports(this.db);
     this.crypto = createVoucherCrypto(this.db);
@@ -546,6 +553,32 @@ export class RadarStore {
       review,
       updatedAtMs: this.now(),
     };
+  }
+
+  // ---------------- plan ledger mirror ----------------
+
+  private minuteOf(c: Pick<VoucherCampaign, 'createdAtMs'>): number {
+    return Math.floor(c.createdAtMs / 60_000);
+  }
+
+  /** Mirror allocation caps and pauses into the shared arrival slots */
+  private syncSlots(c: VoucherCampaign | null): void {
+    if (!c || (c.status !== 'active' && c.status !== 'exhausted')) return;
+    for (const a of c.allocations) {
+      const open = this.venues.get(a.venueId)?.opStatus === 'open';
+      this.plan.syncSlot(a.venueId, this.minuteOf(c), a.cap, open && a.status !== 'withdrawn');
+    }
+  }
+
+  /** Write one settlement transition as a plan ledger effect (inside the caller's transaction) */
+  private ledgerEffect(kind: 'hold' | 'redeem' | 'release' | 'conflict', prev: LedgerEntry | undefined, next: LedgerEntry, nowMs: number): void {
+    const held = kind === 'conflict' ? 0 : next.heldCents - (prev?.heldCents ?? 0);
+    const spent = kind === 'conflict' ? 0 : next.settledCents - (prev?.settledCents ?? 0);
+    this.plan.effect(next.campaignId, `${effectPrefix(next.source)}${kind}:${next.voucherId}`, held, spent, nowMs);
+  }
+
+  private campaignOf(v: IssuedVoucher): VoucherCampaign | null {
+    return this.activeCampaign?.campaignId === v.campaignId ? this.activeCampaign : null;
   }
 
   /** Observed Claims need sponsor headroom for every Voucher's maximum liability */
@@ -821,8 +854,15 @@ export class RadarStore {
     }
     try {
       this.db.transaction(() => {
-        for (const v of vs) this.db.upsertVoucher(v);
-        for (const e of releases) this.db.upsertLedger(e);
+        for (const v of vs) {
+          this.db.upsertVoucher(v);
+          const c = this.campaignOf(v);
+          if (c) this.plan.free(v.venueId, this.minuteOf(c), 1);
+        }
+        for (const e of releases) {
+          this.db.upsertLedger(e);
+          this.ledgerEffect('release', this.ledger.get(e.voucherId), e, nowMs);
+        }
         if (this.activeCampaign) this.db.upsertCampaign(this.activeCampaign);
       });
     } catch {
@@ -1050,6 +1090,7 @@ export class RadarStore {
     const excess = Math.min(SURGE_DEMO_CAP, this.originExcess());
     if (excess < 20) return;
     this.proposedCampaign = this.buildCampaign(excess, nowMs);
+    this.planRevision++;
   }
 
   approveCampaign(forceCap?: number): { ok: boolean; reason?: string; campaign?: VoucherCampaign } {
@@ -1071,6 +1112,11 @@ export class RadarStore {
     this.stepper = { ...this.stepper, lowTicks: 0, highTicks: 0 };
     this.claimTimesMs = [];
     this.db.upsertCampaign(c);
+    // funded passes: every place at its maximum liability (discount cap + media fee)
+    const maxHold = Math.max(0, ...c.allocations.map((a) => holdCents(a.discountCapEur, c.mediaFeePerRedeemEur)));
+    this.plan.ensureBudget(c.campaignId, c.totalCap * maxHold);
+    this.syncSlots(c);
+    this.planRevision++;
     const first = c.allocations[0];
     this.lastAlertRo = `Campanie aprobată: ${c.allocations.map((a) => `${a.cap} ${VENUE_BY_ID[a.venueId]?.shortName}`).join(' / ')} = ${c.totalCap}`;
     this.emit({
@@ -1116,6 +1162,7 @@ export class RadarStore {
       a.status = committed(a) >= a.cap ? 'exhausted' : 'active';
     }
     this.db.upsertCampaign(c);
+    this.syncSlots(c);
   }
 
   private campaignControl(nowMs: number): void {
@@ -1339,12 +1386,16 @@ export class RadarStore {
     idemKey: string | null,
     squad: SquadGroup | null,
     nowMs: number,
-  ): boolean {
+  ): true | string {
     try {
       this.db.transaction(() => {
+        // plan SQL: the slot and the budget hold must each update exactly one row
+        this.plan.allocate(vouchers[0].venueId, this.minuteOf(c), vouchers.length);
         for (const v of vouchers) {
           this.db.upsertVoucher(v);
-          this.db.upsertLedger(this.heldEntry(v));
+          const held = this.heldEntry(v);
+          this.db.upsertLedger(held);
+          this.ledgerEffect('hold', undefined, held, nowMs);
         }
         if (squad) {
           this.db.upsertSquad(squad);
@@ -1359,8 +1410,11 @@ export class RadarStore {
           );
         }
       });
-    } catch {
-      return false;
+    } catch (e) {
+      if (e instanceof LedgerConflict) {
+        return e.reason === 'budget' ? 'BUDGET_EXHAUSTED' : e.reason === 'paused' ? 'VENUE_PAUSED' : vouchers.length > 1 ? 'NOT_ENOUGH_SEATS' : 'SOLD_OUT';
+      }
+      return 'STORE_UNAVAILABLE';
     }
     for (const v of vouchers) this.applyIssued(v, nowMs);
     return true;
@@ -1416,10 +1470,11 @@ export class RadarStore {
     if (committed(a) >= a.cap) a.status = 'exhausted';
     const voucher = this.buildVoucher(c, a, req.deviceId, undefined, nowMs, source);
     const result: ClaimResult = { ok: true, voucher, reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined };
-    if (!this.commitClaim(c, [voucher], result, idemKey, null, nowMs)) {
+    const committedOk = this.commitClaim(c, [voucher], result, idemKey, null, nowMs);
+    if (committedOk !== true) {
       a.claimed = prev.claimed;
       a.status = prev.status;
-      return { ok: false, reason: 'STORE_UNAVAILABLE' }; // not remembered: the client may retry
+      return { ok: false, reason: committedOk }; // not remembered: the client may retry
     }
     return remember(result);
   }
@@ -1487,11 +1542,12 @@ export class RadarStore {
       reason: req.venueId && req.venueId !== a.venueId ? 'SPILLOVER' : undefined,
     };
     // all members' Vouchers, the Squad and the counters commit together or not at all
-    if (!this.commitClaim(c, vouchers, result, idemKey, squad, nowMs)) {
+    const committedOk = this.commitClaim(c, vouchers, result, idemKey, squad, nowMs);
+    if (committedOk !== true) {
       a.claimed = prev.claimed;
       a.status = prev.status;
       squad.activeRally = prev.rally;
-      return { ok: false, reason: 'STORE_UNAVAILABLE' };
+      return { ok: false, reason: committedOk };
     }
     return result;
   }
@@ -1612,6 +1668,22 @@ export class RadarStore {
           review,
         });
         this.db.upsertLedger(entry);
+        // a late scan without free capacity takes back its place only if one is left; review = no debit
+        const camp = this.campaignOf(v);
+        if (camp && !review && before.status !== 'claimed') {
+          this.syncSlots(camp);
+          try {
+            this.plan.allocate(v.venueId, this.minuteOf(camp), 1);
+          } catch {
+            // the in-memory cap logic already decided; the slot stays at capacity
+          }
+        }
+        if (review) {
+          this.ledgerEffect('conflict', prevEntry, entry, nowMs);
+          if (prevEntry?.heldCents) this.ledgerEffect('release', prevEntry, { ...entry, heldCents: 0, settledCents: prevEntry.settledCents }, nowMs);
+        } else {
+          this.ledgerEffect('redeem', prevEntry, entry, nowMs);
+        }
         if (v.rallyId && !review && entry.source === 'observed') {
           this.rewards.recordRallyScan(v.voucherId, redeemedAtMs, nowMs);
         }
@@ -1753,6 +1825,8 @@ export class RadarStore {
         this.rebalanceActiveCampaign();
       }
     }
+    this.syncSlots(this.activeCampaign);
+    this.planRevision++;
     if (opStatus !== 'open') this.lastAlertRo = `${v.node.shortName} pus pe pauză de staff (${opStatus}).`;
     return { ok: true };
   }
@@ -2257,6 +2331,7 @@ export class RadarStore {
         simulatedGmvEur: round2(simulatedRedeemed * econ.aov),
       },
       lastAlertRo: this.lastAlertRo,
+      planRevision: this.planRevision,
     };
   }
 
@@ -2340,11 +2415,14 @@ export class RadarStore {
     this.observedHistory = [];
     for (const s of this.squads.values()) s.activeRally = undefined;
     this.db.transaction(() => {
+      const ids = (this.db.db.prepare('SELECT campaign_id FROM campaigns').all() as Array<{ campaign_id: string }>).map((r) => r.campaign_id);
+      this.plan.resetCampaigns(ids);
       this.db.resetCampaignData();
       this.rewards.reset();
       this.reports.reset();
     });
     this.db.clearVenueStatuses();
+    this.planRevision++;
     this.resetVenues();
     this.runTwin();
   }

@@ -14,6 +14,9 @@ import { LLM_REFINE_TIMEOUT_MS, runCopilot } from '../src/engine/copilot-engine.
 import { llmConfigured, rephraseWithClaude } from './copilot-llm.js';
 import { RadarStore, type ConductorAction, type RedeemRequest, type RedeemResult, type ServerMessage, type StoreOptions } from './store.js';
 import { RealtimeTickets } from './realtime-tickets.js';
+import { randomBytes } from 'node:crypto';
+import { getFanSession } from './sessions.js';
+import { registerSocialRoutes } from './social.js';
 import {
   canStaffVenue,
   createSessionManager,
@@ -70,6 +73,8 @@ export async function buildApp(
   // Every response that carries world state goes through filterState for the caller's grants.
 
   const grantsOf = (req: FastifyRequest): Grants | null => sessions.read(req.headers);
+  // feature modules read roles through server/sessions.ts getSession(req)
+  app.decorate('radarReadGrants', (h: import('node:http').IncomingHttpHeaders) => sessions.read(h));
   const viewFor = (g: Grants | null, state = store.snapshot()) =>
     filterState(state, g, g ? store.vouchersForDevice(g.fanId) : [], sessions.peerId);
   const knownDevice = (id: string) => store.hasDevice(id);
@@ -224,14 +229,16 @@ export async function buildApp(
     const b = body(req);
     const snapshot = store.snapshot();
     const plan = snapshot.proposedCampaign;
-    if (!plan || plan.status !== 'proposed' || b.campaignId !== plan.campaignId ||
+    // candidate + input revision: an approval reviewed on an older plan is stale (plan: stale_plan)
+    const staleRevision = typeof b.inputRevision === 'number' && b.inputRevision !== snapshot.planRevision;
+    if (!plan || staleRevision || plan.status !== 'proposed' || b.campaignId !== plan.campaignId ||
         b.cap !== plan.totalCap || plan.expiresAtMs <= snapshot.serverTimeMs ||
         plan.allocations.some((a) => {
           const v = snapshot.venues[a.venueId];
           return a.cap > 0 && (!v || v.opStatus !== 'open' || v.severity === 'outage');
         })) {
       reply.code(409);
-      return withState({ ok: false, reason: 'STALE_PROPOSAL' }, g);
+      return withState({ ok: false, reason: 'STALE_PROPOSAL', code: 'stale_plan' }, g);
     }
     const r = store.approveCampaign();
     return withState({ ok: r.ok, reason: r.reason }, g);
@@ -260,12 +267,14 @@ export async function buildApp(
     const g = grantsOf(req);
     if (!isOps(g)) return deny(reply, g);
     const b = body(req);
+    const inputRevision = store.snapshot().planRevision ?? 0;
     const r = store.whatIf({
       setDelayMin: Number(b.setDelayMin ?? 0),
       ambientTempC: Number(b.ambientTempC ?? 27),
       brokenVenueId: typeof b.brokenVenueId === 'string' && b.brokenVenueId ? b.brokenVenueId : null,
     });
-    return { ok: true, ...r };
+    // private scenario: returned to this operator only, never published to the live state
+    return { ok: true, scenarioId: `scn-${inputRevision}-${randomBytes(4).toString('hex')}`, inputRevision, ...r };
   });
 
   app.post('/api/copilot/query', async (req, reply) => {
@@ -531,6 +540,10 @@ export async function buildApp(
     const band = bands.includes(b.staffOverride as StaffOverrideBand) ? (b.staffOverride as StaffOverrideBand) : undefined;
     return withState(store.setVenueStatus(str(b.venueId), op, band), g);
   });
+
+  // ---------------- feature modules ----------------
+  // social: voluntary zone sharing + member inbox (no equivalent elsewhere); fan identity from the cookie
+  registerSocialRoutes(app, { db: store.db.db, now: () => Date.now(), getSession: getFanSession });
 
   // ---------------- static PWA ----------------
 
