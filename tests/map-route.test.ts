@@ -154,6 +154,29 @@ describe('map-route entrances (#9)', () => {
     expect(checked).toBeGreaterThan(5);
   });
 
+  it('routes every map place from several origins with one search per origin, never through a building', () => {
+    const all = buildMapPlaces(site, true);
+    const origins = [fromBar13, userLocationFor('water-center'), { svgX: 180, svgY: 300, zoneId: null }];
+    // 3 origins x every place (~180), the load a queue list renders at once: one search per origin.
+    const t0 = performance.now();
+    const routed = origins.map((from) => all.map((p) => [p, placeRoute(p, from, site)] as const));
+    expect(performance.now() - t0).toBeLessThan(1500);
+    for (const [p, r] of routed.flat()) {
+      expect(r.status, p.name).not.toBe('straight');
+      if (r.status !== 'measured') continue;
+      const pts = sitePoints(r.path!);
+      let bad = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const [a, b] = [pts[i - 1], pts[i]];
+        const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1));
+        for (let s = 0; s <= n; s++) {
+          if (!Number.isFinite(grid.cost[toCell(grid, a[0] + ((b[0] - a[0]) * s) / n, a[1] + ((b[1] - a[1]) * s) / n)])) bad++;
+        }
+      }
+      expect(bad, p.name).toBe(0);
+    }
+  });
+
   it('keeps the straight fallback marked as approximate when the site model is missing', () => {
     const p = buildMapPlaces(site, false).find((q) => q.kind === 'food')!;
     const r = placeRoute(p, { ...fromBar13, zoneId: 'water-center' }, null);

@@ -14,19 +14,27 @@ const point = (id: string) => SITE_VENUE_ACCESS[id.split(':')[0]].points.find((p
 const ringsOf = (venueId: string): Flat[] =>
   SITE_VENUE_GEO[venueId].featureIds.map((f) => (site.buildings.find((b: { id: string }) => b.id === f) ?? site.pads.find((p: { id: string }) => p.id === f)).r);
 
-/** Share of points along the line that fall inside a building (smoothing may graze a corner). */
-function blockedShare(p: Flat): number {
-  let n = 0;
+/**
+ * Samples along the line that touch a building cell. Independent of segmentClear: finer steps and a
+ * smaller box, so a line slipping diagonally between two buildings at a grid corner is caught too.
+ */
+function blockedSamples(p: Flat): number {
   let bad = 0;
   for (let i = 2; i < p.length; i += 2) {
     const len = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
-    for (let t = 0; t < len; t += 0.5) {
-      const f = t / len;
-      n++;
-      if (!Number.isFinite(grid.cost[toCell(grid, p[i - 2] + (p[i] - p[i - 2]) * f, p[i - 1] + (p[i + 1] - p[i - 1]) * f)])) bad++;
+    const n = Math.max(1, Math.ceil(len / 0.05));
+    for (let s = 0; s <= n; s++) {
+      const x = p[i - 2] + ((p[i] - p[i - 2]) * s) / n;
+      const z = p[i - 1] + ((p[i + 1] - p[i - 1]) * s) / n;
+      for (const [dx, dz] of [[0, 0], [-0.01, -0.01], [0.01, -0.01], [-0.01, 0.01], [0.01, 0.01]]) {
+        if (!Number.isFinite(grid.cost[toCell(grid, x + dx, z + dz)])) {
+          bad++;
+          break;
+        }
+      }
     }
   }
-  return n ? bad / n : 0;
+  return bad;
 }
 
 describe('venue entrances (#9)', () => {
@@ -66,8 +74,13 @@ describe('venue entrances (#9)', () => {
       expect(SITE_WALK_M[a][b], key).toBe(Math.round(len));
       expect(SITE_WALK_M[b][a], key).toBe(SITE_WALK_M[a][b]);
       expect(len, key).toBeGreaterThanOrEqual(Math.hypot(to.x - from.x, to.z - from.z) - 0.5);
-      expect(blockedShare(p), key).toBeLessThan(0.03);
     }
+  });
+
+  it('never draws a stored path or crowd route through a building, corners included', () => {
+    const lines: [string, Flat][] = [...Object.entries(site.paths as Record<string, Flat>), ...Object.entries(site.routes as Record<string, Flat>)];
+    expect(lines.length).toBeGreaterThan(45);
+    for (const [key, p] of lines) expect(blockedSamples(p), key).toBe(0);
   });
 
   it('single-side venue: every route to Red Bull Bar ends at its east (official facing) side', () => {

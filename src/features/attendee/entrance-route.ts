@@ -246,55 +246,55 @@ export function trace(g: WalkGrid, prev: Int32Array, end: number): XZ[] {
 
 /* ---------------------------------------------------------------- line shape */
 
-function segDist(px: number, pz: number, a: XZ, b: XZ): number {
-  const dx = b[0] - a[0];
-  const dz = b[1] - a[1];
-  const l2 = dx * dx + dz * dz || 1;
-  const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / l2));
-  return Math.hypot(px - (a[0] + t * dx), pz - (a[1] + t * dz));
-}
+/**
+ * Sample spacing along a segment and the half-width of the box checked at each sample (m). The box
+ * is wider than half the spacing, so every point of the segment, a grid corner included, keeps at
+ * least 5 cm from a building cell.
+ */
+const SAMPLE_M = 0.2;
+const EDGE_M = 0.15;
 
-/** Douglas–Peucker. */
-export function simplifyLine(pts: XZ[], tol: number): XZ[] {
-  if (pts.length <= 3) return pts;
-  const keep = new Uint8Array(pts.length);
-  keep[0] = keep[pts.length - 1] = 1;
-  const stack: [number, number][] = [[0, pts.length - 1]];
-  while (stack.length) {
-    const [a, b] = stack.pop()!;
-    let best = -1;
-    let bi = -1;
-    for (let i = a + 1; i < b; i++) {
-      const d = segDist(pts[i][0], pts[i][1], pts[a], pts[b]);
-      if (d > best) {
-        best = d;
-        bi = i;
-      }
-    }
-    if (best > tol) {
-      keep[bi] = 1;
-      stack.push([a, bi], [bi, b]);
+/**
+ * True when a straight segment stays clear of every building cell (it cannot slip diagonally between
+ * two buildings at a shared corner) and crosses no cell
+ * costlier than maxCost (no shortcut over the railway or outside the fence the search avoided).
+ */
+export function segmentClear(g: WalkGrid, a: XZ, b: XZ, maxCost = Infinity): boolean {
+  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE_M));
+  for (let s = 0; s <= n; s++) {
+    const x = a[0] + ((b[0] - a[0]) * s) / n;
+    const z = a[1] + ((b[1] - a[1]) * s) / n;
+    if (!(g.cost[toCell(g, x, z)] <= maxCost)) return false;
+    for (const dx of [-EDGE_M, EDGE_M]) {
+      for (const dz of [-EDGE_M, EDGE_M]) if (!Number.isFinite(g.cost[toCell(g, x + dx, z + dz)])) return false;
     }
   }
-  return pts.filter((_, i) => keep[i]);
+  return true;
 }
 
-/** Chaikin twice, then simplify: removes the 8-direction grid stair-steps. Ends stay put. */
-export function smoothPath(p: XZ[]): XZ[] {
-  let q = p;
-  for (let it = 0; it < 2; it++) {
-    const n: XZ[] = [q[0]];
-    for (let i = 0; i < q.length - 1; i++) {
-      const [ax, az] = q[i];
-      const [bx, bz] = q[i + 1];
-      n.push([ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25], [ax * 0.25 + bx * 0.75, az * 0.25 + bz * 0.75]);
+/**
+ * Straightens a traced cell path (cell centres) without leaving it: from each kept point, jump to the
+ * farthest later point whose straight segment is still clear, otherwise follow the grid step. Points
+ * are cell centres, so rounding to 0.1 m changes nothing; the result never crosses a building.
+ */
+export function straightenPath(g: WalkGrid, p: XZ[]): XZ[] {
+  if (p.length <= 2) return p;
+  const costAt = (q: XZ) => g.cost[toCell(g, q[0], q[1])];
+  const out: XZ[] = [p[0]];
+  let i = 0;
+  while (i < p.length - 1) {
+    let best = i + 1;
+    let maxCost = Math.max(costAt(p[i]), costAt(p[i + 1]));
+    for (let j = i + 2; j < p.length; j++) {
+      maxCost = Math.max(maxCost, costAt(p[j]));
+      if (!segmentClear(g, p[i], p[j], maxCost)) break;
+      best = j;
     }
-    n.push(q[q.length - 1]);
-    q = n;
+    out.push(p[best]);
+    i = best;
   }
-  return simplifyLine(q, 0.8);
+  return out;
 }
-
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 export const flatOf = (p: XZ[]): Flat => p.flatMap(([x, z]) => [r1(x), r1(z)]);
@@ -427,7 +427,33 @@ export function routeToAccess(g: WalkGrid, origins: number[], targets: readonly 
   }
   const s = search(g, starts, new Set(byCell.keys()));
   if (s.reached < 0) return null;
-  const path = flatOf(smoothPath(trace(g, s.prev, s.reached)));
+  return routeFromCell(g, s.prev, s.reached, byCell.get(s.reached)!);
+}
+
+function routeFromCell(g: WalkGrid, prev: Int32Array, end: number, point: AccessPoint): AccessRoute {
+  const path = flatOf(straightenPath(g, trace(g, prev, end)));
   const meters = Math.round(flatLength(path));
-  return { path, meters, mins: minsFor(meters), end: byCell.get(s.reached)! };
+  return { path, meters, mins: minsFor(meters), end: point };
+}
+
+/**
+ * Same result as routeToAccess, read off a full search already run from the origin: one search per
+ * origin serves every destination (a list of 180 places costs one search, not 180).
+ */
+export function routeInTree(g: WalkGrid, tree: Search, targets: readonly AccessPoint[]): AccessRoute | null {
+  let best = -1;
+  let point: AccessPoint | null = null;
+  for (const t of targets) {
+    const k = toCell(g, t.x, t.z);
+    if (tree.dist[k] < (best < 0 ? Infinity : tree.dist[best])) {
+      best = k;
+      point = t;
+    }
+  }
+  if (best < 0 || !point) return null;
+  if (tree.dist[best] === 0) {
+    const [x, z] = cellCenter(g, best);
+    return { path: [r1(x), r1(z)], meters: 0, mins: 0, end: point };
+  }
+  return routeFromCell(g, tree.prev, best, point);
 }

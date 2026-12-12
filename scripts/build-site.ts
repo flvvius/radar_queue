@@ -20,7 +20,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  encodeWalkGrid, flatLength, flatOf, isOpen, routeToAccess, search, smoothPath, snapOpen, toCell, trace,
+  encodeWalkGrid, flatLength, flatOf, isOpen, routeToAccess, search, snapOpen, straightenPath, toCell, trace,
   type Search, type WalkGrid,
 } from '../src/features/attendee/entrance-route';
 import { loadEntrances, venueApproaches, type VenueAccess } from './site-entrances';
@@ -525,7 +525,7 @@ for (const a of ids) for (const b of ids) {
     if (c < best.cost) best = { cost: c, from: pa, to: pb };
   }
   if (!Number.isFinite(best.cost)) throw new Error(`no walking route ${a} -> ${b}`);
-  const line = smoothPath(trace(grid, searches.get(best.from.id)!.prev, toCell(grid, best.to.x, best.to.z)));
+  const line = straightenPath(grid, trace(grid, searches.get(best.from.id)!.prev, toCell(grid, best.to.x, best.to.z)));
   // "a|b" with a < b: the attendee map's walking line, ending at the approach used for its metres.
   paths[`${a}|${b}`] = flatOf(line);
   walk[a][b] = walk[b][a] = Math.round(flatLength(paths[`${a}|${b}`]));
