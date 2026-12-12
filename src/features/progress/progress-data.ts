@@ -334,6 +334,17 @@ export const FEATURES: Feature[] = [
     updated: '2026-12-12',
   },
 
+  {
+    id: 'flash-activations',
+    area: 'Ops',
+    title: 'Flash activations near a jam',
+    what: 'Ops deploy a short sponsor activation (sampling, DJ pop-up, merch, photo booth, water and shade) at a quiet spot near a jam; nearby fans claim a slot with a signed pass, staff redeem it, ops watch slots, crowd moved and cost.',
+    status: 'partial',
+    have: ['Server: deploy, end early, claim with signed pass, staff redeem, slot and budget limits in SQL', 'Spot suggestion from live waits and walk time', 'Simulated crowd shifts toward a live activation (labelled)'],
+    missing: ['Ops panel and fan card'],
+    updated: '2026-12-12',
+    where: ['server/flash-activations.ts', 'src/engine/flash-activations.ts'],
+  },
   /* ------------------------------------------------------------------ Staff */
   {
     id: 'offline-scanner',
@@ -461,6 +472,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['flash-activations'],
+    text: 'Ops can deploy a flash activation near a jam through the API; fans claim a signed pass that staff redeem at the spot.',
+  },
   {
     date: '2026-12-12',
     features: ['live-feeds'],
