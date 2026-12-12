@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { ChevronRight, QrCode, WifiOff, RefreshCw } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import {
@@ -55,6 +55,8 @@ function tripRowBadge(plan: VenueTripPlan | undefined): { rec: VenueTripPlan['re
 }
 
 export interface QueueListTabProps {
+  /** Rendered first inside the scroll area (offline status, flash card, alerts) so it never sits under the tab. */
+  top?: ReactNode;
   live: Record<string, VenueLiveState>;
   activeCampaign: VoucherCampaign | null;
   category: 'all' | VenueKind;
@@ -98,6 +100,7 @@ export function QueueListTab({
   onSelectVenueOnMap,
   onOpenDemoQrCheckin,
   onFlushOutbox,
+  top,
 }: QueueListTabProps) {
   const [tripPrefs, setTripPrefs] = useState<TripPlannerPrefs>(() => readTripPrefs());
   const [showTrip, setShowTrip] = useState(false);
@@ -227,6 +230,7 @@ export function QueueListTab({
         WebkitOverflowScrolling: 'touch',
       }}
     >
+      {top ? <div style={{ marginBottom: 12 }}>{top}</div> : null}
       {/* Title + scan action */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>

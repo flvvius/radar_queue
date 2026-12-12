@@ -1,5 +1,5 @@
 import { FanRewards } from '@/features/rewards/Rewards';
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
@@ -15,6 +15,8 @@ import {
 } from './fan-format';
 
 export interface VoucherPassTabProps {
+  /** Rendered first inside the scroll area (offline status, flash card, alerts) so it never sits under the tab. */
+  top?: ReactNode;
   vouchers: IssuedVoucher[];
   live: Record<string, VenueLiveState>;
   activeCampaign: VoucherCampaign | null;
@@ -178,6 +180,7 @@ export function VoucherPassTab({
   onClaimQuickVoucher,
   onOpenRouteOnMap,
   onWalletOpen,
+  top,
 }: VoucherPassTabProps) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [showRewards, setShowRewards] = useState(false);
@@ -264,6 +267,7 @@ export function VoucherPassTab({
         padding: 'calc(var(--head-h) + 16px) 16px calc(var(--dock-h) + 24px)',
       }}
     >
+      {top ? <div style={{ marginBottom: 12 }}>{top}</div> : null}
       {/* Large title row */}
       <div
         style={{

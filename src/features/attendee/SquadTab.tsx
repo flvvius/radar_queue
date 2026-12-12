@@ -33,6 +33,8 @@ function zoneName(venueId: string, fallback: string): string {
 }
 
 export interface SquadTabProps {
+  /** Rendered first inside the scroll area (offline status, flash card, alerts) so it never sits under the tab. */
+  top?: ReactNode;
   squad: SquadGroup | null;
   pings: SquadPing[];
   live: Record<string, VenueLiveState>;
@@ -191,6 +193,7 @@ export function SquadTab({
   preferredRallyVenueId = null,
   initialJoinCode = '',
   onAgeAttest,
+  top,
 }: SquadTabProps) {
   const [selfAgeChoice, setSelfAgeChoice] = useState<'unknown' | '16+' | 'under16'>(() => {
     try {
@@ -513,6 +516,7 @@ export function SquadTab({
         padding: 'calc(var(--head-h) + 12px) 16px calc(var(--dock-h) + 16px)',
       }}
     >
+      {top ? <div style={{ marginBottom: 12 }}>{top}</div> : null}
       <div style={{ paddingTop: 4 }}>
         <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
           Grupul tău

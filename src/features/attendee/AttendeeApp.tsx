@@ -939,7 +939,8 @@ export default function AttendeeApp() {
               )}
               {tab === 'queues' && (
                 <>
-                  <div style={{ padding: 'calc(var(--head-h) + 4px) 16px 0' }}>
+                  <QueueListTab
+                  top={<>
                     <OfflineReadinessBanner
                       surface="fan"
                       offline={!isOnline}
@@ -950,8 +951,7 @@ export default function AttendeeApp() {
                       compact
                     />
                     <FlashActivationCard userZoneId={userZoneId} isOnline={isOnline} />
-                  </div>
-                  <QueueListTab
+                  </>}
                   live={live}
                   activeCampaign={activeCampaign}
                   category={category}
@@ -969,7 +969,8 @@ export default function AttendeeApp() {
               )}
               {tab === 'vouchers' && (
                 <>
-                  <div style={{ padding: 'calc(var(--head-h) + 4px) 16px 0' }}>
+                  <VoucherPassTab
+                  top={<>
                     <OfflineReadinessBanner
                       surface="fan"
                       offline={!isOnline}
@@ -999,8 +1000,7 @@ export default function AttendeeApp() {
                         ▲ {al.message}
                       </div>
                     ))}
-                  </div>
-                  <VoucherPassTab
+                  </>}
                   vouchers={myVouchers}
                   live={live}
                   activeCampaign={activeCampaign}
@@ -1017,7 +1017,8 @@ export default function AttendeeApp() {
               )}
               {tab === 'squad' && (
                 <>
-                  <div style={{ padding: 'calc(var(--head-h) + 4px) 16px 0' }}>
+                  <SquadTab
+                  top={<>
                     <OfflineReadinessBanner
                       surface="fan"
                       offline={!isOnline}
@@ -1027,8 +1028,7 @@ export default function AttendeeApp() {
                       estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
                       compact
                     />
-                  </div>
-                  <SquadTab
+                  </>}
                   squad={mySquad}
                   pings={state.pings}
                   live={live}
