@@ -639,9 +639,14 @@ export const FEATURES: Feature[] = [
     title: 'Pause my bar',
     what: 'Staff pause their bar. It stays paused until they reopen it.',
     status: 'done',
-    have: ['Staff can pause service and resume explicitly', 'Pauses survive restarts and do not reopen on a phone timer'],
+    have: [
+      'Staff can pause service and resume explicitly',
+      'Pauses survive restarts and do not reopen on a phone timer',
+      'Pick 5, 10, 15 or 1–60 min before pausing and change it during the pause; the end time and time left show on every staff phone and in Ops',
+      'A change from an old view is refused, so it never reopens or reshapes a newer pause, a POS fault, an ice pause or a closure; failed or offline taps show why and return to the confirmed state',
+    ],
     missing: [],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
   },
   {
     id: 'staff-arrivals',
@@ -806,6 +811,11 @@ export const LOG: LogEntry[] = [
     date: '2026-12-13',
     features: ['twin-3d', 'ops-crowd-heatmap', 'sim-timeline'],
     text: 'In /ops operators can zoom, pan and fit the 2D map, fold the icon legend away, read the density card without overlaps and see full people, ping and camera totals in the timeline.',
+  },
+  {
+    date: '2026-12-13',
+    features: ['staff-pause'],
+    text: 'Staff choose how long to pause (5, 10, 15 or a custom 1–60 min), extend or shorten it, and every staff phone and Ops see the same end time.',
   },
   {
     date: '2026-12-13',

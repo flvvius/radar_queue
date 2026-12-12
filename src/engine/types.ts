@@ -1,3 +1,5 @@
+import type { ManualPause } from './staff-pause.js';
+
 export type VenueKind = 'stage' | 'bar' | 'food' | 'water' | 'toilet';
 
 export type VenueOperationalStatus =
@@ -80,6 +82,8 @@ export interface VenueLiveState {
   severity: QueueSeverity;
   opStatus: VenueOperationalStatus;
   staffOverride: StaffOverrideBand;
+  /** Staff pause length and deadline; set only while opStatus is paused_manual (issue #44). */
+  manualPause?: ManualPause | null;
   flikSamples: number;
   checkinCount15m: number;
   frictionCounts: Record<FrictionCode, number>;
