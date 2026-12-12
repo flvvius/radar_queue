@@ -160,7 +160,7 @@ export const FEATURES: Feature[] = [
     title: 'Squad Rally',
     what: 'One tap gets a pass for every squad member at the same bar, timed for the slowest member.',
     status: 'done',
-    have: ['Each person confirms the same bar before any pass is issued', 'See a shared arrival window based on the longest walk, without sharing individual start points', 'Keep the whole group together or decline if there is no room'],
+    have: ['Each person confirms the same bar before any pass is issued', 'See a shared arrival window based on the longest walk, without sharing individual start points', 'Keep the whole group together or decline if there is no room', 'Demo: a lone fan taps "Adaugă 3 prieteni demo" to get mock friends (2 with a zone, 1 hidden) who agree to any bar; a demo campaign starts if none runs, and their passes count as simulation'],
     missing: [],
     updated: '2026-12-12',
     where: ['src/features/attendee/RallyApproval.tsx', 'src/features/attendee/VoucherPassTab.tsx', 'server/rally-consent.ts', 'server/store.ts'],
@@ -551,6 +551,11 @@ export const LOG: LogEntry[] = [
     date: '2026-12-12',
     features: ['demo-conductor', 'squad-rally'],
     text: 'A fan opening the app for the first time already has a squad of three demo friends on the map, a ping, and a pass while a campaign runs.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['squad-rally', 'zone-finder'],
+    text: 'A lone fan can add 3 mock friends on the Group tab and get a working group voucher at once, with no operator approval needed for the demo.',
   },
   {
     date: '2026-12-12',

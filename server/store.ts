@@ -116,6 +116,15 @@ const PHONE_RESERVE_SLOTS = 30;
 export const VOUCHER_TTL_SEC = 15 * 60;
 export const CAMPAIGN_TTL_MS = 20 * 60_000;
 export const SQUAD_MAX = 8;
+/** Mock friends added by the fan demo button; `demo-` marks them as synthetic for settlement */
+const DEMO_FRIEND_PREFIX = 'demo-friend-';
+const DEMO_FRIENDS: Array<[name: string, zoneId: string | null, minAgo: number]> = [
+  ['Ana', 'sunset-bar', 2],
+  ['Radu', 'food-court', 9],
+  ['Ioana', null, 0],
+];
+/** Demo friends: the Group tab button (`demo-friend-`) and the fan seed in server/fan-demo.ts (`demo-<tag>-<name>`) */
+const isDemoFriend = (id: string) => id.startsWith('demo-');
 const DEMO_CLOCK_START_MIN = 22 * 60 + 55; // 22:55
 const ARENA_SET_END_MIN = 23 * 60; // 23:00
 const CHECKIN_RATE_PER_MIN = 6;
@@ -1769,6 +1778,7 @@ export class RadarStore {
       return r;
     };
     if (!req.deviceId) return { ok: false, reason: 'MISSING_DEVICE' };
+    if (req.squadId) this.ensureDemoCampaign(req.squadId);
     const c = this.activeCampaign;
     if (!c || c.status !== 'active' || c.expiresAtMs <= nowMs) return remember({ ok: false, reason: 'NO_ACTIVE_CAMPAIGN' });
 
@@ -1834,7 +1844,11 @@ export class RadarStore {
       return { ok: false, reason: 'CONSENT_REQUIRED' };
     }
     // nobody holds a solo pass and a Squad pass in the same Campaign (the demo conductor re-runs its own Squad)
-    if (source !== 'simulation' && members.some((m) => this.liveHold(c, m.memberId, nowMs))) {
+    // a simulated demo pass (server/fan-demo.ts) never blocks a real Squad Rally
+    if (source !== 'simulation' && members.some((m) => {
+      const h = this.liveHold(c, m.memberId, nowMs);
+      return !!h && sourceOfVoucher(h) === 'observed';
+    })) {
       return { ok: false, reason: 'MEMBER_HAS_PASS' };
     }
     const eligible = this.eligibleAllocations().filter((x) => !exact || x.venueId === req.venueId).sort((x, y) => {
@@ -1905,11 +1919,75 @@ export class RadarStore {
   }
 
   rallyView(fanId: string, squadId: string): RallyView {
+    this.ensureDemoCampaign(squadId);
     return this.rallyConsent.view(this.rallySquad(squadId), fanId, this.activeCampaign, this.now());
   }
 
   rallyConfirm(fanId: string, squadId: string, params: { venueId: string; fromZoneId?: string; quoteId?: string }): RallyView {
-    return this.rallyConsent.confirm(this.rallySquad(squadId), fanId, this.activeCampaign, params, this.now());
+    this.ensureDemoCampaign(squadId);
+    const squad = this.rallySquad(squadId);
+    const nowMs = this.now();
+    const v = this.rallyConsent.confirm(squad, fanId, this.activeCampaign, params, nowMs);
+    if (!v.ok || !v.quoteId || isDemoFriend(fanId)) return v;
+    // mock friends agree to whatever bar the real fan picked
+    const friends = squad.members.filter((m) => isDemoFriend(m.memberId));
+    if (!friends.length) return v;
+    for (const m of friends) {
+      this.rallyConsent.confirm(squad, m.memberId, this.activeCampaign, {
+        venueId: params.venueId,
+        fromZoneId: m.lastZoneId || undefined,
+        quoteId: v.quoteId,
+      }, nowMs);
+    }
+    return this.rallyConsent.view(squad, fanId, this.activeCampaign, nowMs);
+  }
+
+  /**
+   * Demo: add three mock friends to the caller's Squad (two with a recent zone, one not sharing)
+   * and make sure a Campaign runs so the group voucher works. Their IDs start with `demo-`, so
+   * their passes count as simulation, never as observed demand or revenue.
+   */
+  addDemoFriends(fanId: string, squadId: string): { ok: boolean; error?: string; added?: number } {
+    const squad = this.squads.get(squadId);
+    if (!squad || !squad.members.some((m) => m.memberId === fanId)) return { ok: false, error: 'NOT_A_MEMBER' };
+    const nowMs = this.now();
+    let added = 0;
+    DEMO_FRIENDS.forEach(([name, zoneId, minAgo], i) => {
+      const id = `${DEMO_FRIEND_PREFIX}${squadId}-${i}`;
+      if (squad.members.some((m) => m.memberId === id) || squad.members.length >= SQUAD_MAX) return;
+      const m = this.makeMember(id, name, squad.members.length);
+      const zone = zoneId ? VENUE_BY_ID[zoneId] : undefined;
+      if (zone) {
+        m.lastZoneId = zone.id;
+        m.lastZoneName = zone.shortName;
+        m.checkedInAtMs = nowMs - minAgo * 60_000;
+      }
+      squad.members.push(m);
+      added++;
+    });
+    if (added) {
+      this.rallyConsent.clear(squadId);
+      try {
+        this.db.upsertSquad(squad);
+      } catch {
+        // memory stays authoritative
+      }
+    }
+    this.ensureDemoCampaign(squadId);
+    return { ok: true, added };
+  }
+
+  /** A Squad with mock friends is a demo Squad: keep a Campaign running for it. */
+  private ensureDemoCampaign(squadId: string): void {
+    const squad = this.squads.get(squadId);
+    if (!squad || !squad.members.some((m) => isDemoFriend(m.memberId))) return;
+    const c = this.activeCampaign;
+    if (c && c.status === 'active' && c.expiresAtMs > this.now()) return;
+    if (c && c.status === 'active') {
+      c.status = 'expired';
+      this.db.upsertCampaign(c);
+    }
+    this.approveCampaign(SURGE_DEMO_CAP);
   }
 
   rallyWithdraw(fanId: string, squadId: string): RallyView {

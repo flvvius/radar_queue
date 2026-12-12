@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Bell,
+  UserPlus,
   BellOff,
   EyeOff,
   LogOut,
@@ -218,6 +219,8 @@ export function SquadTab({
   const [locallyStoppedAtMs, setLocallyStoppedAtMs] = useState<number | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
   const [stopNotice, setStopNotice] = useState<string | null>(null);
+  const [addingFriends, setAddingFriends] = useState(false);
+  const [friendsError, setFriendsError] = useState<string | null>(null);
 
   const clockAnchorRef = useRef<{ serverMs: number; clientMs: number } | null>(null);
   if (typeof serverTimeMs === 'number' && serverTimeMs > 0) {
@@ -434,6 +437,26 @@ export function SquadTab({
       setStopError('Nu am putut trimite check-in-ul. Încearcă din nou.');
     } finally {
       setCheckingInSelf(false);
+    }
+  };
+
+  const handleAddDemoFriends = async () => {
+    if (!activeSquad || addingFriends) return;
+    setFriendsError(null);
+    setAddingFriends(true);
+    try {
+      const res = await fetch('/api/squads/demo-friends', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ squadId: activeSquad.squadId }),
+      });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+      if (!res.ok || !data?.ok) throw new Error(`HTTP_${res.status}`);
+    } catch {
+      setFriendsError('Nu am putut adăuga prietenii demo.');
+    } finally {
+      setAddingFriends(false);
     }
   };
 
@@ -932,22 +955,9 @@ export function SquadTab({
                   onVenueChange={setSelectedRallyVenue}
                 />
               ) : (
-                <button
-                  type="button"
-                  disabled={claiming || openTargetBars.length === 0}
-                  onClick={() => {
-                    void onClaimSquadRally(activeSquad.squadId, selectedRallyVenue).catch(() => {});
-                  }}
-                  className="qr-btn qr-btn-accent num"
-                  style={{ ...PRIMARY_BTN, width: '100%', marginTop: 14 }}
-                >
-                  <Users size={18} />
-                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {claiming
-                      ? 'Se rezervă…'
-                      : `Ia voucher la ${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Sunset Bar'}`}
-                  </span>
-                </button>
+                <p style={{ ...FOOTNOTE, marginTop: 12 }}>
+                  Invită prieteni: când toți aleg același bar, fiecare primește un voucher.
+                </p>
               )}
             </div>
           </div>
@@ -1061,7 +1071,31 @@ export function SquadTab({
                 </div>
               );
             })}
+            {activeSquad.members.length === 1 && (
+              <button
+                type="button"
+                onClick={() => void handleAddDemoFriends()}
+                disabled={addingFriends}
+                className="sa-unknown-row"
+                style={{ width: '100%', border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--accent)', font: 'inherit', textAlign: 'left' }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{ width: 42, height: 42, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'color-mix(in srgb, var(--accent) 12%, transparent)', flexShrink: 0 }}
+                >
+                  <UserPlus size={18} />
+                </span>
+                <span style={{ fontSize: 16, fontWeight: 600 }}>
+                  {addingFriends ? 'Se adaugă…' : 'Adaugă 3 prieteni demo'}
+                </span>
+              </button>
+            )}
           </div>
+          {friendsError && (
+            <div role="alert" className="sa-feedback-err" style={{ marginTop: 8 }}>
+              {friendsError}
+            </div>
+          )}
 
           {/* Leave and delete (destructive) */}
           <button

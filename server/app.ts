@@ -525,7 +525,17 @@ export async function buildApp(
     return withState(store.leaveSquad(g.fanId, str(b.squadId)), g);
   });
 
-  /** Squad Rally consent: ?squadId= -> RallyView (counts + the caller's own consent only). */
+  /** Demo: add mock friends to the caller's Squad and keep a Campaign running for it. Same switch as the fan seed (RADAR_FAN_DEMO), or a demo session. */
+  app.post('/api/squads/demo-friends', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
+    if (!fanDemo && !sessions.canDemo(g)) return deny(reply, g, 'DEMO_ONLY');
+    const r = store.addDemoFriends(g.fanId, str(body(req).squadId));
+    if (!r.ok) reply.code(403);
+    return withState(r, g);
+  });
+
+    /** Squad Rally consent: ?squadId= -> RallyView (counts + the caller's own consent only). */
   app.get('/api/squads/rally', async (req, reply) => {
     const g = fanOf(req, reply);
     if (!g) return noSession;
