@@ -55,13 +55,14 @@ fly volumes create radar_data --region fra --size 3
 fly deploy
 ```
 
-**Vercel** (`vercel.json`, region `fra1`)
+**Production: Vercel + Fly**
 
-The PWA is served as static files; every `/api/*` call runs the same Fastify app as a Vercel Function (`api/index.ts`). Vercel has no WebSockets, so clients drop straight to SSE `/api/stream`. Live state lives in the function instance and SQLite sits in `/tmp`, so state resets when the instance recycles. For a multi-device demo that must keep state, use Docker or Fly.
+| Part | Where | Config |
+|---|---|---|
+| PWA (`queues.live`) | Vercel, static | `vercel.json`: builds with `VITE_WS_URL=wss://api.queues.live/ws`, proxies `/api/*` to Fly |
+| API, WS, SSE, SQLite (`api.queues.live`) | Fly, one machine in `fra` with a volume | `fly.toml`, `Dockerfile`; secrets `VOUCHER_SIGNING_KEY_HEX`, `POSTER_HMAC_SECRET`, `SHORTCODE_SECRET` via `fly secrets set` |
 
-```bash
-vercel link && vercel deploy --prod
-```
+Pushes to `main` deploy the PWA. Deploy the API with `fly deploy`.
 
 ## Routes
 

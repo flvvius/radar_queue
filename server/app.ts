@@ -1,7 +1,7 @@
 /**
  * Queue Radar app: Fastify 5, WebSocket /ws (primary), SSE /api/stream
  * (fallback), REST /api/*, and optionally the built PWA from dist/.
- * Used by server/index.ts (long-running Node) and api/index.ts (Vercel Function).
+ * Used by server/index.ts; tests can build it without listening.
  */
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';

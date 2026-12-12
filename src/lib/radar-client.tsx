@@ -458,8 +458,10 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         })
         .catch(() => {});
 
+      // VITE_WS_URL: the API host when the PWA is served elsewhere (Vercel site + Fly API)
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${proto}//${window.location.host}/ws?token=${encodeURIComponent(streamToken)}`;
+      const wsBase = import.meta.env.VITE_WS_URL || `${proto}//${window.location.host}/ws`;
+      const wsUrl = `${wsBase}${wsBase.includes('?') ? '&' : '?'}token=${encodeURIComponent(streamToken)}`;
       try {
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
