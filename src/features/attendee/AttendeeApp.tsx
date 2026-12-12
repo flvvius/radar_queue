@@ -1,5 +1,5 @@
 import { claimReason } from './RallyApproval';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   ChevronLeft,
   Droplets,
@@ -31,7 +31,8 @@ import { resolveUserZoneId, userLocationFor } from './user-location';
 import { WalkNavCard } from './WalkNavCard';
 import { VenueBottomSheet } from './VenueBottomSheet';
 import { QueueListTab, type CoziView } from './QueueListTab';
-import { checkinHistoryState, checkinOriginOf, homePath, isEmbeddedHost } from './attendee-navigation';
+import { checkinHistoryState, checkinOriginOf, homePath, isEmbeddedHost, withSimulatorFlag } from './attendee-navigation';
+import { ALREADY_THERE_M } from './map-route';
 import './embedded-nav.css';
 import { FanChat } from './FanChat';
 import { VoucherPassTab } from './VoucherPassTab';
@@ -119,6 +120,17 @@ function isIosSafariTab(): boolean {
     return false;
   }
 }
+
+/**
+ * A started walk (Start drum) lives in WalkNavCard, and its card is the only sign of it here.
+ * Browsing never ends a walk; it only drops a route preview nobody started.
+ */
+function walkInProgress(): boolean {
+  return typeof document !== 'undefined' && document.querySelector('.wn-card:not(.wn-preview)') !== null;
+}
+/** Drop the route preview unless a walk is running (or it already points at `keepId`). */
+const dropPreview = (keepId: string | null) => (cur: string | null) =>
+  cur && cur !== keepId && !walkInProgress() ? null : cur;
 
 function nearestWaterId(fromZoneId: string | null): string {
   const from = fromZoneId ?? 'bar-nord';
@@ -434,6 +446,9 @@ export default function AttendeeApp() {
     (venueId: string) => {
       const v = VENUE_BY_ID[venueId];
       if (!v) return;
+      // An ordinary browse to another venue must not keep showing the old route preview.
+      setRouteTargetVenueId(dropPreview(venueId));
+      setFocusPlaceId(null);
       setSelectedVenueId(venueId);
       setSelectNonce((n) => n + 1);
       setTab('map');
@@ -451,16 +466,28 @@ export default function AttendeeApp() {
   );
 
   const selectPlace = useCallback((placeId: string) => {
+    // A place has its own route on the map: no venue preview alongside it.
+    setRouteTargetVenueId(dropPreview(null));
     setSelectedVenueId(null);
     setFocusPlaceId(placeId);
     setTab('map');
   }, []);
   const clearFocusPlace = useCallback(() => setFocusPlaceId(null), []);
 
+  // Route preview (sheet, redirect, chat, vouchers, planner). `fromZoneId` is the planner's start zone,
+  // the same zone the map measures from; no location is set here and the live walk stays a separate tap.
   const routeOnly = useCallback(
-    (venueId: string) => {
-      const from = resolveUserZoneId(userZoneId);
+    (venueId: string, fromZoneId?: string) => {
+      if (!VENUE_BY_ID[venueId]) return;
+      const from = resolveUserZoneId(fromZoneId ?? userZoneId);
       const meters = walkMetersBetween(from, venueId);
+      if (meters < ALREADY_THERE_M) {
+        // Already there: show the place, no zero-length route (a running walk keeps going).
+        setRouteTargetVenueId(dropPreview(null));
+        selectVenue(venueId);
+        return;
+      }
+      setFocusPlaceId(null);
       setRouteTargetVenueId(venueId);
       setSelectedVenueId(venueId);
       setSelectNonce((n) => n + 1);
@@ -475,24 +502,9 @@ export default function AttendeeApp() {
         },
       });
     },
-    [userZoneId],
+    [userZoneId, selectVenue],
   );
-
-  // Planner departure: the map opens on the venue with its route, distance and Start drum together.
-  // The map measures from the same zone the planner used (resolveUserZoneId): no location is set here,
-  // and starting the live walk stays a separate tap.
-  const previewRoute = useCallback(
-    (venueId: string, fromZoneId?: string) => {
-      if (resolveUserZoneId(fromZoneId ?? userZoneId) === venueId) {
-        // Already there: show the place, no zero-length route.
-        setRouteTargetVenueId(null);
-        selectVenue(venueId);
-        return;
-      }
-      routeOnly(venueId);
-    },
-    [routeOnly, selectVenue, userZoneId],
-  );
+  const clearRoute = useCallback(() => setRouteTargetVenueId(null), []);
 
   const claim = useCallback(
     async (venueId?: string) => {
@@ -641,14 +653,16 @@ export default function AttendeeApp() {
         box: document.querySelector<HTMLElement>('.qa-main .qa-scroll')?.scrollTop ?? 0,
       };
       setConfirmedCheckin(null);
-      // The signed link is used exactly as the server returned it; the origin rides in history.state.
-      navigate(path, checkinHistoryState(from));
-      pushedCheckinRef.current = path;
+      // The signed p/s stay exactly as the server returned them; the origin rides in history.state and
+      // the /bridge simulator flag rides along so a reload of the poster page stays embedded.
+      const to = withSimulatorFlag(path, hostContext.mode === 'iframe-simulator');
+      navigate(to, checkinHistoryState(from));
+      pushedCheckinRef.current = to;
     } else {
       setDemoPosterOk(false);
       showNotice(tr('Scanează posterul', 'Scan the poster'), tr('Scanează un poster QR din zona ta ca să faci check-in.', 'Scan a QR poster in your area to check in.'));
     }
-  }, [navigate, selectedVenueId, showNotice, tab]);
+  }, [navigate, selectedVenueId, showNotice, tab, hostContext.mode]);
 
   /** Leave a poster page for a section. A page this app pushed goes Back (no loop on the next Back);
    *  an outside link is replaced by the app's home, so Back never re-opens the check-in. */
@@ -1167,6 +1181,8 @@ export default function AttendeeApp() {
                     isOnline={isOnline}
                     bottomInsetPx={sheetPx}
                     onSetZone={setZone}
+                    // WalkNavCard's optional clear affordance (#8, Neon's branch); typed loosely until that prop lands.
+                    {...({ onClearRoute: clearRoute } as unknown as Partial<ComponentProps<typeof WalkNavCard>>)}
                   />
                 </>
               )}
@@ -1197,7 +1213,7 @@ export default function AttendeeApp() {
                   onSelectVenueOnMap={selectVenue}
                   onSelectPlaceOnMap={selectPlace}
                   festival={state.mode === 'surge'}
-                  onRouteOnMap={previewRoute}
+                  onRouteOnMap={routeOnly}
                   view={coziViewRef.current}
                   onViewChange={saveCoziView}
                   onOpenDemoQrCheckin={demoPosterOk ? () => void openDemoPoster() : undefined}

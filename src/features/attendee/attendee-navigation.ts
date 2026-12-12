@@ -32,6 +32,19 @@ export function homePath(embeddedSimulator: boolean): string {
 }
 
 /**
+ * Inside the /bridge simulator, a poster link opened by the app carries `hostSim=1` so a reload of the
+ * poster page stays embedded. Appended as text: the signed `p` / `s` values are never re-encoded.
+ * Standalone and the real WebView pass false and get the link unchanged.
+ */
+export function withSimulatorFlag(path: string, simulator: boolean): string {
+  if (!simulator) return path;
+  const [base, hash = ''] = path.split('#', 2);
+  const query = base.includes('?') ? base.slice(base.indexOf('?') + 1) : '';
+  if (query.split('&').includes('hostSim=1')) return path;
+  return `${base}${base.includes('?') ? '&' : '?'}hostSim=1${hash ? `#${hash}` : ''}`;
+}
+
+/**
  * A planner button sends the fan somewhere (route preview) when it says leave now, or when it
  * points at a different place than the one being judged (a feasible alternative, or the stage).
  * "Vezi …" / "Deschide …" for the judged place only open it.

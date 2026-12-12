@@ -43,7 +43,8 @@ import { TripPlanner } from './TripPlanner';
 import { resolveUserZoneId, userLocationFor } from './user-location';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { useSiteModel } from '@/lib/use-site-model';
-import { buildMapPlaces, estimatePlaceWait, walkFromSvg, type PlaceEstimate } from './place-queues';
+import { buildMapPlaces, estimatePlaceWait, type PlaceEstimate } from './place-queues';
+import { placeRoute } from './map-route';
 import { QUEUE_GROUPS, buildQueueCatalog, type QueueGroupKey } from './queue-catalog';
 import { useLiveActivations } from './use-live-activations';
 
@@ -322,21 +323,21 @@ export function QueueListTab({
   // Map-only vendors of the selected category: estimated from the nearest measured queues.
   const placeRows = useMemo(() => {
     if (filter === 'activation') return [];
-    // Same origin as the map's blue dot, so the list and the place card show the same metres.
+    // Same origin and walking route as the map and the place card, so all three show the same metres.
     const from = userLocationFor(userZoneId);
     const rows: Array<{ id: string; name: string; meta: string; est: PlaceEstimate | null; walkM: number }> = [];
     for (const g of catalog) {
       if (filter !== 'all' && g.key !== filter) continue;
       for (const e of g.entries) {
         if (e.source !== 'place') continue;
-        const walkM = walkFromSvg(e.place, from).meters;
+        const walkM = placeRoute(e.place, from, site).meters;
         rows.push({ id: e.id, name: e.name, meta: t.L(e.meta, e.metaEn), est: estimatePlaceWait(e.place, live), walkM });
       }
     }
     return rows.sort(
       (a, b) => Number(!a.est) - Number(!b.est) || (a.est?.waitMin ?? 0) - (b.est?.waitMin ?? 0) || a.walkM - b.walkM,
     );
-  }, [catalog, filter, live, userZoneId, t]);
+  }, [catalog, filter, live, userZoneId, site, t]);
   const shownPlaces = showAllPlaces ? placeRows : placeRows.slice(0, PLACE_PREVIEW);
   const filterChip = [...PRIMARY_CHIPS, ...MORE_CHIPS].find((c) => c.id === filter) ?? PRIMARY_CHIPS[0];
   const filterLabel = t.L(filterChip.label, filterChip.en);

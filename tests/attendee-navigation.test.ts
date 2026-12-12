@@ -5,6 +5,7 @@ import {
   homePath,
   isDepartureAction,
   isEmbeddedHost,
+  withSimulatorFlag,
 } from '@/features/attendee/attendee-navigation';
 
 describe('attendee navigation', () => {
@@ -20,6 +21,14 @@ describe('attendee navigation', () => {
     expect(isEmbeddedHost('standalone-pwa')).toBe(false);
     expect(homePath(true)).toBe('/?hostSim=1');
     expect(homePath(false)).toBe('/');
+  });
+
+  it('keeps the /bridge simulator flag on a poster link without touching the signed p and s', () => {
+    const signed = '/z/bar-nord?p=P%201&s=abc_DEF-123';
+    expect(withSimulatorFlag(signed, false)).toBe(signed); // standalone and the real WebView
+    expect(withSimulatorFlag(signed, true)).toBe(`${signed}&hostSim=1`);
+    expect(withSimulatorFlag(`${signed}&hostSim=1`, true)).toBe(`${signed}&hostSim=1`); // reload: no duplicate
+    expect(new URLSearchParams(withSimulatorFlag(signed, true).split('?')[1]).get('s')).toBe('abc_DEF-123');
   });
 
   it('previews a route for departures and only opens the place for "Vezi" / "Deschide"', () => {
