@@ -238,7 +238,7 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
           res.status === 401
             ? 'Sesiunea de staff a expirat. Autentifică-te din nou — cifra NU a fost aplicată.'
             : res.status === 403
-              ? 'Sesiunea curentă nu are permisiune pentru acest bar. Cifra NU a fost aplicată.'
+              ? 'Sesiunea curentă nu are permisiune pentru acest loc. Cifra NU a fost aplicată.'
               : res.status === 404 || res.status === 405 || res.status === 501
                 ? `Ruta /api/v1/observations/batch nu este conectată încă (HTTP ${res.status}). Cifra NU a fost aplicată.`
                 : `Serverul a respins cifra (${err}). Cifra NU a fost aplicată.`;
@@ -334,7 +334,7 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
           </span>
         </div>
         <p className="sc-note">
-          Fluxul video, clipurile și chenarele rămân doar pe acest telefon. Spre Ops pot pleca doar cifre anonime de coadă (bar, număr,
+          Fluxul video, clipurile și chenarele rămân doar pe acest telefon. Spre Ops pot pleca doar cifre anonime de coadă (loc, număr,
           calitate, oră), exclusiv după aprobarea și confirmarea ta.
         </p>
         <label htmlFor={consentId} className="sc-consent">
@@ -515,7 +515,7 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
             <SlidersHorizontal size={15} aria-hidden />
             Fallback manual (fără cameră)
           </label>
-          <span className="sc-meta">Calitate bună · direct de la bar</span>
+          <span className="sc-meta">Calitate bună · direct de la fața locului</span>
         </div>
         <p className="sc-meta">Funcționează și dacă camera e oprită, refuzată sau detectorul nu se încarcă.</p>
         <div className="sc-stepper">

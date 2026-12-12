@@ -17,6 +17,7 @@ import {
 } from './count-core';
 import type { WorkerIn, WorkerOut } from './detector.worker';
 import { DEMO_CLIPS, DEMO_FOOTAGE_LABEL, demoClipUrl, type DemoClip } from './demo-clips';
+import { DemoTape } from '@/components/DemoTape';
 import './vision.css';
 
 /** Bundled model first; Google's model bucket only if the local copy is missing. */
@@ -565,6 +566,7 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
       </div>
 
       <div className="vc-row">
+        <DemoTape inline label="clipuri" className="vc-tape">
         {DEMO_CLIPS.map((clip) => (
           <button
             key={clip.id}
@@ -589,6 +591,7 @@ export function VisionCounter({ venueId, sourceId, onObservation }: Props) {
             e.target.value = '';
           }}
         />
+        </DemoTape>
         <button type="button" className="vc-btn" onClick={() => void startWebcam()}>
           Folosește camera
         </button>
