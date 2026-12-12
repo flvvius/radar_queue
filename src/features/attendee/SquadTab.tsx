@@ -600,7 +600,7 @@ export function SquadTab({
               onClick={() => setAgeAttest('16+')}
               style={PRIMARY_BTN}
             >
-              Confirm că am 16+ ani
+              Da, am cel puțin 16 ani
             </button>
             <button
               type="button"

@@ -5,6 +5,7 @@ import { severityColor, severityGlyph } from '@/components/WaitBadge';
 import { PLACE_ICON } from './MapPlaces2D';
 import { PLACE_KIND_LABEL, estimatePlaceWait, type MapPlace } from './place-queues';
 import { placeRoute } from './map-route';
+import { countRo } from '@/lib/ro-plural';
 import './place-card.css';
 
 export interface PlaceCardProps {
@@ -91,11 +92,11 @@ export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCar
     .map((p) => ({ p, est: estimatePlaceWait(p, live) }))
     .sort((a, b) => (a.est?.waitMin ?? 99) - (b.est?.waitMin ?? 99));
   return (
-    <section className="place-card" role="dialog" aria-label={`${places.length} locuri`} style={style}>
+    <section className="place-card" role="dialog" aria-label={countRo(places.length, 'loc', 'locuri')} style={style}>
       <div className="place-card-head">
         <div className="place-card-meta">
           <span className="kicker">Cea mai scurtă coadă sus</span>
-          <h2 className="place-card-name">{places.length} locuri aici</h2>
+          <h2 className="place-card-name">{countRo(places.length, 'loc', 'locuri')} aici</h2>
         </div>
         <button type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label="Închide">
           <X size={18} strokeWidth={2.4} />

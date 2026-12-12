@@ -501,7 +501,7 @@ function MapPlaces2DImpl({
               </text>
             </>
           );
-          a11y = `${q.members.length} locuri, ${g ? label : 'fără date'}`;
+          a11y = `${countRo(q.members.length, 'loc', 'locuri')}, ${g ? label : 'fără date'}`;
         }
         const glyph = severityGlyph(sev);
         const textPx = 9 + 3 + textW(label, WAIT_PX);
