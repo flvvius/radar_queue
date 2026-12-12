@@ -30,7 +30,7 @@ const POLL_MS = 10_000;
 
 function readSeen(): Set<string> {
   try {
-    const raw = sessionStorage.getItem(SEEN_KEY);
+    const raw = localStorage.getItem(SEEN_KEY);
     return new Set(raw ? (JSON.parse(raw) as string[]) : []);
   } catch {
     return new Set();
@@ -39,7 +39,7 @@ function readSeen(): Set<string> {
 
 function writeSeen(seen: Set<string>): void {
   try {
-    sessionStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-50)));
+    localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-50)));
   } catch {
     // private mode: alerts may repeat after a reload
   }

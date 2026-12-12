@@ -118,7 +118,7 @@ function recGlyph(rec: VenueTripPlan['recommendation']): string {
 const REMINDER_KEY = 'qr_trip_reminder_end';
 function readReminderEnd(): number | null {
   try {
-    const v = Number(sessionStorage.getItem(REMINDER_KEY));
+    const v = Number(localStorage.getItem(REMINDER_KEY));
     // An elapsed reminder still fires once (the tick sees left <= 0 and shows „done”).
     return Number.isFinite(v) && v > Date.now() - 10 * 60_000 ? v : null;
   } catch {
@@ -142,14 +142,14 @@ export function TripPlanner({
 }: TripPlannerProps) {
   const t = useFanPrefs();
   // Local-only reminder timer (consumes no capacity; re-quotes live state automatically).
-  // Kept in sessionStorage so switching tabs (which unmounts this view) keeps it running.
+  // Kept in localStorage so switching tabs (which unmounts this view) or relaunching keeps it running.
   const [reminderEndMs, setReminderEndMs] = useState<number | null>(() => readReminderEnd());
   const [reminderLeftSec, setReminderLeftSec] = useState<number>(0);
   const [reminderDone, setReminderDone] = useState(false);
   useEffect(() => {
     try {
-      if (reminderEndMs === null) sessionStorage.removeItem(REMINDER_KEY);
-      else sessionStorage.setItem(REMINDER_KEY, String(reminderEndMs));
+      if (reminderEndMs === null) localStorage.removeItem(REMINDER_KEY);
+      else localStorage.setItem(REMINDER_KEY, String(reminderEndMs));
     } catch {
       /* storage blocked: the reminder simply lives as long as this view */
     }
