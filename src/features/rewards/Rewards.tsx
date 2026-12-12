@@ -70,7 +70,7 @@ const REQUEST_TIMEOUT_MS = 8_000;
 const eurFmt = new Intl.NumberFormat('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const STATION_META: Record<StationId, { label: string; short: string }> = {
-  refill: { label: 'Stație refill', short: 'Refill' },
+  refill: { label: 'Stație de apă', short: 'Apă' },
   photo: { label: 'Cabină foto', short: 'Foto' },
 };
 
@@ -244,7 +244,7 @@ function stampErrorRo(status: number, code: string): string {
     return 'Codul provocării a expirat. Nu s-a înregistrat ștampila.';
   }
   if (code === 'BAD_STATION') {
-    return 'Stație invalidă. Selectează refill sau cabină foto.';
+    return 'Stație invalidă. Selectează stația de apă sau cabina foto.';
   }
   if (code === 'MISSING_CODE') {
     return 'Introdu codul afișat pe telefonul fanului.';
@@ -546,7 +546,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
                 {challenge.refill ? <Check size={15} strokeWidth={3} /> : <Droplets size={15} />}
               </span>
               <span className="rw-stamp-copy">
-                <span className="rw-stamp-name">Stație refill</span>
+                <span className="rw-stamp-name">Stație de apă</span>
                 <span className="rw-stamp-state">{challenge.refill ? 'Ștampilat' : 'În așteptare'}</span>
               </span>
             </div>
@@ -568,13 +568,13 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
             </p>
           ) : (
             <p className="rw-desc">
-              Mergi la stația de refill și la cabina foto. Arată codul, personalul îl scanează. Cu ambele ștampile primești €1,00.
+              Mergi la stația de apă și la cabina foto. Arată codul, personalul îl scanează. Cu ambele ștampile primești €1,00.
             </p>
           )}
         </>
       ) : (
         <p className="rw-desc">
-          Primești un cod. Îl arăți la stația de refill și la cabina foto, personalul îl scanează. Cu ambele ștampile primești €1,00.
+          Primești un cod. Îl arăți la stația de apă și la cabina foto, personalul îl scanează. Cu ambele ștampile primești €1,00.
         </p>
       )}
 

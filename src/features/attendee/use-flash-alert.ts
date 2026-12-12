@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { postToHost } from '@/lib/host-bridge';
+import { countRo } from '@/lib/ro-plural';
 
 /*
  * Tells a nearby fan once when a flash activation starts: an in-app notice on any tab, plus a
@@ -69,7 +70,7 @@ export function useFlashAlert(opts: {
         writeSeen(seenRef.current);
         const a = fresh[0]!;
         const title = `Activare flash · ${a.sponsorName}`;
-        const body = `${a.perkRo} la ${a.spotName} · ${a.walkMin} min pe jos · ${a.slotsLeft} locuri`;
+        const body = `${a.perkRo} la ${a.spotName} · ${a.walkMin} min pe jos · ${countRo(a.slotsLeft, 'loc liber', 'locuri libere')}`;
         alertRef.current(title, body, a.spotVenueId);
         postToHost({ type: 'qr:notify-request', payload: { kind: 'flash_activation', title, body, targetFeatureId: a.spotVenueId } });
         try {

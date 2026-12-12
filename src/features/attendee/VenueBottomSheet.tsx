@@ -496,7 +496,7 @@ export function VenueBottomSheet({
                 lineHeight: 1.45,
               }}
             >
-              Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Poți folosi traseul sau Apa Gratuită.
+              Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Poți folosi traseul sau Apă Gratuită.
             </p>
           )}
           {isUnder18AtBar && redirect?.alloc && (
@@ -525,11 +525,11 @@ export function VenueBottomSheet({
                   {canSquadRally && squad && (
                     <ActionTile
                       icon={<Users size={20} strokeWidth={2.2} />}
-                      label={isMultiMemberSquad ? `Propune grup · ${squadSeats}` : `Squad Rally · ${squadSeats}`}
+                      label={isMultiMemberSquad ? `Propune grup · ${squadSeats}` : `Voucher de grup · ${squadSeats}`}
                       ariaLabel={
                         isMultiMemberSquad
                           ? `Deschide aprobarea de grup · ${redirect.target.shortName} · ${squadSeats} membri`
-                          : `Squad Rally · ${redirect.target.shortName} · ${squadSeats} vouchere`
+                          : `Voucher de grup · ${redirect.target.shortName} · ${squadSeats} vouchere`
                       }
                       disabled={!isMultiMemberSquad && claiming}
                       onClick={() => {

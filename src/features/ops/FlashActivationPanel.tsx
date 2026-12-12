@@ -16,6 +16,7 @@ import {
 import { useRadar } from '@/lib/radar-client';
 import { EstimatNote, fmtEur } from './ops-format';
 import './flash-activation.css';
+import { countRo } from '@/lib/ro-plural';
 
 /*
  * Ops: deploy a flash activation near a jam (or approve the copilot's proposal), watch it live,
@@ -144,7 +145,7 @@ export function FlashActivationPanel() {
           </div>
           <p className="fa-meta">{s.reasonRo}</p>
           <p className="fa-meta num">
-            {s.slots} locuri · {s.durationMin} min · {s.sponsorName} · max {fmtEur(s.costEur, 2)}
+            {countRo(s.slots, 'loc', 'locuri')} · {s.durationMin} min · {s.sponsorName} · max {fmtEur(s.costEur, 2)}
           </p>
           <button
             type="button"
@@ -264,7 +265,7 @@ function ActivationRow({ a, serverNow, onEnd, busy }: { a: OpsActivation; server
         Trage din {name(a.jamVenueId)} · {a.walkMin} min de mers · {a.sponsorName}
         {a.fromSuggestion ? ' · din propunerea copilot' : ''}
       </p>
-      <div className="fa-meter" role="img" aria-label={`${a.committed} din ${a.slots} locuri folosite`}>
+      <div className="fa-meter" role="img" aria-label={`${a.committed} din ${countRo(a.slots, 'loc', 'locuri')} folosite`}>
         <span style={{ width: `${pct}%` }} />
       </div>
       <dl className="fa-stats num">

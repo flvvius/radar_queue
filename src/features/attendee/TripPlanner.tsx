@@ -394,7 +394,7 @@ export function TripPlanner({
       return {
         title:
           activePlan.unavailableReason === 'outage'
-            ? `${vName} · POS indisponibil`
+            ? `${vName} · casa nu merge acum`
             : `${vName} · Pauză temporară`,
         sub: bestFeasible
           ? `Încearcă ${bestFeasible.venue.shortName} — te întorci la ${stageName} în ${displayMinutes(bestFeasible.recommendedOption.backMin)} min.`
@@ -740,7 +740,7 @@ export function TripPlanner({
                     type="button"
                     className="qr-btn qr-btn-quiet tp-remind-btn num"
                     onClick={toggleReminder}
-                    aria-label={reminderEndMs !== null ? 'Oprește reminderul' : `Amintește-mi peste ${prefs.songDurationMin} min`}
+                    aria-label={reminderEndMs !== null ? 'Oprește memento-ul' : `Amintește-mi peste ${prefs.songDurationMin} min`}
                   >
                     <Bell size={14} strokeWidth={2.2} />
                     {reminderEndMs !== null ? formatCountdownSec(reminderLeftSec) : `Peste ${prefs.songDurationMin} min`}

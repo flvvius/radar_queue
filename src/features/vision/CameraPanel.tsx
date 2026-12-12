@@ -28,6 +28,7 @@ import {
 import { VISION_DEFAULTS } from './count-core';
 import { DEMO_CLIPS, DEMO_FOOTAGE_LABEL, demoClipUrl, type DemoClip } from './demo-clips';
 import './CameraPanel.css';
+import { countRo } from '@/lib/ro-plural';
 
 export interface CameraPanelProps {
   /** Bar inițial selectat (opțional; implicit Bar Nord). */
@@ -48,7 +49,7 @@ const BAR_VENUES = NIBIRU_VENUES.filter((v) => v.kind === 'bar');
 const DEFAULT_BAR_ID = BAR_VENUES[0]?.id ?? 'bar-nord';
 
 function formatPersoane(n: number): string {
-  return n === 1 ? '1 persoană' : `${n} persoane`;
+  return countRo(n, 'persoană', 'persoane');
 }
 
 function formatClock(ms: number): string {

@@ -138,7 +138,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
           whiteSpace: 'nowrap',
         }}
       >
-        {(voucher.rallySize ?? 1) > 1 ? `Squad ×${voucher.rallySize} · ${meta.label}` : meta.label}
+        {(voucher.rallySize ?? 1) > 1 ? `Grup ×${voucher.rallySize} · ${meta.label}` : meta.label}
       </span>
     </div>
   );
@@ -375,7 +375,7 @@ export function VoucherPassTab({
             </p>
           ) : hostContext.ageBand === '16-17' ? (
             <p style={{ margin: '16px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
-              Profil 16–17 ani: voucherele la bar cer 18+ (se servește alcool). Harta îți arată traseul și Apa Gratuită.
+              Profil 16–17 ani: voucherele la bar cer 18+ (se servește alcool). Harta îți arată traseul și Apă Gratuită.
             </p>
           ) : (
             <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 16 }}>

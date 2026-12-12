@@ -28,10 +28,10 @@ export interface FlashKindSpec {
 
 /** Sponsors come from SPONSOR_SEEDS; no alcohol sponsor (activations reach under-18 fans too) */
 export const FLASH_KINDS: Record<FlashKind, FlashKindSpec> = {
-  sampling: { labelRo: 'Sampling sponsor', perkRo: 'Doză gratuită Red Bull', sponsorName: 'Red Bull', costPerSlotCents: 90, appeal: 0.9 },
-  dj: { labelRo: 'DJ pop-up', perkRo: 'Set DJ de 20 min, intrare în față', sponsorName: 'Red Bull', costPerSlotCents: 40, appeal: 0.8 },
-  merch: { labelRo: 'Merch drop', perkRo: 'Tricou ediție limitată', sponsorName: 'BT Pay', costPerSlotCents: 250, appeal: 1 },
-  photo: { labelRo: 'Photo booth', perkRo: 'Poză printată gratuit', sponsorName: 'BT Pay', costPerSlotCents: 80, appeal: 0.6 },
+  sampling: { labelRo: 'Degustare gratuită', perkRo: 'Doză gratuită Red Bull', sponsorName: 'Red Bull', costPerSlotCents: 90, appeal: 0.9 },
+  dj: { labelRo: 'DJ surpriză', perkRo: 'Set DJ de 20 min, intrare în față', sponsorName: 'Red Bull', costPerSlotCents: 40, appeal: 0.8 },
+  merch: { labelRo: 'Merch gratuit', perkRo: 'Tricou ediție limitată', sponsorName: 'BT Pay', costPerSlotCents: 250, appeal: 1 },
+  photo: { labelRo: 'Cabină foto', perkRo: 'Poză printată gratuit', sponsorName: 'BT Pay', costPerSlotCents: 80, appeal: 0.6 },
   water: { labelRo: 'Apă și umbră', perkRo: 'Apă rece gratuită, la umbră', sponsorName: 'Lidl CSR', costPerSlotCents: 40, appeal: 1 },
 };
 

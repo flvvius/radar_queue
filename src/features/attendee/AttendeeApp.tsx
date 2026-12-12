@@ -432,7 +432,7 @@ export default function AttendeeApp() {
         return;
       }
       if (!isOnline) {
-        showNotice('Fără semnal', 'Conectează-te ca să revendici. Claim-ul are nevoie de rețea; harta rămâne disponibilă.');
+        showNotice('Fără semnal', 'Conectează-te ca să revendici. Revendicarea are nevoie de rețea; harta rămâne disponibilă.');
         return;
       }
       setClaiming(true);
@@ -471,7 +471,7 @@ export default function AttendeeApp() {
         throw new Error('SQUAD_NOT_ALLOWED');
       }
       if (!isOnline) {
-        showNotice('Fără semnal', 'Conectează-te ca să revendici pentru Squad.');
+        showNotice('Fără semnal', 'Conectează-te ca să revendici pentru grup.');
         throw new Error('OFFLINE');
       }
       setClaiming(true);
@@ -480,7 +480,7 @@ export default function AttendeeApp() {
         res = await radar.claimSquadRally(squadId, venueId, hostContext.ageBand);
       } catch (err) {
         if (serverBusy(err)) showNotice('Serverul e ocupat', 'Nu s-a revendicat nimic. Reîncearcă în câteva secunde.');
-        else showNotice('Fără semnal', 'Conectează-te ca să revendici pentru Squad.');
+        else showNotice('Fără semnal', 'Conectează-te ca să revendici pentru grup.');
         throw err;
       } finally {
         setClaiming(false);
@@ -547,7 +547,7 @@ export default function AttendeeApp() {
       navigate(path);
     } else {
       setDemoPosterOk(false);
-      showNotice('Scanează posterul', 'Scanează un poster QR din zona ta ca să faci Check-in.');
+      showNotice('Scanează posterul', 'Scanează un poster QR din zona ta ca să faci check-in.');
     }
   }, [navigate, selectedVenueId, showNotice]);
 
@@ -840,7 +840,7 @@ export default function AttendeeApp() {
                           ? 'Se verifică grupul tău…'
                           : activeSquad
                             ? checkinAudienceMembers.length === 0
-                              ? `Grupul tău (0 alți prieteni acum · cod ${activeSquad.joinCode})`
+                              ? `Grupul tău (niciun prieten acum · cod ${activeSquad.joinCode})`
                               : checkinAudienceMembers.length === 1
                                 ? `1 prieten din grup: ${checkinAudienceMembers[0].displayName}`
                                 : `${checkinAudienceMembers.length} prieteni din grup: ${checkinAudienceMembers.map((m) => m.displayName).join(', ')}`
@@ -1173,7 +1173,7 @@ export default function AttendeeApp() {
                   type="button"
                   onClick={() => selectVenue(waterId)}
                   className="qr-btn qr-btn-float qa-chip num"
-                  aria-label={`Caniculă ${Math.round(state.ambientTempC)} grade: apă gratuită la ${water.shortName}, ${waterWait} minute`}
+                  aria-label={`Caniculă ${countRo(Math.round(state.ambientTempC), 'grad', 'grade')}: apă gratuită la ${water.shortName}, ${countRo(waterWait, 'minut', 'minute')}`}
                 >
                   <Droplets size={15} style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" />
                   <span>

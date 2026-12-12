@@ -40,8 +40,8 @@ const START_OPTIONS = NIBIRU_VENUES.map((v) => ({ id: v.id, name: v.shortName })
 const REASON_RO: Record<string, string> = {
   VENUE_MISMATCH: 'Grupul a ales deja alt bar. Confirmă barul propus sau retrage-te.',
   QUOTE_CHANGED: 'Propunerea s-a schimbat (cineva a intrat/ieșit sau a expirat). Verifică și confirmă din nou.',
-  NO_ACTIVE_CAMPAIGN: 'Nicio campanie activă acum.',
-  UNKNOWN_VENUE: 'Barul nu mai face parte din campanie.',
+  NO_ACTIVE_CAMPAIGN: 'Nicio ofertă acum.',
+  UNKNOWN_VENUE: 'Barul nu mai are ofertă.',
   SOLO: 'Ești singur în grup: folosește voucherul individual.',
   ALREADY_CLAIMED: 'Grupul are deja vouchere.',
   NOT_A_MEMBER: 'Nu mai faci parte din grup.',
@@ -53,8 +53,8 @@ export const CLAIM_REASON_RO: Record<string, string> = {
   SOLD_OUT: 'S-au terminat locurile disponibile.',
   STORE_UNAVAILABLE: 'Nu am putut salva rezervarea. Încearcă din nou.',
   NOT_ENOUGH_SEATS: 'Nu mai sunt destule locuri la barul ales pentru tot grupul.',
-  BUDGET_EXHAUSTED: 'Bugetul campaniei s-a epuizat.',
-  NO_ACTIVE_CAMPAIGN: 'Nicio campanie activă acum.',
+  BUDGET_EXHAUSTED: 'S-au terminat voucherele.',
+  NO_ACTIVE_CAMPAIGN: 'Nicio ofertă acum.',
   OFFLINE: 'Fără conexiune. Conectează-te ca să emiți voucherele.',
   SQUAD_NOT_READY: 'Nu au confirmat încă toți membrii grupului.',
   CONSENT_REQUIRED: 'Nu au confirmat încă toți membrii grupului.',
@@ -321,7 +321,7 @@ export function RallyApproval({
           {notice}
         </p>
       )}
-      {!isOnline && <p className="ra-note">Offline: confirmarea cere conexiune.</p>}
+      {!isOnline && <p className="ra-note">Fără semnal: confirmarea cere conexiune.</p>}
       <p className="ra-note">
         Fiecare confirmă pentru sine. Nu se rezervă nimic până nu confirmă toți; oferta expiră în 3 min.
       </p>

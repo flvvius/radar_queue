@@ -14,6 +14,7 @@ import { OpsCopilotDrawer } from './OpsCopilotDrawer';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { TimelineBar } from './TimelineBar';
 import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
+import { nounRo } from '@/lib/ro-plural';
 
 /*
  * Ops command center for the 16:9 stage projector (1920×1080 and 1280×720).
@@ -307,7 +308,7 @@ function PlanPanel() {
         </div>
         <h2 className="ops-h2 text-display">
           <span className="sr-only">{statusText}: </span>
-          {fmtInt(camp.totalCap)} vouchere −{discount}%
+          {fmtInt(camp.totalCap)} {nounRo(camp.totalCap, 'voucher', 'vouchere')} −{discount}%
         </h2>
 
         <div className="ops-route">
@@ -418,7 +419,7 @@ function PlanPanel() {
             disabled={approving || offline}
             aria-describedby={offline ? 'ops-approve-offline' : undefined}
           >
-            {approving ? 'Se aprobă…' : `Aprobă ${fmtInt(camp.totalCap)} vouchere`}
+            {approving ? 'Se aprobă…' : `Aprobă ${fmtInt(camp.totalCap)} ${nounRo(camp.totalCap, 'voucher', 'vouchere')}`}
           </button>
           {offline && (
             <p id="ops-approve-offline" className="ops-note" style={{ color: 'var(--build)' }}>

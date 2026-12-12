@@ -20,6 +20,7 @@ import type { VenueKind, VenueLiveState } from '@/engine/types';
 import { siteToSvg, type Flat, type SiteModel } from '@/lib/site-model';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
 import { estimatePlaceWait, hasQueue, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
+import { countRo } from '@/lib/ro-plural';
 
 /**
  * Every place on the fan map, like a maps app: far out only landmarks, gates, WC and first aid;
@@ -417,7 +418,7 @@ function MapPlaces2DImpl({
           const Icon = PLACE_ICON[single.kind];
           leadW = 13;
           lead = <Icon width={iconS} height={iconS} x={0} y={0} color="var(--ink)" strokeWidth={2.4} aria-hidden="true" />;
-          a11y = `${single.name}, ${est ? (est.waitMin === 0 ? 'fără coadă' : `${est.waitMin} minute`) : 'fără date'}`;
+          a11y = `${single.name}, ${est ? (est.waitMin === 0 ? 'fără coadă' : countRo(est.waitMin, 'minut', 'minute')) : 'fără date'}`;
         } else {
           const g = groupWait(q.members, estimates);
           label = !g ? '–' : g.min === g.max ? `~${g.max} min` : `${g.min}–${g.max} min`;

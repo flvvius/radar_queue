@@ -48,10 +48,10 @@ function tripRowBadge(plan: VenueTripPlan | undefined): { rec: VenueTripPlan['re
   if (!plan || !plan.available) return null;
   const back = displayMinutes(plan.recommendedOption.backMin);
   if (plan.recommendation === 'stay') {
-    return { rec: 'stay', text: `● stai 1 piesă · ${back}m dus-întors` };
+    return { rec: 'stay', text: `● stai 1 piesă · ${back} min dus-întors` };
   }
   if (plan.recommendation === 'leave_now') {
-    return { rec: 'leave_now', text: `▲ pleacă acum · ${back}m dus-întors` };
+    return { rec: 'leave_now', text: `▲ pleacă acum · ${back} min dus-întors` };
   }
   return { rec: 'skip', text: '✕ nu încapi la set' };
 }
@@ -273,7 +273,7 @@ export function QueueListTab({
             type="button"
             onClick={onFlushOutbox}
             className="chip qr-btn num"
-            title="Evenimente salvate local în outbox"
+            title="Acțiuni salvate pe telefon, se trimit când revine semnalul"
             style={{
               height: 44,
               minHeight: 44,
@@ -364,7 +364,7 @@ export function QueueListTab({
                 color: best.alloc ? 'var(--accent-text)' : 'var(--body)',
               }}
             >
-              {voucherLine(best.alloc) ?? 'Gratuit · Lidl CSR'}
+              {voucherLine(best.alloc) ?? 'Gratuit · oferit de Lidl'}
             </div>
           )}
         </button>
@@ -481,7 +481,7 @@ export function QueueListTab({
                     : st?.opStatus === 'paused_ice'
                       ? `${walkM} m · pauză reîncărcare gheață`
                       : st?.opStatus === 'paused_pos'
-                        ? `${walkM} m · POS în revenire`
+                        ? `${walkM} m · casa repornește`
                         : `${walkM} m · în 15 min ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
                 </span>
                 {badge && (

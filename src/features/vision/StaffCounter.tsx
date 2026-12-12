@@ -16,6 +16,7 @@ import {
 import { manualObservation, VISION_DEFAULTS, type QueueCountObservation } from './count-core';
 import { outboxHeld } from '@/lib/scanner-sync';
 import './staff-counter.css';
+import { countRo } from '@/lib/ro-plural';
 
 const VisionCounter = lazy(() => import('./VisionCounter'));
 
@@ -57,7 +58,7 @@ function clampCount(n: number): number {
 }
 
 function formatPersons(n: number): string {
-  return n === 1 ? '1 persoană' : `${n} persoane`;
+  return countRo(n, 'persoană', 'persoane');
 }
 
 function formatClock(ms: number): string {

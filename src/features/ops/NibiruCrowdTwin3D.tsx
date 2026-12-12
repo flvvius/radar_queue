@@ -24,6 +24,7 @@ import {
 } from './twin/crowd-feed';
 import { createCrowdLayer3D, declutterLabels, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
 import { sitePois, type SitePoi } from './twin/site-pois';
+import { countRo } from '@/lib/ro-plural';
 
 /*
  * Real 3D model of Nibiru, Costinești, for the Ops projector.
@@ -1110,7 +1111,7 @@ const Cameras2D = memo(function Cameras2D({ cameras, ink }: { cameras: CrowdFeed
         const large = c.fovDeg > 180 ? 1 : 0;
         return (
           <g key={c.id}>
-            <title>{`${c.label}: ${c.count} persoane în cadru (simulat)`}</title>
+            <title>{`${c.label}: ${countRo(c.count, 'persoană', 'persoane')} în cadru (simulat)`}</title>
             <path
               d={`M${c.x_m} ${c.z_m} L${c.x_m + a.x * c.rangeM} ${c.z_m + a.z * c.rangeM} A${c.rangeM} ${c.rangeM} 0 ${large} 1 ${c.x_m + b.x * c.rangeM} ${c.z_m + b.z * c.rangeM} Z`}
               fill={ink}
@@ -1160,7 +1161,7 @@ const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink
           const q = rotPt(c.x_m, c.z_m);
           return (
             <text key={c.id} x={q.x} y={q.z - 5} textAnchor="middle" fontFamily="var(--sans)" fontSize={10} fontWeight={700} fill={ink} style={{ ...halo, fontVariantNumeric: 'tabular-nums' }}>
-              <title>{`${c.label}: ${c.count} persoane în cadru (simulat)`}</title>
+              <title>{`${c.label}: ${countRo(c.count, 'persoană', 'persoane')} în cadru (simulat)`}</title>
               {cameraTag(c)}
             </text>
           );

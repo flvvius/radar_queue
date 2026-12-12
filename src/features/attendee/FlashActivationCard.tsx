@@ -159,14 +159,14 @@ export function FlashActivationCard({ userZoneId, isOnline }: { userZoneId: stri
                 >
                   {a.slotsLeft <= 0 ? 'Nu mai sunt locuri' : busy === a.id ? 'Se rezervă…' : 'Ia un loc gratuit'}
                 </button>
-                {!isOnline && <p className="fac-note">Ai nevoie de conexiune ca să iei un loc. Pasul merge apoi și offline.</p>}
+                {!isOnline && <p className="fac-note">Ai nevoie de conexiune ca să iei un loc. Voucherul merge apoi și fără semnal.</p>}
               </>
             )}
           </section>
         );
       })}
       {orphanPasses.map((p) => (
-        <section key={p.voucherId} className="fac" aria-label={`Pas activare: ${p.venueName}`}>
+        <section key={p.voucherId} className="fac" aria-label={`Voucher activare: ${p.venueName}`}>
           <div className="kicker">Activare flash · {p.sponsorName}</div>
           <div className="fac-perk">{p.venueName}</div>
           <PassView pass={p} serverNow={serverNow} />
@@ -185,7 +185,7 @@ function PassView({ pass, serverNow }: { pass: IssuedVoucher; serverNow: number 
   if (pass.status === 'redeemed') return <p className="fac-done">✓ Folosit. Distracție plăcută!</p>;
   return (
     <div className="fac-pass">
-      <QrSvg value={pass.qrPayload} size={132} label={`Pas ${pass.shortCode}`} />
+      <QrSvg value={pass.qrPayload} size={132} label={`Cod ${pass.shortCode}`} />
       <div>
         <div className="fac-code font-code">{pass.shortCode}</div>
         <div className="fac-sub">Arată codul la {pass.venueName}</div>
