@@ -139,10 +139,10 @@ export function SponsorReportView({ campaignId, authHeader, runId, version, base
             {final ? 'Final · reconciliat' : 'Provizoriu'} · v{report.version}
           </span>
         )}
-        <button type="button" className="qr-btn qr-btn-glass" onClick={() => void load()} disabled={loading} aria-label="Reîncarcă">
+        <button type="button" className="qr-btn qr-btn-quiet" onClick={() => void load()} disabled={loading} aria-label="Reîncarcă">
           <RefreshCw size={16} aria-hidden="true" />
         </button>
-        <button type="button" className="qr-btn qr-btn-glass" onClick={() => void downloadCsv()} disabled={!report}>
+        <button type="button" className="qr-btn qr-btn-quiet" onClick={() => void downloadCsv()} disabled={!report}>
           <Download size={16} aria-hidden="true" /> CSV
         </button>
         <button type="button" className="qr-btn qr-btn-accent" onClick={() => window.print()} disabled={!report}>

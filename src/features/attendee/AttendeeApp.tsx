@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
+  ChevronRight,
   Droplets,
   EyeOff,
   List,
@@ -11,6 +12,7 @@ import {
   Sun,
   Ticket,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { FrictionCode, SquadGroup, VenueKind } from '@/engine/types';
@@ -101,52 +103,56 @@ function nearestWaterId(fromZoneId: string | null): string {
 }
 
 const LAYOUT_CSS = `
-.qa-root { position: fixed; inset: 0; display: flex; justify-content: center; overflow: hidden; }
+.qa-root { position: fixed; inset: 0; display: flex; justify-content: center; overflow: hidden; background: var(--bg); }
 .qa-col {
-  --head-h: calc(env(safe-area-inset-top) + 68px);
-  --dock-h: calc(env(safe-area-inset-bottom) + 96px);
-  position: relative; width: 100%; max-width: 440px; height: 100%; overflow: hidden; color: var(--ink);
+  --head-h: calc(env(safe-area-inset-top) + 57px);
+  --dock-h: calc(env(safe-area-inset-bottom) + 57px);
+  position: relative; width: 100%; max-width: 440px; height: 100%; overflow: hidden; color: var(--ink); background: var(--bg);
 }
 @media (min-width: 520px) {
-  .qa-col { margin: 12px 0; height: calc(100% - 24px); border-radius: 44px; background: var(--bg);
-    box-shadow: inset 0 0 0 0.5px var(--rule-strong), 0 40px 120px -40px rgba(0,0,0,.6); }
+  .qa-col { margin: 16px 0; height: calc(100% - 32px); border-radius: 28px; box-shadow: inset 0 0 0 1px var(--rule-strong); }
 }
 .qa-root[data-edge="1"] .qa-col { max-width: none; margin: 0; height: 100%; border-radius: 0; box-shadow: none; }
 .qa-main { position: absolute; inset: 0; overflow: hidden; }
 
-.qa-top { position: absolute; z-index: 15; top: 0; left: 0; right: 0; padding: calc(env(safe-area-inset-top) + 10px) 12px 0;
-  display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-.qa-top > * { pointer-events: auto; }
-.qa-head { display: flex; align-items: center; gap: 8px; }
-.qa-status { flex: 1; min-width: 0; height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 14px; border-radius: 999px; }
-.qa-round { width: 48px; height: 48px; padding: 0; flex-shrink: 0; color: var(--ink); }
-.qa-heat { width: 100%; height: 44px; padding: 0 16px; justify-content: flex-start; font-size: 13.5px; font-weight: 600; text-align: left; }
+/* Docked header: solid page colour, 1px line under it. */
+.qa-top { position: absolute; z-index: 15; top: 0; left: 0; right: 0; display: flex; flex-direction: column; }
+.qa-head { flex-shrink: 0; display: flex; align-items: center; gap: 12px; height: calc(env(safe-area-inset-top) + 57px); padding: env(safe-area-inset-top) 8px 0 16px;
+  background: var(--bg); box-shadow: inset 0 -1px 0 var(--rule); }
+.qa-brand { flex: 1; min-width: 0; line-height: 1.2; }
+.qa-brand-name { font: 700 17px/1.2 var(--sans); letter-spacing: -0.02em; }
+.qa-brand-live { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--muted);
+  white-space: nowrap; overflow: hidden; }
+.qa-temp { display: flex; align-items: baseline; gap: 1px; padding: 0 4px; }
+.qa-icon-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; flex-shrink: 0; background: transparent; color: var(--ink); }
+.qa-icon-btn:active:not(:disabled) { background: var(--fill); }
 
-/* Scroll edge effect: content fades out under the floating bars. */
-.qa-edge { position: absolute; left: 0; right: 0; z-index: 9; pointer-events: none; }
-.qa-edge-top { top: 0; height: calc(var(--head-h) + 8px); background: linear-gradient(var(--bg) 35%, color-mix(in srgb, var(--bg) 70%, transparent) 70%, transparent); }
-.qa-edge-bot { bottom: 0; height: var(--dock-h); background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 80%, transparent) 55%, var(--bg)); }
+/* Heatwave strip: one solid row under the header. */
+.qa-heat { display: flex; align-items: center; gap: 10px; width: 100%; height: 48px; padding: 0 16px; border: 0; border-radius: 0;
+  background: var(--raised); box-shadow: inset 0 -1px 0 var(--rule); color: var(--ink); font: 600 14px/1.2 var(--sans);
+  text-align: left; cursor: pointer; }
+.qa-heat:active { background: var(--raised-2); }
 
-.qa-dock { position: absolute; z-index: 16; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 14px);
-  width: calc(100% - 32px); max-width: 400px; height: 66px; padding: 5px; border-radius: 999px; }
-.qa-tabs { position: relative; height: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
-.qa-pill { position: absolute; top: 0; bottom: 0; left: 0; width: 25%; border-radius: 999px; background: var(--fill);
-  box-shadow: inset 0 1px 0 var(--glass-rim-low), inset 0 0 0 0.5px var(--glass-border);
-  transform: translateX(calc(var(--i) * 100%)); transition: transform 460ms var(--ease-spring), opacity 200ms ease; }
-.qa-dock[data-none="1"] .qa-pill { opacity: 0; }
-.qa-tab { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1 var(--sans); letter-spacing: 0;
-  cursor: pointer; border-radius: 999px; transition: color 200ms ease; -webkit-tap-highlight-color: transparent; }
-.qa-tab[aria-selected="true"] { color: var(--accent-text); }
-.qa-tab-inner { display: flex; flex-direction: column; align-items: center; gap: 3px; transition: transform 220ms var(--ease-spring); }
-.qa-tab:active .qa-tab-inner { transform: scale(0.9); }
-.qa-tab-count { position: absolute; top: 5px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
-  display: grid; place-items: center; background: var(--jam); color: #fff; font: 700 11px/1 var(--sans); font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 2px var(--bg); }
+/* Docked tab bar: labels always shown, a 2px bar marks the selected tab. */
+.qa-dock { position: absolute; z-index: 16; left: 0; right: 0; bottom: 0; height: var(--dock-h);
+  padding-bottom: env(safe-area-inset-bottom); background: var(--bg); box-shadow: inset 0 1px 0 var(--rule); }
+.qa-tabs { height: 56px; display: grid; grid-template-columns: repeat(4, 1fr); }
+.qa-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  border: 0; background: transparent; color: var(--muted); font: 600 12px/1 var(--sans); letter-spacing: 0;
+  cursor: pointer; transition: color 120ms ease; }
+.qa-tab::before { content: ""; position: absolute; top: 0; left: 50%; width: 32px; height: 2px; margin-left: -16px;
+  border-radius: 0 0 2px 2px; background: transparent; transition: background-color 120ms ease; }
+.qa-tab[aria-selected="true"] { color: var(--ink); }
+.qa-tab[aria-selected="true"]::before { background: var(--ink); }
+.qa-tab:active { background: var(--fill-2); }
+.qa-tab-count { position: absolute; top: 6px; left: calc(50% + 7px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 700 11px/1 var(--sans);
+  font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg); }
 
-.qa-legend { position: absolute; z-index: 5; top: calc(var(--head-h) + 2px); left: 12px; height: 32px; padding: 0 12px;
-  display: flex; align-items: center; gap: 12px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--body); pointer-events: none; }
-.qa-toast { position: absolute; top: calc(var(--head-h) + 2px); left: 12px; right: 12px; z-index: 20; display: flex; align-items: stretch; border-radius: 26px; }
+.qa-legend { position: absolute; z-index: 5; top: calc(var(--head-h) + 10px); left: 12px; height: 32px; padding: 0 10px;
+  display: flex; align-items: center; gap: 12px; border-radius: var(--r-sm); font-size: 12px; font-weight: 600; color: var(--body); pointer-events: none; }
+.qa-toast { position: absolute; top: calc(var(--head-h) + 8px); left: 8px; right: 8px; z-index: 20; display: flex; align-items: stretch;
+  border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--rule-strong), var(--lift); }
 `;
 
 /** Attendee PWA: map, queues, voucher pass, squad, plus /z/:zoneId poster check-ins. */
@@ -639,8 +645,6 @@ export default function AttendeeApp() {
       ? `Live · ${state.simClockLabel}`
       : `Fără semnal · date de acum ${formatAge(offlineAgeSec)}`;
 
-  const tabIndex = TABS.findIndex((t) => t.id === tab);
-  const showEdges = Boolean(zonePath) || tab !== 'map' || !state;
 
   // Deliberate QR check-in gate: show who location is shared with before CheckinLanding sends POST /api/checkins.
   const checkinVenue = zonePath ? (VENUE_BY_ID[zonePath] ?? null) : null;
@@ -663,14 +667,14 @@ export default function AttendeeApp() {
       <div
         className="qa-col"
         style={{
-          // Room the floating controls take at the top. Inside the festival app the native
-          // header replaces ours, so only the heatwave / offline strips float there.
+          // Room the docked bars take at the top. Inside the festival app the native
+          // header replaces ours, so only the heatwave / offline strips sit there.
           ['--head-h' as string]: `calc(env(safe-area-inset-top) + ${
-            (edgeToEdge ? 10 : 68) + (heatFirst && !zonePath ? 52 : 0) + (edgeToEdge && !isOnline ? 44 : 0)
+            (edgeToEdge ? 0 : 57) + (heatFirst && !zonePath ? 48 : 0) + (edgeToEdge && !isOnline ? 40 : 0)
           }px)`,
         }}
       >
-        {/* Content layer: full-bleed, scrolls under the floating glass controls */}
+        {/* Content layer: full-bleed, scrolls under the docked bars */}
         <main className="qa-main">
           {zonePath ? (
             !checkinSigPlausible || checkinConfirmed ? (
@@ -865,7 +869,7 @@ export default function AttendeeApp() {
                     bottomInsetPx={sheetPx}
                   />
                   <div
-                    className="qa-legend map-glass num"
+                    className="qa-legend map-chip num"
                     aria-label="Legendă: cerc 0–5 min, triunghi 6–14 min, romb 15+ min"
                   >
                     <span>
@@ -981,114 +985,90 @@ export default function AttendeeApp() {
           )}
         </main>
 
-        {showEdges && (
-          <>
-            <div className="qa-edge qa-edge-top" aria-hidden="true" />
-            <div className="qa-edge qa-edge-bot" aria-hidden="true" />
-          </>
-        )}
-
-        {/* Floating glass header: live status, temperature, theme */}
+        {/* Docked header: place, live status, temperature, theme */}
         <div className="qa-top">
           {edgeToEdge && !isOnline && (
             <div
-              className="glass num"
+              className="num"
               role="status"
               style={{
-                height: 36,
+                height: 40,
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
-                padding: '0 14px',
-                borderRadius: 'var(--r-pill)',
-                fontSize: 12.5,
+                padding: '0 16px',
+                fontSize: 13,
                 fontWeight: 600,
-                color: 'var(--build)',
-                alignSelf: 'flex-start',
+                color: 'var(--on-status)',
+                background: 'var(--build-fill)',
               }}
             >
-              ▲ {liveLabel}
+              <WifiOff size={15} strokeWidth={2.4} aria-hidden="true" />
+              {liveLabel}
             </div>
           )}
           {/* Inside the festival app the native header replaces this one. */}
           {!edgeToEdge && (
-          <header className="qa-head">
-            <div className="qa-status glass">
-              <span
-                className="live-dot"
-                aria-hidden="true"
-                style={
-                  isOnline && state
-                    ? undefined
-                    : {
-                        background: 'var(--build)',
-                        boxShadow: '0 0 0 3px color-mix(in srgb, var(--build) 25%, transparent)',
-                      }
-                }
-              />
-              <div style={{ minWidth: 0, flex: 1, lineHeight: 1.15 }}>
-                <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.02em' }}>
+            <header className="qa-head">
+              <div className="qa-brand">
+                <div className="qa-brand-name">
                   {hostContext.hostApp === 'beach-please' ? 'Beach, Please!' : 'Nibiru'}
                 </div>
-                <div
-                  className="num"
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 500,
-                    color: 'var(--muted)',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {liveLabel}
+                <div className="qa-brand-live num">
+                  {isOnline && state ? (
+                    <span className="live-dot" aria-hidden="true" style={{ width: 7, height: 7 }} />
+                  ) : (
+                    <WifiOff size={13} strokeWidth={2.4} style={{ color: 'var(--build)', flexShrink: 0 }} aria-hidden="true" />
+                  )}
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', color: isOnline || !state ? undefined : 'var(--build)' }}>
+                    {liveLabel}
+                  </span>
                   {pendingOutboxCount > 0 && (
-                    <span style={{ color: 'var(--build)' }}> · {pendingOutboxCount} în așteptare</span>
+                    <span style={{ color: 'var(--build)', flexShrink: 0 }}>· {pendingOutboxCount} în așteptare</span>
                   )}
                 </div>
               </div>
               {state && (
-                <span
-                  className="num"
-                  style={{
-                    fontSize: 15,
-                    fontWeight: 600,
-                    color: heatFirst ? 'var(--jam)' : 'var(--body)',
-                    flexShrink: 0,
-                  }}
+                <div
+                  className="qa-temp"
+                  aria-label={`${Math.round(state.ambientTempC)} grade`}
+                  style={{ color: heatFirst ? 'var(--jam)' : 'var(--ink)' }}
                 >
-                  {Math.round(state.ambientTempC)}°
-                </span>
+                  <span className="figure" style={{ fontSize: 22 }}>
+                    {Math.round(state.ambientTempC)}
+                  </span>
+                  <span style={{ fontSize: 15, fontWeight: 600 }}>°C</span>
+                </div>
               )}
-            </div>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="qr-btn qr-btn-glass qa-round"
-              aria-label={theme === 'night' ? 'Temă de zi' : 'Temă de noapte'}
-            >
-              {theme === 'night' ? <Sun size={19} strokeWidth={2} /> : <Moon size={19} strokeWidth={2} />}
-            </button>
-          </header>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="qr-btn qa-icon-btn"
+                aria-label={theme === 'night' ? 'Temă de zi' : 'Temă de noapte'}
+              >
+                {theme === 'night' ? <Sun size={20} strokeWidth={2} /> : <Moon size={20} strokeWidth={2} />}
+              </button>
+            </header>
           )}
 
           {/* Heatwave: free water first */}
           {heatFirst && !zonePath && (
-            <button type="button" onClick={() => selectVenue(waterId)} className="qr-btn qr-btn-glass qa-heat">
-              <Droplets size={17} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
-              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Caniculă · apă gratuită la {water.shortName}{' '}
-                <span className="num" style={{ color: 'var(--muted)', fontWeight: 500 }}>
-                  {waterWait} min · {walkMetersBetween(userZoneId ?? 'bar-nord', waterId)} m
-                </span>
+            <button type="button" onClick={() => selectVenue(waterId)} className="qa-heat">
+              <Droplets size={18} style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" />
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                Caniculă · {water.shortName}
               </span>
+              <span className="num" style={{ color: 'var(--body)', fontWeight: 500, flexShrink: 0 }}>
+                {waterWait} min · {walkMetersBetween(userZoneId ?? 'bar-nord', waterId)} m
+              </span>
+              <ChevronRight size={16} style={{ color: 'var(--muted)', flexShrink: 0 }} aria-hidden="true" />
             </button>
           )}
         </div>
 
         {/* Voucher push / notices */}
         {toast && (
-          <div key={toast.id} role="status" className="qa-toast glass-thick animate-toast-in">
+          <div key={toast.id} role="status" className="qa-toast surface-sheet animate-toast-in">
             <button
               type="button"
               onClick={() => {
@@ -1102,16 +1082,16 @@ export default function AttendeeApp() {
                 textAlign: 'left',
                 background: 'transparent',
                 border: 0,
-                padding: '12px 4px 12px 18px',
+                padding: '12px 4px 12px 16px',
                 color: 'inherit',
                 font: 'inherit',
                 cursor: toast.venueId ? 'pointer' : 'default',
               }}
             >
-              <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--ink)' }}>
+              <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--ink)' }}>
                 {toast.title}
               </div>
-              <div style={{ fontSize: 13.5, lineHeight: 1.4, color: 'var(--body)', marginTop: 2 }}>{toast.body}</div>
+              <div style={{ fontSize: 14, lineHeight: 1.4, color: 'var(--body)', marginTop: 2 }}>{toast.body}</div>
             </button>
             <button
               type="button"
@@ -1133,10 +1113,9 @@ export default function AttendeeApp() {
           onSelectZone={selectSquadZone}
         />
 
-        {/* Floating Liquid Glass tab bar with a sliding selection pill */}
-        <nav className="qa-dock glass" data-none={zonePath ? '1' : '0'} aria-label="Secțiuni">
-          <div className="qa-tabs" role="tablist" style={{ ['--i' as string]: Math.max(0, tabIndex) }}>
-            <span className="qa-pill" aria-hidden="true" />
+        {/* Docked tab bar */}
+        <nav className="qa-dock" aria-label="Secțiuni">
+          <div className="qa-tabs" role="tablist">
             {TABS.map(({ id, label, Icon }) => {
               const on = !zonePath && tab === id;
               return (
@@ -1154,10 +1133,8 @@ export default function AttendeeApp() {
                     setTab(id);
                   }}
                 >
-                  <span className="qa-tab-inner">
-                    <Icon size={22} strokeWidth={on ? 2.3 : 1.9} />
-                    {label}
-                  </span>
+                  <Icon size={24} strokeWidth={on ? 2.25 : 1.75} aria-hidden="true" />
+                  {label}
                   {id === 'vouchers' && activeVoucherCount > 0 && (
                     <span className="qa-tab-count" aria-label={`${activeVoucherCount} active`}>
                       {activeVoucherCount}

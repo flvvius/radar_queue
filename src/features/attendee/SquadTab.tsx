@@ -71,26 +71,33 @@ function formatRelativeAge(secAgo: number): string {
 
 const FOOTNOTE: CSSProperties = { fontSize: 13, lineHeight: 1.4, color: 'var(--muted)', margin: 0 };
 
+/* Empty and gate states: left-aligned text on the page, no icon badge, no card around it. */
 const HERO_CARD: CSSProperties = {
-  marginTop: 20,
-  padding: '28px 20px 20px',
+  marginTop: 28,
   display: 'flex',
   flexDirection: 'column',
-  alignItems: 'center',
-  textAlign: 'center',
+  alignItems: 'stretch',
+  textAlign: 'left',
 };
 
-const HERO_TITLE: CSSProperties = { margin: '18px 0 8px', fontSize: 24, color: 'var(--ink)' };
+const HERO_TITLE: CSSProperties = {
+  margin: '0 0 8px',
+  fontFamily: 'var(--sans)',
+  fontSize: 22,
+  fontWeight: 700,
+  letterSpacing: '-0.02em',
+  color: 'var(--ink)',
+};
 
 const HERO_BODY: CSSProperties = {
   margin: 0,
-  fontSize: 15,
+  fontSize: 16,
   lineHeight: 1.45,
   color: 'var(--body)',
-  maxWidth: 330,
+  maxWidth: 420,
 };
 
-const PRIMARY_BTN: CSSProperties = { height: 52, fontSize: 17, padding: '0 20px' };
+const PRIMARY_BTN: CSSProperties = { height: 54, fontSize: 17, padding: '0 20px' };
 const SECONDARY_BTN: CSSProperties = { height: 48, fontSize: 15, padding: '0 20px' };
 
 /* Queue state: colour + glyph + minutes, never colour alone. */
@@ -110,25 +117,6 @@ function initialsOf(name: string): string {
   if (parts.length === 0) return '?';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[1][0]).toUpperCase();
-}
-
-function HeroGlyph({ tint, children }: { tint: string; children: ReactNode }) {
-  return (
-    <div
-      aria-hidden="true"
-      style={{
-        width: 76,
-        height: 76,
-        borderRadius: '50%',
-        display: 'grid',
-        placeItems: 'center',
-        background: `color-mix(in srgb, ${tint} 16%, transparent)`,
-        color: tint,
-      }}
-    >
-      {children}
-    </div>
-  );
 }
 
 /* Find My-style avatar: tinted circle, initials in the member's colour (pulled toward ink for contrast). */
@@ -519,18 +507,15 @@ export function SquadTab({
 
       {/* HARD BLOCK: Under-16 Romania Law 190/2018 Art. 8 */}
       {effectiveAgeBand === 'under16' ? (
-        <div className="card animate-fade-up" style={HERO_CARD}>
-          <HeroGlyph tint="var(--build)">
-            <ShieldAlert size={34} />
-          </HeroGlyph>
-          <h2 className="text-title" style={HERO_TITLE}>Indisponibil sub 16 ani</h2>
+        <div style={HERO_CARD}>
+          <h2 style={HERO_TITLE}>Indisponibil sub 16 ani</h2>
           <p style={HERO_BODY}>
             Conform Art. 8 din Legea nr. 190/2018 (GDPR România), partajarea prezenței pe zone în grupuri și ofertele pentru baruri nu sunt activate pentru participanții sub 16 ani.
           </p>
           <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 20 }}>
             <button
               type="button"
-              className="qr-btn qr-btn-accent"
+              className="qr-btn qr-btn-primary"
               onClick={() => onSelectZoneOnMap('water-sud')}
               style={PRIMARY_BTN}
             >
@@ -562,18 +547,15 @@ export function SquadTab({
         </div>
       ) : effectiveAgeBand === 'unknown' ? (
         /* Explicit 16+ gate in standalone PWA */
-        <div className="card animate-fade-up" style={HERO_CARD}>
-          <HeroGlyph tint="var(--accent)">
-            <Users size={34} />
-          </HeroGlyph>
-          <h2 className="text-title" style={HERO_TITLE}>Ai cel puțin 16 ani?</h2>
+        <div style={HERO_CARD}>
+          <h2 style={HERO_TITLE}>Ai cel puțin 16 ani?</h2>
           <p style={HERO_BODY}>
             Grupul de noapte afișează doar zona ultimului check-in QR, fără GPS continuu, și acceptă maxim 8 prieteni.
           </p>
           <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 20 }}>
             <button
               type="button"
-              className="qr-btn qr-btn-accent"
+              className="qr-btn qr-btn-primary"
               onClick={() => setAgeAttest('16+')}
               style={PRIMARY_BTN}
             >
@@ -595,11 +577,8 @@ export function SquadTab({
       ) : !activeSquad ? (
         /* Create or join an ephemeral max-8 night squad */
         <div className="animate-fade-up">
-          <div className="card" style={{ ...HERO_CARD, paddingBottom: 24 }}>
-            <HeroGlyph tint="var(--accent)">
-              <Users size={34} />
-            </HeroGlyph>
-            <h2 className="text-title" style={HERO_TITLE}>Găsiți-vă în mulțime</h2>
+          <div style={HERO_CARD}>
+            <h2 style={HERO_TITLE}>Găsiți-vă în mulțime</h2>
             <p style={HERO_BODY}>
               Vezi în ce zonă au făcut check-in manual prietenii tăi și strângeți-vă la un bar liber cu un voucher de grup.
             </p>
@@ -691,7 +670,7 @@ export function SquadTab({
             <button
               type="submit"
               disabled={submitting}
-              className="qr-btn qr-btn-accent"
+              className="qr-btn qr-btn-primary"
               style={{ ...PRIMARY_BTN, marginTop: 4 }}
             >
               <Users size={18} />

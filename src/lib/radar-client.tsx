@@ -66,7 +66,7 @@ export interface RadarContextValue {
   dismissToast: () => void;
   theme: 'night' | 'paper';
   toggleTheme: () => void;
-  /** Visual direction: Apple glass (default) or the Beach, Please! festival look. */
+  /** Visual direction: the base Board look (default) or the Beach, Please! festival look. */
   brand: Brand;
   setBrand: (brand: Brand) => void;
 
@@ -134,16 +134,17 @@ function getOrCreateDeviceId(): string {
   }
 }
 
-export type Brand = 'glass' | 'beach-please';
+export type Brand = 'base' | 'beach-please';
 
 function initialBrand(): Brand {
   try {
     const q = new URLSearchParams(window.location.search).get('brand');
     if (q === 'bp' || q === 'beach-please') return 'beach-please';
-    if (q === 'glass') return 'glass';
-    return localStorage.getItem('qr_brand') === 'beach-please' ? 'beach-please' : 'glass';
+    // 'glass' is the old name of the base look; old links and stored values still work.
+    if (q === 'base' || q === 'glass') return 'base';
+    return localStorage.getItem('qr_brand') === 'beach-please' ? 'beach-please' : 'base';
   } catch {
-    return 'glass';
+    return 'base';
   }
 }
 
@@ -188,7 +189,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute('data-theme', theme);
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'night' ? '#050507' : '#F2F2F7');
+      ?.setAttribute('content', theme === 'night' ? '#0B0B0C' : '#FFFFFF');
     try {
       localStorage.setItem('qr_theme', theme);
     } catch {
@@ -211,7 +212,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== 'b') return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      setBrand((b) => (b === 'glass' ? 'beach-please' : 'glass'));
+      setBrand((b) => (b === 'base' ? 'beach-please' : 'base'));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

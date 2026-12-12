@@ -4,11 +4,13 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#050507" />
+    <meta name="theme-color" content="#0B0B0C" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Queue Radar" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
     <title>Queue Radar · Beach, Please! &amp; Nibiru</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -17,7 +19,7 @@
       try {
         var d = document.documentElement, q = new URLSearchParams(location.search).get('brand');
         d.setAttribute('data-theme', localStorage.getItem('qr_theme') || 'night');
-        d.setAttribute('data-brand', q === 'bp' || q === 'beach-please' ? 'beach-please' : q === 'glass' ? 'glass' : localStorage.getItem('qr_brand') || 'glass');
+        d.setAttribute('data-brand', q === 'bp' || q === 'beach-please' ? 'beach-please' : q === 'glass' || q === 'base' ? 'base' : localStorage.getItem('qr_brand') === 'beach-please' ? 'beach-please' : 'base');
       } catch (e) {}
     </script>
   </head>

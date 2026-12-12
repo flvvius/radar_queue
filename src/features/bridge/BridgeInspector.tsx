@@ -125,8 +125,7 @@ const PAGE_CSS = `
 :root[data-brand="beach-please"] .bi-kicker-code { text-transform: none; letter-spacing: 0.01em; }
 :root[data-brand="beach-please"] .bi-native-tab { font-weight: 800; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; }
 :root[data-brand="beach-please"] .bi-native-tab[data-on="true"] { color: var(--ink); }
-:root[data-brand="beach-please"] .bi-native-tab[data-on="true"] svg { color: var(--accent-text);
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 55%, transparent)); }
+:root[data-brand="beach-please"] .bi-native-tab[data-on="true"] svg { color: var(--accent-text); }
 :root[data-brand="beach-please"][data-theme="paper"] .bi-native-tab[data-on="true"] svg { color: var(--clear); filter: none; }
 
 /* Capsule buttons (inspector controls). */
@@ -141,7 +140,7 @@ const PAGE_CSS = `
 @media (hover: hover) { .bi-btn:not([data-on="true"]):hover { background: var(--fill); } }
 .bi-root .seg > button { display: inline-flex; align-items: center; gap: 5px; height: 30px; }
 
-/* Native (host app) tab bar items inside the floating glass capsule. */
+/* Native (host app) tab bar items inside the floating capsule. */
 .bi-native-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0;
   border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer; font: 600 10px/1 var(--sans);
   transition: color 160ms ease, background-color 220ms var(--ease-out), transform 180ms var(--ease-spring); }
@@ -176,7 +175,7 @@ const PAGE_CSS = `
 .bi-code.bi-scroll::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.2); }
 .bi-scroll::-webkit-scrollbar-corner { background: transparent; }
 
-@keyframes biPushIn { from { transform: translateY(-18px) scale(0.95); opacity: 0; filter: blur(4px); } to { transform: none; opacity: 1; filter: blur(0); } }
+@keyframes biPushIn { from { transform: translateY(-10px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes biRowIn { from { background-color: color-mix(in srgb, var(--accent) 18%, transparent); } to { background-color: transparent; } }
 `;
 
@@ -560,7 +559,7 @@ export default function BridgeInspector() {
             Your WebView, our module, <em>same wire</em> as /harta.
           </h1>
         </div>
-        <div className="glass-thick" style={{ display: 'flex', padding: '12px 4px', borderRadius: 'var(--r-lg)', flexShrink: 0 }}>
+        <div className="surface-sheet" style={{ display: 'flex', padding: '12px 4px', borderRadius: 'var(--r-lg)', flexShrink: 0 }}>
           <Stat label="Handshake" value={ready ? `ready · v${ready.version}` : 'waiting…'} tone={ready ? 'clear' : 'build'} />
           <Stat label="Web → host" value={String(webCount)} />
           <Stat label="Host → web" value={String(hostCount)} />
@@ -759,7 +758,7 @@ export default function BridgeInspector() {
                   {/* Native toast */}
                   {toast && (
                     <div
-                      className="glass-thick animate-toast-in"
+                      className="surface-sheet animate-toast-in"
                       style={{
                         position: 'absolute',
                         left: 12,
@@ -777,9 +776,9 @@ export default function BridgeInspector() {
                   )}
                 </div>
 
-                {/* Native bottom tabs: floating glass capsule */}
+                {/* Native bottom tabs: floating capsule */}
                 <div style={{ flexShrink: 0, padding: '8px 14px 24px', background: 'var(--bg)' }}>
-                  <nav className="glass" style={{ display: 'flex', height: 60, padding: 4, borderRadius: 'var(--r-pill)' }}>
+                  <nav className="map-chip" style={{ display: 'flex', height: 60, padding: 4, borderRadius: 'var(--r-pill)' }}>
                     {(
                       [
                         ['lineup', 'Lineup', Music],
@@ -826,7 +825,7 @@ export default function BridgeInspector() {
                   </nav>
                 </div>
 
-                {/* Wallet drawer (native sheet): floating glass, concentric with the screen */}
+                {/* Wallet drawer (native sheet): solid sheet, concentric with the screen */}
                 <div
                   aria-hidden={!wallet}
                   onClick={() => setWallet(null)}
@@ -844,7 +843,7 @@ export default function BridgeInspector() {
                   role="dialog"
                   aria-hidden={!wallet}
                   aria-label="Festival wallet"
-                  className="glass-thick"
+                  className="surface-sheet"
                   style={{
                     position: 'absolute',
                     left: 8,
@@ -927,7 +926,7 @@ export default function BridgeInspector() {
                   <button
                     key={push.id}
                     type="button"
-                    className="glass-thick"
+                    className="surface-sheet"
                     onClick={tapPush}
                     style={{
                       position: 'absolute',
@@ -1002,7 +1001,7 @@ export default function BridgeInspector() {
             </div>
           </div>
           <div
-            className="glass kicker bi-kicker-code"
+            className="map-chip kicker bi-kicker-code"
             style={{ flexShrink: 0, padding: '8px 14px', borderRadius: 'var(--r-pill)', textAlign: 'center', color: 'var(--body)' }}
           >
             iframe{' '}
@@ -1016,7 +1015,7 @@ export default function BridgeInspector() {
         {/* ── Right: inspector ── */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0, minWidth: 0 }}>
           <div
-            className="glass-thick"
+            className="surface-sheet"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
@@ -1067,7 +1066,7 @@ export default function BridgeInspector() {
             </ControlGroup>
             <ControlGroup kicker="Host app (injected at load)">
               <div className="seg">
-                <button type="button" aria-pressed={hostApp === 'nibiru'} onClick={() => setBrand('glass')}>
+                <button type="button" aria-pressed={hostApp === 'nibiru'} onClick={() => setBrand('base')}>
                   Nibiru
                 </button>
                 <button type="button" aria-pressed={hostApp === 'beach-please'} onClick={() => setBrand('beach-please')}>
@@ -1077,7 +1076,7 @@ export default function BridgeInspector() {
               <span style={{ font: '400 12.5px/1.35 var(--sans)', color: 'var(--muted)' }}>
                 {hostApp === 'beach-please'
                   ? 'Module wears the festival look (neon, condensed type).'
-                  : 'Module uses the default glass look.'}
+                  : 'Module uses the default Board look.'}
               </span>
             </ControlGroup>
             <ControlGroup kicker="setHostContext · age band (Law 190/2018, 16+)">
@@ -1097,7 +1096,7 @@ export default function BridgeInspector() {
 
           {/* Console / code card */}
           <div
-            className="glass-thick"
+            className="surface-sheet"
             style={{
               flex: 1,
               minHeight: 0,

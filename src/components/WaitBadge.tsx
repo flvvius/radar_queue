@@ -40,9 +40,9 @@ export function waitTrend(severity: QueueSeverity, velocity?: number): string {
 }
 
 /**
- * Color-blind-safe wait indicator (solves deutan red/green DeltaE 6):
- * always pairs numeric minutes with a distinct shape glyph (● ▲ ◆ ✕) + an optional trend line.
- * Rendered as a tinted capsule; an offline estimate gets a dashed edge.
+ * Colour-blind-safe wait indicator: a solid block in the state colour with dark text,
+ * always pairing minutes with a shape glyph (● ▲ ◆ ✕), plus an optional trend line.
+ * An offline estimate gets a dashed outline.
  */
 export function WaitBadge({
   waitMin,
@@ -52,8 +52,6 @@ export function WaitBadge({
   isOfflineEstimate = false,
 }: WaitBadgeProps) {
   const glyph = severityGlyph(severity);
-  const colorVar = severityColor(severity);
-  const bgVar = severityTint(severity);
   const trend = waitTrend(severity, velocity);
 
   return (
@@ -67,23 +65,19 @@ export function WaitBadge({
       }}
     >
       <div
-        className="num"
+        className="status-block num"
+        data-sev={severity}
         style={{
-          display: 'inline-flex',
-          alignItems: 'center',
           gap: compact ? 5 : 6,
-          height: compact ? 28 : 32,
-          padding: compact ? '0 10px' : '0 12px',
-          borderRadius: 'var(--r-pill)',
-          background: bgVar,
-          color: colorVar,
-          fontSize: compact ? 14 : 17,
-          fontWeight: 700,
-          letterSpacing: '-0.02em',
+          height: compact ? 30 : 34,
+          padding: compact ? '0 9px' : '0 11px',
+          fontSize: compact ? 15 : 17,
+          fontWeight: 750,
+          letterSpacing: '-0.01em',
           lineHeight: 1,
           whiteSpace: 'nowrap',
-          outline: isOfflineEstimate ? `1.5px dashed ${colorVar}` : undefined,
-          outlineOffset: isOfflineEstimate ? -1.5 : undefined,
+          outline: isOfflineEstimate ? '2px dashed var(--muted)' : undefined,
+          outlineOffset: 2,
         }}
       >
         <span style={{ fontSize: compact ? 9 : 10, lineHeight: 1 }} aria-hidden="true">
@@ -96,12 +90,12 @@ export function WaitBadge({
         ) : (
           <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 3 }}>
             <span>{Math.round(waitMin)}</span>
-            <small style={{ fontSize: compact ? 11.5 : 12.5, fontWeight: 600, opacity: 0.78 }}>min</small>
+            <small style={{ fontSize: compact ? 12 : 13, fontWeight: 700 }}>min</small>
           </span>
         )}
       </div>
       {!compact && (
-        <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)', lineHeight: 1, paddingRight: 4 }}>
+        <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--body)', lineHeight: 1 }}>
           {isOfflineEstimate ? 'estimat orar' : trend}
         </div>
       )}

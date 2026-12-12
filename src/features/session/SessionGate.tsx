@@ -42,8 +42,8 @@ const card: CSSProperties = {
   gap: 14,
   padding: 24,
   borderRadius: 'var(--r-lg, 16px)',
-  background: 'var(--glass-bg-thick, var(--paper-raised))',
-  border: '1px solid var(--glass-border, var(--paper-rule))',
+  background: 'var(--raised)',
+  border: '1px solid var(--rule)',
   boxShadow: 'var(--panel-shadow, none)',
 };
 const field: CSSProperties = {
@@ -51,7 +51,7 @@ const field: CSSProperties = {
   minHeight: 44,
   padding: '10px 12px',
   borderRadius: 'var(--r-md, 10px)',
-  border: '1px solid var(--glass-border, var(--paper-rule))',
+  border: '1px solid var(--rule)',
   background: 'var(--fill, transparent)',
   color: 'var(--ink)',
   font: 'inherit',
@@ -67,7 +67,7 @@ const primary: CSSProperties = {
   fontWeight: 600,
   cursor: 'pointer',
 };
-const ghost: CSSProperties = { ...primary, background: 'transparent', color: 'var(--ink)', border: '1px solid var(--glass-border, var(--paper-rule))' };
+const ghost: CSSProperties = { ...primary, background: 'transparent', color: 'var(--ink)', border: '1px solid var(--rule)' };
 
 function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult }) {
   const [code, setCode] = useState('');
@@ -176,8 +176,8 @@ function RoleChip({ session }: { session: SessionView }) {
         gap: 8,
         padding: '4px 4px 4px 12px',
         borderRadius: 'var(--r-pill, 999px)',
-        background: 'var(--glass-bg-thick, var(--paper-raised))',
-        border: '1px solid var(--glass-border, var(--paper-rule))',
+        background: 'var(--raised)',
+        border: '1px solid var(--rule)',
         color: 'var(--ink)',
         fontSize: 12,
         fontFamily: 'var(--body, system-ui)',

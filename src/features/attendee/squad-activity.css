@@ -1,7 +1,7 @@
 /*
  * Local styles for SquadActivity foreground check-in toasts and
  * SquadTab privacy / manual-sharing / mute controls.
- * Token-driven: works across night/paper themes and glass/beach-please brands.
+ * Token-driven: works across night/paper themes and base/beach-please brands.
  */
 
 /* ---------- Foreground check-in toast (mounted in AttendeeApp across tabs) ---------- */

@@ -313,12 +313,11 @@
   left: 0.55em;
   padding: 0.22em 0.62em;
   border-radius: var(--r-pill);
-  background: rgba(10, 10, 14, 0.78);
+  background: #0B0B0C;
   color: #f5f5f7;
   font-size: 0.76em;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  backdrop-filter: blur(8px);
 }
 
 .vis-status {

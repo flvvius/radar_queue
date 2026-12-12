@@ -503,7 +503,7 @@ export function SquadActivity({
 
   return (
     <div className="sa-toast-layer" aria-live="polite" aria-atomic="true">
-      <div key={current.key} role="status" className="sa-toast glass-thick animate-toast-in">
+      <div key={current.key} role="status" className="sa-toast surface-sheet animate-toast-in">
         {onSelectZone ? (
           <button
             type="button"

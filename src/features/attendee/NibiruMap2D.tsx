@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { RotateCcw, WifiOff } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
-import { severityColor, severityGlyph } from '@/components/WaitBadge';
+import { severityGlyph } from '@/components/WaitBadge';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -62,16 +62,33 @@ interface CamState {
   ty: number; // SVG y at the container's top edge
 }
 
-function fitCam(w: number, h: number, topPx: number, bottomPx: number): CamState {
+/**
+ * Fit every Venue into the strip between the top chrome and the sheet.
+ * A tall sheet must not shrink the site into an unreadable cluster: the scale never
+ * drops below ~80% of the sheet-less fit. When the site no longer fits at that scale,
+ * the strip centres on `focus` (the selected Venue), like a maps app does.
+ */
+function fitCam(
+  w: number,
+  h: number,
+  topPx: number,
+  bottomPx: number,
+  floorBottomPx = bottomPx,
+  focus?: { x: number; y: number },
+): CamState {
   const bw = FIT.x1 - FIT.x0;
   const bh = FIT.y1 - FIT.y0;
   const availH = Math.max(140, h - topPx - bottomPx);
-  const k = Math.min(w / bw, availH / bh);
+  const floorH = Math.max(140, h - topPx - floorBottomPx);
+  const kFloor = 0.8 * Math.min(w / bw, floorH / bh);
+  const kFit = Math.min(w / bw, availH / bh);
+  const k = Math.max(kFit, kFloor);
   // Spare width goes mostly to the sea side, up to the shoreline.
-  const spare = w / k - bw;
+  const spare = Math.max(0, w / k - bw);
   const towardSea = Math.min(spare * 0.75, Math.max(0, SEA_X - FIT.x1));
   const tx = FIT.x0 - (spare - towardSea);
-  const cy = (FIT.y0 + FIT.y1) / 2;
+  const fits = k <= kFit + 1e-6;
+  const cy = fits || !focus ? (FIT.y0 + FIT.y1) / 2 : focus.y;
   return { k, tx, ty: cy - (topPx + availH / 2) / k };
 }
 
@@ -123,9 +140,24 @@ export function NibiruMap2D({
   const topPx = topInsetPx + chrome.head;
   const bottomPx = bottomInsetPx + chrome.dock;
 
+  const focusVenue = selectedVenueId ? VENUE_BY_ID[selectedVenueId] : undefined;
+  // Without a selection, keep the fan's own position in view.
+  const focusX = focusVenue?.svgX ?? userLocation.svgX;
+  const focusY = focusVenue?.svgY ?? userLocation.svgY;
   const fit = useMemo(
-    () => (size.w > 0 ? fitCam(size.w, size.h, topPx, bottomPx) : null),
-    [size.w, size.h, topPx, bottomPx],
+    () =>
+      size.w > 0
+        ? fitCam(
+            size.w,
+            size.h,
+            topPx,
+            bottomPx,
+            // Floor: as if only a peek-height sheet were open.
+            Math.min(bottomPx, chrome.dock + 110),
+            { x: focusX, y: focusY },
+          )
+        : null,
+    [size.w, size.h, topPx, bottomPx, chrome.dock, focusX, focusY],
   );
   const minKRef = useRef(1);
   if (size.w > 0) minKRef.current = fitCam(size.w, size.h, topPx, 0).k * 0.6;
@@ -380,9 +412,9 @@ export function NibiruMap2D({
         }}
       >
         <defs>
-          {/* Soft lift under pins and pills (Apple Maps / Find My) */}
-          <filter id="qr-pin-shadow" x="-40%" y="-60%" width="180%" height="240%">
-            <feDropShadow dx="0" dy="1.5" stdDeviation="1.8" floodColor="#000" floodOpacity="0.28" />
+          {/* A 1px hard edge under pins so they separate from the ground. No soft glow. */}
+          <filter id="qr-pin-shadow" x="-20%" y="-20%" width="140%" height="160%">
+            <feDropShadow dx="0" dy="1" stdDeviation="0" floodColor="#000" floodOpacity="0.35" />
           </filter>
           {/* Fade only at the shoreline (294–344); the sea past it extends with the last stop */}
           <linearGradient id="qr-sea-fade" gradientUnits="userSpaceOnUse" x1="294" x2="344" y1="0" y2="0">
@@ -462,7 +494,7 @@ export function NibiruMap2D({
           <path
             d="M34 188 C46 218 118 218 130 188"
             fill="none"
-            stroke="color-mix(in srgb, var(--accent) 40%, transparent)"
+            stroke="var(--rule-strong)"
             strokeDasharray="2 3"
             opacity={isDimmed(VENUE_BY_ID['nibiru-arena']) ? 0.35 : 1}
           />
@@ -471,9 +503,9 @@ export function NibiruMap2D({
             y="138"
             width="104"
             height="50"
-            rx="12"
-            fill="color-mix(in srgb, var(--accent) 12%, transparent)"
-            stroke="color-mix(in srgb, var(--accent) 32%, transparent)"
+            rx="6"
+            fill="var(--raised-2)"
+            stroke="var(--rule-strong)"
             opacity={isDimmed(VENUE_BY_ID['nibiru-arena']) ? 0.35 : 1}
             style={{ cursor: 'pointer' }}
             onClick={() => handleVenueTap('nibiru-arena')}
@@ -484,9 +516,9 @@ export function NibiruMap2D({
             y="132"
             width="56"
             height="38"
-            rx="11"
-            fill="color-mix(in srgb, var(--accent) 12%, transparent)"
-            stroke="color-mix(in srgb, var(--accent) 32%, transparent)"
+            rx="6"
+            fill="var(--raised-2)"
+            stroke="var(--rule-strong)"
             opacity={isDimmed(VENUE_BY_ID['center-stage']) ? 0.35 : 1}
             style={{ cursor: 'pointer' }}
             onClick={() => handleVenueTap('center-stage')}
@@ -497,7 +529,7 @@ export function NibiruMap2D({
             y="324"
             width="62"
             height="38"
-            rx="11"
+            rx="6"
             fill="var(--fill-2)"
             stroke="var(--rule-strong)"
             opacity={isDimmed(VENUE_BY_ID['food-court']) ? 0.35 : 1}
@@ -508,7 +540,7 @@ export function NibiruMap2D({
 
         {/* Area labels: sentence case, sans 600 */}
         <g style={zoneLabelStyle}>
-          <g fill="var(--accent)">
+          <g fill="var(--body)">
             <text x="82" y="161" textAnchor="middle">
               Nibiru
             </text>
@@ -664,7 +696,6 @@ export function NibiruMap2D({
           const dim = isDimmed(v);
           const selected = selectedVenueId === v.id;
           const sev = st?.severity ?? 'clear';
-          const sevColor = severityColor(sev);
           const glyph = severityGlyph(sev);
           const isBarOrFood = v.kind === 'bar' || v.kind === 'food';
           const hasVoucher = activeVoucherVenueIds.includes(v.id);
@@ -675,8 +706,17 @@ export function NibiruMap2D({
                 ? 'POS'
                 : `${Math.round(st?.effectiveWaitMin ?? 0)} min`;
 
-          const pillW = Math.max(isBarOrFood ? 58 : 50, waitLabel.length * 6.2 + 30);
+          const pillW = Math.max(isBarOrFood ? 50 : 44, waitLabel.length * 6.4 + 22);
           const pillH = 22;
+          const off = sev === 'paused' || sev === 'outage';
+          const pinFill = off
+            ? 'var(--off-fill)'
+            : sev === 'jam'
+              ? 'var(--jam-fill)'
+              : sev === 'build'
+                ? 'var(--build-fill)'
+                : 'var(--clear-fill)';
+          const pinInk = off ? '#fff' : 'var(--on-status)';
           // Bars & food: callout pin whose tail points at the venue. Water & toilets: pill centred on it.
           const pillY = isBarOrFood ? -31 : -pillH / 2;
           const nameY = isBarOrFood ? 11 : 22;
@@ -711,10 +751,10 @@ export function NibiruMap2D({
                     y={pillY}
                     width={pillW}
                     height={pillH}
-                    rx={pillH / 2}
-                    fill="var(--raised)"
+                    rx={5}
+                    fill={pinFill}
                   />
-                  {isBarOrFood && <path d={`M -5 ${pillY + pillH - 0.5} L 0 -3 L 5 ${pillY + pillH - 0.5} Z`} fill="var(--raised)" />}
+                  {isBarOrFood && <path d={`M -5 ${pillY + pillH - 0.5} L 0 -3 L 5 ${pillY + pillH - 0.5} Z`} fill={pinFill} />}
                 </g>
 
                 {/* Selection: accent ring around the pill */}
@@ -724,35 +764,34 @@ export function NibiruMap2D({
                     y={pillY - 2.5}
                     width={pillW + 5}
                     height={pillH + 5}
-                    rx={(pillH + 5) / 2}
+                    rx={7}
                     fill="none"
-                    stroke="var(--accent)"
+                    stroke="var(--ink)"
                     strokeWidth="2"
                   />
                 )}
 
-                {/* State dot with glyph + minutes */}
-                <circle cx={-pillW / 2 + 11} cy={pillY + pillH / 2} r="7" fill={sevColor} />
+                {/* Shape glyph + minutes, dark on the state colour */}
                 <text
-                  x={-pillW / 2 + 11}
-                  y={pillY + pillH / 2 + 2.6}
+                  x={-pillW / 2 + 9}
+                  y={pillY + pillH / 2 + 2.4}
                   textAnchor="middle"
-                  fill="var(--raised)"
+                  fill={pinInk}
                   aria-hidden="true"
-                  style={{ fontFamily: 'var(--sans)', fontSize: 7, fontWeight: 700 }}
+                  style={{ fontFamily: 'var(--sans)', fontSize: 6.5, fontWeight: 700 }}
                 >
                   {glyph}
                 </text>
                 <text
-                  x={-pillW / 2 + 21 + (pillW - 25) / 2}
-                  y={pillY + pillH / 2 + 3.6}
+                  x={-pillW / 2 + 15 + (pillW - 18) / 2}
+                  y={pillY + pillH / 2 + 3.8}
                   textAnchor="middle"
-                  fill={sev === 'paused' || sev === 'outage' ? 'var(--muted)' : 'var(--ink)'}
+                  fill={pinInk}
                   style={{
                     fontFamily: 'var(--sans)',
-                    fontSize: 10.5,
-                    fontWeight: 700,
-                    letterSpacing: '-0.02em',
+                    fontSize: 11,
+                    fontWeight: 800,
+                    letterSpacing: '-0.01em',
                     fontVariantNumeric: 'tabular-nums',
                   }}
                 >
@@ -798,7 +837,7 @@ export function NibiruMap2D({
       {/* Offline: honest estimate pill under the legend (HUD clears the floating header) */}
       {!isOnline && (
         <div
-          className="map-glass num"
+          className="map-chip num"
           role="status"
           style={{
             position: 'absolute',
@@ -810,7 +849,7 @@ export function NibiruMap2D({
             display: 'inline-flex',
             alignItems: 'center',
             gap: 6,
-            borderRadius: 'var(--r-pill)',
+            borderRadius: 'var(--r-sm)',
             fontSize: 12,
             fontWeight: 600,
             color: 'var(--build)',
@@ -823,18 +862,19 @@ export function NibiruMap2D({
         </div>
       )}
 
-      {/* Zoom reset: glass capsule top-right, level with the legend */}
+      {/* Zoom reset: solid chip top-right, level with the legend */}
       {userCam && (
         <button
           type="button"
           onClick={handleResetZoom}
-          className="qr-btn qr-btn-glass"
+          className="qr-btn qr-btn-float"
           aria-label="Resetează zoom-ul hărții"
           style={{
             position: 'absolute',
             right: 12,
-            top: 'calc(var(--head-h))',
+            top: 'calc(var(--head-h) + 8px)',
             height: 36,
+            minHeight: 36,
             padding: '0 14px 0 12px',
             fontSize: 13,
             fontWeight: 600,

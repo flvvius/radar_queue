@@ -184,7 +184,7 @@ function KpiTile({
   children: ReactNode;
 }) {
   return (
-    <div className="ops-kpi glass-thick">
+    <div className="ops-kpi surface-sheet">
       <div className="ops-kpi-label">
         <Icon size="1.1em" strokeWidth={2.4} aria-hidden="true" style={{ flex: 'none' }} />
         <span>{label}</span>
@@ -607,7 +607,7 @@ export default function OpsDashboard() {
         />
       </section>
       {preview && (
-        <div className="ops-preview-badge glass-thick" role="status">
+        <div className="ops-preview-badge surface-sheet" role="status">
           <span className="ops-preview-tag">◇ Previzualizare</span>
           <span className="ops-preview-text">
             {PREVIEW_POLICY_LABEL[preview.policy]} · T+{preview.minute} min · harta arată simularea, KPI-urile rămân live
@@ -618,10 +618,10 @@ export default function OpsDashboard() {
         </div>
       )}
 
-      {/* ------------------------------------------- controls: floating glass */}
+      {/* ------------------------------------------- controls: floating solid */}
       <div className="ops-chrome">
         <header className="ops-header" ref={headerRef}>
-          <div className="ops-title glass-thick">
+          <div className="ops-title surface-sheet">
             <div className="ops-kicker kicker">
               <span className="ops-kicker-text">
                 Queue Radar · Ops · {mode === 'promenade' ? 'Nibiru Promenadă' : 'Nibiru / Beach, Please!'}
@@ -633,7 +633,7 @@ export default function OpsDashboard() {
             </h1>
           </div>
 
-          <div className="ops-toolbar glass">
+          <div className="ops-toolbar map-chip">
             <div className="seg" role="group" aria-label="Mod">
               <button type="button" aria-pressed={mode === 'surge'} disabled={modeBusy || conductorBlocked('set_mode')} onClick={() => setMode('surge')}>
                 Val festival
@@ -665,7 +665,7 @@ export default function OpsDashboard() {
             </div>
           </div>
 
-          <a className="ops-qr glass-thick" href={qrUrl} target="_blank" rel="noreferrer" aria-label="Aplicația pentru fani">
+          <a className="ops-qr surface-sheet" href={qrUrl} target="_blank" rel="noreferrer" aria-label="Aplicația pentru fani">
             <QrSvg value={qrUrl} size={96} label="QR către aplicația pentru fani" />
             <span>
               <b>Scanează</b>
@@ -731,7 +731,7 @@ export default function OpsDashboard() {
         </section>
 
         {/* ------------------------------------------------------ side panel */}
-        <main className="ops-right glass-thick">
+        <main className="ops-right surface-sheet">
           <nav className="seg ops-tabs" role="tablist" aria-label="Panouri">
             {TABS.map((t) => (
               <button
@@ -760,7 +760,7 @@ export default function OpsDashboard() {
         {/* ------------------------------------------------- alert capsules */}
         <div className="ops-ribbon" role="status" aria-live="polite">
           {alerts.length === 0 ? (
-            <span className="ops-ribbon-item glass-thick is-quiet">
+            <span className="ops-ribbon-item surface-sheet is-quiet">
               <span className="ops-ribbon-glyph" style={{ color: 'var(--clear)', background: 'var(--clear-bg)' }}>
                 ●
               </span>{' '}
@@ -770,7 +770,7 @@ export default function OpsDashboard() {
             alerts.map((a) => {
               const tv = toneVar(a.tone);
               return (
-                <span key={a.id} className="ops-ribbon-item glass-thick">
+                <span key={a.id} className="ops-ribbon-item surface-sheet">
                   <span
                     className="ops-ribbon-glyph"
                     style={{ color: tv ? `var(--${tv})` : 'var(--muted)', background: tv ? `var(--${tv}-bg)` : 'var(--fill)' }}
@@ -787,7 +787,7 @@ export default function OpsDashboard() {
 
       {/* --------------------------------------------------- demo conductor */}
       {conductorOpen && (
-        <aside className="ops-conductor glass-thick" aria-label="Demo conductor">
+        <aside className="ops-conductor surface-sheet" aria-label="Demo conductor">
           <div className="ops-kicker kicker">Demo conductor · Shift+D închide · tasta = acțiune</div>
           <div className="ops-conductor-grid">
             {CONDUCTOR.map((c) => (
@@ -961,8 +961,8 @@ const OPS_CSS = `
 .ops-endval{font-weight:750;font-variant-numeric:tabular-nums}
 .ops-now-pill{font:700 11px var(--sans);fill:var(--bg)}
 .ops-tooltip{position:absolute;pointer-events:none;min-width:200px;padding:.6em .85em .65em;border-radius:var(--r-md);
-  background:color-mix(in srgb,var(--raised) 84%,transparent);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-  box-shadow:inset 0 1px 0 var(--glass-rim-low),inset 0 0 0 .5px var(--glass-border),var(--glass-shadow);font-size:.9em;
+  background:var(--raised);
+  box-shadow:inset 0 0 0 1px var(--rule),var(--lift);font-size:.9em;
   transition:left 140ms var(--ease-out)}
 .ops-tooltip-h{font-weight:700;color:var(--ink);margin-bottom:.3em;font-variant-numeric:tabular-nums}
 .ops-tooltip-row{display:grid;grid-template-columns:18px 1fr auto;gap:.55em;align-items:center;line-height:1.6;color:var(--body)}

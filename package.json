@@ -33,10 +33,10 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
     "@fontsource/anton": "^5.3.1",
     "@fontsource/geist-sans": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.2.5",
-    "@fontsource/inter": "^5.2.5",
     "@tailwindcss/vite": "^4.0.9",
     "@types/node": "^22.13.0",
     "@types/react": "^19.0.8",

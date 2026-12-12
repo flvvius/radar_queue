@@ -1,6 +1,6 @@
 import { FanRewards } from '@/features/rewards/Rewards';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { ChevronRight, CreditCard, Map as MapIcon, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
+import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
@@ -254,10 +254,11 @@ export function VoucherPassTab({
         inset: 0,
         display: 'flex',
         flexDirection: 'column',
-        background: 'transparent',
+        // One step off the page colour so the white pass keeps its edge in sun mode.
+        background: 'var(--raised)',
         overflowY: 'auto',
         WebkitOverflowScrolling: 'touch',
-        padding: 'calc(var(--head-h) + 12px) 16px calc(var(--dock-h) + 16px)',
+        padding: 'calc(var(--head-h) + 16px) 16px calc(var(--dock-h) + 24px)',
       }}
     >
       {/* Large title row */}
@@ -267,67 +268,33 @@ export function VoucherPassTab({
           alignItems: 'flex-end',
           justifyContent: 'space-between',
           gap: 12,
-          padding: '4px 4px 0',
         }}
       >
         <div style={{ minWidth: 0 }}>
           <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
             Vouchere
           </h1>
-          <div className="num" style={{ fontSize: 15, color: 'var(--muted)', marginTop: 4 }}>
+          <div className="num" style={{ fontSize: 15, color: 'var(--body)', marginTop: 6 }}>
             {vouchers.length > 0
               ? `${selectedIdx + 1} din ${vouchers.length} · arată-l la casă`
               : 'Niciun bilet activ'}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onBackToMap}
-          className="qr-btn qr-btn-quiet"
-          style={{ height: 36, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
-        >
-          <MapIcon size={15} />
-          Hartă
-        </button>
       </div>
 
       {!currentVoucher ? (
-        /* Empty state: glyph, title, body, one clear primary action */
-        <div
-          className="card animate-fade-up"
-          style={{
-            marginTop: 20,
-            padding: '28px 20px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
-          }}
-        >
-          <div
-            aria-hidden="true"
-            style={{
-              width: 76,
-              height: 76,
-              borderRadius: '50%',
-              display: 'grid',
-              placeItems: 'center',
-              background: 'color-mix(in srgb, var(--accent) 16%, transparent)',
-              color: 'var(--accent-text)',
-            }}
-          >
-            <Ticket size={34} strokeWidth={2} />
-          </div>
-          <h2 className="text-title" style={{ margin: '18px 0 8px', color: 'var(--ink)' }}>
+        /* Empty state: what it is, what is on offer now, one action */
+        <div style={{ marginTop: 28, display: 'flex', flexDirection: 'column' }}>
+          <h2 style={{ margin: '0 0 8px', fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink)' }}>
             {bestDiscount ? `Sari peste coadă, primești −${bestDiscount.pct}%.` : 'Sari peste coadă.'}
           </h2>
           <p
             style={{
               margin: 0,
-              fontSize: 15,
+              fontSize: 16,
               lineHeight: 1.45,
               color: 'var(--body)',
-              maxWidth: 330,
+              maxWidth: 420,
             }}
           >
             Când un bar de lângă scenă se aglomerează, sponsorii finanțează vouchere cu fereastră de 15 minute la barurile libere din apropiere. Biletul funcționează și fără semnal.
@@ -337,9 +304,7 @@ export function VoucherPassTab({
             className="group"
             style={{
               alignSelf: 'stretch',
-              marginTop: 20,
-              background: 'var(--fill-2)',
-              boxShadow: 'none',
+              marginTop: 24,
             }}
           >
             {bestAlloc ? (
@@ -369,7 +334,7 @@ export function VoucherPassTab({
                   padding: '12px 16px',
                   fontSize: 15,
                   lineHeight: 1.45,
-                  color: 'var(--muted)',
+                  color: 'var(--body)',
                   textAlign: 'left',
                 }}
               >
@@ -382,8 +347,8 @@ export function VoucherPassTab({
             <p
               style={{
                 margin: '16px 0 0',
-                fontSize: 13,
-                color: 'var(--muted)',
+                fontSize: 14,
+                color: 'var(--body)',
                 lineHeight: 1.45,
               }}
             >
@@ -397,7 +362,7 @@ export function VoucherPassTab({
                   className="qr-btn qr-btn-accent"
                   disabled={claiming || !isOnline}
                   onClick={() => onClaimQuickVoucher(bestAlloc.venueId)}
-                  style={{ height: 52, fontSize: isOnline ? 17 : 15, padding: '0 20px' }}
+                  style={{ height: 54, fontSize: isOnline ? 17 : 15, padding: '0 20px' }}
                 >
                   {isOnline ? <Ticket size={18} /> : <WifiOff size={17} />}
                   {!isOnline

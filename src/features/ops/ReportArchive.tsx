@@ -102,10 +102,10 @@ function ReportSheet({ report: r, onClose }: { report: CampaignReport; onClose: 
     <div className="qr-report-root" role="dialog" aria-modal="true" aria-label="Raport arhivat">
       <div className="qr-report-wrap">
         <div className="qr-report-actions">
-          <button type="button" className="qr-btn qr-btn-glass" onClick={onClose}>
+          <button type="button" className="qr-btn qr-btn-quiet" onClick={onClose}>
             Închide
           </button>
-          <button type="button" className="qr-btn qr-btn-glass" onClick={() => downloadCsv(r)}>
+          <button type="button" className="qr-btn qr-btn-quiet" onClick={() => downloadCsv(r)}>
             Descarcă CSV
           </button>
           <button type="button" className="qr-btn qr-btn-accent" onClick={() => window.print()}>
@@ -238,7 +238,7 @@ export function ReportArchive() {
     <section>
       <div className="spr-sec-title">
         <h3 className="ops-h2">Arhivă rapoarte</h3>
-        <button type="button" className="qr-btn qr-btn-glass" onClick={() => void load()}>
+        <button type="button" className="qr-btn qr-btn-quiet" onClick={() => void load()}>
           Reîncarcă
         </button>
       </div>
@@ -288,7 +288,7 @@ export function ReportArchive() {
                 <td className="num">{eur(s.observedSettledCents)}</td>
                 <td className="num">{eur(s.observedHeldCents)}</td>
                 <td>
-                  <button type="button" className="qr-btn qr-btn-glass" onClick={() => void show(s)}>
+                  <button type="button" className="qr-btn qr-btn-quiet" onClick={() => void show(s)}>
                     Deschide
                   </button>
                 </td>

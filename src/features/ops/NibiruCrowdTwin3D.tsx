@@ -964,7 +964,7 @@ function TwinScene3D({ state, palette, preset, onFallback }: SceneProps) {
     const resize = () => {
       const w = Math.max(1, host.clientWidth);
       const h = Math.max(1, host.clientHeight);
-      // The canvas is full-bleed under floating glass. Centre and fit the scene in the
+      // The canvas is full-bleed under floating controls. Centre and fit the scene in the
       // uncovered safe box (.qrt-safe) with an off-centre view; labels project through
       // the same matrix, so they stay pinned to their pillars.
       const sl = safe ? Math.max(0, safe.offsetLeft) : 0;
@@ -1231,8 +1231,8 @@ interface TwinProps {
 const LABEL_CSS = `
 .qrt-safe{position:absolute;top:var(--twin-safe-top,0px);right:var(--twin-safe-right,0px);bottom:var(--twin-safe-bottom,0px);left:var(--twin-safe-left,0px)}
 .qrt-label{position:absolute;left:0;top:0;white-space:nowrap;padding:5px 11px 6px;border-radius:var(--r-sm);
-  background:var(--glass-bg-thick);-webkit-backdrop-filter:blur(12px) saturate(180%);backdrop-filter:blur(12px) saturate(180%);
-  box-shadow:inset 0 1px 0 var(--glass-rim-low),inset 0 0 0 .5px var(--glass-border),0 8px 20px -10px rgba(0,0,0,.5);
+  background:var(--raised);
+  box-shadow:inset 0 0 0 1px var(--rule),var(--lift);
   font:600 14px/1.2 var(--sans);color:var(--ink);will-change:transform;transition:opacity 200ms ease}
 .qrt-label-bar{font-size:15px;border-radius:var(--r-md);padding:6px 12px 7px}
 .qrt-row{display:flex;align-items:center;gap:6px}
@@ -1240,7 +1240,7 @@ const LABEL_CSS = `
 .qrt-name{font-weight:600;letter-spacing:-0.012em}
 .qrt-wait{font-family:var(--num);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-0.01em}
 .qrt-sub{font:500 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;color:var(--muted);margin-top:2px}
-.qrt-stage{background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding:0;
+.qrt-stage{background:transparent;box-shadow:none;padding:0;
   font:700 13px/1 var(--display);letter-spacing:-0.01em;color:var(--muted);text-shadow:0 0 6px var(--bg),0 0 2px var(--bg)}
 .qrt-label-minor{font-size:13px;opacity:.94}
 .qrt-hud{pointer-events:none;z-index:10}
@@ -1255,7 +1255,7 @@ const LABEL_CSS = `
   font-size:12.5px;font-weight:500;color:var(--body);white-space:nowrap}
 .qrt-legend-t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
-  .qrt-label{background:var(--raised);-webkit-backdrop-filter:none;backdrop-filter:none}
+  .qrt-label{background:var(--raised);}
 }
 `;
 
@@ -1266,7 +1266,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
       className="relative h-full w-full overflow-hidden"
       style={{
         background:
-          'radial-gradient(90% 80% at 38% 52%, color-mix(in srgb, var(--raised) 55%, var(--bg)) 0%, var(--bg) 72%)',
+          'var(--bg)',
       }}
     >
       <style>{LABEL_CSS}</style>
@@ -1282,9 +1282,9 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
 
       <div className="qrt-safe qrt-hud">
         <div className="qrt-hud-top">
-          <span className="qrt-chip glass-thick kicker">Crowd twin · {view === '3d' ? '3D izometric' : '2D'}</span>
+          <span className="qrt-chip surface-sheet kicker">Crowd twin · {view === '3d' ? '3D izometric' : '2D'}</span>
           {view === '2d' && fallbackReason && fallbackReason !== 'manual' && (
-            <span className="qrt-chip qrt-chip-warn glass-thick">
+            <span className="qrt-chip qrt-chip-warn surface-sheet">
               ▲ {fallbackReason === 'low_fps' ? 'sub 20 fps' : 'WebGL indisponibil'} · trecut automat pe 2D
             </span>
           )}
@@ -1292,7 +1292,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
 
         <div className="qrt-hud-bottom">
           {view === '3d' && (
-            <div className="qrt-presets glass">
+            <div className="qrt-presets map-chip">
               <div className="seg">
                 {PRESET_LABELS.map((label, i) => (
                   <button key={label} type="button" aria-pressed={preset === i} onClick={() => onPresetChange?.(i)}>
@@ -1302,7 +1302,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
               </div>
             </div>
           )}
-          <span className="qrt-legend glass-thick">
+          <span className="qrt-legend surface-sheet">
             <span className="qrt-legend-t">
               <span style={{ color: 'var(--clear)' }}>●</span> liber · <span style={{ color: 'var(--build)' }}>▲</span> se umple ·{' '}
               <span style={{ color: 'var(--jam)' }}>◆</span> blocat · ✕ oprit · inel roșu = crește repede · inel verde = țintă
