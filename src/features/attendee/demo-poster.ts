@@ -1,12 +1,10 @@
 /**
  * Demo poster links come from the server, which holds the poster secret.
- * The route name may still change; try the known candidates and give up quietly.
+ * Only demo sessions may ask (GET /api/demo/poster-link); everyone else never sees the button.
  */
-const CANDIDATES = (zoneId: string) => [
-  `/api/demo/poster-link?zoneId=${encodeURIComponent(zoneId)}`,
-  `/api/posters/demo-link?zoneId=${encodeURIComponent(zoneId)}`,
-  `/api/checkins/demo-poster?zoneId=${encodeURIComponent(zoneId)}`,
-];
+import { cachedSessionView } from '@/features/session/session-client';
+
+const CANDIDATES = (zoneId: string) => [`/api/demo/poster-link?zoneId=${encodeURIComponent(zoneId)}`];
 
 let unavailable = false;
 
@@ -17,6 +15,9 @@ export function demoPosterAvailable(): boolean {
 /** Returns a same-origin `/z/...` path, or null when the server offers no demo poster. */
 export async function fetchDemoPosterPath(zoneId: string): Promise<string | null> {
   if (unavailable) return null;
+  // A session without demo rights would only get 403: skip the request (and its console error).
+  const view = cachedSessionView();
+  if (view && !view.demoControls) return null;
   // Only a real "no such route" answer from the server hides the demo for good; a network error
   // (offline, server restarting) must not, or the button never comes back once the fan reconnects.
   let networkError = false;
