@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, BadgeEuro, Footprints, Timer, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ArrowRight, BadgeEuro, Footprints, Settings2, Timer, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { OperatingMode, RadarWorldState, VenueLiveState } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
@@ -9,25 +9,42 @@ import { ForecastWhatIfPanel, type ForecastPreviewEvent } from './ForecastWhatIf
 import { CameraPanel } from '../vision/CameraPanel';
 import { derivePreviewState, PREVIEW_POLICY_LABEL, type ActivePreview } from './preview-view';
 import { SponsorRoiPanel } from './SponsorRoiPanel';
+import { FlashActivationPanel } from './FlashActivationPanel';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
+import { TimelineBar } from './TimelineBar';
 import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 
 /*
  * Ops command center for the 16:9 stage projector (1920×1080 and 1280×720).
- * Keys: 1/2/3 camera · L night/daylight · Shift+G 3D/2D · Shift+D demo conductor.
+ * Keys: 1/2/3 camera · L theme (in the settings menu) · Shift+G 3D/2D · Shift+D demo conductor.
  */
 
-type Tab = 'plan' | 'whatif' | 'roi' | 'copilot' | 'camera';
+type Tab = 'plan' | 'flash' | 'whatif' | 'roi' | 'copilot' | 'camera';
 type ConductorAction = Parameters<RadarContextValue['runConductor']>[0];
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Plan AI' },
+  { id: 'flash', label: 'Activări' },
   { id: 'whatif', label: 'What-if' },
   { id: 'roi', label: 'Sponsor ROI' },
   { id: 'copilot', label: 'Copilot' },
   { id: 'camera', label: 'Cameră' },
 ];
+
+/** Operating scenario (server `mode`): what each one changes in the simulator, in one line */
+const SCENARIO: Record<OperatingMode, { label: string; kicker: string; note: string }> = {
+  surge: {
+    label: 'Noapte festival',
+    kicker: 'Nibiru / Beach, Please! · noapte de festival',
+    note: 'Concerte în Arena și Central Stage · valuri la baruri după fiecare set',
+  },
+  promenade: {
+    label: 'Promenadă de zi',
+    kicker: 'Nibiru Promenadă · zi, fără concerte',
+    note: 'Fără concerte, fără valuri · barurile mai liniștite, food și apă mai căutate · coș mediu mai mare',
+  },
+};
 
 const OFFLINE_ACTION_NOTE = 'Fără conexiune la server · acțiunea e oprită până revine rețeaua.';
 
@@ -467,6 +484,8 @@ export default function OpsDashboard() {
   const [conductorOpen, setConductorOpen] = useState(false);
   const [conductorLast, setConductorLast] = useState<string | null>(null);
   const [modeBusy, setModeBusy] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsRef = useRef<HTMLDivElement | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<ActivePreview | null>(null);
   const [whatIfKey, setWhatIfKey] = useState(0);
@@ -540,6 +559,7 @@ export default function OpsDashboard() {
       }
       if (e.key === 'Escape') {
         setConductorOpen(false);
+        setSettingsOpen(false);
         return;
       }
       if (!e.shiftKey && e.code === 'KeyL') {
@@ -558,6 +578,16 @@ export default function OpsDashboard() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [conductorOpen, fireConductor, toggleTheme, toggleView, view]);
+
+  // Settings menu closes on any press outside it
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) setSettingsOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [settingsOpen]);
 
   // The twin is full-bleed under the floating chrome. Tell it where the uncovered area
   // starts (below the KPI tiles) so it centres the map there; the right inset is pure CSS.
@@ -606,12 +636,15 @@ export default function OpsDashboard() {
   const k = state?.kpis;
   const history = useKpiHistory(state, worst?.vs.effectiveWaitMin);
   const mode = state?.mode ?? 'surge';
+  const scenario = SCENARIO[mode];
   const headline =
     worst && worst.vs.severity === 'jam'
       ? `${worst.name} se umple.`
       : state?.activeCampaign?.status === 'active'
         ? 'Valul se împarte.'
-        : 'Festivalul curge.';
+        : mode === 'promenade'
+          ? 'Promenada curge.'
+          : 'Festivalul curge.';
   const toneVar = (tone: Alert['tone']) => (tone === 'jam' ? 'jam' : tone === 'build' ? 'build' : null);
 
   return (
@@ -651,36 +684,30 @@ export default function OpsDashboard() {
           <div className="ops-title surface-sheet">
             <div className="ops-kicker kicker">
               <span className="ops-kicker-text">
-                Queue Radar · Ops · {mode === 'promenade' ? 'Nibiru Promenadă' : 'Nibiru / Beach, Please!'}
+                Queue Radar · Ops · {scenario.kicker}
               </span>
               <span className={`ops-conn ${connected ? 'is-on' : ''}`}>{connected ? '● live' : '▲ reconectare'}</span>
             </div>
             <h1 className="ops-h1 text-display">
               <span className="ops-clock num">{state?.simClockLabel ?? '--:--'}</span> {headline}
             </h1>
+            <p className="ops-scenario-note">{scenario.note}</p>
           </div>
 
           <div className="ops-toolbar map-chip">
-            <div className="seg" role="group" aria-label="Mod">
-              <button type="button" aria-pressed={mode === 'surge'} disabled={modeBusy || conductorBlocked('set_mode')} onClick={() => setMode('surge')}>
-                Val festival
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === 'promenade'}
-                disabled={modeBusy || conductorBlocked('set_mode')}
-                onClick={() => setMode('promenade')}
-              >
-                Nibiru Promenadă
-              </button>
-            </div>
-            <div className="seg" role="group" aria-label="Temă">
-              <button type="button" aria-pressed={theme === 'night'} onClick={() => theme !== 'night' && toggleTheme()}>
-                Noapte
-              </button>
-              <button type="button" aria-pressed={theme === 'paper'} onClick={() => theme !== 'paper' && toggleTheme()}>
-                Zi <kbd>L</kbd>
-              </button>
+            <div className="seg" role="group" aria-label="Scenariu simulat">
+              {(['surge', 'promenade'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={mode === m}
+                  disabled={modeBusy || conductorBlocked('set_mode')}
+                  onClick={() => setMode(m)}
+                  title={SCENARIO[m].note}
+                >
+                  {SCENARIO[m].label}
+                </button>
+              ))}
             </div>
             <div className="seg" role="group" aria-label="Vizualizare">
               <button type="button" aria-pressed={view === '3d'} onClick={() => view !== '3d' && toggleView()}>
@@ -689,6 +716,44 @@ export default function OpsDashboard() {
               <button type="button" aria-pressed={view === '2d'} onClick={() => view !== '2d' && toggleView()}>
                 2D <kbd>⇧G</kbd>
               </button>
+            </div>
+            <div className="ops-settings" ref={settingsRef}>
+              <button
+                type="button"
+                className="ops-settings-btn"
+                aria-label="Setări afișare"
+                aria-haspopup="true"
+                aria-expanded={settingsOpen}
+                onClick={() => setSettingsOpen((o) => !o)}
+              >
+                <Settings2 size={17} aria-hidden="true" />
+              </button>
+              {settingsOpen && (
+                <div className="ops-settings-menu surface-sheet" role="group" aria-label="Setări afișare">
+                  <div className="ops-settings-row">
+                    <span className="kicker">Temă</span>
+                    <div className="seg" role="group" aria-label="Temă">
+                      <button type="button" aria-pressed={theme === 'night'} onClick={() => theme !== 'night' && toggleTheme()}>
+                        Întunecată
+                      </button>
+                      <button type="button" aria-pressed={theme === 'paper'} onClick={() => theme !== 'paper' && toggleTheme()}>
+                        Luminoasă
+                      </button>
+                    </div>
+                    <kbd>L</kbd>
+                  </div>
+                  <button
+                    type="button"
+                    className="ops-settings-link"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setConductorOpen((o) => !o);
+                    }}
+                  >
+                    Demo conductor <kbd>⇧D</kbd>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -785,12 +850,18 @@ export default function OpsDashboard() {
           </nav>
           <div className="ops-tabpanel" role="tabpanel" id="ops-tabpanel" aria-labelledby={`ops-tab-${tab}`}>
             {tab === 'plan' && <PlanPanel />}
+            {tab === 'flash' && <FlashActivationPanel />}
             {tab === 'whatif' && <ForecastWhatIfPanel key={whatIfKey} onPreview={onPreview} />}
             {tab === 'roi' && <SponsorRoiPanel />}
             {tab === 'copilot' && <OpsCopilotDrawer />}
             {tab === 'camera' && <CameraPanel />}
           </div>
         </main>
+
+        {/* -------------------------------------------- simulated timeline */}
+        <div className="ops-timeline">
+          <TimelineBar disabled={serverDown || simOffline} />
+        </div>
 
         {/* ------------------------------------------------- alert capsules */}
         <div className="ops-ribbon" role="status" aria-live="polite">
@@ -850,7 +921,8 @@ const OPS_CSS = `
   --ops-gutter:clamp(12px,1.05vw,22px);
   --ops-panel-w:clamp(400px,35vw,700px);
   --twin-safe-right:calc(var(--ops-panel-w) + var(--ops-gutter) * 2);
-  --twin-safe-bottom:var(--ops-gutter);
+  --ops-tl-h:3.6em;
+  --twin-safe-bottom:calc(var(--ops-gutter) * 2 + var(--ops-tl-h));
   --twin-safe-left:var(--ops-gutter);
   --ops-card:var(--fill-2);
   --ops-card-edge:inset 0 0 0 .5px var(--rule);
@@ -874,7 +946,7 @@ const OPS_CSS = `
 /* ---- layers: twin is content, everything else floats */
 .ops-stage{position:absolute;inset:0;z-index:0}
 .ops-chrome{position:absolute;inset:0;z-index:1;pointer-events:none;display:grid;
-  grid-template-columns:minmax(0,1fr) var(--ops-panel-w);grid-template-rows:auto auto minmax(0,1fr);
+  grid-template-columns:minmax(0,1fr) var(--ops-panel-w);grid-template-rows:auto auto minmax(0,1fr) auto;
   gap:var(--ops-gutter);padding:var(--ops-gutter)}
 .ops-chrome>*{pointer-events:auto}
 
@@ -889,6 +961,18 @@ const OPS_CSS = `
 .ops-h1{font-family:var(--display);font-weight:700;letter-spacing:-.035em;font-size:clamp(26px,2.35vw,48px);line-height:1.04;margin:0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ops-clock{color:var(--muted);margin-right:.12em}
+.ops-scenario-note{margin:0;color:var(--body);font-size:.86em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ops-timeline{grid-column:1;grid-row:4;min-width:0}
+.ops-settings{position:relative;display:flex}
+.ops-settings-btn{display:inline-grid;place-items:center;width:2.3em;height:2.3em;border:0;border-radius:var(--r-sm);background:transparent;color:var(--body);cursor:pointer}
+.ops-settings-btn[aria-expanded="true"]{background:var(--ops-seg-on);color:var(--ink)}
+.ops-settings-btn:active{transform:scale(.97)}
+.ops-settings-menu{position:absolute;top:calc(100% + .5em);right:0;z-index:40;display:flex;flex-direction:column;gap:.5em;
+  min-width:17em;padding:.7em;border-radius:var(--r-md);box-shadow:var(--lift)}
+.ops-settings-row{display:flex;align-items:center;gap:.6em}
+.ops-settings-row .kicker{flex:1}
+.ops-settings-link{display:flex;align-items:center;justify-content:space-between;gap:.6em;height:2.3em;padding:0 .7em;border:0;
+  border-radius:var(--r-sm);background:var(--fill-2);color:var(--ink);font-weight:600;cursor:pointer}
 .ops-toolbar{align-self:center;display:flex;align-items:center;gap:.3em;padding:.3em;border-radius:var(--r-pill)}
 .ops-root .seg>button{font-size:.9em;font-weight:600;height:2.3em;padding:0 1em;white-space:nowrap;display:inline-flex;align-items:center;
   justify-content:center;gap:.45em;color:var(--body);transition:background-color 220ms var(--ease-out),color 160ms ease,box-shadow 220ms ease,transform 180ms var(--ease-spring)}
@@ -915,7 +999,7 @@ const OPS_CSS = `
 .ops-spark{display:block;width:100%;height:1.9em;margin-top:.3em;overflow:visible}
 
 /* ---- side panel */
-.ops-right{grid-column:2;grid-row:2/4;display:flex;flex-direction:column;min-height:0;border-radius:var(--r-xl);padding:.7em}
+.ops-right{grid-column:2;grid-row:2/5;display:flex;flex-direction:column;min-height:0;border-radius:var(--r-xl);padding:.7em}
 .ops-tabs{display:flex;width:100%;flex:none;overflow-x:auto;scrollbar-width:none}
 .ops-root .ops-tabs>button{flex:1 0 auto;position:relative;height:2.5em;font-size:.98em;padding:0 .7em}
 .ops-dot{display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--accent)}
@@ -1106,6 +1190,7 @@ const OPS_CSS = `
   .ops-kpis{grid-column:1;grid-row:auto;grid-template-columns:repeat(2,minmax(0,1fr))}
   .ops-right{grid-column:1;grid-row:auto;height:min(78dvh,760px)}
   .ops-ribbon{grid-column:1;grid-row:auto;margin-bottom:0}
+  .ops-timeline{grid-column:1;grid-row:auto}
   .ops-ribbon-text{white-space:normal}
   .ops-preview-badge{position:fixed;top:auto;bottom:16px;left:16px;right:16px;max-width:none;flex-wrap:wrap;border-radius:var(--r-xl)}
   .ops-conductor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

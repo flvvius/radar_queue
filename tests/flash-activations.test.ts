@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { RadarStore } from '../server/store';
+import { FlashActivations } from '../server/flash-activations';
+import { FLASH_KINDS, simReserveSlots } from '../src/engine/flash-activations';
+
+const T0 = 1_800_000_000_000;
+
+function setup() {
+  let now = T0;
+  const store = new RadarStore({ dbPath: ':memory:', autoTick: false, now: () => now, crowdUptake: false, sensors: false });
+  const flash = new FlashActivations(store, { now: () => now, rand: () => 0.5 });
+  return { store, flash, advance: (ms: number) => (now += ms) };
+}
+
+describe('flash activations', () => {
+  it('never oversells slots or budget; expiry gives the slot and hold back; redeem settles once', () => {
+    const { store, flash, advance } = setup();
+    const cost = FLASH_KINDS.sampling.costPerSlotCents;
+    const sponsorBefore = store.sponsorAvailableCents('Red Bull');
+
+    // budget for 3 slots, 5 slots offered: the budget is the binding limit
+    const d = flash.deploy({ kind: 'sampling', jamVenueId: 'bar-nord', spotVenueId: 'motans-bar', durationMin: 15, slots: 5, budgetEur: (3 * cost) / 100 });
+    expect(d.ok).toBe(true);
+    const id = d.activation!.id;
+    // the whole budget is reserved against the sponsor while live, so Vouchers cannot spend it too
+    expect(store.sponsorAvailableCents('Red Bull')).toBe(sponsorBefore - 3 * cost);
+
+    const results = Array.from({ length: 8 }, (_, i) => flash.claim(`fan-${i}`, id));
+    expect(results.filter((r) => r.ok)).toHaveLength(3);
+    expect(results.slice(3).every((r) => r.reason === 'BUDGET_EXHAUSTED')).toBe(true);
+    // same fan again: the same pass, no second slot
+    expect(flash.claim('fan-0', id)).toMatchObject({ ok: true, reason: 'ALREADY_CLAIMED', pass: { voucherId: results[0].pass!.voucherId } });
+    expect(store.plan.budget(`flash-${id}`)).toEqual({ cap_cents: 3 * cost, held_cents: 3 * cost, spent_cents: 0 });
+
+    // staff redeem from the signed QR at the spot; a retry is a duplicate, the wrong bar is refused
+    const qr = results[0].pass!.qrPayload;
+    expect(flash.redeem({ qrPayload: qr, venueId: 'sunset-bar' })).toMatchObject({ ok: false, error: 'WRONG_VENUE' });
+    expect(flash.redeem({ qrPayload: qr, venueId: 'motans-bar' })).toMatchObject({ ok: true, outcome: 'accepted' });
+    expect(flash.redeem({ qrPayload: qr, venueId: 'motans-bar' })).toMatchObject({ ok: true, outcome: 'duplicate' });
+    expect(store.plan.budget(`flash-${id}`)).toEqual({ cap_cents: 3 * cost, held_cents: 2 * cost, spent_cents: cost });
+    // a Voucher QR / unknown code is not ours: the caller falls through to the store
+    expect(flash.redeem({ shortCode: 'NIB-0000', venueId: 'motans-bar' })).toBeNull();
+
+    // passes expire: slot and hold come back, and a new fan can claim one
+    advance(16 * 60_000);
+    flash.tick();
+    expect(store.plan.budget(`flash-${id}`)).toEqual({ cap_cents: 3 * cost, held_cents: 0, spent_cents: cost });
+    const l = flash.ledgerOf(id);
+    expect(l.observed).toEqual({ claimed: 0, redeemed: 1, expired: 2 });
+    // the activation itself ended at 15 min
+    expect(flash.claim('fan-late', id).reason).toBe('ENDED');
+    // after it ends only the settled money stays reserved
+    expect(store.sponsorAvailableCents('Red Bull')).toBe(sponsorBefore - cost);
+  });
+
+  it('caps slots in SQL and keeps a reserve the simulated crowd cannot take', () => {
+    const { store, flash } = setup();
+    const d = flash.deploy({ kind: 'water', jamVenueId: 'bar-nord', spotVenueId: 'water-sud', durationMin: 10, slots: 8 });
+    expect(d.ok).toBe(true);
+    const id = d.activation!.id;
+    const sims = Array.from({ length: 10 }, (_, i) => flash.claim(`sim-${i}`, id, 'simulation'));
+    expect(sims.filter((r) => r.ok)).toHaveLength(8 - simReserveSlots(8));
+    const fans = Array.from({ length: 5 }, (_, i) => flash.claim(`fan-${i}`, id));
+    expect(fans.filter((r) => r.ok)).toHaveLength(simReserveSlots(8));
+    expect(fans.at(-1)!.reason).toBe('SOLD_OUT');
+    const row = store.db.db.prepare('SELECT committed, slots FROM flash_activations WHERE id = ?').get(id) as { committed: number; slots: number };
+    expect(row).toEqual({ committed: 8, slots: 8 });
+    // simulated passes never touch the sponsor budget
+    expect(store.plan.budget(`flash-${id}`)?.held_cents).toBe(simReserveSlots(8) * FLASH_KINDS.water.costPerSlotCents);
+    expect(() => store.db.db.prepare('UPDATE flash_activations SET committed = 9 WHERE id = ?').run(id)).toThrow();
+  });
+
+  it('refuses a spot too far from the jam and a second live activation at the same spot', () => {
+    const { flash } = setup();
+    expect(flash.deploy({ kind: 'dj', jamVenueId: 'bar-nord', spotVenueId: 'center-stage', durationMin: 10, slots: 10 }).error).toBe('BAD_VENUE');
+    expect(flash.deploy({ kind: 'dj', jamVenueId: 'bar-nord', spotVenueId: 'motans-bar', durationMin: 10, slots: 10 }).ok).toBe(true);
+    expect(flash.deploy({ kind: 'photo', jamVenueId: 'bar-nord', spotVenueId: 'motans-bar', durationMin: 10, slots: 10 }).error).toBe('SPOT_BUSY');
+  });
+});

@@ -39,6 +39,8 @@ function opsErrorMessage(status: number, code?: string): string {
   if (status === 429 || c === 'RATE_LIMITED') return 'Prea multe cereri. Așteaptă câteva secunde și încearcă din nou.';
   if (c === 'NO_OPEN_TARGETS') return 'Niciun bar deschis nu poate primi campania acum.';
   if (c === 'UNKNOWN_ACTION') return 'Comandă necunoscută pentru server.';
+  if (c === 'SKIP_BACKWARD') return 'Cronologia simulată merge doar înainte.';
+  if (c === 'BAD_SPEED') return 'Viteză de simulare invalidă (1–60×).';
   if (status >= 500) return `Eroare de server (HTTP ${status}). Încearcă din nou.`;
   if (c) return `Serverul a refuzat acțiunea (${c}).`;
   return status >= 400 ? `Serverul a refuzat acțiunea (HTTP ${status}).` : 'Serverul a refuzat acțiunea.';
@@ -116,6 +118,10 @@ export interface RadarContextValue {
     extra?: Record<string, unknown>,
   ) => Promise<void>;
   runWhatIf: (params: Omit<WhatIfParams, 'policy'>) => Promise<void>;
+  /** Simulated timeline: sim speed (1, 5, 20, 60× real time) and optional pause */
+  setSimSpeed: (speed?: number, paused?: boolean) => Promise<void>;
+  /** Simulated timeline: jump forward to `toSimMin` (minutes since 22:55); forward only */
+  skipSim: (toSimMin: number) => Promise<void>;
   askCopilot: (query: string, locale: 'ro' | 'en', mode?: 'fast' | 'refine') => Promise<CopilotResponse>;
   flushOutboxNow: () => Promise<number>;
 }
@@ -275,9 +281,11 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   const applyServerSnapshot = useCallback((next: RadarWorldState, viaOwnerKey: string) => {
     const cur = ownerRef.current;
     if (viaOwnerKey !== cur.ownerKey) return;
-    setRawState(next);
+    // the crowd grid only rides on some broadcasts: keep the last one until a fresh grid arrives
+    setRawState((prev) => (next.crowd || !prev?.crowd ? next : { ...next, crowd: prev.crowd }));
     setLastSyncMs(Date.now());
-    void saveScopedSnapshot(cur.ownerKey, next);
+    const { crowd: _crowd, ...persisted } = next;
+    void saveScopedSnapshot(cur.ownerKey, persisted);
     if (cur.bound) {
       passesAuthoritativeRef.current = true;
       const own = activeOwnPasses(next.vouchers, cur.fanId);
@@ -765,6 +773,20 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     [postOps],
   );
 
+  const setSimSpeed = useCallback(
+    async (speed?: number, paused?: boolean) => {
+      await postOps('/api/sim/speed', { ...(speed !== undefined ? { speed } : {}), ...(paused !== undefined ? { paused } : {}) });
+    },
+    [postOps],
+  );
+
+  const skipSim = useCallback(
+    async (toSimMin: number) => {
+      await postOps('/api/sim/skip', { toSimMin });
+    },
+    [postOps],
+  );
+
   const runWhatIf = useCallback(
     async (params: Omit<WhatIfParams, 'policy'>) => {
       await postJson('/api/twin/what-if', params);
@@ -809,6 +831,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     approveCampaign,
     runConductor,
     runWhatIf,
+    setSimSpeed,
+    skipSim,
     askCopilot,
     flushOutboxNow,
   };

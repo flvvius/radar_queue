@@ -1,12 +1,29 @@
-import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, memo, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { QueueSeverity, RadarWorldState, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
-import { SITE_ARENA_CROWD, SITE_ROUTES, SITE_SVG_FRAME, SITE_VENUE_GEO } from '@/engine/site-geo.generated';
+import { SITE_ROUTES, SITE_SVG_FRAME, SITE_VENUE_GEO } from '@/engine/site-geo.generated';
 import { loadSiteModel, getLoadedSiteModel, type SiteModel } from '@/lib/site-model';
 import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
 import { applySceneTheme, buildSiteScene, type HeightFn } from './twin/site-scene';
+import type { CrowdFeed } from '@/engine/types';
+import {
+  CROWD_LAYERS,
+  cameraTag,
+  DENSITY_BANDS,
+  DENSITY_MAX,
+  RAMP_CSS,
+  crowdFeedFor,
+  feedSig,
+  fmtDensity,
+  headingVec,
+  paintHeatmap,
+  peakDensity,
+  type CrowdLayer,
+} from './twin/crowd-feed';
+import { createCrowdLayer3D, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
+import { sitePois, type SitePoi } from './twin/site-pois';
 
 /*
  * Real 3D model of Nibiru, Costinești, for the Ops projector.
@@ -51,6 +68,9 @@ interface TwinPalette {
   canopy: string;
   pad: string;
   crowd: string;
+  /** People dots: ink with a background-coloured outline, so they never blend into roads. */
+  people: string;
+  peopleEdge: string;
   peel: string;
   halo: string;
   rally: string;
@@ -131,6 +151,8 @@ function readTwinPalette(theme: 'night' | 'paper'): TwinPalette {
     canopy: hex(mix(raised2, ink, dark ? 0.16 : 0.03)),
     pad: hex(mix(land, ink, dark ? 0.05 : 0.06)),
     crowd: hex(muted),
+    people: hex(ink),
+    peopleEdge: hex(bg),
     peel: hex(tok('--clear')),
     halo: hex(tok('--jam')),
     rally: hex(tok('--brand-2')),
@@ -267,17 +289,20 @@ const POINT_VERT = /* glsl */ `
   void main() {
     vColor = aColor;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = max(2.0, aSize * uScale / -mv.z);
+    gl_PointSize = aSize <= 0.0 ? 0.0 : max(4.0, aSize * uScale / -mv.z);
     gl_Position = projectionMatrix * mv;
   }
 `;
 
+/** Solid dot with a 1-2 px outline in the page background colour. */
 const POINT_FRAG = /* glsl */ `
   varying vec3 vColor;
+  uniform vec3 uEdge;
   void main() {
     vec2 d = gl_PointCoord - vec2(0.5);
-    if (dot(d, d) > 0.25) discard;
-    gl_FragColor = vec4(vColor, 0.95);
+    float r = dot(d, d);
+    if (r > 0.25) discard;
+    gl_FragColor = vec4(r > 0.11 ? uEdge : vColor, 1.0);
   }
 `;
 
@@ -320,10 +345,12 @@ interface SceneProps {
   /** Overlay colours from the design tokens (theme + brand). */
   palette: TwinPalette;
   preset: number;
+  crowd: CrowdFeed;
+  layer: CrowdLayer;
   onFallback: (reason: TwinFallbackReason) => void;
 }
 
-function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneProps) {
+function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFallback }: SceneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
   const safeRef = useRef<HTMLDivElement | null>(null);
@@ -337,6 +364,10 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
   presetRef.current = preset;
   const fallbackRef = useRef(onFallback);
   fallbackRef.current = onFallback;
+  const crowdRef = useRef(crowd);
+  crowdRef.current = crowd;
+  const layerRef = useRef(layer);
+  layerRef.current = layer;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -527,10 +558,36 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
       return { ...s, el };
     });
 
+    /* ---------- key places: gates, first aid, WC, help desk, landmarks */
+    const pois: (AnchoredLabel & { poi: SitePoi })[] = sitePois(site).map((poi) => {
+      const el = document.createElement('div');
+      el.className = `qrt-poi qrt-poi-${poi.kind}`;
+      if (poi.mark) {
+        const m = document.createElement('span');
+        m.className = 'qrt-poi-mark';
+        m.textContent = poi.mark;
+        el.append(m);
+      }
+      if (poi.name) el.append(document.createTextNode(poi.name));
+      labelLayer.append(el);
+      const minor = poi.kind === 'zone' || poi.kind === 'landmark' || poi.kind === 'wc';
+      return { poi, el, at: new THREE.Vector3(poi.x, H(poi.x, poi.z) + poi.lift, poi.z), visible: true, maxDist: minor ? 560 : undefined };
+    });
+
+    /* ---------- crowd heatmap + cameras (simulated feed) */
+    const crowdLayer = createCrowdLayer3D(H, { geo, mat, tex: (t) => textures.push(t) }, labelLayer);
+    scene.add(crowdLayer.group);
+    let appliedCrowd: CrowdFeed | null = null;
+    let appliedLayer: CrowdLayer | null = null;
+
     /* ---------- flow particles along the real paths */
     const { routes, legALength } = buildRoutes();
-    const N = 820;
-    const AMBIENT = 240;
+    // [0, AMBIENT): people from the phone pings; [AMBIENT, N): flow along the real paths.
+    const AMBIENT = 600;
+    const N = AMBIENT + 580;
+    const pingCur = new Float32Array(AMBIENT * 2);
+    const pingTo = new Float32Array(AMBIENT * 2);
+    let pingCount = 0;
     const pos = new Float32Array(N * 3);
     const col = new Float32Array(N * 3);
     const size = new Float32Array(N);
@@ -542,7 +599,7 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
     pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     pGeo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
     pGeo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
-    const pUniforms = { uScale: { value: 1 } };
+    const pUniforms = { uScale: { value: 1 }, uEdge: { value: new THREE.Color() } };
     const pMat = mat(new THREE.ShaderMaterial({ vertexShader: POINT_VERT, fragmentShader: POINT_FRAG, uniforms: pUniforms, transparent: true, depthWrite: false }));
     const points = new THREE.Points(pGeo, pMat);
     points.frustumCulled = false;
@@ -568,20 +625,20 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
       speed[i] = (1.0 + Math.random() * 0.6) * (reduced ? 0 : 1);
       lateral[i] = (Math.random() - 0.5) * 5;
     }
-    // Audiences: Arena (facing the stage), Central Stage, and the festival Main Stage lawn.
-    const central = VENUE_BY_ID['center-stage'];
-    const fsm = site.festival.mainStage;
-    const crowds = [
-      { x: SITE_ARENA_CROWD[0], z: SITE_ARENA_CROWD[1], rx: 40, rz: 24, w: 0.45, festival: false },
-      { x: central.x_m - 32, z: central.z_m + 4, rx: 20, rz: 24, w: 0.25, festival: false },
-      { x: fsm.tip[0] + fsm.face[0] * 40, z: fsm.tip[1] + fsm.face[1] * 40, rx: 70, rz: 42, w: 0.3, festival: true },
-    ];
-    const ambientSeed = new Float32Array(AMBIENT * 3);
-    for (let i = 0; i < AMBIENT; i++) {
-      ambientSeed[i * 3] = Math.random();
-      ambientSeed[i * 3 + 1] = Math.random();
-      ambientSeed[i * 3 + 2] = Math.random();
-    }
+    const setPings = (feed: CrowdFeed) => {
+      const n = Math.min(AMBIENT, feed.pings.length);
+      for (let i = 0; i < n; i++) {
+        const p = feed.pings[i];
+        pingTo[i * 2] = p.x_m;
+        pingTo[i * 2 + 1] = p.z_m;
+        // new dots appear where they are; known dots glide to the next sample
+        if (i >= pingCount || reduced) {
+          pingCur[i * 2] = p.x_m;
+          pingCur[i * 2 + 1] = p.z_m;
+        }
+      }
+      pingCount = n;
+    };
 
     /* ---------- squad rally arcs */
     interface Arc { curve: THREE.QuadraticBezierCurve3; tube: THREE.Mesh; bead: THREE.Mesh; phase: number }
@@ -630,6 +687,8 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
       appliedPalette = c;
       applySceneTheme(scene, built, t, { hemi, sun }, c.bg);
       rallyMat.color.set(c.rally);
+      pUniforms.uEdge.value.set(c.peopleEdge);
+      crowdLayer.setColors(c.edge);
       for (const r of rigs) {
         r.haloMat.color.set(c.halo);
         r.ringMat.color.set(c.peel);
@@ -637,6 +696,7 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
     };
     const tmpColor = new THREE.Color();
     const crowdColor = new THREE.Color();
+    const tmpV = new THREE.Vector3();
     const peelColor = new THREE.Color();
 
     /* ---------- camera tween (starts instantly on key press) */
@@ -816,6 +876,17 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
             }
           }
         }
+        // crowd feed: repaint the heatmap only when the data or the layer changed
+        if (crowdRef.current !== appliedCrowd || layerRef.current !== appliedLayer) {
+          if (crowdRef.current !== appliedCrowd) setPings(crowdRef.current);
+          appliedCrowd = crowdRef.current;
+          appliedLayer = layerRef.current;
+          crowdLayer.update(appliedCrowd, appliedLayer);
+        }
+        placeLabels(crowdLayer.cameraLabels, camera, w, h, tmpV);
+        for (const p of pois) p.visible = !p.poi.festival || festivalOn;
+        placeLabels(pois, camera, w, h, tmpV);
+
         for (const sl of stageLabels) {
           const show = !sl.festival || festivalOn;
           proj.copy(sl.at).project(camera);
@@ -836,31 +907,23 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
           }
         }
         const stoppedRoute = routes.map((rt) => rt.id !== 'bar-nord' && (isStopped(s?.venues[rt.id]) || !weights.some((x) => x.id === rt.id)));
-        crowdColor.set(sev.crowd);
+        crowdColor.set(sev.people);
         peelColor.set(sev.peel);
-        const liveCrowds = crowds.filter((c) => !c.festival || festivalOn);
-        const totalW = liveCrowds.reduce((a, c) => a + c.w, 0);
+        const glide = reduced ? 1 : Math.min(1, dt * 1.2);
         for (let i = 0; i < AMBIENT; i++) {
-          let pick = ambientSeed[i * 3] * totalW;
-          let cr = liveCrowds[0];
-          for (const c of liveCrowds) {
-            pick -= c.w;
-            if (pick <= 0) {
-              cr = c;
-              break;
-            }
+          if (i >= pingCount) {
+            size[i] = 0;
+            continue;
           }
-          const ang = ambientSeed[i * 3 + 1] * Math.PI * 2 + (reduced ? 0 : Math.sin(t * 0.7 + i) * 0.04);
-          const rr = Math.sqrt(ambientSeed[i * 3 + 2]);
-          const x = cr.x + Math.cos(ang) * cr.rx * rr;
-          const z = cr.z + Math.sin(ang) * cr.rz * rr;
+          const x = (pingCur[i * 2] += (pingTo[i * 2] - pingCur[i * 2]) * glide);
+          const z = (pingCur[i * 2 + 1] += (pingTo[i * 2 + 1] - pingCur[i * 2 + 1]) * glide);
           pos[i * 3] = x;
-          pos[i * 3 + 1] = H(x, z) + 1 + (reduced ? 0 : Math.max(0, Math.sin(t * 6 + i)) * 0.5);
+          pos[i * 3 + 1] = H(x, z) + 1.3;
           pos[i * 3 + 2] = z;
           col[i * 3] = crowdColor.r;
           col[i * 3 + 1] = crowdColor.g;
           col[i * 3 + 2] = crowdColor.b;
-          size[i] = 2.2;
+          size[i] = 1.9;
         }
         for (let i = AMBIENT; i < N; i++) {
           let ri = route[i];
@@ -892,7 +955,7 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
           col[i * 3] = c.r;
           col[i * 3 + 1] = c.g;
           col[i * 3 + 2] = c.b;
-          size[i] = peeling ? 3.4 : 2.6;
+          size[i] = peeling ? 2.8 : 2.1;
         }
         pGeo.attributes.position.needsUpdate = true;
         pGeo.attributes.aColor.needsUpdate = true;
@@ -955,6 +1018,7 @@ function TwinScene3D({ site, state, theme, palette, preset, onFallback }: SceneP
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', onLost);
       for (const a of arcs) a.tube.geometry.dispose();
+      crowdLayer.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       for (const tx of textures) tx.dispose();
@@ -1000,7 +1064,99 @@ const ROT_DEG = (ROT * 180) / Math.PI;
 const rotPt = (x: number, z: number) => ({ x: x * Math.cos(ROT) - z * Math.sin(ROT), z: x * Math.sin(ROT) + z * Math.cos(ROT) });
 const VIEW = { u0: SITE_SVG_FRAME.cu - 330, v0: SITE_SVG_FRAME.cv - 350, w: 660, h: 700 };
 
-function TwinSvg2D({ state, palette, site }: { state: RadarWorldState | null; palette: TwinPalette; site: SiteModel | null }) {
+/** Heatmap as one image in site metres; repainted only when the layer's data changes. */
+const HeatImage2D = memo(function HeatImage2D({ feed, layer, sig }: { feed: CrowdFeed; layer: CrowdLayer; sig: string }) {
+  const href = useMemo(() => {
+    if (layer === 'off' || typeof document === 'undefined') return '';
+    const cv = document.createElement('canvas');
+    return paintHeatmap(cv, feed, layer, 3) ? cv.toDataURL('image/png') : '';
+    // sig carries the data change; feed identity changes every tick
+  }, [sig]);
+  if (!href) return null;
+  return (
+    <image
+      href={href}
+      x={feed.originX_m}
+      y={feed.originZ_m}
+      width={feed.cols * feed.cellM}
+      height={feed.rows * feed.cellM}
+      preserveAspectRatio="none"
+      style={{ pointerEvents: 'none' }}
+    />
+  );
+});
+
+const Cameras2D = memo(function Cameras2D({ cameras, ink }: { cameras: CrowdFeed['cameras']; ink: string }) {
+  return (
+    <g>
+      {cameras.map((c) => {
+        const a = headingVec(c.headingDeg - c.fovDeg / 2);
+        const b = headingVec(c.headingDeg + c.fovDeg / 2);
+        const large = c.fovDeg > 180 ? 1 : 0;
+        return (
+          <g key={c.id}>
+            <title>{`${c.label}: ${c.count} persoane în cadru (simulat)`}</title>
+            <path
+              d={`M${c.x_m} ${c.z_m} L${c.x_m + a.x * c.rangeM} ${c.z_m + a.z * c.rangeM} A${c.rangeM} ${c.rangeM} 0 ${large} 1 ${c.x_m + b.x * c.rangeM} ${c.z_m + b.z * c.rangeM} Z`}
+              fill={ink}
+              fillOpacity={0.1}
+              stroke={ink}
+              strokeOpacity={0.55}
+              strokeWidth={0.8}
+            />
+            <rect x={c.x_m - 2.6} y={c.z_m - 2.6} width={5.2} height={5.2} rx={1} fill={ink} />
+          </g>
+        );
+      })}
+    </g>
+  );
+});
+
+const Pings2D = memo(function Pings2D({ pings, fill, edge }: { pings: CrowdFeed['pings']; fill: string; edge: string }) {
+  return (
+    <g>
+      {pings.map((p, i) => (
+        <circle key={i} cx={p.x_m} cy={p.z_m} r={2.3} fill={fill} stroke={edge} strokeWidth={1} />
+      ))}
+    </g>
+  );
+});
+
+/** Upright labels for key places and camera counts, at their turned positions. */
+const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink, land }: { pois: SitePoi[]; cameras: CrowdFeed['cameras']; festival: boolean; showCams: boolean; ink: string; land: string }) {
+  const halo = { paintOrder: 'stroke' as const, stroke: land, strokeWidth: 3, strokeLinejoin: 'round' as const };
+  return (
+    <g>
+      {pois.map((p) => {
+        if (p.festival && !festival) return null;
+        if (p.kind === 'wc' && p.festival) return null;
+        const q = rotPt(p.x, p.z);
+        const strong = p.kind === 'gate' || p.kind === 'medical';
+        return (
+          <text key={p.id} x={q.x} y={q.z} textAnchor="middle" fontFamily="var(--sans)" fontSize={strong ? 11 : 10} fontWeight={strong ? 700 : 500} fill={ink} opacity={p.kind === 'zone' ? 0.7 : 0.92} style={halo}>
+            {p.mark && <tspan fontWeight={800}>{p.mark}</tspan>}
+            {p.mark && p.name ? ' ' : ''}
+            {p.name}
+          </text>
+        );
+      })}
+      {showCams &&
+        cameras.map((c) => {
+          const q = rotPt(c.x_m, c.z_m);
+          return (
+            <text key={c.id} x={q.x} y={q.z - 5} textAnchor="middle" fontFamily="var(--sans)" fontSize={10} fontWeight={700} fill={ink} style={{ ...halo, fontVariantNumeric: 'tabular-nums' }}>
+              <title>{`${c.label}: ${c.count} persoane în cadru (simulat)`}</title>
+              {cameraTag(c)}
+            </text>
+          );
+        })}
+    </g>
+  );
+});
+
+function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldState | null; palette: TwinPalette; site: SiteModel | null; crowd: CrowdFeed; layer: CrowdLayer }) {
+  const pois = useMemo(() => (site ? sitePois(site) : []), [site]);
+  const heatSig = feedSig(crowd, layer);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (prefersReducedMotion()) return;
@@ -1053,8 +1209,11 @@ function TwinSvg2D({ state, palette, site }: { state: RadarWorldState | null; pa
       <rect x={VIEW.u0 - 2000} y={VIEW.v0 - 2000} width={VIEW.w + 4000} height={VIEW.h + 4000} fill="var(--map-land)" />
       <g transform={`rotate(${ROT_DEG})`}>
         {site && <SiteBackdrop2D site={site} festival={festivalOn} />}
+        <HeatImage2D feed={crowd} layer={layer} sig={heatSig} />
+        {layer !== 'phone' && layer !== 'off' && <Cameras2D cameras={crowd.cameras} ink={c.edge} />}
+        <Pings2D pings={crowd.pings} fill={c.people} edge={c.peopleEdge} />
         {dots.map((d, i) => (
-          <circle key={i} cx={d.x} cy={d.z} r={d.peel ? 3.2 : 2.5} fill={d.peel ? c.peel : c.crowd} />
+          <circle key={i} cx={d.x} cy={d.z} r={d.peel ? 3.2 : 2.5} fill={d.peel ? c.peel : c.people} stroke={c.peopleEdge} strokeWidth={1} />
         ))}
         {NIBIRU_VENUES.map((v) => {
           if (v.kind === 'stage') return null;
@@ -1093,6 +1252,7 @@ function TwinSvg2D({ state, palette, site }: { state: RadarWorldState | null; pa
         })}
       </g>
 
+      <Labels2D pois={pois} cameras={crowd.cameras} festival={festivalOn} showCams={layer !== 'phone' && layer !== 'off'} ink={c.edge} land="var(--map-land)" />
       {/* upright labels at the turned positions */}
       {NIBIRU_VENUES.map((v) => {
         const p = rotPt(v.x_m, v.z_m);
@@ -1172,6 +1332,29 @@ const LABEL_CSS = `
 .qrt-legend-t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .qrt-attrib{position:absolute;right:0;top:14px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   font:500 10px/1.2 var(--sans);color:var(--muted);text-align:right;pointer-events:auto}
+.qrt-poi{position:absolute;left:0;top:0;white-space:nowrap;display:flex;align-items:center;gap:4px;padding:2px 7px 3px;border-radius:var(--r-xs);
+  background:var(--raised);box-shadow:inset 0 0 0 1px var(--rule);font:500 12px/1.2 var(--sans);color:var(--body);will-change:transform;transition:opacity 200ms ease}
+.qrt-poi-mark{font-weight:800;color:var(--ink)}
+.qrt-poi-gate,.qrt-poi-medical{font-weight:700;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.qrt-poi-zone,.qrt-poi-landmark{background:transparent;box-shadow:none;padding:0;font-weight:600;color:var(--body);text-shadow:0 0 3px var(--bg),0 0 1px var(--bg)}
+.qrt-poi-wc{padding:1px 5px;font-size:12px}
+.qrt-cam{position:absolute;left:0;top:0;white-space:nowrap;padding:2px 6px;border-radius:var(--r-xs);background:var(--ink);color:var(--bg);
+  font:700 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;will-change:transform;transition:opacity 200ms ease}
+.qrt-crowd{pointer-events:auto;position:absolute;right:0;bottom:100px;width:min(300px,46%);padding:10px 12px;border-radius:var(--r-md);display:grid;gap:8px;color:var(--body)}
+.qrt-crowd-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.qrt-crowd-title{font:700 13px/1.2 var(--sans);color:var(--ink)}
+.qrt-sim{font:700 12px/1 var(--sans);padding:3px 6px;border-radius:var(--r-xs);box-shadow:inset 0 0 0 1px var(--rule-strong);color:var(--body)}
+.qrt-hud .qrt-crowd-seg{background:var(--fill);padding:2px;border-radius:var(--r-sm)}
+.qrt-hud .qrt-crowd-seg>button{font:600 12.5px/1 var(--sans);height:30px;padding:0 10px}
+.qrt-ramp{display:grid;gap:3px}
+.qrt-ramp-bar{height:10px;border-radius:3px;box-shadow:inset 0 0 0 1px var(--rule)}
+.qrt-ramp-ticks{position:relative;height:13px;font:600 12px/1 var(--sans);font-variant-numeric:tabular-nums;color:var(--body)}
+.qrt-ramp-ticks span{position:absolute;top:0;transform:translateX(-50%)}
+.qrt-ramp-ticks span:first-child{transform:none}
+.qrt-ramp-ticks span:last-child{transform:translateX(-100%);color:var(--muted)}
+.qrt-ramp-bands{display:grid;grid-template-columns:20% 20% 40% 20%;font:500 12px/1.2 var(--sans);color:var(--muted)}
+.qrt-crowd-stats{font:500 12px/1.35 var(--sans);font-variant-numeric:tabular-nums;color:var(--body)}
+.qrt-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--bg),0 0 0 2.5px var(--rule-strong);vertical-align:0}
 .qrt-loading{position:absolute;inset:0;display:grid;place-items:center;font:600 13px/1 var(--sans);color:var(--muted)}
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
   .qrt-label{background:var(--raised);}
@@ -1184,8 +1367,86 @@ const FALLBACK_TEXT: Record<Exclude<TwinFallbackReason, 'manual'>, string> = {
   map_error: 'harta 3D nu s-a încărcat',
 };
 
+const LAYER_KEY = 'qr.ops.twin.crowdLayer';
+
+function readLayer(): CrowdLayer {
+  try {
+    const v = window.localStorage.getItem(LAYER_KEY);
+    if (v === 'fused' || v === 'phone' || v === 'camera' || v === 'off') return v;
+  } catch {
+    /* storage blocked: default */
+  }
+  return 'fused';
+}
+
+const LAYER_NOTE: Record<CrowdLayer, string> = {
+  fused: 'telefoane + camere',
+  phone: 'doar ping-uri de la telefoane',
+  camera: 'doar zonele văzute de camere',
+  off: 'hartă de densitate oprită',
+};
+
+/** Density layer switch, legend in people/m² and the feed totals. Always marked simulated. */
+function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLayer; onLayer: (l: CrowdLayer) => void }) {
+  const peak = peakDensity(feed);
+  const band = [...DENSITY_BANDS].reverse().find((b) => peak >= b.at) ?? DENSITY_BANDS[0];
+  return (
+    <div className="qrt-crowd surface-sheet">
+      <div className="qrt-crowd-head">
+        <span className="qrt-crowd-title">Densitate mulțime</span>
+        <span className="qrt-sim">date simulate</span>
+      </div>
+      <div className="seg qrt-crowd-seg" role="group" aria-label="Strat hartă densitate">
+        {CROWD_LAYERS.map((l) => (
+          <button key={l.id} type="button" aria-pressed={layer === l.id} onClick={() => onLayer(l.id)}>
+            {l.label}
+          </button>
+        ))}
+      </div>
+      {layer !== 'off' && (
+        <div className="qrt-ramp" aria-hidden="true">
+          <div className="qrt-ramp-bar" style={{ background: RAMP_CSS }} />
+          <div className="qrt-ramp-ticks">
+            {[0, 1, 2, 4].map((v) => (
+              <span key={v} style={{ left: `${(v / DENSITY_MAX) * 100}%` }}>
+                {v}
+              </span>
+            ))}
+            <span style={{ left: '100%' }}>pers/m²</span>
+          </div>
+          <div className="qrt-ramp-bands">
+            <span>liber</span>
+            <span>aglomerat</span>
+            <span>dens</span>
+            <span>periculos</span>
+          </div>
+        </div>
+      )}
+      <div className="qrt-crowd-stats">
+        ≈ {feed.peopleTotal.toLocaleString('ro-RO')} pers. · vârf {fmtDensity(peak)} pers/m² ({band.label}) · {feed.cameras.length} camere ·{' '}
+        {feed.phonePingsPerMin.toLocaleString('ro-RO')} ping-uri/min · {LAYER_NOTE[layer]}
+      </div>
+    </div>
+  );
+}
+
 export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, onFallback, fallbackReason }: TwinProps) {
   const palette = useTwinPalette(theme);
+  const [layer, setLayerState] = useState<CrowdLayer>(readLayer);
+  const setLayer = (l: CrowdLayer) => {
+    setLayerState(l);
+    try {
+      window.localStorage.setItem(LAYER_KEY, l);
+    } catch {
+      /* not remembered */
+    }
+  };
+  const lastServerFeed = useRef<CrowdFeed | null>(null);
+  const crowd = useMemo(() => {
+    const r = crowdFeedFor(state, lastServerFeed.current);
+    if (r.fromServer) lastServerFeed.current = r.feed;
+    return r.feed;
+  }, [state]);
   const [site, setSite] = useState<SiteModel | null>(() => getLoadedSiteModel());
   const fallbackRef = useRef(onFallback);
   fallbackRef.current = onFallback;
@@ -1215,7 +1476,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
       {view === '3d' ? (
         site ? (
           <SceneBoundary onError={() => onFallback('webgl_error')}>
-            <TwinScene3D site={site} state={state} theme={theme} palette={palette} preset={preset} onFallback={onFallback} />
+            <TwinScene3D site={site} state={state} theme={theme} palette={palette} preset={preset} crowd={crowd} layer={layer} onFallback={onFallback} />
           </SceneBoundary>
         ) : (
           <div className="qrt-safe">
@@ -1224,7 +1485,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
         )
       ) : (
         <div className="qrt-safe">
-          <TwinSvg2D state={state} palette={palette} site={site} />
+          <TwinSvg2D state={state} palette={palette} site={site} crowd={crowd} layer={layer} />
         </div>
       )}
 
@@ -1235,6 +1496,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
             <span className="qrt-chip qrt-chip-warn surface-sheet">▲ {FALLBACK_TEXT[fallbackReason]} · trecut automat pe 2D</span>
           )}
         </div>
+        <CrowdPanel feed={crowd} layer={layer} onLayer={setLayer} />
         <div className="qrt-attrib" title={ATTRIBUTION}>
           {ATTRIBUTION}
         </div>
@@ -1254,7 +1516,8 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
           <span className="qrt-legend surface-sheet">
             <span className="qrt-legend-t">
               <span style={{ color: 'var(--clear)' }}>●</span> liber · <span style={{ color: 'var(--build)' }}>▲</span> se umple ·{' '}
-              <span style={{ color: 'var(--jam)' }}>◆</span> blocat · ✕ oprit · inel roșu = crește repede · inel verde = țintă
+              <span style={{ color: 'var(--jam)' }}>◆</span> blocat · ✕ oprit · inel roșu = crește repede · inel verde = țintă ·{' '}
+              <span className="qrt-dot" /> persoană (ping telefon) · ⇥ poartă · + prim ajutor
             </span>
           </span>
         </div>
