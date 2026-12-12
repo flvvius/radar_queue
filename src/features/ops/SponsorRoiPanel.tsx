@@ -303,9 +303,9 @@ export function SponsorRoiPanel() {
           <IncrementalityPanel
             campaignId={state?.activeCampaign?.campaignId ?? state?.proposedCampaign?.campaignId ?? 'active'}
             demoMode={typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname)}
-            refreshTick={state?.tick}
+            refreshTick={state ? Math.floor(state.tick / 15) : undefined}
           />
-          <ConflictReviewPanel refreshTick={state?.tick} />
+          <ConflictReviewPanel refreshTick={state ? Math.floor(state.tick / 15) : undefined} />
           <ReportArchive />
 
           {p.sections.map((s) => (

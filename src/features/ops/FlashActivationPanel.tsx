@@ -14,7 +14,7 @@ import {
   type FlashSuggestion,
 } from '@/engine/flash-activations';
 import { useRadar } from '@/lib/radar-client';
-import { EstimatNote } from './ops-format';
+import { EstimatNote, fmtEur } from './ops-format';
 import './flash-activation.css';
 
 /*
@@ -40,7 +40,7 @@ interface OpsFlashReply {
   messageRo?: string;
 }
 
-const eur = (cents: number) => `€${(cents / 100).toFixed(2)}`;
+const eur = (cents: number) => fmtEur(cents / 100, 2);
 const name = (id: string) => VENUE_BY_ID[id]?.shortName ?? id;
 
 function left(ms: number): string {
@@ -141,7 +141,7 @@ export function FlashActivationPanel() {
           </div>
           <p className="fa-meta">{s.reasonRo}</p>
           <p className="fa-meta num">
-            {s.slots} locuri · {s.durationMin} min · {s.sponsorName} · max €{s.costEur.toFixed(2)}
+            {s.slots} locuri · {s.durationMin} min · {s.sponsorName} · max {fmtEur(s.costEur, 2)}
           </p>
           <button
             type="button"

@@ -378,15 +378,14 @@ const SCOPED_CSS = `
 .sp-dock { position: fixed; z-index: 50; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
   max-width: 576px; margin: 0 auto; padding: 10px; border-radius: var(--r-sheet); }
 .sp-pause { width: 100%; height: 60px; font-size: 17px; }
-.sp-pause[data-paused="0"] { background: var(--jam); color: var(--accent-ink);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.2); }
+.sp-pause[data-paused="0"] { background: var(--jam-fill); color: var(--on-status); }
 .sp-pause[data-paused="1"] { background: var(--clear-bg); color: var(--clear);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--clear) 45%, transparent); }
-.sp-bands { margin-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--r-pill); background: var(--fill-2); }
-.sp-band { height: 56px; border-radius: var(--r-pill); display: flex; flex-direction: column; align-items: center; justify-content: center;
+.sp-bands { margin-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--r-sm); background: var(--fill-2); }
+.sp-band { height: 56px; border-radius: var(--r-xs); display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 2px; line-height: 1.1; background: transparent; color: var(--ink); }
 .sp-band[aria-checked="true"] { background: linear-gradient(var(--sp-tint), var(--sp-tint)), var(--raised); color: var(--sp-c);
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sp-c) 55%, transparent), 0 1px 3px rgba(0,0,0,0.16); }
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sp-c) 55%, transparent); }
 
 /* Verdict (Apple Pay-style) */
 .sp-flash { position: fixed; inset: 0; z-index: 200; overflow-y: auto; cursor: pointer;
@@ -398,8 +397,7 @@ const SCOPED_CSS = `
   background: linear-gradient(var(--sp-tint), var(--sp-tint)), var(--raised);
   box-shadow: inset 0 0 0 0.5px var(--rule), var(--panel-shadow); animation: spFlashPop 380ms var(--ease-spring) both; }
 .sp-flash-icon { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--sp-c); color: var(--accent-ink);
-  box-shadow: 0 0 0 10px color-mix(in srgb, var(--sp-c) 18%, transparent);
+  background: var(--sp-fill, var(--sp-c)); color: var(--on-status);
   animation: spIconIn 620ms var(--ease-spring) 60ms both; }
 .sp-flash-icon > svg { animation: spGlyphIn 420ms var(--ease-spring) 240ms both; }
 .sp-flash-word { margin-top: 22px; font-family: var(--display); font-weight: 700; letter-spacing: -0.035em; line-height: 1.05; color: var(--ink); }
@@ -424,12 +422,12 @@ const SCOPED_CSS = `
 `;
 
 /** Verdict colours: tokens only, so both themes stay legible. */
-const FLASH_TONE: Record<FlashKind, { c: string; tint: string }> = {
-  ok: { c: 'var(--clear)', tint: 'var(--clear-bg)' },
-  wrongbar: { c: 'var(--build)', tint: 'var(--build-bg)' },
-  expired: { c: 'var(--build)', tint: 'var(--build-bg)' },
-  replay: { c: 'var(--jam)', tint: 'var(--jam-bg)' },
-  bad: { c: 'var(--jam)', tint: 'var(--jam-bg)' },
+const FLASH_TONE: Record<FlashKind, { c: string; tint: string; fill: string }> = {
+  ok: { c: 'var(--clear)', tint: 'var(--clear-bg)', fill: 'var(--clear-fill)' },
+  wrongbar: { c: 'var(--build)', tint: 'var(--build-bg)', fill: 'var(--build-fill)' },
+  expired: { c: 'var(--build)', tint: 'var(--build-bg)', fill: 'var(--build-fill)' },
+  replay: { c: 'var(--jam)', tint: 'var(--jam-bg)', fill: 'var(--jam-fill)' },
+  bad: { c: 'var(--jam)', tint: 'var(--jam-bg)', fill: 'var(--jam-fill)' },
 };
 
 function FlashIcon({ kind, size }: { kind: FlashKind; size: number }) {
@@ -1392,7 +1390,7 @@ export default function StaffPad() {
                     {b.label}
                   </span>
                   <span className="sp-bar-meta num" style={paused ? { color: 'var(--build)' } : undefined}>
-                    {paused ? 'În pauză' : vs ? `~${Math.round(vs.waitMin)} min coadă` : '—'}
+                    {paused ? 'În pauză' : vs ? `~${Math.round(vs.effectiveWaitMin)} min coadă` : '—'}
                   </span>
                 </button>
               );
@@ -1932,15 +1930,16 @@ function SyncTag({ sync, reason }: { sync: SyncState; reason?: string }) {
 
 function FlashOverlay({ flash, onClose }: { flash: Flash; onClose: () => void }) {
   const tone = FLASH_TONE[flash.kind];
-  const vars: VarStyle = { '--sp-c': tone.c, '--sp-tint': tone.tint };
+  const vars: VarStyle = { '--sp-c': tone.c, '--sp-tint': tone.tint, '--sp-fill': tone.fill };
   const rows: Array<[string, string]> = [];
+  // QR codes are checked on this phone with no network; manual codes are always looked up by the server.
+  const checkedBy = flash.method === 'cod' ? 'de server' : 'pe telefon, offline';
   if (flash.kind === 'ok') {
     if (flash.sponsor) rows.push(['Sponsor', flash.sponsor]);
-    rows.push(['Verificare', `verificat offline · ${fmtMs(flash.verifyMs)}`]);
-  } else {
-    if (flash.venueName && flash.kind === 'wrongbar') rows.push(['Bar corect', flash.venueName]);
-    rows.push(['Verificare', `pe telefon · ${fmtMs(flash.verifyMs)}`]);
+  } else if (flash.venueName && flash.kind === 'wrongbar') {
+    rows.push(['Bar corect', flash.venueName]);
   }
+  rows.push(['Verificare', `${checkedBy} · ${fmtMs(flash.verifyMs)}`]);
   rows.push(['Cheie', flash.keyFp]);
   rows.push(['Metodă', flash.method === 'cod' ? 'Cod manual' : 'QR']);
 

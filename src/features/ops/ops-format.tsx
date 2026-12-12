@@ -28,6 +28,12 @@ export function fmtX(n: number | null | undefined): string {
   return `${nf1.format(n)}×`;
 }
 
+/** One decimal, Romanian style: 1,5. */
+export function fmt1(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '–';
+  return nf1.format(n);
+}
+
 export function fmtMin(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '–';
   return `${Math.round(n)} min`;

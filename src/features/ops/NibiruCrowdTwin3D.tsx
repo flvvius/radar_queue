@@ -1026,6 +1026,8 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
         if (o instanceof THREE.InstancedMesh) o.dispose();
       });
       scene.clear();
+      // Release the GL context now; otherwise toggling 2D/3D piles up contexts until the browser drops one.
+      renderer.forceContextLoss();
       renderer.dispose();
       renderer.domElement.remove();
       labelLayer.replaceChildren();
@@ -1160,7 +1162,10 @@ function TwinSvg2D({ state, palette, site, crowd, layer }: { state: RadarWorldSt
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (prefersReducedMotion()) return;
-    const id = window.setInterval(() => setTick((n) => n + 1), 85);
+    // Animate only while the page is visible: a hidden projector tab shouldn't re-render the SVG 12× a second.
+    const id = window.setInterval(() => {
+      if (!document.hidden) setTick((n) => n + 1);
+    }, 85);
     return () => window.clearInterval(id);
   }, []);
   const c = palette;
@@ -1312,7 +1317,7 @@ const LABEL_CSS = `
   font:600 14px/1.2 var(--sans);color:var(--ink);will-change:transform;transition:opacity 200ms ease}
 .qrt-label-bar{font-size:15px;border-radius:var(--r-md);padding:6px 12px 7px}
 .qrt-row{display:flex;align-items:center;gap:6px}
-.qrt-glyph{font-size:10px}
+.qrt-glyph{font-size:12px}
 .qrt-name{font-weight:600;letter-spacing:-0.012em}
 .qrt-wait{font-family:var(--num);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-0.01em}
 .qrt-sub{font:500 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;color:var(--muted);margin-top:2px}
@@ -1331,7 +1336,7 @@ const LABEL_CSS = `
   font-size:12.5px;font-weight:500;color:var(--body);white-space:nowrap}
 .qrt-legend-t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .qrt-attrib{position:absolute;right:0;top:14px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font:500 10px/1.2 var(--sans);color:var(--muted);text-align:right;pointer-events:auto}
+  font:500 12px/1.2 var(--sans);color:var(--muted);text-align:right;pointer-events:auto}
 .qrt-poi{position:absolute;left:0;top:0;white-space:nowrap;display:flex;align-items:center;gap:4px;padding:2px 7px 3px;border-radius:var(--r-xs);
   background:var(--raised);box-shadow:inset 0 0 0 1px var(--rule);font:500 12px/1.2 var(--sans);color:var(--body);will-change:transform;transition:opacity 200ms ease}
 .qrt-poi-mark{font-weight:800;color:var(--ink)}

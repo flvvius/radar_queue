@@ -1,20 +1,27 @@
 /* Sponsor report: ops panel badges, report sheet and print layout. Local to SponsorRoiPanel. */
 
 /* ---------------------------------------------------------------- panel */
-.spr-meta { margin: 2px 0 14px; font-size: 12.5px; color: var(--ink-muted, inherit); opacity: 0.85; font-variant-numeric: tabular-nums; }
+.spr-meta { margin: 2px 0 14px; font-size: 13px; color: var(--body); font-variant-numeric: tabular-nums; }
 .spr-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .spr-sec-title { display: flex; align-items: baseline; gap: 8px; margin-top: 20px; }
 .spr-basis {
-  display: inline-block; font-size: 10.5px; font-weight: 600; line-height: 1; white-space: nowrap;
-  border-radius: 999px; padding: 3px 7px; margin-left: 6px; vertical-align: 1px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  display: inline-block; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+  border-radius: var(--r-xs); padding: 3px 6px; margin-left: 6px; vertical-align: 1px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.spr-basis[data-basis='observed'] { color: #1f8a4c; }
-.spr-basis[data-basis='derived'] { color: #2b6cb0; }
-.spr-basis[data-basis='modelled'] { color: #8a6d1f; }
-.spr-basis[data-basis='simulated'] { color: #8a3fa8; }
-.spr-note { display: block; font-size: 11.5px; opacity: 0.7; margin-top: 1px; }
-.spr-warn { font-size: 12.5px; margin: 8px 0 0; color: #b45309; }
+/* On the ops panel: theme tokens, readable on dark and light. */
+.spr-basis[data-basis='observed'] { color: var(--clear); }
+.spr-basis[data-basis='derived'] { color: var(--ink); }
+.spr-basis[data-basis='modelled'] { color: var(--build); }
+.spr-basis[data-basis='simulated'] { color: var(--muted); }
+/* On the always-white report sheet: fixed dark shades. */
+.qr-report-sheet .spr-basis[data-basis='observed'] { color: #1f7a45; }
+.qr-report-sheet .spr-basis[data-basis='derived'] { color: #222; }
+.qr-report-sheet .spr-basis[data-basis='modelled'] { color: #7a5c12; }
+.qr-report-sheet .spr-basis[data-basis='simulated'] { color: #555; }
+.spr-note { display: block; font-size: 12px; color: var(--body); margin-top: 1px; }
+.qr-report-sheet .spr-note { color: #555; }
+.spr-warn { font-size: 13px; margin: 8px 0 0; color: var(--build); }
 
 /* ---------------------------------------------------------------- report sheet */
 .qr-report-root {

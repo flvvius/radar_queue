@@ -9,7 +9,8 @@ import {
   interventionSensitivity,
   type InterventionOutcome,
 } from '@/engine/interventions';
-import { EstimatNote, fmtEur, fmtInt, fmtMin } from './ops-format';
+import { EstimatNote, fmt1, fmtEur, fmtInt, fmtMin } from './ops-format';
+import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import './interventions.css';
 
 /*
@@ -185,12 +186,12 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
           {accuracy.status === 'ready' && accuracy.maeMin !== null ? (
             <>
               <span className="iv-chip">
-                MAE {accuracy.maeMin.toFixed(1)} min · bias {accuracy.biasMin !== null && accuracy.biasMin >= 0 ? '+' : ''}
-                {accuracy.biasMin?.toFixed(1)} min ({accuracy.sampleCount} observații)
+                MAE {fmt1(accuracy.maeMin)} min · bias{' '}
+                {accuracy.biasMin === null ? '–' : `${accuracy.biasMin >= 0 ? '+' : ''}${fmt1(accuracy.biasMin)} min`} ({accuracy.sampleCount} observații)
               </span>
               {accuracy.perVenue.slice(0, 3).map((pv) => (
                 <span key={pv.venueId} className="iv-chip">
-                  {pv.venueId}: ±{pv.maeMin.toFixed(1)}m (n={pv.sampleCount})
+                  {VENUE_BY_ID[pv.venueId]?.shortName ?? pv.venueId}: ±{fmt1(pv.maeMin)} min (n={pv.sampleCount})
                 </span>
               ))}
             </>

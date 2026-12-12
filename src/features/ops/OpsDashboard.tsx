@@ -234,7 +234,7 @@ function KpiTile({
         <span>{label}</span>
       </div>
       <div className="ops-kpi-v text-display num">{children}</div>
-      <div className="ops-kpi-k">{foot}</div>
+      <div className="ops-kpi-k" title={typeof foot === 'string' ? foot : undefined}>{foot}</div>
       <Sparkline values={values} color={tone} />
     </div>
   );
@@ -780,7 +780,7 @@ export default function OpsDashboard() {
               {severityGlyph(worst?.vs.severity)}
             </span>
             {fmtInt(k?.worstWaitMin ?? worst?.vs.effectiveWaitMin)}
-            <small> min</small>
+            {Number.isFinite(k?.worstWaitMin ?? worst?.vs.effectiveWaitMin ?? NaN) && <small> min</small>}
           </KpiTile>
           <KpiTile
             icon={TriangleAlert}
@@ -883,7 +883,7 @@ export default function OpsDashboard() {
                   >
                     {a.glyph}
                   </span>{' '}
-                  <span className="ops-ribbon-text">{a.text}</span>
+                  <span className="ops-ribbon-text" title={a.text}>{a.text}</span>
                 </span>
               );
             })

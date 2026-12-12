@@ -276,7 +276,9 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
   const { state } = useRadar();
   const liveTemp = Math.round(state?.ambientTempC ?? 28);
   const [delay, setDelay] = useState(0);
-  const [temp, setTemp] = useState<number>(liveTemp);
+  // Follows the live temperature until the operator moves the slider (a heatwave toggle must show up here).
+  const [tempOverride, setTemp] = useState<number | null>(null);
+  const temp = tempOverride ?? liveTemp;
   const [broken, setBroken] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -291,8 +293,14 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
   const onPreviewRef = useRef(onPreview);
   onPreviewRef.current = onPreview;
 
+  const touched = delay !== 0 || tempOverride !== null || broken !== '';
   useEffect(() => {
     if (key === lastSent.current) return;
+    // Still on live settings (only the live temperature moved): nothing to preview.
+    if (!touched) {
+      lastSent.current = key;
+      return;
+    }
     const id = window.setTimeout(() => {
       lastSent.current = key;
       abortRef.current?.abort();
@@ -326,7 +334,7 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
         });
     }, 280);
     return () => window.clearTimeout(id);
-  }, [key, delay, temp, broken]);
+  }, [key, delay, temp, broken, touched]);
 
   // abort in-flight work and release the parent's preview on unmount
   useEffect(
@@ -349,7 +357,7 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
     const k = ctlKey(0, liveTemp, '');
     lastSent.current = k;
     setDelay(0);
-    setTemp(liveTemp);
+    setTemp(null);
     setBroken('');
     setPreview(null);
     setErr(null);
@@ -389,7 +397,7 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
           {isPreview ? '◇ Previzualizare privată' : '● Live'}
         </span>
         {isPreview && <span className="ops-chip ops-chip-quiet">{preview.elapsedMs < 1 ? '<1' : Math.round(preview.elapsedMs)} ms</span>}
-        {(isPreview || key !== ctlKey(0, liveTemp, '')) && (
+        {(isPreview || touched) && (
           <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={resetToLive}>
             Înapoi la live
           </button>

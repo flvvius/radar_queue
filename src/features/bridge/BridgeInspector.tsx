@@ -123,7 +123,7 @@ const PAGE_CSS = `
 :root[data-brand="beach-please"] .bi-btn { font-weight: 800; }
 /* Labels that name API hooks or paths keep their real case. */
 :root[data-brand="beach-please"] .bi-kicker-code { text-transform: none; letter-spacing: 0.01em; }
-:root[data-brand="beach-please"] .bi-native-tab { font-weight: 800; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; }
+:root[data-brand="beach-please"] .bi-native-tab { font-weight: 800; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
 :root[data-brand="beach-please"] .bi-native-tab[data-on="true"] { color: var(--ink); }
 :root[data-brand="beach-please"] .bi-native-tab[data-on="true"] svg { color: var(--accent-text); }
 :root[data-brand="beach-please"][data-theme="paper"] .bi-native-tab[data-on="true"] svg { color: var(--clear); filter: none; }
@@ -142,7 +142,7 @@ const PAGE_CSS = `
 
 /* Native (host app) tab bar items inside the floating capsule. */
 .bi-native-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0;
-  border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer; font: 600 10px/1 var(--sans);
+  border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer; font: 600 12px/1 var(--sans);
   transition: color 160ms ease, background-color 220ms var(--ease-out), transform 180ms var(--ease-spring); }
 .bi-native-tab:active { transform: scale(0.94); }
 .bi-native-tab[data-on="true"] { color: var(--accent-text); background: var(--fill-2); }
@@ -157,7 +157,7 @@ const PAGE_CSS = `
 .bi-row:hover { background: rgba(255, 255, 255, 0.045); }
 .bi-row[aria-expanded="true"] { background: rgba(255, 255, 255, 0.06); box-shadow: none; }
 .bi-dir { display: inline-flex; align-items: center; justify-self: start; height: 20px; padding: 0 8px; border-radius: var(--r-pill);
-  font: 600 11px/1 var(--sans); letter-spacing: 0; white-space: nowrap; }
+  font: 600 12px/1 var(--sans); letter-spacing: 0; white-space: nowrap; }
 .bi-dir[data-dir="host"] { background: color-mix(in srgb, var(--accent) 24%, transparent); color: color-mix(in srgb, var(--accent) 62%, #FFFFFF); }
 .bi-dir[data-dir="web"] { background: rgba(48, 209, 88, 0.17); color: #30D158; }
 .bi-ln { display: block; padding-right: 24px; }
@@ -811,7 +811,7 @@ export default function BridgeInspector() {
                               borderRadius: 'var(--r-pill)',
                               background: 'var(--jam)',
                               color: '#FFFFFF',
-                              fontSize: 10.5,
+                              fontSize: 12,
                               fontWeight: 700,
                               lineHeight: '17px',
                               boxShadow: '0 0 0 2px var(--bg)',

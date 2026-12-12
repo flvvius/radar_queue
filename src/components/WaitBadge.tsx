@@ -80,7 +80,7 @@ export function WaitBadge({
           outlineOffset: 2,
         }}
       >
-        <span style={{ fontSize: compact ? 9 : 10, lineHeight: 1 }} aria-hidden="true">
+        <span style={{ fontSize: compact ? 11 : 12, lineHeight: 1 }} aria-hidden="true">
           {glyph}
         </span>
         {severity === 'paused' ? (

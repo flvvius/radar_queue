@@ -154,7 +154,7 @@
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-size: 10px;
+  font-size: 12px;
 }
 :root[data-brand="beach-please"] .qa-tab[aria-selected="true"] {
   color: var(--ink);
