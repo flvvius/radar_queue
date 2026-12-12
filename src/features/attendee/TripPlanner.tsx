@@ -373,9 +373,9 @@ export function TripPlanner({
         return `Mergi acum la ${activePlan.venue.shortName}`;
       }
       if (activePlan.recommendation === 'stay') {
-        return `Vezi ${activePlan.venue.shortName} pe hartă`;
+        return `Vezi ${activePlan.venue.shortName}`;
       }
-      return `Deschide ${activePlan.venue.shortName} pe hartă`;
+      return `Deschide ${activePlan.venue.shortName}`;
     }
     return `Mai rapid: ${ctaTarget.venue.shortName} (${displayMinutes(ctaTarget.recommendedOption.backMin)} min)`;
   }, [activePlan, ctaTarget]);
