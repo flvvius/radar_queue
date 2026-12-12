@@ -1,5 +1,24 @@
 import React, { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { ChevronRight, QrCode, WifiOff, RefreshCw } from 'lucide-react';
+import {
+  ChevronRight,
+  Coffee,
+  CreditCard,
+  Dices,
+  DoorOpen,
+  Droplet,
+  FerrisWheel,
+  LayoutGrid,
+  Martini,
+  QrCode,
+  RefreshCw,
+  ShoppingBag,
+  Sparkles,
+  Toilet,
+  UtensilsCrossed,
+  WifiOff,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
 import type { VenueKind, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import {
   NIBIRU_VENUES,
@@ -21,8 +40,12 @@ import { useRadar } from '@/lib/radar-client';
 import { severityColor, severityGlyph, waitTrend } from '@/components/WaitBadge';
 import { allocationDiscount, claimableAllocations, displayWait, formatAge } from './fan-format';
 import { TripPlanner } from './TripPlanner';
-import { resolveUserZoneId } from './user-location';
+import { resolveUserZoneId, userLocationFor } from './user-location';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
+import { useSiteModel } from '@/lib/use-site-model';
+import { buildMapPlaces, estimatePlaceWait, walkFromSvg, type PlaceEstimate } from './place-queues';
+import { QUEUE_GROUPS, buildQueueCatalog, type QueueGroupKey } from './queue-catalog';
+import { useLiveActivations } from './use-live-activations';
 
 const TRIP_PREFS_KEY = 'qr_trip_planner_prefs_v1';
 
@@ -75,15 +98,47 @@ export interface QueueListTabProps {
   /** Absent when the server offers no signed demo poster. */
   onOpenDemoQrCheckin?: () => void;
   onFlushOutbox?: () => void;
+  /** Festival night: the map also lists the temporary festival bars, gates and top-ups. */
+  festival?: boolean;
+  /** Tap on a map-only vendor: open the map on that exact place. */
+  onSelectPlaceOnMap?: (placeId: string) => void;
 }
 
-const CATEGORIES: Array<{ id: 'all' | VenueKind; label: string; en: string }> = [
-  { id: 'all', label: 'Toate', en: 'All' },
-  { id: 'bar', label: 'Baruri', en: 'Bars' },
-  { id: 'food', label: 'Mâncare', en: 'Food' },
-  { id: 'water', label: 'Apă', en: 'Water' },
-  { id: 'toilet', label: 'Toalete', en: 'Toilets' },
+/** Cozi filter: the venue kinds the planner knows, plus every other map category and live activations. */
+type CoziFilter = 'all' | 'activation' | QueueGroupKey;
+
+const VENUE_KINDS: ReadonlySet<string> = new Set<VenueKind>(['bar', 'food', 'water', 'toilet']);
+const isVenueKind = (f: CoziFilter): f is Exclude<VenueKind, 'stage'> => VENUE_KINDS.has(f);
+
+const ICONS: Record<CoziFilter, LucideIcon> = {
+  all: LayoutGrid,
+  activation: Zap,
+  bar: Martini,
+  food: UtensilsCrossed,
+  water: Droplet,
+  toilet: Toilet,
+  coffee: Coffee,
+  ride: FerrisWheel,
+  activity: Dices,
+  shop: ShoppingBag,
+  beauty: Sparkles,
+  topup: CreditCard,
+  gate: DoorOpen,
+};
+
+const groupOf = (key: QueueGroupKey) => QUEUE_GROUPS.find((g) => g.key === key)!;
+const CHIP = (id: CoziFilter, label: string, en: string) => ({ id, label, en, Icon: ICONS[id] });
+/** First row, always in view: Toate, Activări, then the everyday four. */
+const PRIMARY_CHIPS = [
+  CHIP('all', 'Toate', 'All'),
+  CHIP('activation', 'Activări', 'Activations'),
+  ...(['bar', 'food', 'water', 'toilet'] as const).map((k) => CHIP(k, groupOf(k).label, groupOf(k).en)),
 ];
+/** The rest of the map's categories, same order as the map picker. */
+const MORE_CHIPS = QUEUE_GROUPS.filter((g) => !isVenueKind(g.key)).map((g) => CHIP(g.key, g.label, g.en));
+
+/** Long lists start short; one tap shows the whole category. */
+const PLACE_PREVIEW = 12;
 
 export function QueueListTab({
   live,
@@ -100,11 +155,38 @@ export function QueueListTab({
   onOpenDemoQrCheckin,
   onFlushOutbox,
   top,
+  festival = false,
+  onSelectPlaceOnMap,
 }: QueueListTabProps) {
   const t = useFanPrefs();
   const [tripPrefs, setTripPrefs] = useState<TripPlannerPrefs>(() => readTripPrefs());
   const [showTrip, setShowTrip] = useState(false);
   const simClockLabel = useRadar().state?.simClockLabel ?? null;
+
+  // Categories without a measured venue live here only: picking one never changes the
+  // planner's category or the map's pin filter (that stays `category`).
+  const [extraFilter, setExtraFilter] = useState<CoziFilter | null>(null);
+  const filter: CoziFilter = extraFilter ?? (category === 'stage' ? 'all' : category);
+  const pickFilter = (f: CoziFilter) => {
+    setShowAllPlaces(false);
+    if (f === 'all' || isVenueKind(f)) {
+      setExtraFilter(null);
+      onCategoryChange(f);
+    } else {
+      setExtraFilter(f);
+    }
+  };
+  const plannerCategoryChange = useCallback(
+    (cat: 'all' | VenueKind) => {
+      setExtraFilter(null);
+      onCategoryChange(cat);
+    },
+    [onCategoryChange],
+  );
+  const [showAllPlaces, setShowAllPlaces] = useState(false);
+  const site = useSiteModel();
+  const catalog = useMemo(() => buildQueueCatalog(site ? buildMapPlaces(site, festival) : []), [site, festival]);
+  const activations = useLiveActivations(isOnline);
 
   const updateTripPrefs = useCallback((patch: Partial<TripPlannerPrefs>) => {
     // "Unde ești acum?" moves the fan on the map too: one location for every surface.
@@ -132,11 +214,15 @@ export function QueueListTab({
     [tripPrefs, simClockLabel],
   );
 
-  const serviceVenues = useMemo(() => {
+  // The planner follows `category` only; the list follows the Cozi filter.
+  const plannerVenues = useMemo(() => {
     return NIBIRU_VENUES.filter((v) => v.kind !== 'stage').filter(
       (v) => category === 'all' || v.kind === category,
     );
   }, [category]);
+  const serviceVenues = useMemo(() => {
+    return NIBIRU_VENUES.filter((v) => v.kind !== 'stage').filter((v) => filter === 'all' || v.kind === filter);
+  }, [filter]);
 
   const allVenueTrips = useMemo(
     () =>
@@ -163,9 +249,9 @@ export function QueueListTab({
   );
 
   const categoryTripPlans = useMemo(() => {
-    const allowedIds = new Set(serviceVenues.map((v) => v.id));
+    const allowedIds = new Set(plannerVenues.map((v) => v.id));
     return allVenueTrips.plans.filter((p) => allowedIds.has(p.venue.id));
-  }, [allVenueTrips.plans, serviceVenues]);
+  }, [allVenueTrips.plans, plannerVenues]);
 
   const bestCategoryFeasible = useMemo(
     () => categoryTripPlans.find((p) => p.recommendation !== 'skip') ?? null,
@@ -196,9 +282,10 @@ export function QueueListTab({
       .sort((a, b) => b.wait - a.wait);
 
     const avoidIds = new Set(avoid.map((x) => x.v.id));
+    // No reading yet sorts last: a missing wait is not a zero wait.
     const short = withData
       .filter((x) => !avoidIds.has(x.v.id))
-      .sort((a, b) => a.wait - b.wait || a.walkM - b.walkM);
+      .sort((a, b) => Number(!a.st) - Number(!b.st) || a.wait - b.wait || a.walkM - b.walkM);
 
     return { shortest: short, avoidNext15: avoid };
   }, [serviceVenues, live, fromId, activeCampaign]);
@@ -212,8 +299,31 @@ export function QueueListTab({
 
   const nextStageEnd = STAGE_SCHEDULE[0];
 
-  const best = shortest[0];
-  const rest = shortest.slice(1);
+  const best = shortest[0]?.st ? shortest[0] : undefined;
+  const rest = best ? shortest.slice(1) : shortest;
+
+  // Map-only vendors of the selected category: estimated from the nearest measured queues.
+  const placeRows = useMemo(() => {
+    if (filter === 'activation') return [];
+    // Same origin as the map's blue dot, so the list and the place card show the same metres.
+    const from = userLocationFor(userZoneId);
+    const rows: Array<{ id: string; name: string; meta: string; est: PlaceEstimate | null; walkM: number }> = [];
+    for (const g of catalog) {
+      if (filter !== 'all' && g.key !== filter) continue;
+      for (const e of g.entries) {
+        if (e.source !== 'place') continue;
+        const walkM = walkFromSvg(e.place, from).meters;
+        rows.push({ id: e.id, name: e.name, meta: t.L(e.meta, e.metaEn), est: estimatePlaceWait(e.place, live), walkM });
+      }
+    }
+    return rows.sort(
+      (a, b) => Number(!a.est) - Number(!b.est) || (a.est?.waitMin ?? 0) - (b.est?.waitMin ?? 0) || a.walkM - b.walkM,
+    );
+  }, [catalog, filter, live, userZoneId, t]);
+  const shownPlaces = showAllPlaces ? placeRows : placeRows.slice(0, PLACE_PREVIEW);
+  const filterChip = [...PRIMARY_CHIPS, ...MORE_CHIPS].find((c) => c.id === filter) ?? PRIMARY_CHIPS[0];
+  const filterLabel = t.L(filterChip.label, filterChip.en);
+  const showActivations = filter === 'activation' || (filter === 'all' && activations.items.length > 0);
 
   const voucherLine = (alloc: (typeof shortest)[number]['alloc']) =>
     alloc
@@ -297,34 +407,21 @@ export function QueueListTab({
       </div>
       )}
 
-      {/* Category filter */}
-      <div
-        role="group"
-        aria-label={t.L('Filtrează după categorie', 'Filter by category')}
-        className="no-scrollbar"
-        style={{
-          display: 'flex',
-          gap: 8,
-          margin: '14px -16px 0',
-          padding: '0 16px',
-          overflowX: 'auto',
-        }}
-      >
-        {CATEGORIES.map((cat) => {
-          const active = category === cat.id;
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onCategoryChange(cat.id)}
-              className="chip qr-btn"
-              style={{ flex: 'none', minHeight: 40, height: 40, padding: '0 16px', fontSize: 15 }}
-            >
-              {t.L(cat.label, cat.en)}
-            </button>
-          );
-        })}
+      {/* Category filter: the six everyday ones in a grid, the rest of the map in one scrolling row */}
+      <div role="group" aria-label={t.L('Filtrează după categorie', 'Filter by category')} style={{ marginTop: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+          {PRIMARY_CHIPS.map((c) => (
+            <FilterChip key={c.id} chip={c} active={filter === c.id} onPick={pickFilter} tile />
+          ))}
+        </div>
+        <div
+          className="no-scrollbar"
+          style={{ display: 'flex', gap: 8, margin: '8px -16px 0', padding: '0 16px', overflowX: 'auto' }}
+        >
+          {MORE_CHIPS.map((c) => (
+            <FilterChip key={c.id} chip={c} active={filter === c.id} onPick={pickFilter} />
+          ))}
+        </div>
       </div>
 
       {/* Hero: the fastest option right now, Transit-style (the number is the answer). */}
@@ -375,10 +472,86 @@ export function QueueListTab({
             </div>
           )}
         </button>
-      ) : (
+      ) : filter === 'activation' ? null : serviceVenues.length > 0 ? (
         <div className="card" style={{ marginTop: 20, padding: 16, fontSize: 15, color: 'var(--body)' }}>
-          {t.L('Niciun punct liber în categoria selectată acum.', 'No open spot in this category right now.')}
+          {t.L(`Nicio coadă măsurată acum în ${filterLabel}.`, `No measured queue in ${filterLabel} right now.`)}
         </div>
+      ) : (
+        <p style={{ margin: '20px 2px 0', fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
+          {placeRows.length
+            ? t.L(
+                `${filterLabel} nu are senzori: timpii de mai jos sunt estimați după cozile măsurate din jur.`,
+                `${filterLabel} has no sensors: the times below are estimated from measured queues nearby.`,
+              )
+            : t.L(`Nimic în ${filterLabel} pe harta de acum.`, `Nothing in ${filterLabel} on the map right now.`)}
+        </p>
+      )}
+
+      {/* Activări: time-limited, limited slots (unlike the permanent Activități) */}
+      {showActivations && (
+        <Section title={t.L('Activări live', 'Live activations')} trailing={<span>{t.L('doar câteva minute', 'a few minutes only')}</span>}>
+          {activations.items.length === 0 ? (
+            <div style={{ padding: '14px 16px', fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
+              {t.L(
+                'Nicio activare live acum. Apar aici pentru câteva minute, cu locuri limitate, lângă cozile mari.',
+                'No live activation right now. They show here for a few minutes, with limited spots, near long queues.',
+              )}
+              {!isOnline && t.L(' Fără semnal: lista se actualizează când revine.', ' Offline: the list updates when signal returns.')}
+            </div>
+          ) : (
+            activations.items.map((a) => {
+              const minLeft = Math.max(1, Math.ceil((a.endsAtMs - activations.nowMs) / 60_000));
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  className="qa-row"
+                  onClick={() => onSelectVenueOnMap(a.spotVenueId)}
+                  style={{
+                    width: '100%',
+                    minHeight: 72,
+                    textAlign: 'left',
+                    background: 'transparent',
+                    border: 0,
+                    padding: '10px 14px 10px 10px',
+                    display: 'grid',
+                    gridTemplateColumns: '60px 1fr',
+                    alignItems: 'center',
+                    columnGap: 14,
+                    cursor: 'pointer',
+                    color: 'inherit',
+                    font: 'inherit',
+                  }}
+                >
+                  <span
+                    className="num"
+                    style={{
+                      width: 60,
+                      height: 52,
+                      borderRadius: 'var(--r-sm)',
+                      background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
+                      color: 'var(--accent-text)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 2,
+                    }}
+                  >
+                    <span className="figure" style={{ fontSize: 22, lineHeight: 1 }}>{minLeft}</span>
+                    <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1 }}>{t.L('min rămase', 'min left')}</span>
+                  </span>
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: 17, fontWeight: 650, color: 'var(--ink)' }}>{a.titleRo}</span>
+                    <span className="num" style={{ display: 'block', marginTop: 3, fontSize: 14, color: 'var(--body)', lineHeight: 1.35 }}>
+                      {a.spotName} · {a.slotsLeft > 0 ? t.count(a.slotsLeft, ['loc', 'locuri'], ['spot', 'spots']) : t.L('fără locuri', 'full')} · {a.sponsorName}
+                    </span>
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </Section>
       )}
 
       {/* One More Song + Don't Miss the Show trip planner: one row until the fan opens it */}
@@ -423,7 +596,7 @@ export function QueueListTab({
         fallbackAnyFeasible={allVenueTrips.bestFeasible}
         onSelectVenueOnMap={onRouteOnMap ?? onSelectVenueOnMap}
         category={category}
-        onCategoryChange={onCategoryChange}
+        onCategoryChange={plannerCategoryChange}
       />
       </div>
       )}
@@ -501,6 +674,33 @@ export function QueueListTab({
             />
             );
           })}
+        </Section>
+      )}
+      {/* Map-only vendors: no sensor, so an estimate (~) or an honest "fără date" */}
+      {placeRows.length > 0 && (
+        <Section
+          title={filter === 'all' ? t.L('Alte cozi · estimate', 'Other queues · estimated') : t.L('Estimate · fără senzor', 'Estimated · no sensor')}
+          trailing={<span className="num">{t.count(placeRows.length, ['loc', 'locuri'], ['place', 'places'])}</span>}
+        >
+          {shownPlaces.map((r) => (
+            <PlaceRow
+              key={r.id}
+              name={r.name}
+              est={r.est}
+              meta={`${t.dist(r.walkM)} · ${r.meta}`}
+              onClick={() => onSelectPlaceOnMap?.(r.id)}
+            />
+          ))}
+          {placeRows.length > shownPlaces.length && (
+            <button
+              type="button"
+              className="qa-row qr-btn"
+              onClick={() => setShowAllPlaces(true)}
+              style={{ width: '100%', minHeight: 48, background: 'transparent', color: 'var(--ink)', fontSize: 15, fontWeight: 600 }}
+            >
+              {t.L('Arată toate', 'Show all')} ({placeRows.length})
+            </button>
+          )}
         </Section>
       )}
     </div>
@@ -626,7 +826,7 @@ function QueueRow({
           )}
         </span>
       ) : (
-        <span />
+        <NoDataBlock />
       )}
       <div style={{ minWidth: 0 }}>
         <div
@@ -665,6 +865,144 @@ function QueueRow({
             {st.isOfflineEstimate ? t.L('fără semnal', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
           </>
         )}
+        {!st && <span style={{ color: 'var(--muted)' }}>{t.L('fără date', 'no data')}</span>}
+      </span>
+    </button>
+  );
+}
+
+function FilterChip({
+  chip,
+  active,
+  onPick,
+  tile = false,
+}: {
+  chip: { id: CoziFilter; label: string; en: string; Icon: LucideIcon };
+  active: boolean;
+  onPick: (f: CoziFilter) => void;
+  /** Icon above the label: fits three across on a 320 px phone without cutting the word. */
+  tile?: boolean;
+}) {
+  const { Icon } = chip;
+  const t = useFanPrefs();
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={() => onPick(chip.id)}
+      className="chip qr-btn"
+      style={
+        tile
+          ? { flexDirection: 'column', gap: 4, height: 58, minHeight: 58, padding: '0 6px', fontSize: 13, justifyContent: 'center', minWidth: 0 }
+          : { flex: 'none', minHeight: 44, height: 44, padding: '0 12px', fontSize: 14, justifyContent: 'center', minWidth: 0 }
+      }
+    >
+      <Icon size={tile ? 18 : 16} strokeWidth={2.2} aria-hidden="true" style={{ flexShrink: 0 }} />
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.L(chip.label, chip.en)}</span>
+    </button>
+  );
+}
+
+/** Neutral block for a queue with no reading: never shown as 0 min. */
+function NoDataBlock() {
+  return (
+    <span
+      style={{
+        width: 60,
+        height: 52,
+        borderRadius: 'var(--r-sm)',
+        background: 'var(--fill)',
+        color: 'var(--muted)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: 22,
+        fontWeight: 700,
+      }}
+      aria-hidden="true"
+    >
+      –
+    </span>
+  );
+}
+
+/** A vendor without a sensor: dashed block, "~" before the minutes, "estimat" on the right. */
+function PlaceRow({
+  name,
+  est,
+  meta,
+  onClick,
+}: {
+  name: string;
+  est: PlaceEstimate | null;
+  meta: string;
+  onClick: () => void;
+}) {
+  const t = useFanPrefs();
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="qa-row"
+      aria-label={`${name}, ${est ? t.L(`circa ${est.waitMin} minute, estimat`, `about ${est.waitMin} minutes, estimated`) : t.L('fără date', 'no data')}`}
+      style={{
+        width: '100%',
+        minHeight: 64,
+        textAlign: 'left',
+        background: 'transparent',
+        border: 0,
+        padding: '8px 14px 8px 10px',
+        display: 'grid',
+        gridTemplateColumns: '60px 1fr auto',
+        alignItems: 'center',
+        columnGap: 14,
+        cursor: 'pointer',
+        color: 'inherit',
+        font: 'inherit',
+      }}
+    >
+      {est ? (
+        <span
+          className="num"
+          style={{
+            width: 60,
+            height: 48,
+            borderRadius: 'var(--r-sm)',
+            border: `2px dashed ${severityColor(est.severity)}`,
+            color: severityColor(est.severity),
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 2,
+          }}
+        >
+          <span className="figure" style={{ fontSize: 22, lineHeight: 1 }}>~{est.waitMin}</span>
+          <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1 }}>min</span>
+        </span>
+      ) : (
+        <NoDataBlock />
+      )}
+      <span style={{ minWidth: 0 }}>
+        <span
+          style={{
+            display: 'block',
+            fontSize: 16,
+            fontWeight: 650,
+            color: 'var(--ink)',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {name}
+        </span>
+        <span className="num" style={{ display: 'block', marginTop: 3, fontSize: 14, color: 'var(--body)' }}>
+          {meta}
+        </span>
+      </span>
+      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+        {est ? t.L('estimat', 'estimated') : t.L('fără date', 'no data')}
       </span>
     </button>
   );

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronRight, Eye, EyeOff, Search, X } from 'lucide-react';
-import type { VenueKind, VenueLiveState } from '@/engine/types';
-import { QUEUE_VENUES, type QueueVisibility } from './queue-visibility';
-import { PLACE_KIND_LABEL, PLACE_KIND_LABEL_EN, estimatePlaceWait, hasQueue, type MapPlace, type PlaceKind } from './place-queues';
+import type { VenueLiveState } from '@/engine/types';
+import type { QueueVisibility } from './queue-visibility';
+import { estimatePlaceWait, type MapPlace } from './place-queues';
+import { buildQueueCatalog } from './queue-catalog';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './map-queue-picker.css';
 
@@ -11,28 +12,6 @@ import './map-queue-picker.css';
  * The fan picks which ones show their wait on the map. The button always says how many are
  * shown, so a hidden queue is never silently missing.
  */
-
-interface Group {
-  key: string;
-  label: string;
-  en: string;
-  venueKinds: VenueKind[];
-  placeKinds: PlaceKind[];
-}
-
-const GROUPS: Group[] = [
-  { key: 'bar', label: 'Baruri', en: 'Bars', venueKinds: ['bar'], placeKinds: ['bar'] },
-  { key: 'food', label: 'Mâncare', en: 'Food', venueKinds: ['food'], placeKinds: ['food'] },
-  { key: 'coffee', label: 'Cafea', en: 'Coffee', venueKinds: [], placeKinds: ['coffee'] },
-  { key: 'water', label: 'Apă', en: 'Water', venueKinds: ['water'], placeKinds: [] },
-  { key: 'toilet', label: 'Toalete', en: 'Toilets', venueKinds: ['toilet'], placeKinds: ['wc'] },
-  { key: 'ride', label: 'Distracție', en: 'Rides', venueKinds: [], placeKinds: ['ride'] },
-  { key: 'activity', label: 'Activități', en: 'Activities', venueKinds: [], placeKinds: ['activity'] },
-  { key: 'shop', label: 'Magazine', en: 'Shops', venueKinds: [], placeKinds: ['shop'] },
-  { key: 'beauty', label: 'Beauty', en: 'Beauty', venueKinds: [], placeKinds: ['beauty'] },
-  { key: 'topup', label: 'Top-up', en: 'Top-up', venueKinds: [], placeKinds: ['topup'] },
-  { key: 'gate', label: 'Intrări', en: 'Entrances', venueKinds: [], placeKinds: ['gate'] },
-];
 
 interface Row {
   id: string;
@@ -67,44 +46,27 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const rootRef = useRef<HTMLDivElement>(null);
-  const vendors = useMemo(() => places.filter((p) => hasQueue(p.kind)), [places]);
-  const allIds = useMemo(() => [...QUEUE_VENUES.map((v) => v.id), ...vendors.map((p) => p.id)], [vendors]);
+  // Same catalog as the Cozi tab: one list of queues, one set of categories.
+  const catalog = useMemo(() => buildQueueCatalog(places), [places]);
+  const allIds = useMemo(() => catalog.flatMap((g) => g.entries.map((e) => e.id)), [catalog]);
   const total = allIds.length;
   const shown = allIds.filter((id) => visibility.isShown(id)).length;
   const some = shown < total;
 
   const groups = useMemo(() => {
     if (!open) return [];
-    return GROUPS.map((g) => {
-      const rows: Row[] = [
-        ...QUEUE_VENUES.filter((v) => g.venueKinds.includes(v.kind)).map((v) => ({
-          id: v.id,
-          name: v.name,
-          meta: v.zoneLabel,
-          wait: liveWait(live[v.id], en),
-          measured: true,
-        })),
-        ...vendors
-          .filter((p) => g.placeKinds.includes(p.kind))
-          .map((p) => {
-            const est = estimatePlaceWait(p, live);
-            return { id: p.id, name: p.name, meta: (en ? PLACE_KIND_LABEL_EN : PLACE_KIND_LABEL)[p.kind], wait: est ? `${est.waitMin} min` : '–', measured: false };
-          })
-          .sort((a, b) => a.name.localeCompare(b.name, 'ro')),
-      ];
-      // Chains with two stalls: "American Ice Cream 1", "American Ice Cream 2".
-      const seen = new Map<string, number>();
-      for (const r of rows) seen.set(r.name, (seen.get(r.name) ?? 0) + 1);
-      const nth = new Map<string, number>();
-      for (const r of rows) {
-        if (r.measured || (seen.get(r.name) ?? 0) < 2) continue;
-        const n = (nth.get(r.name) ?? 0) + 1;
-        nth.set(r.name, n);
-        r.name = `${r.name} ${n}`;
-      }
-      return { ...g, rows };
-    }).filter((g) => g.rows.length);
-  }, [open, vendors, live, en]);
+    return catalog
+      .map((g) => {
+        const rows: Row[] = g.entries.map((e) => {
+          const meta = en ? e.metaEn : e.meta;
+          if (e.source === 'venue') return { id: e.id, name: e.name, meta, wait: liveWait(live[e.id], en), measured: true };
+          const est = estimatePlaceWait(e.place, live);
+          return { id: e.id, name: e.name, meta, wait: est ? `~${est.waitMin} min` : '–', measured: false };
+        });
+        return { ...g, rows };
+      })
+      .filter((g) => g.rows.length);
+  }, [open, catalog, live, en]);
 
   const q = fold(query.trim());
   const searching = q.length > 0;

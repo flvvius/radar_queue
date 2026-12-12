@@ -61,6 +61,10 @@ export interface NibiruMap2DProps {
   festival?: boolean;
   /** Simulated crowd feed; when present the fan can toggle a density overlay. */
   crowd?: CrowdFeed | null;
+  /** A map place another tab asked for (Cozi list): select it and fly close. */
+  focusPlaceId?: string | null;
+  /** Called once the focus request is applied, so a later remount does not repeat it. */
+  onFocusPlaceDone?: () => void;
 }
 
 const VB_W = 344;
@@ -164,6 +168,8 @@ export function NibiruMap2D({
   bottomInsetPx = 0,
   festival = false,
   crowd = null,
+  focusPlaceId = null,
+  onFocusPlaceDone,
 }: NibiruMap2DProps) {
   const t = useFanPrefs();
   const [showCrowd, setShowCrowd] = useState(false);
@@ -446,6 +452,18 @@ export function NibiruMap2D({
     },
     [flyTo],
   );
+
+  // Cozi tab tapped a vendor: select that exact place (never a nearby venue) and zoom to it.
+  useEffect(() => {
+    if (!focusPlaceId || !places.length || size.w <= 0 || !limitsRef.current) return;
+    const p = places.find((x) => x.id === focusPlaceId);
+    if (p) {
+      setSelectedCluster(null);
+      setSelectedPlace(p);
+      flyTo(p.svgX, p.svgY, limitsRef.current.maxK * 0.7);
+    }
+    onFocusPlaceDone?.();
+  }, [focusPlaceId, places, size.w, flyTo, onFocusPlaceDone]);
 
   useEffect(() => {
     if (!selectedPlace && !selectedCluster) return;

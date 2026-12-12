@@ -262,6 +262,8 @@ export default function AttendeeApp() {
     return t === 'queues' || t === 'vouchers' || t === 'squad' ? t : 'map';
   });
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
+  /** A map-only vendor the Cozi tab asked the map to open. */
+  const [focusPlaceId, setFocusPlaceId] = useState<string | null>(null);
   /** Bumps on every venue tap, so tapping the already-selected pin reopens a collapsed sheet. */
   const [selectNonce, setSelectNonce] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
@@ -433,6 +435,13 @@ export default function AttendeeApp() {
     },
     [live],
   );
+
+  const selectPlace = useCallback((placeId: string) => {
+    setSelectedVenueId(null);
+    setFocusPlaceId(placeId);
+    setTab('map');
+  }, []);
+  const clearFocusPlace = useCallback(() => setFocusPlaceId(null), []);
 
   const routeOnly = useCallback(
     (venueId: string) => {
@@ -997,6 +1006,8 @@ export default function AttendeeApp() {
                     topInsetPx={44}
                     bottomInsetPx={sheetPx}
                     crowd={state.crowd}
+                    focusPlaceId={focusPlaceId}
+                    onFocusPlaceDone={clearFocusPlace}
                   />
                   <VenueBottomSheet
                     selectedVenueId={selectedVenueId}
@@ -1053,6 +1064,8 @@ export default function AttendeeApp() {
                   offlineAgeSec={offlineAgeSec}
                   pendingOutboxCount={pendingOutboxCount}
                   onSelectVenueOnMap={selectVenue}
+                  onSelectPlaceOnMap={selectPlace}
+                  festival={state.mode === 'surge'}
                   onRouteOnMap={routeOnly}
                   onOpenDemoQrCheckin={demoPosterOk ? () => void openDemoPoster() : undefined}
                   onFlushOutbox={() => void radar.flushOutboxNow()}
