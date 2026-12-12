@@ -5,7 +5,8 @@ import { useSiteModel } from '@/lib/use-site-model';
 import { accessNote, routeLabel, venueRoute } from './map-route';
 import { userLocationFor } from './user-location';
 import { useWalkNav } from './use-walk-nav';
-import { etaMin, navSignal } from './walk-nav';
+import { etaMin, MAX_ACCURACY_M, navSignal } from './walk-nav';
+import { useSimBadSignal } from './sim-signal';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './walk-nav.css';
 
@@ -36,7 +37,8 @@ export function WalkNavCard({
 }: WalkNavCardProps) {
   const t = useFanPrefs();
   const site = useSiteModel();
-  const { nav, geo, nowMs, start, stop, zoneFix } = useWalkNav({ routeTargetVenueId, userZoneId });
+  const { nav, geo, accuracyM, nowMs, start, stop, zoneFix } = useWalkNav({ routeTargetVenueId, userZoneId });
+  const simBad = useSimBadSignal();
   const walking = nav?.status === 'walking';
   useEffect(() => {
     onWalkingChange?.(walking);
@@ -123,11 +125,20 @@ export function WalkNavCard({
   const estimateFrom = nav.originAssumed ? t.L(`${origin} (poziție neconfirmată)`, `${origin} (position not confirmed)`) : origin;
   let note: string;
   let warn = false;
-  if (signal === 'live') {
+  // The phone reports how sure each GPS fix is (± metres); worse than MAX_ACCURACY_M never moves the fan.
+  const vague = accuracyM !== null && accuracyM > MAX_ACCURACY_M;
+  if (vague && geo === 'ok' && signal !== 'denied') {
+    note = t.L(
+      `GPS imprecis (±${t.dist(accuracyM)}): nu mutăm poziția după o ghicire. Estimare de la ${nav.lastFixKind ? 'ultima poziție sigură' : estimateFrom}.`,
+      `Weak GPS (±${t.dist(accuracyM)}): we don't move you on a guess. Estimate from ${nav.lastFixKind ? 'the last reliable position' : estimateFrom}.`,
+    );
+    warn = true;
+  } else if (signal === 'live') {
     note =
       nav.reroutes > 0
         ? t.L('Traseu recalculat după poziția ta.', 'Route recalculated from your position.')
         : t.L('Pe traseu. Locația rămâne pe telefon.', 'On route. Your location stays on the phone.');
+    if (accuracyM !== null) note += ` GPS ±${t.dist(accuracyM)}.`;
   } else if (signal === 'waiting') {
     note = t.L(`Se caută semnalul GPS. Estimare de la ${estimateFrom}.`, `Looking for GPS. Estimate from ${estimateFrom}.`);
   } else if (signal === 'stale') {
@@ -155,6 +166,7 @@ export function WalkNavCard({
     warn = true;
   }
   if (!isOnline && signal !== 'live') note += t.L(' Fără internet: traseul merge offline.', ' No internet: the route works offline.');
+  if (simBad) note = t.L('Simulare semnal slab. ', 'Weak signal simulation. ') + note;
 
   return (
     <section className="wn-card" style={{ bottom }} aria-label={t.L(`Navigare spre ${dest?.name ?? ''}`, `Navigating to ${dest?.name ?? ''}`)}>
@@ -174,7 +186,7 @@ export function WalkNavCard({
       <p className="wn-note" data-tone={warn ? 'warn' : undefined}>
         {note}
       </p>
-      {signal !== 'live' && (
+      {(signal !== 'live' || vague) && (
         <label className="wn-zone">
           <span>{t.L('Sunt lângă', 'I am near')}</span>
           <select

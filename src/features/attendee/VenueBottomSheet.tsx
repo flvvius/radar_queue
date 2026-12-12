@@ -51,6 +51,8 @@ export interface VenueBottomSheetProps {
   onHeightChange?: (px: number) => void;
   /** Changes on every venue tap; reopens the sheet even when the same venue is tapped again. */
   openRequest?: number;
+  /** The recommended bar while the expanded sheet shows „Recomandat · mai liber”, else null: the map previews that walk. */
+  onPreviewRoute?: (venueId: string | null) => void;
 }
 
 /** Tiles and buttons inside the sheet use the control radius. */
@@ -114,10 +116,11 @@ export function VenueBottomSheet({
   onClaimVoucher,
   onClaimSquadRally,
   onOpenSquadRally,
-  onRouteOnly,
+  onRouteOnly: requestRoute,
   onSelectVenue,
   onHeightChange,
   openRequest,
+  onPreviewRoute,
 }: VenueBottomSheetProps) {
   const t = useFanPrefs();
   const KIND_KICKER = t.locale === 'en' ? KIND_KICKER_EN : KIND_KICKER_RO;
@@ -127,7 +130,18 @@ export function VenueBottomSheet({
   const dragRef = useRef<{ startY: number; id: number } | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
 
+  // A route button drops the sheet to its peek so the map can show the whole walk and Start drum.
+  const peekOnOpenRef = useRef(false);
+  const onRouteOnly = (venueId: string) => {
+    peekOnOpenRef.current = true;
+    setCollapsed(true);
+    requestRoute(venueId);
+  };
   useEffect(() => {
+    if (peekOnOpenRef.current) {
+      peekOnOpenRef.current = false;
+      return;
+    }
     if (selectedVenueId) setCollapsed(false);
   }, [selectedVenueId, openRequest]);
   // a venue opened from Cozi / Grup / chat switched tabs under the button: land on the venue name
@@ -306,6 +320,12 @@ export function VenueBottomSheet({
   // Same net result that made the redirect eligible; null means no savings claim.
   const savedMin = redirect?.estimate.displayMin ?? null;
   const squadSeats = squad ? Math.min(8, squad.members.length) : 0;
+  // Expanded recommendation: ask the map to preview the walk to the recommended bar.
+  const previewId = !collapsed && redirect ? redirect.target.id : null;
+  useEffect(() => {
+    onPreviewRoute?.(previewId);
+  }, [previewId, onPreviewRoute]);
+  useEffect(() => () => onPreviewRoute?.(null), [onPreviewRoute]);
   const redirectWalkLabel = redirect
     ? t.L(
         `Mers: ${t.dist(redirect.walkM)} · ${redirect.walkMin} min`,

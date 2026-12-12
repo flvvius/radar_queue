@@ -1,19 +1,19 @@
 import { memo, useMemo, type ComponentType } from 'react';
 import type React from 'react';
 import {
-  Beer,
   Coffee,
   CreditCard,
   DoorOpen,
   FerrisWheel,
   Gamepad2,
   Info,
+  Martini,
   Plus,
   Scissors,
   Shield,
   ShoppingBag,
   Toilet,
-  Utensils,
+  UtensilsCrossed,
   type LucideProps,
 } from 'lucide-react';
 import type { VenueKind, VenueLiveState } from '@/engine/types';
@@ -38,8 +38,8 @@ interface Place {
 }
 
 export const PLACE_ICON: Record<PlaceKind, ComponentType<LucideProps>> = {
-  bar: Beer,
-  food: Utensils,
+  bar: Martini,
+  food: UtensilsCrossed,
   coffee: Coffee,
   ride: FerrisWheel,
   activity: Gamepad2,
@@ -233,9 +233,13 @@ export interface PlaceLayoutInput {
 export function layoutMapPlaces({ places, areaNames, tier, close, k, avoid, pinFilter, selectedPlaceId, isQueueShown }: PlaceLayoutInput) {
   const kk = k;
   const u = 1 / kk; // SVG units per screen px
-  // Pin box in pin design units: the wait pill above, the venue name below.
-  const pu = pinScaleFor(kk);
-  const pinBoxes: Box[] = avoid.map((p) => ({ x0: p.x - 44 * pu, x1: p.x + 44 * pu, y0: p.y - 36 * pu, y1: p.y + 16 * pu }));
+  // Tracked venue pill box in screen px: centered 22px pill + name label below it.
+  const pinBoxes: Box[] = avoid.map((p) => ({
+    x0: p.x - (SLOT_W / 2) * u,
+    x1: p.x + (SLOT_W / 2) * u,
+    y0: p.y - (PILL_H / 2 + 2) * u,
+    y1: p.y + (PILL_H / 2 + 16) * u,
+  }));
   const allowed = pinFilter === 'all' ? null : FILTER_KINDS[pinFilter];
   const visible = places.filter((p) => !allowed || allowed.has(p.kind) || ALWAYS.has(p.kind) || p.id === selectedPlaceId);
   const selFirst = (a: MapPlace, b: MapPlace) => Number(b.id === selectedPlaceId) - Number(a.id === selectedPlaceId);
@@ -480,7 +484,7 @@ function MapPlaces2DImpl({
           sev = est?.severity ?? 'clear';
           const Icon = PLACE_ICON[single.kind];
           leadW = 13;
-          lead = <Icon width={iconS} height={iconS} x={0} y={0} color="var(--ink)" strokeWidth={2.4} aria-hidden="true" />;
+          lead = <Icon width={iconS} height={iconS} x={0} y={0} color="var(--ink)" strokeWidth={2.2} aria-hidden="true" />;
           a11y = `${single.name}, ${est ? (est.waitMin === 0 ? t.L('fără coadă', 'no queue') : t.count(est.waitMin, ['minut', 'minute'], ['minute', 'minutes'])) : t.L('fără date', 'no data')}`;
         } else {
           const g = groupWait(q.members, estimates);

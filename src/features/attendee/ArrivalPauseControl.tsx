@@ -9,6 +9,7 @@ import { MapPin } from 'lucide-react';
 import type { IssuedVoucher } from '@/engine/types';
 import { MAX_PAUSE_MS, isPausedAt, pausedMs, type ArrivalPause } from '@/engine/arrival-pause';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
+import { degradeFix, isSimBadSignal } from './sim-signal';
 
 const SEND_EVERY_MS = 10_000;
 
@@ -50,10 +51,18 @@ export function useArrivalCheck(voucherId: string | null, live: boolean): {
     setStatus('locating');
     let cancelled = false;
     const watch = navigator.geolocation.watchPosition(
-      (pos) => {
+      (raw) => {
+        // "Semnal slab" (Setări): the server sees the same blurred or missing fix a weak phone would send.
+        const fix = degradeFix({ lat: raw.coords.latitude, lng: raw.coords.longitude, accuracyM: raw.coords.accuracy });
+        if (!fix) return;
+        const pos = { coords: { latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracyM } };
         const t = Date.now();
         if (t - lastSent.current < SEND_EVERY_MS) return;
         lastSent.current = t;
+        if (isSimBadSignal()) {
+          setStatus('offline');
+          return;
+        }
         fetch('/api/vouchers/arrival', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },

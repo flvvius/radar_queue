@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { setDistanceUnit, setFanLocale, useFanPrefs, type DistanceUnit, type FanLocale } from '@/lib/fan-prefs';
+import { setSimBadSignal, useSimBadSignal } from './sim-signal';
 import './settings-tab.css';
 
 /**
@@ -9,6 +10,7 @@ import './settings-tab.css';
  */
 export function SettingsTab({ theme, onToggleTheme }: { theme: 'night' | 'paper'; onToggleTheme: () => void }) {
   const t = useFanPrefs();
+  const simBad = useSimBadSignal();
   const themeLabel = theme === 'night' ? t.L('Noapte', 'Night') : t.L('Zi', 'Day');
   const langLabel = t.locale === 'en' ? 'English' : 'Română';
   const unitLabel = t.units === 'imperial' ? t.L('Mile (ft, mi)', 'Miles (ft, mi)') : t.L('Metri (m, km)', 'Metres (m, km)');
@@ -56,6 +58,24 @@ export function SettingsTab({ theme, onToggleTheme }: { theme: 'night' | 'paper'
         />
         <p className="st-note">
           {t.L('Exemplu', 'Example')}: {t.dist(250)} · {t.dist(1609.344)}
+        </p>
+      </Row>
+
+      <Row id="st-sim-signal" title={t.L('Simulare semnal slab', 'Weak signal simulation')} value={simBad ? t.L('Pornită', 'On') : t.L('Oprită', 'Off')}>
+        <Seg<'off' | 'on'>
+          labelledBy="st-sim-signal"
+          value={simBad ? 'on' : 'off'}
+          onChange={(v) => setSimBadSignal(v === 'on')}
+          options={[
+            ['off', t.L('Oprită', 'Off')],
+            ['on', t.L('Pornită', 'On')],
+          ]}
+        />
+        <p className="st-note">
+          {t.L(
+            'Doar pe acest telefon, pentru test: aplicația merge ca fără internet (cozi estimate din ultima vedere) și GPS-ul pierde o parte din poziții, iar restul au o precizie de 25–160 m.',
+            'This phone only, for testing: the app runs as if offline (waits estimated from the last view) and GPS drops some fixes, the rest with 25–160 m accuracy.',
+          )}
         </p>
       </Row>
     </div>

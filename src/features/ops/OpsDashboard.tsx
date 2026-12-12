@@ -96,6 +96,7 @@ function buildAlerts(state: RadarWorldState | null, isOnline: boolean): Alert[] 
       text: `Caniculă ${Math.round(state.ambientTempC)}°C · apa gratuită Lidl urcă în aplicație, vouchere pentru alcool doar 18+`,
     });
   }
+  const activeCampaign = state.activeCampaign?.status === 'active' ? state.activeCampaign : null;
   for (const v of NIBIRU_VENUES) {
     const vs = state.venues[v.id];
     if (!vs) continue;
@@ -119,11 +120,25 @@ function buildAlerts(state: RadarWorldState | null, isOnline: boolean): Alert[] 
             : vs.manualPause
               ? `pus pe pauză de Staff ${vs.manualPause.durationMin} min (până la ${new Date(vs.manualPause.untilMs).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })})`
               : 'pus pe pauză de Staff';
+    const others =
+      v.kind === 'bar'
+        ? 'celelalte baruri'
+        : v.kind === 'water'
+          ? 'celelalte puncte de apă'
+          : v.kind === 'food'
+            ? 'celelalte standuri'
+            : 'celelalte puncte deschise';
+    const effect =
+      activeCampaign && activeCampaign.allocations.some((a) => a.venueId === v.id)
+        ? activeCampaign.manualDraftId
+          ? `fără vouchere noi aici, fanii sunt trimiși la ${others}`
+          : `fără vouchere noi aici, locurile rămase trec la ${others}`
+        : `fără recomandări noi, fanii sunt trimiși la ${others}`;
     out.push({
       id: `out-${v.id}`,
       glyph: '✕',
       tone: 'jam',
-      text: `${v.shortName}: ${why} · scos din campanie, fanii sunt trimiși la celelalte baruri`,
+      text: `${v.shortName}: ${why} · ${effect}`,
     });
   }
   const passAlerts = state.affectedPassAlerts ?? [];

@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Beer,
   Bell,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   GlassWater,
+  Martini,
   Navigation,
   Star,
   Toilet,
-  Utensils,
+  UtensilsCrossed,
 } from 'lucide-react';
 import type { VenueKind } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
@@ -67,9 +67,9 @@ const QUESTIONS: Record<Question, { ro: string; en: string }> = {
   from: { ro: 'Unde ești acum?', en: 'Where are you now?' },
 };
 
-const NEEDS: Array<{ id: VenueKind; label: string; labelEn: string; short: string; shortEn: string; icon: typeof Beer }> = [
-  { id: 'bar', label: 'Ceva de băut', labelEn: 'A drink', short: 'Băutură', shortEn: 'Drink', icon: Beer },
-  { id: 'food', label: 'Ceva de mâncat', labelEn: 'Some food', short: 'Mâncare', shortEn: 'Food', icon: Utensils },
+const NEEDS: Array<{ id: VenueKind; label: string; labelEn: string; short: string; shortEn: string; icon: typeof Martini }> = [
+  { id: 'bar', label: 'Ceva de băut', labelEn: 'A drink', short: 'Băutură', shortEn: 'Drink', icon: Martini },
+  { id: 'food', label: 'Ceva de mâncat', labelEn: 'Some food', short: 'Mâncare', shortEn: 'Food', icon: UtensilsCrossed },
   { id: 'water', label: 'Apă', labelEn: 'Water', short: 'Apă', shortEn: 'Water', icon: GlassWater },
   { id: 'toilet', label: 'Toaletă', labelEn: 'Toilet', short: 'Toaletă', shortEn: 'Toilet', icon: Toilet },
 ];

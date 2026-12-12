@@ -28,6 +28,8 @@ import {
 } from '@/lib/host-bridge';
 import { NibiruMap2D, type SquadZoneBadge, type UserLocation } from './NibiruMap2D';
 import { resolveUserZoneId, userLocationFor } from './user-location';
+import { simBadSignalSinceMs, useSimBadSignal } from './sim-signal';
+import { applyOfflineFallbackToSnapshot } from '@/engine/offline-forecast';
 import { WalkNavCard } from './WalkNavCard';
 import { VenueBottomSheet } from './VenueBottomSheet';
 import { QueueListTab, type CoziView } from './QueueListTab';
@@ -211,9 +213,9 @@ export default function AttendeeApp() {
     document.documentElement.lang = t.locale;
   }, [t.locale]);
   const {
-    state,
-    isOnline,
-    offlineAgeSec,
+    state: radarState,
+    isOnline: radarOnline,
+    offlineAgeSec: radarOfflineAgeSec,
     pendingOutboxCount,
     deviceId,
     myVouchers,
@@ -223,6 +225,23 @@ export default function AttendeeApp() {
     toggleTheme,
     setBrand,
   } = radar;
+
+  // "Semnal slab" (Setări): this phone acts offline from the moment it is on. Waits come from the
+  // view it had then, aged by the same offline forecast the real offline path uses; claims stay blocked.
+  const simBad = useSimBadSignal();
+  const simSince = simBad ? simBadSignalSinceMs() : 0;
+  const simFrozenRef = useRef<{ since: number; state: typeof radarState } | null>(null);
+  if (!simBad) simFrozenRef.current = null;
+  else if (!simFrozenRef.current || simFrozenRef.current.since !== simSince) simFrozenRef.current = { since: simSince, state: radarState };
+  const simFrozen = simFrozenRef.current?.state ?? null;
+  const simAgeSec = simBad ? Math.max(0, Math.floor((Date.now() - simSince) / 1000)) : 0;
+  const state = useMemo(
+    () => (simBad && simFrozen ? applyOfflineFallbackToSnapshot(simFrozen, simAgeSec) : radarState),
+    // radarState also ticks the simulated age forward on every poll
+    [simBad, simFrozen, radarState, simAgeSec],
+  );
+  const isOnline = radarOnline && !simBad;
+  const offlineAgeSec = simBad ? Math.max(radarOfflineAgeSec, simAgeSec) : radarOfflineAgeSec;
 
   // First visit with no cached view: after a few seconds say why the map is not there yet
   const [slowBoot, setSlowBoot] = useState(false);
@@ -304,6 +323,8 @@ export default function AttendeeApp() {
     }
   });
   const [sheetPx, setSheetPx] = useState(96);
+  /** Recommended bar whose walk the map previews while the sheet is expanded. */
+  const [previewVenueId, setPreviewVenueId] = useState<string | null>(null);
   const [mySquadId, setMySquadId] = useState<string | null>(() => readLs(SQUAD_KEY));
   const [confirmedCheckin, setConfirmedCheckin] = useState<{
     key: string;
@@ -1147,6 +1168,7 @@ export default function AttendeeApp() {
                     userLocation={userLocation}
                     routeTargetVenueId={routeTargetVenueId}
                     onRoutePlace={() => setRouteTargetVenueId(null)}
+                    previewVenueId={previewVenueId}
                     activeVoucherVenueIds={activeVoucherVenueIds}
                     squadZoneBadges={squadZoneBadges}
                     onSquadZoneBadgeClick={(zoneId) => {
@@ -1179,6 +1201,7 @@ export default function AttendeeApp() {
                     onOpenSquadRally={openSquadRally}
                     onRouteOnly={routeOnly}
                     onSelectVenue={selectVenue}
+                    onPreviewRoute={setPreviewVenueId}
                   />
                   <WalkNavCard
                     routeTargetVenueId={routeTargetVenueId}

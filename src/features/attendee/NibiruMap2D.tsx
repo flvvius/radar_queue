@@ -1,11 +1,11 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Navigation, RotateCcw, Users, WifiOff, X } from 'lucide-react';
+import { Droplet, Martini, Navigation, RotateCcw, Toilet, Users, UtensilsCrossed, WifiOff, X, type LucideProps } from 'lucide-react';
 import type { CrowdFeed, VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
 import { flatToPoints, SITE_SVG_TRANSFORM, type SiteModel } from '@/lib/site-model';
 import { useSiteModel } from '@/lib/use-site-model';
-import { severityGlyph } from '@/components/WaitBadge';
+import { severityColor, severityGlyph } from '@/components/WaitBadge';
 import { MapPlaces2D, pinScaleFor } from './MapPlaces2D';
 import { CrowdLayer2D } from './CrowdLayer2D';
 import { MapQueuePicker } from './MapQueuePicker';
@@ -14,7 +14,25 @@ import { ClusterCard, PlaceCard } from './PlaceCard';
 import { buildMapPlaces, type MapPlace } from './place-queues';
 import { accessNote, placeRoute, routeDotMetrics, routeLabel, venueRoute } from './map-route';
 import { useFanPrefs } from '@/lib/fan-prefs';
+import { resolveUserZoneId } from './user-location';
 import './map-summary.css';
+
+/** Zones whose walks leave through the Arena exit (BAR 13 is the bar at that exit). */
+const ARENA_EXIT_ZONES = new Set(['nibiru-arena', 'bar-nord']);
+
+/** Category icon for each tracked venue kind, matching MapPlaces2D pills. */
+const VENUE_ICON: Record<Exclude<VenueKind, 'stage'>, React.ComponentType<LucideProps>> = {
+  bar: Martini,
+  food: UtensilsCrossed,
+  water: Droplet,
+  toilet: Toilet,
+};
+
+/** Constant screen-px dimensions shared with MapPlaces2D wait pills. */
+const VENUE_PILL_H = 22;
+const VENUE_WAIT_PX = 11;
+const VENUE_LABEL_PX = 12;
+const VENUE_ICON_PX = 13;
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -48,6 +66,8 @@ export interface NibiruMap2DProps {
   routeTargetVenueId: string | null;
   /** The fan routed to a small place on the map: the parent drops its venue route so only one path shows. */
   onRoutePlace?: () => void;
+  /** The expanded sheet recommends this bar: close any place card and preview the walk to it. */
+  previewVenueId?: string | null;
   activeVoucherVenueIds?: string[];
   squadZoneBadges?: SquadZoneBadge[];
   onSquadZoneBadgeClick?: (zoneId: string) => void;
@@ -82,6 +102,10 @@ const SEA_X = FIT.x1 + 50;
 
 /** Close enough that stalls in the same row separate into their own wait pills. */
 const ZOOM_MAX = 10;
+/** Screen px the route card (Start drum / route summary) covers above the sheet. */
+const ROUTE_CARD_PX = 120;
+/** Screen px kept clear around a framed route. */
+const ROUTE_MARGIN_PX = 28;
 
 interface CamState {
   k: number; // screen px per SVG unit
@@ -162,6 +186,7 @@ export function NibiruMap2D({
   userLocation,
   routeTargetVenueId,
   onRoutePlace,
+  previewVenueId = null,
   activeVoucherVenueIds = [],
   squadZoneBadges = [],
   onSquadZoneBadgeClick,
@@ -197,6 +222,8 @@ export function NibiruMap2D({
   const userCamRef = useRef(false); // true once the fan pans or zooms
   const [userCam, setUserCam] = useState(false);
   const tweenRef = useRef(0);
+  /** The route still being framed; a drag or wheel by the fan hands the camera back. */
+  const routeFrameRef = useRef<string | null>(null);
 
   // Floating shell chrome (header / tab bar) read from the CSS vars via probes
   const headProbeRef = useRef<HTMLDivElement>(null);
@@ -329,6 +356,7 @@ export function NibiruMap2D({
       if (!prev) return;
       if (Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > 4 && !movedRef.current) {
         movedRef.current = true;
+        routeFrameRef.current = null;
         takeCamera();
         // Capture only once it is a drag, so plain taps still reach venue markers.
         try {
@@ -370,6 +398,7 @@ export function NibiruMap2D({
       e.preventDefault();
       const el = containerRef.current;
       if (!el) return;
+      routeFrameRef.current = null;
       takeCamera();
       const rect = el.getBoundingClientRect();
       const cur = camRef.current;
@@ -414,15 +443,15 @@ export function NibiruMap2D({
     setSelectedPlace(p);
   }, []);
 
-  /** Animate the camera so SVG point (x, y) sits in the middle of the visible strip at zoom k. */
+  /** Animate the camera so SVG point (x, y) sits at screen height midY (default: middle of the visible strip) at zoom k. */
   const flyTo = useCallback(
-    (x: number, y: number, k: number) => {
+    (x: number, y: number, k: number, midYPx?: number) => {
       const l = limitsRef.current;
       if (!l) return;
       takeCamera();
       cancelAnimationFrame(tweenRef.current);
       const from = camRef.current;
-      const midY = l.top + (l.h - l.top - l.bottom) / 2;
+      const midY = midYPx ?? l.top + (l.h - l.top - l.bottom) / 2;
       const to = clampCam({ k, tx: x - l.w / 2 / k, ty: y - midY / k }, l);
       const t0 = performance.now();
       const step = (now: number) => {
@@ -477,8 +506,18 @@ export function NibiruMap2D({
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedPlace, selectedCluster]);
 
-  // One path at a time: the place the fan routed to last, else the parent's venue route.
-  const routeTarget = routeTargetVenueId ? VENUE_BY_ID[routeTargetVenueId] : null;
+  // The expanded recommendation takes the map: the place card closes and its path gives way to the preview.
+  useEffect(() => {
+    if (!previewVenueId) return;
+    setSelectedPlace(null);
+    setSelectedCluster(null);
+    setRoutePlace(null);
+  }, [previewVenueId]);
+
+  // One path at a time: the place the fan routed to last, else the parent's venue route, else the preview.
+  const routeVenueId = routeTargetVenueId ?? previewVenueId;
+  const routeTarget = routeVenueId ? VENUE_BY_ID[routeVenueId] : null;
+  const isPreview = !routeTargetVenueId && Boolean(previewVenueId);
   const routeMeta = useMemo(() => {
     if (routePlace) return placeRoute(routePlace, userLocation, site);
     if (routeTarget) return venueRoute(site, routeTarget, userLocation);
@@ -491,6 +530,56 @@ export function NibiruMap2D({
     },
     [onRoutePlace],
   );
+
+  // Arată traseul: frame the whole route between the top chrome and the route card, so the fan sees
+  // the full walk and the Start drum button together. Re-frames while the sheet settles, until the fan pans.
+  const routeKey = routeMeta?.path
+    ? routePlace
+      ? `place:${routePlace.id}`
+      : `${isPreview ? 'preview' : 'venue'}:${routeVenueId}`
+    : null;
+  useEffect(() => {
+    routeFrameRef.current = routeKey;
+  }, [routeKey]);
+  useEffect(() => {
+    const l = limitsRef.current;
+    if (!routeKey || routeFrameRef.current !== routeKey || !routeMeta?.path || !l) return;
+    const nums = (routeMeta.path.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+    const xs = [userLocation.svgX, routeMeta.toX];
+    const ys = [userLocation.svgY, routeMeta.toY];
+    for (let i = 0; i + 1 < nums.length; i += 2) {
+      xs.push(nums[i]);
+      ys.push(nums[i + 1]);
+    }
+    const x0 = Math.min(...xs);
+    const x1 = Math.max(...xs);
+    const y0 = Math.min(...ys);
+    const y1 = Math.max(...ys);
+    // A preview has no route card over the map; the expanded sheet is already in l.bottom.
+    const visH = Math.max(120, l.h - l.top - l.bottom - (isPreview ? 0 : ROUTE_CARD_PX));
+    const k = Math.min(
+      l.maxK * 0.6,
+      Math.max(l.minK, Math.min((l.w - 2 * ROUTE_MARGIN_PX) / Math.max(1, x1 - x0), (visH - 2 * ROUTE_MARGIN_PX) / Math.max(1, y1 - y0))),
+    );
+    flyTo((x0 + x1) / 2, (y0 + y1) / 2, k, l.top + visH / 2);
+  }, [routeKey, routeMeta, isPreview, userLocation.svgX, userLocation.svgY, topPx, bottomPx, size.w, size.h, flyTo]);
+
+  // While a route is shown, only the destination keeps its wait; places along the way show no times.
+  const routeDestId = routeMeta?.path ? (routePlace ? routePlace.id : routeVenueId) : null;
+  const isQueueShown = useCallback(
+    (id: string) => (routeDestId ? id === routeDestId : queueVis.isShown(id)),
+    [routeDestId, queueVis.isShown],
+  );
+  // The route leaves from the fan's zone approach; draw the step from the dot to it.
+  const routeStart = useMemo(() => {
+    const m = routeMeta?.path?.match(/^M\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/);
+    if (!m) return null;
+    const x = Number(m[1]);
+    const y = Number(m[2]);
+    return Math.hypot(x - userLocation.svgX, y - userLocation.svgY) > 2 ? { x, y } : null;
+  }, [routeMeta?.path, userLocation.svgX, userLocation.svgY]);
+  // In the Arena (or at its exit bar) the walk starts at the Arena exit: say so at the start.
+  const startsAtArenaExit = ARENA_EXIT_ZONES.has(resolveUserZoneId(userLocation.zoneId));
 
   const isDimmed = useCallback((v: VenueNode) => pinFilter !== 'all' && v.kind !== pinFilter, [pinFilter]);
 
@@ -517,6 +606,8 @@ export function NibiruMap2D({
 
   // Markers keep a readable on-screen size: grow a little when zoomed in, never shrink below ~85 %.
   const invScale = pinScaleFor(cam.k);
+  // Venue wait pills match MapPlaces2D's constant screen-pixel size (1 / cam.k).
+  const pillScale = cam.k > 0 ? 1 / cam.k : 1;
   const routeDots = useMemo(() => routeDotMetrics(cam.k), [cam.k]);
 
   return (
@@ -591,7 +682,7 @@ export function NibiruMap2D({
         <MapPlaces2D
           site={site}
           places={places}
-          isQueueShown={queueVis.isShown}
+          isQueueShown={isQueueShown}
           festival={festival}
           live={live}
           k={cam.k}
@@ -722,6 +813,44 @@ export function NibiruMap2D({
             >
               <title>{accessNote(routeMeta, t) ?? t.L('Intrare', 'Entrance')}</title>
             </circle>
+            {routeStart && (
+              <>
+                {/* From the dot to where the walk starts: a thin dashed step, not part of the dotted route */}
+                <line
+                  x1={userLocation.svgX}
+                  y1={userLocation.svgY}
+                  x2={routeStart.x}
+                  y2={routeStart.y}
+                  stroke="var(--accent-text)"
+                  strokeWidth={routeDots.dotWidth * 0.4}
+                  strokeDasharray={`${(3 * pillScale).toFixed(3)} ${(3 * pillScale).toFixed(3)}`}
+                  strokeLinecap="round"
+                  opacity={0.85}
+                />
+                <circle
+                  cx={routeStart.x}
+                  cy={routeStart.y}
+                  r={routeDots.endRadius}
+                  fill="var(--accent-text)"
+                  stroke="var(--bg)"
+                  strokeWidth={routeDots.endStrokeWidth}
+                />
+                {startsAtArenaExit && (
+                  <g transform={`translate(${routeStart.x} ${routeStart.y}) scale(${pillScale})`} data-route-start="arena-exit">
+                    <rect x={-38} y={9} width={76} height={18} rx={5} fill="var(--accent-text)" stroke="var(--bg)" strokeWidth={1} />
+                    <text
+                      x={0}
+                      y={21.5}
+                      textAnchor="middle"
+                      fill="var(--bg)"
+                      style={{ fontFamily: 'var(--sans)', fontSize: 11, fontWeight: 700 }}
+                    >
+                      {t.L('Ieșire Arena', 'Arena exit')}
+                    </text>
+                  </g>
+                )}
+              </>
+            )}
           </g>
         )}
 
@@ -739,7 +868,7 @@ export function NibiruMap2D({
           const st = live[v.id];
           const dim = isDimmed(v);
           const selected = selectedVenueId === v.id;
-          if (!queueVis.isShown(v.id)) {
+          if (!isQueueShown(v.id)) {
             // Fan chose to hide this wait: a grey dot and the name stay, so it is never silently missing.
             return (
               <g
@@ -782,7 +911,6 @@ export function NibiruMap2D({
           }
           const sev = st?.severity ?? 'clear';
           const glyph = severityGlyph(sev);
-          const isBarOrFood = v.kind === 'bar' || v.kind === 'food';
           const hasVoucher = activeVoucherVenueIds.includes(v.id);
           // no reading (old cache, new venue) is not a green "0 min"
           const waitLabel = !st
@@ -793,25 +921,23 @@ export function NibiruMap2D({
                 ? 'POS'
                 : `${Math.round(st?.effectiveWaitMin ?? 0)} min`;
 
-          const pillW = Math.max(isBarOrFood ? 50 : 44, waitLabel.length * 6.4 + 22);
-          const pillH = 22;
           const off = !st || sev === 'paused' || sev === 'outage';
-          const pinFill = off
-            ? 'var(--off-fill)'
-            : sev === 'jam'
-              ? 'var(--jam-fill)'
-              : sev === 'build'
-                ? 'var(--build-fill)'
-                : 'var(--clear-fill)';
-          const pinInk = off ? '#fff' : 'var(--on-status)';
-          // Bars & food: callout pin whose tail points at the venue. Water & toilets: pill centred on it.
-          const pillY = isBarOrFood ? -31 : -pillH / 2;
-          const nameY = isBarOrFood ? 11 : 22;
+          const statusColor = off ? 'var(--muted)' : severityColor(sev);
+          const Icon = VENUE_ICON[v.kind];
+          const textPx = 9 + 3 + waitLabel.length * VENUE_WAIT_PX * 0.56;
+          const pillW = 5 + VENUE_ICON_PX + 4 + textPx + 6;
+          const pillH = VENUE_PILL_H;
+          const x0 = -pillW / 2;
+          const y0 = -pillH / 2;
+          const tx = x0 + 5 + VENUE_ICON_PX + 4;
+          const pillFill = off
+            ? 'color-mix(in srgb, var(--accent) 10%, var(--raised))'
+            : 'color-mix(in srgb, var(--accent) 16%, var(--raised))';
 
           return (
             <g
               key={v.id}
-              transform={`translate(${v.svgX} ${v.svgY}) scale(${invScale})`}
+              transform={`translate(${v.svgX} ${v.svgY}) scale(${pillScale})`}
               opacity={dim ? 0.24 : 1}
               style={{ cursor: 'pointer' }}
               onClick={() => handleVenueTap(v.id)}
@@ -825,97 +951,97 @@ export function NibiruMap2D({
                 }
               }}
             >
-              <g
+              <rect x={x0 - 4} y={y0 - 6} width={pillW + 8} height={pillH + 12} fill="transparent" />
+
+              {/* Selection ring matching MapPlaces2D */}
+              {selected && (
+                <rect
+                  x={x0 - 3}
+                  y={y0 - 3}
+                  width={pillW + 6}
+                  height={pillH + 6}
+                  rx={7}
+                  fill="none"
+                  stroke="var(--ink)"
+                  strokeWidth={2}
+                />
+              )}
+
+              {/* Pill body: same shape/size as MapPlaces2D, tinted & outlined in accent for live-tracked venues */}
+              <rect
+                x={x0}
+                y={y0}
+                width={pillW}
+                height={pillH}
+                rx={5}
+                fill={pillFill}
+                stroke="var(--accent)"
+                strokeWidth={1.5}
+                filter="url(#qr-pin-shadow)"
+              />
+
+              {/* Category icon */}
+              <g transform={`translate(${x0 + 5} ${-VENUE_ICON_PX / 2})`}>
+                <Icon width={VENUE_ICON_PX} height={VENUE_ICON_PX} x={0} y={0} color="var(--accent-text)" strokeWidth={2.2} aria-hidden="true" />
+              </g>
+
+              {/* Shape glyph + minutes, in the status colour */}
+              <text
+                x={tx}
+                y={3}
+                fill={statusColor}
+                aria-hidden="true"
+                style={{ fontFamily: 'var(--sans)', fontSize: 8, fontWeight: 700 }}
+              >
+                {glyph}
+              </text>
+              <text
+                x={tx + 12}
+                y={4}
+                fill={statusColor}
+                aria-hidden="true"
                 style={{
-                  transform: selected ? 'scale(1.16)' : 'scale(1)',
-                  transition: 'transform 320ms var(--ease-spring)',
+                  fontFamily: 'var(--sans)',
+                  fontSize: VENUE_WAIT_PX,
+                  fontWeight: 800,
+                  letterSpacing: '-0.01em',
+                  fontVariantNumeric: 'tabular-nums',
                 }}
               >
-                {/* Pin body */}
-                <g filter="url(#qr-pin-shadow)">
-                  <rect
-                    x={-pillW / 2}
-                    y={pillY}
-                    width={pillW}
-                    height={pillH}
-                    rx={5}
-                    fill={pinFill}
-                  />
-                  {isBarOrFood && <path d={`M -5 ${pillY + pillH - 0.5} L 0 -3 L 5 ${pillY + pillH - 0.5} Z`} fill={pinFill} />}
-                </g>
+                {waitLabel}
+              </text>
 
-                {/* Selection: accent ring around the pill */}
-                {selected && (
-                  <rect
-                    x={-pillW / 2 - 2.5}
-                    y={pillY - 2.5}
-                    width={pillW + 5}
-                    height={pillH + 5}
-                    rx={7}
-                    fill="none"
-                    stroke="var(--ink)"
-                    strokeWidth="2"
-                  />
-                )}
+              {hasVoucher && (
+                <circle
+                  cx={pillW / 2 - 2}
+                  cy={y0 + 1}
+                  r="4.5"
+                  fill="var(--accent)"
+                  stroke="var(--raised)"
+                  strokeWidth="1.5"
+                />
+              )}
 
-                {/* Shape glyph + minutes, dark on the state colour */}
-                <text
-                  x={-pillW / 2 + 9}
-                  y={pillY + pillH / 2 + 2.4}
-                  textAnchor="middle"
-                  fill={pinInk}
-                  aria-hidden="true"
-                  style={{ fontFamily: 'var(--sans)', fontSize: 6.5, fontWeight: 700 }}
-                >
-                  {glyph}
-                </text>
-                <text
-                  x={-pillW / 2 + 15 + (pillW - 18) / 2}
-                  y={pillY + pillH / 2 + 3.8}
-                  textAnchor="middle"
-                  fill={pinInk}
-                  style={{
-                    fontFamily: 'var(--sans)',
-                    fontSize: 11,
-                    fontWeight: 800,
-                    letterSpacing: '-0.01em',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {waitLabel}
-                </text>
-
-                {hasVoucher && (
-                  <circle
-                    cx={pillW / 2 - 2}
-                    cy={pillY + 1}
-                    r="4.5"
-                    fill="var(--accent)"
-                    stroke="var(--raised)"
-                    strokeWidth="1.5"
-                  />
-                )}
-
-                {/* Venue name under the pin */}
-                <text
-                  x="0"
-                  y={nameY}
-                  textAnchor="middle"
-                  fill={selected ? 'var(--ink)' : isBarOrFood ? 'var(--ink)' : 'var(--body)'}
-                  style={{
-                    fontFamily: 'var(--sans)',
-                    fontSize: isBarOrFood ? 10 : 9.5,
-                    fontWeight: selected ? 700 : 600,
-                    letterSpacing: '-0.01em',
-                    paintOrder: 'stroke',
-                    stroke: 'var(--bg)',
-                    strokeWidth: 3,
-                    strokeLinejoin: 'round',
-                  }}
-                >
-                  {v.shortName}
-                </text>
-              </g>
+              {/* Venue name under the pill */}
+              <text
+                x="0"
+                y={pillH / 2 + 13}
+                textAnchor="middle"
+                fill="var(--ink)"
+                aria-hidden="true"
+                style={{
+                  fontFamily: 'var(--sans)',
+                  fontSize: VENUE_LABEL_PX,
+                  fontWeight: selected ? 700 : 600,
+                  letterSpacing: '-0.01em',
+                  paintOrder: 'stroke',
+                  stroke: 'var(--map-land)',
+                  strokeWidth: 3,
+                  strokeLinejoin: 'round',
+                }}
+              >
+                {v.shortName}
+              </text>
             </g>
           );
         })}

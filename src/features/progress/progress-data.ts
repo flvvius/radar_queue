@@ -70,6 +70,11 @@ export const FEATURES: Feature[] = [
       'Reroutes after repeated off-route fixes; ignores vague fixes',
       'Denied, lost or offline signal shows the last estimate and a "Sunt lângă" zone pick; the default BAR 13 dot never counts as a position or arrival',
       'Ai ajuns stops tracking; picking another route mid-walk switches destination',
+      'Arată traseul drops the venue sheet to its peek and zooms the map to the whole route, with Start drum visible underneath',
+      'Opening the „Recomandat · mai liber” panel closes any open place card and previews the walk to the recommended bar on the map',
+      'While a route shows, only the destination keeps its wait on the map; a dashed step joins the blue dot to the route start, labelled Ieșire Arena when the fan is in the Arena or at BAR 13',
+      'The walk card shows the phone\'s GPS accuracy (±m); a fix vaguer than 50 m says "GPS imprecis", keeps the last reliable position and offers "Sunt lângă"',
+      'Setări › Simulare semnal slab (this phone only) makes the fan app act offline and degrades GPS (dropped fixes, 25–160 m accuracy, drift) to demo both paths',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -872,6 +877,21 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['walk-navigation'],
+    text: 'A fan sees how precise their GPS is while walking, and Setări can simulate a weak signal (offline app, vague GPS) on one phone for testing.',
+  },
+  {
+    date: '2026-12-13',
+    features: ['walk-navigation'],
+    text: 'Expanding the recommended-bar panel now closes the place card on the map and frames the walk to the recommended bar above the panel; a route shows only the destination wait and starts visibly from the fan, at the Arena exit when they are in the Arena.',
+  },
+  {
+    date: '2026-12-13',
+    features: ['walk-navigation'],
+    text: 'Tapping Arată traseul now zooms the map to the whole walk and lowers the venue panel so Start drum is right there to confirm.',
+  },
   {
     date: '2026-12-13',
     features: ['twin-3d', 'crowd-feed'],

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSiteModel } from '@/lib/use-site-model';
 import { walkPath } from '@/lib/site-model';
 import { applyNavFix, latLngToSite, onSite, retargetNav, startNav, type GeoState, type PathFor, type WalkNav } from './walk-nav';
+import { degradeFix } from './sim-signal';
 
 /**
  * Active walk for "Start drum". GPS is asked only after the fan taps Start drum and is
@@ -15,12 +16,15 @@ export function useWalkNav({ routeTargetVenueId, userZoneId }: { routeTargetVenu
 
   const [nav, setNav] = useState<WalkNav | null>(null);
   const [geo, setGeo] = useState<GeoState>('pending');
+  /** Accuracy radius of the last GPS reading in metres (the phone's own figure), null before any. */
+  const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const walking = nav?.status === 'walking';
 
   const start = useCallback(() => {
     if (!routeTargetVenueId) return;
     setGeo('pending');
+    setAccuracyM(null);
     setNav(startNav({ fromZoneId: userZoneId, destId: routeTargetVenueId, pathFor: pathForRef.current, nowMs: Date.now() }));
   }, [routeTargetVenueId, userZoneId]);
 
@@ -41,20 +45,18 @@ export function useWalkNav({ routeTargetVenueId, userZoneId }: { routeTargetVenu
     }
     const id = g.watchPosition(
       (p) => {
+        // "Semnal slab" (Setări) drops or blurs the fix the way a weak phone signal does.
+        const f = degradeFix({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: p.coords.accuracy });
+        if (!f) return;
         // A phone far from the festival (testing at home) is not a position on the walk.
-        if (!onSite(latLngToSite(p.coords.latitude, p.coords.longitude))) {
+        if (!onSite(latLngToSite(f.lat, f.lng))) {
           setGeo('offsite');
           return;
         }
         setGeo('ok');
+        setAccuracyM(Number.isFinite(f.accuracyM) ? Math.round(f.accuracyM) : null);
         setNav((n) =>
-          n
-            ? applyNavFix(
-                n,
-                { kind: 'gps', lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: p.coords.accuracy, atMs: Date.now() },
-                pathForRef.current,
-              )
-            : n,
+          n ? applyNavFix(n, { kind: 'gps', lat: f.lat, lng: f.lng, accuracyM: f.accuracyM, atMs: Date.now() }, pathForRef.current) : n,
         );
       },
       (err) => setGeo(err.code === 1 ? 'denied' : 'unavailable'),
@@ -87,5 +89,5 @@ export function useWalkNav({ routeTargetVenueId, userZoneId }: { routeTargetVenu
     });
   }, [routeTargetVenueId]);
 
-  return { nav, geo, nowMs: walking ? Math.max(nowMs, nav?.lastFixMs ?? 0) : nowMs, start, stop, zoneFix };
+  return { nav, geo, accuracyM, nowMs: walking ? Math.max(nowMs, nav?.lastFixMs ?? 0) : nowMs, start, stop, zoneFix };
 }
