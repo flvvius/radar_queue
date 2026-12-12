@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Clock, Users, Vote, X } from 'lucide-react';
+import { Check, Clock, Send, Users, Vote, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import './rally-approval.css';
 
@@ -33,13 +33,12 @@ interface RallyVoteView {
 
 export interface RallyApprovalProps {
   squadId: string;
-  /** Bar picked in SquadTab; proposed only when no live proposal exists */
-  venueId: string;
+  /** The fan's draft destination from SquadTab (null = none chosen or no longer available). Sent only on tap. */
+  venueId: string | null;
+  venueName?: string | null;
   isOnline: boolean;
-  /** Real group claim. Receives the agreed bar, which may be another member's proposal. */
+  /** Real group claim. Receives the agreed destination, which may be another member's invitation. */
   onClaim: (venueId: string) => Promise<unknown>;
-  /** Optional: keep SquadTab's bar picker in step with a proposal another member made */
-  onVenueChange?: (venueId: string) => void;
   /** Optional: prefill the private starting point from the fan's last known zone */
   defaultFromZoneId?: string | null;
 }
@@ -49,10 +48,10 @@ const DEFAULT_START = 'bar-nord';
 const START_OPTIONS = NIBIRU_VENUES.map((v) => ({ id: v.id, name: v.shortName }));
 
 const REASON_RO: Record<string, string> = {
-  VENUE_MISMATCH: 'Grupul a ales deja alt bar. Confirmă barul propus sau retrage-te.',
+  VENUE_MISMATCH: 'Grupul are deja o invitație la altă destinație. Accept-o sau așteaptă să expire.',
   QUOTE_CHANGED: 'Propunerea s-a schimbat (cineva a intrat/ieșit sau a expirat). Verifică și confirmă din nou.',
   NO_ACTIVE_CAMPAIGN: 'Nicio ofertă acum.',
-  UNKNOWN_VENUE: 'Barul nu mai are ofertă.',
+  UNKNOWN_VENUE: 'Destinația nu mai are ofertă. Alege alta.',
   SOLO: 'Ești singur în grup: folosește voucherul individual.',
   ALREADY_CLAIMED: 'Grupul are deja vouchere.',
   NOT_A_MEMBER: 'Nu mai faci parte din grup.',
@@ -104,9 +103,9 @@ function mmss(ms: number): string {
 export function RallyApproval({
   squadId,
   venueId,
+  venueName,
   isOnline,
   onClaim,
-  onVenueChange,
   defaultFromZoneId,
 }: RallyApprovalProps) {
   const [view, setView] = useState<RallyView | null>(null);
@@ -121,6 +120,12 @@ export function RallyApproval({
   const [tick, setTick] = useState(() => Date.now());
   const skewRef = useRef(0); // serverNow - clientNow
   const claimedQuoteRef = useRef<string | null>(null);
+  /** Guards duplicate taps before React re-renders the disabled button */
+  const sendingRef = useRef(false);
+  /** Quote of the invitation this fan sent, for the "sent" confirmation */
+  const [sentQuoteId, setSentQuoteId] = useState<string | null>(null);
+  /** Last send failed: the button offers a retry of the same reviewed choice */
+  const [sendFailed, setSendFailed] = useState(false);
 
   const accept = useCallback((v: RallyView | null) => {
     if (!v || typeof v !== 'object') return;
@@ -156,6 +161,8 @@ export function RallyApproval({
   useEffect(() => {
     setView(null);
     setNotice(null);
+    setSentQuoteId(null);
+    setSendFailed(false);
     claimedQuoteRef.current = null;
   }, [squadId]);
 
@@ -193,12 +200,7 @@ export function RallyApproval({
     if (voteDue) void refresh();
   }, [voteDue, refresh]);
 
-  // follow another member's proposed bar
-  const proposedVenue = open ? view?.venueId ?? null : null;
-  useEffect(() => {
-    if (proposedVenue && proposedVenue !== venueId) onVenueChange?.(proposedVenue);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [proposedVenue]);
+  // An incoming invitation never rewrites the fan's draft: it is shown separately below (#22)
 
   const post = useCallback(
     async (body: Record<string, unknown>): Promise<RallyView | null> => {
@@ -233,29 +235,39 @@ export function RallyApproval({
     [onClaim, refresh],
   );
 
-  const confirm = async () => {
-    if (busy || !isOnline) return;
+  /** Send the reviewed draft as a new invitation, or accept the open one. One request per tap. */
+  const confirm = async (mode: 'send' | 'accept') => {
+    if (sendingRef.current || busy || !isOnline) return;
+    const target = mode === 'accept' ? view?.venueId : venueId;
+    if (!target) return;
+    sendingRef.current = true;
     setBusy(true);
+    setSendFailed(false);
     try {
-      const target = open && view?.venueId ? view.venueId : venueId;
       const v = await post({
         venueId: target,
         fromZoneId,
-        quoteId: open ? (view?.quoteId ?? undefined) : undefined,
-        vote: !open && withVote,
+        quoteId: mode === 'accept' ? (view?.quoteId ?? undefined) : undefined,
+        vote: mode === 'send' && withVote,
       });
       accept(v);
+      if (mode === 'send') {
+        if (v?.ok && v.quoteId) setSentQuoteId(v.quoteId);
+        if (!v?.ok) setSendFailed(true);
+      }
       // the toggle belongs to the invite just sent; the next draft starts off again
       if (v?.ok && v.state === 'voting') setWithVote(false);
       // last one in issues for the whole group; nothing is reserved before this
       if (v?.ok && v.state === 'ready') await issue(v);
     } catch (err) {
+      setSendFailed(true);
       setNotice(
         err instanceof Error && err.message === 'SERVER'
-          ? 'Serverul nu răspunde. Confirmarea nu a fost trimisă, încearcă din nou.'
-          : 'Fără conexiune. Confirmarea nu a fost trimisă.',
+          ? 'Serverul nu răspunde. Nimic nu a fost trimis, încearcă din nou.'
+          : 'Fără conexiune. Nimic nu a fost trimis.',
       );
     } finally {
+      sendingRef.current = false;
       setBusy(false);
     }
   };
@@ -288,9 +300,12 @@ export function RallyApproval({
   const state = view?.state ?? 'none';
   const nowServer = tick + skewRef.current;
   const leftMs = open && view?.expiresAtMs ? view.expiresAtMs - nowServer : 0;
-  const barId = open && view?.venueId ? view.venueId : venueId;
-  const barName = VENUE_BY_ID[barId]?.shortName ?? view?.venueName ?? barId;
-  const otherProposal = open && view?.venueId && view.venueId !== venueId && !view.youConfirmed;
+  const barId = open && view?.venueId ? view.venueId : null;
+  const barName = (barId && VENUE_BY_ID[barId]?.shortName) || view?.venueName || barId || '';
+  const draftName = (venueId && (venueName || VENUE_BY_ID[venueId]?.shortName)) || venueId || '';
+  /** An open invitation this fan has not accepted yet, from another member or a vote */
+  const incoming = open && !!view?.venueId && !view.youConfirmed;
+  const sentByMe = open && !!view?.quoteId && view.quoteId === sentQuoteId;
 
   if (state === 'voting' || state === 'no_decision') {
     const vt = view?.vote;
@@ -413,14 +428,26 @@ export function RallyApproval({
           Grupul a votat {barName} ({view.vote.options.find((o) => o.venueId === view.venueId)?.votes ?? 0} din{' '}
           {view.vote.voted} voturi). Confirmă ca să emiți voucherele.
         </p>
-      ) : (
-        otherProposal && <p className="ra-note">Un membru al grupului a propus {barName}.</p>
+      ) : incoming ? (
+        <p className="ra-note">
+          <strong>Invitație primită:</strong>&nbsp;un membru al grupului propune {barName}.
+        </p>
+      ) : null}
+      {sentByMe && (
+        <p className="ra-note ra-ok" role="status">
+          <Check size={14} aria-hidden="true" /> Invitație trimisă pentru {barName}.
+        </p>
+      )}
+      {incoming && venueId && venueId !== view?.venueId && (
+        <p className="ra-note">
+          Alegerea ta ({draftName}) rămâne salvată. O poți trimite după ce invitația aceasta expiră sau este retrasă.
+        </p>
       )}
       {state === 'ready' && view?.slowestWalkMin != null && (
         <p className="ra-note">Toți sunt gata. Cel mai lung drum: ~{view.slowestWalkMin} min pe jos.</p>
       )}
 
-      {!view?.youConfirmed && (
+      {!view?.youConfirmed && (open || venueId) && (
         <label className="ra-field">
           <span>Pornesc de la (vizibil doar pentru tine)</span>
           <select value={fromZoneId} onChange={(e) => setFromZoneId(e.target.value)} disabled={busy}>
@@ -466,24 +493,38 @@ export function RallyApproval({
             <X size={16} aria-hidden="true" /> Retrage-mă
           </button>
         </div>
-      ) : (
+      ) : incoming ? (
         <button
           type="button"
           className="qr-btn qr-btn-accent num ra-primary"
           disabled={busy || !isOnline}
-          onClick={() => void confirm()}
+          onClick={() => void confirm('accept')}
         >
-          <Users size={18} aria-hidden="true" />
-          <span className="ra-ellipsis">
-            {busy
-              ? 'Se trimite…'
-              : open
-                ? `Confirm · ${barName}`
-                : withVote
-                  ? `Pune la vot · ${barName}`
-                  : `Propune grupului · ${barName}`}
-          </span>
+          <Check size={18} aria-hidden="true" />
+          <span className="ra-ellipsis">{busy ? 'Se trimite…' : `Accept invitația · ${barName}`}</span>
         </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="qr-btn qr-btn-accent num ra-primary"
+            disabled={busy || !isOnline || !venueId}
+            aria-describedby={!venueId ? 'ra-send-hint' : undefined}
+            onClick={() => void confirm('send')}
+          >
+            <Send size={18} aria-hidden="true" />
+            <span className="ra-ellipsis">
+              {busy
+                ? 'Se trimite invitația…'
+                : `${sendFailed ? 'Încearcă din nou' : withVote ? 'Trimite invitația cu vot' : 'Trimite invitația'}${venueId ? ` · ${draftName}` : ''}`}
+            </span>
+          </button>
+          {!venueId && (
+            <p id="ra-send-hint" className="ra-note">
+              Alege mai întâi o destinație disponibilă din listă.
+            </p>
+          )}
+        </>
       )}
 
       {notice && (
@@ -491,9 +532,9 @@ export function RallyApproval({
           {notice}
         </p>
       )}
-      {!isOnline && <p className="ra-note">Fără conexiune: confirmarea cere conexiune.</p>}
+      {!isOnline && <p className="ra-note">Fără conexiune: invitația și confirmarea cer conexiune.</p>}
       <p className="ra-note">
-        Fiecare confirmă pentru sine. Nu se rezervă nimic până nu confirmă toți; oferta expiră în 3 min.
+        Fiecare confirmă pentru sine. Nu se rezervă nimic până nu confirmă toți; invitația expiră în 3 min.
       </p>
     </div>
   );

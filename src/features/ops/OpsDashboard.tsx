@@ -7,6 +7,7 @@ import { useRadar, type RadarContextValue } from '@/lib/radar-client';
 import { NibiruCrowdTwin3D, severityGlyph, severityVar, type TwinFallbackReason, type TwinView } from './NibiruCrowdTwin3D';
 import { ForecastWhatIfPanel, type ForecastPreviewEvent } from './ForecastWhatIfPanel';
 import { CameraPanel } from '../vision/CameraPanel';
+import { DemoTape, DemoTapeLabel } from '@/components/DemoTape';
 import { derivePreviewState, PREVIEW_POLICY_LABEL, type ActivePreview } from './preview-view';
 import { SponsorRoiPanel } from './SponsorRoiPanel';
 import { FlashActivationPanel } from './FlashActivationPanel';
@@ -714,6 +715,7 @@ export default function OpsDashboard() {
           </div>
 
           <div className="ops-toolbar map-chip">
+            <DemoTape inline label="scenariu" className="ops-tape-seg">
             <div className="seg" role="group" aria-label="Scenariu simulat">
               {(['surge', 'promenade'] as const).map((m) => (
                 <button
@@ -728,6 +730,7 @@ export default function OpsDashboard() {
                 </button>
               ))}
             </div>
+            </DemoTape>
             <div className="seg" role="group" aria-label="Vizualizare">
               <button type="button" aria-pressed={view === '3d'} onClick={() => view !== '3d' && toggleView()}>
                 3D
@@ -773,16 +776,18 @@ export default function OpsDashboard() {
                     </div>
                     <kbd>L</kbd>
                   </div>
-                  <button
-                    type="button"
-                    className="ops-settings-link"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setConductorOpen((o) => !o);
-                    }}
-                  >
-                    Demo conductor <kbd>⇧D</kbd>
-                  </button>
+                  <DemoTape>
+                    <button
+                      type="button"
+                      className="ops-settings-link"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        setConductorOpen((o) => !o);
+                      }}
+                    >
+                      Demo conductor <kbd>⇧D</kbd>
+                    </button>
+                  </DemoTape>
                 </div>
               )}
             </div>
@@ -939,7 +944,8 @@ export default function OpsDashboard() {
 
       {/* --------------------------------------------------- demo conductor */}
       {conductorOpen && (
-        <aside className="ops-conductor surface-sheet" aria-label="Demo conductor">
+        <aside className="ops-conductor surface-sheet demo-tape" data-tape="demo" aria-label="Demo conductor">
+          <DemoTapeLabel label="conductor" />
           <div className="ops-kicker kicker">Demo conductor · Shift+D închide · tasta = acțiune</div>
           <div className="ops-conductor-grid">
             {CONDUCTOR.map((c) => (
@@ -1009,6 +1015,7 @@ const OPS_CSS = `
 .ops-clock{color:var(--muted);margin-right:.12em}
 .ops-timeline{grid-column:1;grid-row:4;min-width:0}
 .ops-settings{position:relative;display:flex}
+.ops-tape-seg{padding:2px}
 .ops-panel-toggle{display:inline-flex;align-items:center;gap:.45em;height:2.3em;padding:0 .8em;border:0;border-radius:var(--r-sm);
   background:transparent;color:var(--body);font-weight:600;font-size:.9em;white-space:nowrap;cursor:pointer}
 .ops-panel-toggle[aria-expanded="false"]{background:var(--ops-seg-on);color:var(--ink)}

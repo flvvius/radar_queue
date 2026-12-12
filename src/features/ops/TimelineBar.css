@@ -8,6 +8,8 @@
 .tl-time{font-family:var(--display);font-weight:800;font-size:1.55em;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
 .tl-speed{color:var(--body);font-weight:600;font-size:.86em;min-width:2.6em;font-variant-numeric:tabular-nums}
 .tl-controls{flex:none;display:flex;align-items:center;gap:.35em}
+.tl-controls.demo-tape{padding:2px}
+.tl-skip-tape{flex:0 1 auto;min-width:0;max-width:100%;padding:2px}
 .tl-icon{display:inline-grid;place-items:center;width:2.3em;height:2.3em;border:0;border-radius:var(--r-sm);background:var(--fill);color:var(--ink);cursor:pointer}
 .tl-icon[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .tl-icon:active:not(:disabled){transform:scale(.97)}

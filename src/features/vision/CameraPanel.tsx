@@ -28,6 +28,7 @@ import {
 import { VISION_DEFAULTS } from './count-core';
 import { DEMO_CLIPS, DEMO_FOOTAGE_LABEL, demoClipUrl, type DemoClip } from './demo-clips';
 import './CameraPanel.css';
+import { DemoTape } from '@/components/DemoTape';
 import { countRo } from '@/lib/ro-plural';
 
 export interface CameraPanelProps {
@@ -520,6 +521,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
             <span>{mode === 'webcam' ? 'Repornește camera' : 'Pornește camera'}</span>
           </button>
 
+          <DemoTape inline label="clipuri">
           {DEMO_CLIPS.map((clip) => (
             <button
               key={clip.id}
@@ -533,6 +535,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
               <span>Clip demo: {clip.label}</span>
             </button>
           ))}
+          </DemoTape>
 
           {(mode !== 'idle' || hasPreview) && (
             <button

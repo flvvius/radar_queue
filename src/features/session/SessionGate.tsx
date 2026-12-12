@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { enterLocalDemo, loginWithCode, logoutRoles, type BootResult, type SessionView } from './session-client';
+import { DemoTape } from '@/components/DemoTape';
 
 type GatedRoute = 'ops' | 'staff' | null;
 
@@ -142,6 +143,7 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
           {busy ? 'Se verifică…' : 'Intră'}
         </button>
         {boot.demoAvailable && (
+          <DemoTape>
           <button
             type="button"
             style={ghost}
@@ -153,6 +155,7 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
           >
             Demo local (doar pe acest calculator)
           </button>
+          </DemoTape>
         )}
         <a href="/" style={{ color: 'var(--muted)', fontSize: 14, textAlign: 'center' }}>
           Înapoi la aplicația pentru fani

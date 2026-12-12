@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RALLY_VOTE_WINDOW_MS, RallyConsent } from '../server/rally-consent';
-import type { SquadGroup, VoucherCampaign } from '../src/engine/types';
+import type { SquadGroup, VenueLiveState, VoucherCampaign } from '../src/engine/types';
+import { rallyDestinations } from '../src/engine/rally-destinations';
 
 const T0 = 1_000_000;
 const camp = { campaignId: 'c1', status: 'active', expiresAtMs: T0 + 3_600_000, allocations: [{ venueId: 'sunset-bar' }, { venueId: 'beer-garden' }] } as unknown as VoucherCampaign;
@@ -106,5 +107,40 @@ describe('RallyConsent', () => {
     expect(rc.ready(s2, camp, 'sunset-bar', T0)).toBe(true);
     expect(rc.ready(s1, camp, 'sunset-bar', T0)).toBe(false);
     expect(rc.view(s1, 'b', camp, T0).state).toBe('voting');
+  });
+
+  it('invitation destinations: non-bars included, stable order, closed or full ones refused (#22)', () => {
+    const rc = new RallyConsent();
+    const sq = squad('a', 'b');
+    const c = {
+      ...camp,
+      allocations: [
+        { venueId: 'sunset-bar', status: 'active', cap: 5, claimed: 5, redeemed: 0 },
+        { venueId: 'food-court', status: 'active', cap: 10, claimed: 1, redeemed: 0 },
+        { venueId: 'beer-garden', status: 'withdrawn', cap: 10, claimed: 0, redeemed: 0 },
+      ],
+    } as unknown as VoucherCampaign;
+    const live = (w: number) =>
+      ({
+        'sunset-bar': { opStatus: 'open', severity: 'clear', effectiveWaitMin: w },
+        'food-court': { opStatus: 'open', severity: 'clear', effectiveWaitMin: 20 - w },
+      }) as unknown as Record<string, VenueLiveState>;
+    const d1 = rallyDestinations(c, live(2), T0);
+    const d2 = rallyDestinations(c, live(18), T0);
+    expect(d1.map((d) => d.venueId)).toEqual(['sunset-bar', 'food-court', 'beer-garden']);
+    expect(d2.map((d) => d.venueId)).toEqual(d1.map((d) => d.venueId));
+    expect(d1.find((d) => d.venueId === 'food-court')).toMatchObject({ kind: 'food', needs18: false, unavailable: null });
+    expect(d1.filter((d) => d.unavailable).map((d) => d.venueId)).toEqual(['sunset-bar', 'beer-garden']);
+    // the server applies the same rule as the picker
+    expect(rc.confirm(sq, 'a', c, { venueId: 'sunset-bar' }, T0).reason).toBe('UNKNOWN_VENUE');
+    expect(rc.confirm(sq, 'a', c, { venueId: 'beer-garden' }, T0).reason).toBe('UNKNOWN_VENUE');
+    const sent = rc.confirm(sq, 'a', c, { venueId: 'food-court' }, T0);
+    expect(sent).toMatchObject({ ok: true, state: 'pending', venueId: 'food-court' });
+    // a duplicate tap re-sends the same invitation, it does not start a second one
+    const again = rc.confirm(sq, 'a', c, { venueId: 'food-court' }, T0 + 1);
+    expect(again).toMatchObject({ ok: true, quoteId: sent.quoteId, approvals: 1 });
+    // the recipient sees the exact destination and accepts as usual
+    expect(rc.view(sq, 'b', c, T0 + 2)).toMatchObject({ venueId: 'food-court', youConfirmed: false });
+    expect(rc.confirm(sq, 'b', c, { venueId: 'food-court', quoteId: sent.quoteId! }, T0 + 3).state).toBe('ready');
   });
 });

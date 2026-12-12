@@ -33,6 +33,7 @@ import {
   isLoopbackRequest,
   isOps,
   isSquadMember,
+  staffArrivalsView,
   staffVoucher,
   type Grants,
 } from './session.js';
@@ -287,6 +288,16 @@ export async function buildApp(
     const r = store.approveCampaign(undefined, fixedEurTier);
     demoLife?.hold();
     return withState({ ok: r.ok, reason: r.reason }, g);
+  });
+
+  // Estimated arrivals for one bar (#43): staff of that bar only, timing data only.
+  app.get('/api/staff/arrivals', async (req, reply) => {
+    const g = grantsOf(req);
+    const venueId = str((req.query as Record<string, unknown>)?.venueId);
+    const view = venueId ? staffArrivalsView(g, store.arrivalsFor(venueId)) : null;
+    if (!view) return deny(reply, g);
+    reply.header('cache-control', 'no-store');
+    return { ok: true, ...view };
   });
 
   app.get('/api/ops/scan-conflicts', async (req, reply) => {
