@@ -72,7 +72,7 @@ function cameraSeeds(): CamSeed[] {
     const aimZ = v.id === 'nibiru-arena' ? SITE_ARENA_CROWD[1] : v.z_m;
     out.push({
       id: `cam-${String(k).padStart(2, '0')}`,
-      label: `CAM ${String(k).padStart(2, '0')} · ${v.shortName}`,
+      label: `Cameră ${v.shortName}`,
       x: aimX - off * 0.7,
       z: aimZ + off * 0.7,
       aimX,
@@ -88,13 +88,18 @@ function cameraSeeds(): CamSeed[] {
     ['Poarta 2', 82, 192, 91.5, 205.7],
   ];
   for (const [name, x, z, ax, az] of gates) {
-    out.push({ id: `cam-${String(k).padStart(2, '0')}`, label: `CAM ${String(k).padStart(2, '0')} · ${name}`, x, z, aimX: ax, aimZ: az, fov: 80, range: 34 });
+    out.push({ id: `cam-${String(k).padStart(2, '0')}`, label: `Cameră ${name}`, x, z, aimX: ax, aimZ: az, fov: 80, range: 34 });
     k++;
   }
   return out;
 }
 
 const CAM_SEEDS = cameraSeeds();
+
+/** Short on-map tag for a camera: "CAM BAR 13 · 142". */
+export function cameraTag(c: CrowdCamera): string {
+  return `CAM ${c.label.replace(/^Cam(er[aă])?\s*/i, '')} · ${c.count.toLocaleString('ro-RO')}`;
+}
 
 function headingOf(dx: number, dz: number): number {
   return ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
@@ -235,10 +240,15 @@ export function fallbackCrowdFeed(state: RadarWorldState | null): CrowdFeed {
   };
 }
 
-/** The feed to draw: the server's when present and well formed, else the local simulation. */
-export function crowdFeedFor(state: RadarWorldState | null): { feed: CrowdFeed; fromServer: boolean } {
+/**
+ * The feed to draw: the server's when present and well formed, else the last server
+ * feed (the server only sends the grid on ticks that recomputed it), else the local
+ * simulation.
+ */
+export function crowdFeedFor(state: RadarWorldState | null, lastServer: CrowdFeed | null): { feed: CrowdFeed; fromServer: boolean } {
   const raw = (state as { crowd?: unknown } | null)?.crowd;
   if (isCrowdFeed(raw)) return { feed: raw, fromServer: true };
+  if (lastServer) return { feed: lastServer, fromServer: true };
   return { feed: fallbackCrowdFeed(state), fromServer: false };
 }
 

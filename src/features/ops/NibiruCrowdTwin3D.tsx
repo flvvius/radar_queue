@@ -10,6 +10,7 @@ import { applySceneTheme, buildSiteScene, type HeightFn } from './twin/site-scen
 import type { CrowdFeed } from '@/engine/types';
 import {
   CROWD_LAYERS,
+  cameraTag,
   DENSITY_BANDS,
   DENSITY_MAX,
   RAMP_CSS,
@@ -1145,7 +1146,7 @@ const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink
           return (
             <text key={c.id} x={q.x} y={q.z - 5} textAnchor="middle" fontFamily="var(--sans)" fontSize={10} fontWeight={700} fill={ink} style={{ ...halo, fontVariantNumeric: 'tabular-nums' }}>
               <title>{`${c.label}: ${c.count} persoane în cadru (simulat)`}</title>
-              {`${c.id.replace(/^cam-/i, 'CAM ')} · ${c.count}`}
+              {cameraTag(c)}
             </text>
           );
         })}
@@ -1440,7 +1441,12 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
       /* not remembered */
     }
   };
-  const { feed: crowd } = useMemo(() => crowdFeedFor(state), [state]);
+  const lastServerFeed = useRef<CrowdFeed | null>(null);
+  const crowd = useMemo(() => {
+    const r = crowdFeedFor(state, lastServerFeed.current);
+    if (r.fromServer) lastServerFeed.current = r.feed;
+    return r.feed;
+  }, [state]);
   const [site, setSite] = useState<SiteModel | null>(() => getLoadedSiteModel());
   const fallbackRef = useRef(onFallback);
   fallbackRef.current = onFallback;

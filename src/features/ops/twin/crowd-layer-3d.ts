@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { CrowdCamera, CrowdFeed } from '@/engine/types';
 import type { HeightFn } from './site-scene';
-import { feedSig, headingVec, paintHeatmap, type CrowdLayer } from './crowd-feed';
+import { cameraTag, feedSig, headingVec, paintHeatmap, type CrowdLayer } from './crowd-feed';
 
 type Track = { geo: <G extends THREE.BufferGeometry>(g: G) => G; mat: <M extends THREE.Material>(m: M) => M; tex: (t: THREE.Texture) => void };
 
@@ -194,7 +194,7 @@ export function createCrowdLayer3D(H: HeightFn, track: Track, labelLayer: HTMLEl
         const l = cameraLabels[i];
         if (!l) return;
         l.visible = showCams;
-        const text = `${c.id.replace(/^cam-/i, 'CAM ')} · ${c.count}`;
+        const text = cameraTag(c);
         if (l.el.textContent !== text) {
           l.el.textContent = text;
           l.el.title = `${c.label}: ${c.count} persoane în cadru (simulat)`;
