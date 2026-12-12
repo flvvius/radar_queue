@@ -18,6 +18,8 @@ export interface RealtimeTicketOptions {
   now?: () => number;
 }
 
+const PER_FAN_MAX = 8;
+
 export class RealtimeTickets {
   private readonly tickets = new Map<string, { g: Grants; exp: number }>();
   private readonly ttlMs: number;
@@ -30,8 +32,11 @@ export class RealtimeTickets {
     this.now = opts.now ?? Date.now;
   }
 
-  issue(g: Grants): string {
+  issue(g: Grants): string | null {
     const t = this.now();
+    // one browser cannot push everyone else's tickets out: past a few live ones it is refused instead
+    let mine = 0;
+    for (const v of this.tickets.values()) if (v.g.fanId === g.fanId && v.exp > t && ++mine >= PER_FAN_MAX) return null;
     if (this.tickets.size >= this.max) {
       for (const [k, v] of this.tickets) if (v.exp <= t) this.tickets.delete(k);
       // still full: drop the oldest (Map keeps insertion order)

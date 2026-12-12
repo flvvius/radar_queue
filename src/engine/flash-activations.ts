@@ -190,7 +190,7 @@ export function validateDeploy(
   venues: Record<string, VenueView | undefined>,
   live: Pick<FlashActivation, 'spotVenueId' | 'status'>[],
 ): FlashDeployError | null {
-  if (!FLASH_KINDS[input.kind]) return 'BAD_KIND';
+  if (!Object.hasOwn(FLASH_KINDS, input.kind)) return 'BAD_KIND'; // not 'constructor' and friends
   const jam = VENUE_BY_ID[input.jamVenueId];
   const spot = VENUE_BY_ID[input.spotVenueId];
   if (!jam || !spot || spot.kind === 'stage') return 'BAD_VENUE';

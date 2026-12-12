@@ -1801,6 +1801,9 @@ export class RadarStore {
   claimDemoPass(deviceId: string, skipCampaignId?: string): { campaignId: string; result: ClaimResult } | null {
     const c = this.activeCampaign;
     if (!c || c.status !== 'active' || c.expiresAtMs <= this.now() || c.campaignId === skipCampaignId) return null;
+    // demo passes never eat the last quarter of the Cap: every new browser gets one, real fans must still find room
+    const used = c.allocations.reduce((sum, a) => sum + committed(a), 0);
+    if (c.totalCap - used <= Math.max(PHONE_RESERVE_SLOTS, Math.ceil(c.totalCap / 4))) return null;
     return { campaignId: c.campaignId, result: this.claimAs({ deviceId }, 'simulation') };
   }
 

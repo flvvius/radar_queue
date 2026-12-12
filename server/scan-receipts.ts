@@ -163,7 +163,8 @@ export class ScanReceipts {
     const orig = this.radar.db
       .prepare('SELECT principal_hash, redeemed_at_ms FROM scan_receipts WHERE voucher_id = ?')
       .get(ev.voucherId) as { principal_hash: string; redeemed_at_ms: number } | undefined;
-    const id = `cf-${ev.voucherId.slice(0, 8)}-${ev.eventId.slice(0, 16)}`;
+    // hash of the full ids: event ids share a long scanner prefix, so a slice would collide
+    const id = `cf-${ev.voucherId.slice(0, 8)}-${createHash('sha256').update(`${ev.voucherId}\u001f${ev.eventId}`).digest('hex').slice(0, 16)}`;
     const originalScannerId = orig ? `sc-${orig.principal_hash.slice(0, 8)}` : 'sc-unknown';
     const originalScannedAtMs = orig ? Number(orig.redeemed_at_ms) : nowMs;
     const conflictingScannerId = `sc-${ev.principalHash.slice(0, 8)}`;

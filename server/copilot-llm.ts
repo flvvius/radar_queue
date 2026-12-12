@@ -57,7 +57,11 @@ export const rephraseWithClaude: CopilotRephraser = async ({ query, locale, tool
     if (res.stop_reason === 'refusal' || res.stop_reason === 'max_tokens') return null;
     return res.parsed_output ?? null;
   } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+    if (
+      err instanceof Anthropic.AuthenticationError ||
+      err instanceof Anthropic.PermissionDeniedError ||
+      err instanceof Anthropic.CredentialsError // no key or profile: the constructor does not throw, the first request does
+    ) {
       client = null; // stop trying until restart; the deterministic answer still works
     }
     return null;

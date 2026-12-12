@@ -193,11 +193,21 @@ export class FlashActivations {
 
   /** Observed sponsor money this module holds: a live activation reserves its whole budget */
   reservedCents(sponsorName: string): number {
+    // one pass over the passes (same sums as ledgerOf): this runs on every real Claim's headroom check
+    const mine = new Map<string, FlashActivation>();
+    for (const a of this.activations.values()) if (a.sponsorName === sponsorName) mine.set(this.budgetId(a.id), a);
+    if (!mine.size) return 0;
+    const used = new Map<string, number>();
+    for (const p of this.passes.values()) {
+      if (p.source === 'simulation') continue;
+      const a = mine.get(p.campaignId);
+      if (!a || !(p.status === 'claimed' || (p.status === 'redeemed' && !p.redeemReview))) continue;
+      used.set(p.campaignId, (used.get(p.campaignId) ?? 0) + a.costPerSlotCents);
+    }
     let sum = 0;
-    for (const a of this.activations.values()) {
-      if (a.sponsorName !== sponsorName) continue;
-      const l = this.ledgerOf(a.id);
-      sum += a.status === 'live' ? Math.max(a.budgetCapCents, l.heldCents + l.spentCents) : l.heldCents + l.spentCents;
+    for (const [bid, a] of mine) {
+      const u = used.get(bid) ?? 0;
+      sum += a.status === 'live' ? Math.max(a.budgetCapCents, u) : u;
     }
     return sum;
   }
@@ -428,6 +438,8 @@ export class FlashActivations {
       return { ok: false, error: 'BAD_SCAN_TIME', outcome: 'rejected' };
     }
     if (scanned > p.expiresAtSec * 1000 + FLASH_REDEEM_GRACE_MS) return { ok: false, error: 'EXPIRED', outcome: 'rejected', voucher: p };
+    // same upload window as Vouchers: a scan synced long after expiry no longer takes a slot or money
+    if (nowMs > p.expiresAtSec * 1000 + 45 * 60_000) return { ok: false, error: 'SYNC_WINDOW_CLOSED', outcome: 'rejected', voucher: p };
     const a = this.activations.get(p.campaignId.replace(/^flash-/, ''));
     const cost = a?.costPerSlotCents ?? 0;
     const offline = !!req.offline || (req.redeemedAtMs !== undefined && nowMs - req.redeemedAtMs > 5_000);

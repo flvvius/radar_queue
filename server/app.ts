@@ -167,7 +167,12 @@ export async function buildApp(
   app.post('/api/session/socket-ticket', async (req, reply) => {
     const g = grantsOf(req);
     if (!g) return deny(reply, g);
-    return { ok: true, ticket: tickets.issue(g) };
+    const ticket = tickets.issue(g);
+    if (!ticket) {
+      reply.code(429);
+      return { ok: false, error: 'RATE_LIMITED' };
+    }
+    return { ok: true, ticket };
   });
 
   const socketGrants = new WeakMap<FastifyRequest, Grants | null>();

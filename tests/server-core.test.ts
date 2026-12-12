@@ -141,6 +141,16 @@ describe('plan ledger', () => {
     expect(s.plan.budget(c.campaignId)!.held_cents).toBe(Math.round(v.discountCapEur * 100) + feeCents);
   });
 
+  it('demo passes for new browsers stop before the last quarter of the cap', () => {
+    const s = store();
+    s.conductor('approve_220');
+    const c = s.snapshot().activeCampaign!;
+    let seeded = 0;
+    for (let i = 0; i < c.totalCap; i++) if (s.claimDemoPass(`fan-demo${i}`)?.result.ok) seeded++;
+    expect(seeded).toBeLessThan(c.totalCap);
+    expect(s.claim({ deviceId: 'dev-real-after-demo' }).ok).toBe(true);
+  });
+
   it('a restart on the same file rebuilds balances from the ledger', () => {
     const file = path.join(os.tmpdir(), `radar-core-${process.pid}-${Date.now()}.sqlite`);
     files.push(file);

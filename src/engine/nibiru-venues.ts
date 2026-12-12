@@ -167,8 +167,10 @@ export const NIBIRU_VENUES: VenueNode[] = VENUE_SEEDS.map((seed) => {
   };
 });
 
-export const VENUE_BY_ID: Record<string, VenueNode> = Object.fromEntries(
-  NIBIRU_VENUES.map((v) => [v.id, v]),
+// null prototype: VENUE_BY_ID['constructor'] must be undefined, request ids are looked up here
+export const VENUE_BY_ID: Record<string, VenueNode> = Object.assign(
+  Object.create(null) as Record<string, VenueNode>,
+  Object.fromEntries(NIBIRU_VENUES.map((v) => [v.id, v])),
 );
 
 export const VENUE_BY_IDX: Record<number, VenueNode> = Object.fromEntries(

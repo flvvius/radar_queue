@@ -98,7 +98,7 @@ export class IncrementalityService {
     const existing = this.assignment(campaignId, subjectId);
     if (existing) return { arm: existing.arm as ExperimentArm, subjectId, partySize: existing.party_size };
     const arm = assignExperimentArm(this.runId, campaignId, subjectId);
-    const size = Math.max(1, Math.floor(Number(partySize) || 1));
+    const size = Math.min(20, Math.max(1, Math.floor(Number(partySize) || 1))); // '1e400' is Infinity: STRICT INTEGER would 500
     this.db
       .prepare(
         'INSERT OR IGNORE INTO inc_assignments (run_id, campaign_id, subject_id, party_size, arm, is_demo, assigned_ms) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -219,7 +219,8 @@ export class IncrementalityService {
       controlConversions: c.control.conversions,
       treatmentPopulation: c.treatment.population,
       treatmentConversions: c.treatment.conversions,
-      settledOfferCostCents: extra.settledOfferCostCents ?? (isDemo ? DEMO_OFFER_COST_CENTS : 0),
+      // a simulated A/B sample is never priced with real sponsor spend
+      settledOfferCostCents: isDemo ? DEMO_OFFER_COST_CENTS : (extra.settledOfferCostCents ?? 0),
       modeledMinutesSaved: extra.modeledMinutesSaved ?? 0,
       shiftedPurchases: extra.shiftedPurchases ?? 0,
       measuredFestivalWideSales: extra.measuredFestivalWideSales ?? null,
@@ -257,6 +258,9 @@ export function registerIncrementalityRoutes(app: FastifyInstance, deps: Increme
   const P = '/api/v1/incrementality';
   type Req = FastifyRequest<{ Params: { campaignId: string } }>;
   const body = (req: FastifyRequest) => (req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {});
+  // fans write only to the current Campaign; ops may write to any (no rows for made-up ids)
+  const writable = (req: Req, id: string) =>
+    deps.canReadOps(req) || id === (deps.getMetrics?.('active')?.activeCampaignId ?? 'default');
   const campaign = (req: Req): string | null => {
     const raw = String(req.params.campaignId ?? '');
     const id = raw === 'active' ? (deps.getMetrics?.('active')?.activeCampaignId ?? 'default') : raw;
@@ -274,14 +278,15 @@ export function registerIncrementalityRoutes(app: FastifyInstance, deps: Increme
     const id = campaign(req);
     if (!id) return reply.code(400).send({ ok: false, error: 'INVALID_CAMPAIGN' });
     const m = deps.getMetrics?.(id);
-    return { ok: true, report: svc.report(id, m ?? {}) };
+    // live spend and minutes belong to the current Campaign only, not to an older one looked up by id
+    return { ok: true, report: svc.report(id, m && (m.activeCampaignId ?? id) === id ? m : {}) };
   });
 
   app.post(`${P}/:campaignId/assign`, async (req: Req, reply) => {
     const subject = subjectFor(req);
     if (!subject) return reply.code(deps.canReadOps(req) ? 400 : 401).send({ ok: false, error: 'SUBJECT_REQUIRED' });
     const id = campaign(req);
-    if (!id) return reply.code(400).send({ ok: false, error: 'INVALID_CAMPAIGN' });
+    if (!id || !writable(req, id)) return reply.code(400).send({ ok: false, error: 'INVALID_CAMPAIGN' });
     return { ok: true, ...svc.assign(id, subject, Number(body(req).partySize ?? 1)) };
   });
 
@@ -289,7 +294,7 @@ export function registerIncrementalityRoutes(app: FastifyInstance, deps: Increme
     const subject = subjectFor(req);
     if (!subject) return reply.code(deps.canReadOps(req) ? 400 : 401).send({ ok: false, error: 'SUBJECT_REQUIRED' });
     const id = campaign(req);
-    if (!id) return reply.code(400).send({ ok: false, error: 'INVALID_CAMPAIGN' });
+    if (!id || !writable(req, id)) return reply.code(400).send({ ok: false, error: 'INVALID_CAMPAIGN' });
     const b = body(req);
     const eventId = typeof b.eventId === 'string' ? b.eventId : '';
     const venueId = typeof b.venueId === 'string' ? b.venueId : '';
