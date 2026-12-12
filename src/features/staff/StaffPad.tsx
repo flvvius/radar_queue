@@ -29,13 +29,17 @@ import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
 import {
-  checkLocalRedeemed,
+  classifyRedeemResponse,
   listLocalRedeemed,
   listOutboxActions,
   loadCachedPublicKeyHex,
-  markLocalRedeemedSynced,
-  recordLocalRedeemed,
+  markOutboxResult,
+  recordScanAtomically,
+  scanDisplayStatus,
+  ScanAlreadyUsedError,
   type LocalRedeemedRecord,
+  type OutboxAction,
+  type ScanSyncStatus,
 } from '@/lib/outbox-db';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -486,7 +490,6 @@ export default function StaffPad() {
   // ── Local ledger + per-redemption metadata ───────────────────────────────
   const [ledger, setLedger] = useState<LocalRedeemedRecord[]>([]);
   const [meta, setMeta] = useState<RedeemMeta>(() => readLs<RedeemMeta>(LS_META, {}));
-  const syncingRef = useRef(new Set<string>());
 
   const refreshLedger = useCallback(async () => {
     try {
@@ -507,29 +510,77 @@ export default function StaffPad() {
     });
   }, []);
 
-  /** Mark local rows synced once their outbox item is gone (flushed by us or by the client's auto-flush). */
-  const reconcileLedger = useCallback(async () => {
+  /**
+   * Send one queued scan and apply the server's verdict. A row only becomes "synced" on an explicit
+   * accepted/duplicate answer; leaving the queue alone never counts. Network/429/5xx stay pending.
+   */
+  // Ref so the flush callbacks stay stable (the radar context value changes every tick).
+  const radarRef = useRef(radar);
+  radarRef.current = radar;
+  const sendScan = useCallback(
+    async (item: OutboxAction): Promise<ScanSyncStatus> => {
+      const radar = radarRef.current;
+      let body: unknown = null;
+      try {
+        // offline:false makes syncStaffRedemption POST instead of re-queueing; the full payload
+        // (eventId, scannerSeq, qrPayload, observedAtMs, timeAnchorId) goes to the server as-is.
+        const payload = { ...item.payload, clientTsMs: item.clientTsMs, offline: false };
+        body = await radar.syncStaffRedemption(payload as unknown as Parameters<typeof radar.syncStaffRedemption>[0]);
+      } catch {
+        return 'pending';
+      }
+      const verdict = classifyRedeemResponse(200, body);
+      if (verdict === 'retry') return 'pending';
+      const b = body as { reason?: unknown; error?: unknown };
+      const reason = typeof b.reason === 'string' ? b.reason : typeof b.error === 'string' ? b.error : undefined;
+      try {
+        await markOutboxResult(item.id, verdict, reason);
+      } catch {
+        return 'pending';
+      }
+      return verdict;
+    },
+    [],
+  );
+
+  /** Flush this phone's queued scans in scanner order; stops at the first retryable failure. */
+  const flushingRef = useRef(false);
+  const flushAgainRef = useRef(false);
+  const flushScans = useCallback(async (): Promise<{ sent: number; left: number }> => {
+    if (flushingRef.current) {
+      flushAgainRef.current = true; // a scan landed mid-flush: run once more when this one ends
+      return { sent: 0, left: -1 };
+    }
+    flushingRef.current = true;
+    let sent = 0;
     try {
-      const [rows, outbox] = await Promise.all([listLocalRedeemed(), listOutboxActions()]);
-      const pending = new Set(
-        outbox
-          .filter((a) => a.kind === 'staff_redeem')
-          .map((a) => String((a.payload as { voucherId?: unknown }).voucherId ?? '')),
-      );
-      for (const r of rows) {
-        if (!r.synced && !pending.has(r.voucherId) && !syncingRef.current.has(r.voucherId)) {
-          await markLocalRedeemedSynced(r.voucherId);
-        }
+      flushAgainRef.current = false;
+      const items = (await listOutboxActions())
+        .filter((a) => a.kind === 'staff_redeem')
+        .sort((a, b) => Number(a.payload.scannerSeq ?? 0) - Number(b.payload.scannerSeq ?? 0) || a.clientTsMs - b.clientTsMs);
+      for (const item of items) {
+        if (offlineRef.current) break;
+        const st = await sendScan(item);
+        if (st === 'pending') break;
+        sent++;
       }
     } catch {
-      // ignore; next reconcile will retry
+      // storage read failed; rows stay pending
+    } finally {
+      flushingRef.current = false;
+      await refreshLedger();
     }
-    await refreshLedger();
-  }, [refreshLedger]);
+    if (flushAgainRef.current && !offlineRef.current) {
+      const more = await flushScans();
+      return { sent: sent + more.sent, left: more.left };
+    }
+    const left = (await listOutboxActions().catch(() => [])).filter((a) => a.kind === 'staff_redeem').length;
+    return { sent, left };
+  }, [sendScan, refreshLedger]);
 
   useEffect(() => {
-    void reconcileLedger();
-  }, [radar.pendingOutboxCount, reconcileLedger]);
+    void refreshLedger();
+  }, [radar.pendingOutboxCount, refreshLedger]);
 
   // ── Flash overlay ─────────────────────────────────────────────────────────
   const [flash, setFlash] = useState<Flash | null>(null);
@@ -615,77 +666,63 @@ export default function StaffPad() {
           return 'bad';
         }
 
-        // Single use: local IndexedDB ledger first (works in airplane mode), then the last server snapshot.
-        const local = await checkLocalRedeemed(p.voucherId).catch(() => null);
-        const serverV = state?.vouchers.find((v) => v.voucherId === p.voucherId);
-        const serverUsed = serverV ? isRedeemed(serverV) : false;
-        if (local || serverUsed) {
-          const at = local?.redeemedAtMs ?? serverV?.redeemedAtMs ?? null;
+        const replay = (at: number | null) => {
           showFlash({
             ...base,
             kind: 'replay',
             word: 'Deja folosit',
             reason: at ? `Folosit la ${fmtClock(at)}. Un voucher merge o singură dată.` : 'Un voucher merge o singură dată.',
           });
-          return 'replay';
-        }
+          return 'replay' as const;
+        };
 
-        const redeemedAtMs = Date.now();
-        const goOffline = offlineRef.current;
-        syncingRef.current.add(p.voucherId);
-        await recordLocalRedeemed({
-          voucherId: p.voucherId,
-          venueId: bar,
-          discountPct: p.discountPct,
-          shortCode: serverV?.shortCode,
-          redeemedAtMs,
-          synced: false,
-        }).catch(() => {});
+        // Single use: the last server snapshot, then the atomic local write below (works in airplane mode).
+        const serverV = state?.vouchers.find((v) => v.voucherId === p.voucherId);
+        if (serverV && isRedeemed(serverV)) return replay(serverV.redeemedAtMs ?? null);
+
+        // Used mark + sequential outbox record in ONE IndexedDB transaction. Success is shown only after commit.
+        const observedAtMs = Date.now();
+        try {
+          await recordScanAtomically({
+            voucherId: p.voucherId,
+            venueId: bar,
+            discountPct: p.discountPct,
+            shortCode: serverV?.shortCode,
+            token,
+            method: method === 'cod' ? 'short_code' : 'ed25519_qr',
+            observedAtMs,
+            scannerId: radar.deviceId,
+            timeAnchorId: state ? `srv-${state.serverTimeMs}` : null,
+          });
+        } catch (err) {
+          if (err instanceof ScanAlreadyUsedError) return replay(err.existing?.redeemedAtMs ?? null);
+          showFlash({
+            ...base,
+            kind: 'bad',
+            word: 'Nesalvat',
+            reason: 'Telefonul nu a putut salva scanarea. NU aplica reducerea. Reîncearcă.',
+          });
+          return 'bad';
+        }
         patchMeta(p.voucherId, { method });
 
         showFlash({
           ...base,
           kind: 'ok',
           word: 'Validat',
-          reason: goOffline ? 'Verificat offline · salvat, se trimite când revine semnalul' : 'Verificat offline · trimis la server',
+          reason: offlineRef.current
+            ? 'Provizoriu · salvat pe telefon, se trimite când revine semnalul'
+            : 'Provizoriu · salvat pe telefon, se confirmă cu serverul',
         });
 
         // Report to the server in the background; the verdict never waits on the network.
-        void (async () => {
-          const payload = {
-            voucherId: p.voucherId,
-            shortCode: serverV?.shortCode,
-            venueId: bar,
-            method: method === 'cod' ? ('short_code' as const) : ('ed25519_qr' as const),
-            redeemedAtMs,
-          };
-          try {
-            if (goOffline) {
-              await radar.syncStaffRedemption({ ...payload, offline: true });
-            } else {
-              let r: { ok: boolean; error?: string };
-              try {
-                r = await radar.syncStaffRedemption(payload);
-              } catch {
-                r = await radar.syncStaffRedemption({ ...payload, offline: true }).then(() => ({ ok: false, error: 'queued' }));
-              }
-              // Demo vouchers minted on this phone are unknown to the server; delivery is what counts there.
-              if (r.ok || (r.error !== 'queued' && !serverV)) await markLocalRedeemedSynced(p.voucherId);
-              else if (r.error !== 'queued') patchMeta(p.voucherId, { method, note: 'respins' });
-            }
-          } catch {
-            // outbox write failed; row stays "în coadă" and reconcile will retry
-          } finally {
-            syncingRef.current.delete(p.voucherId);
-            await refreshLedger();
-          }
-        })();
+        void (offlineRef.current ? refreshLedger() : flushScans());
         return 'ok';
       } finally {
         verifyingRef.current = false;
       }
     },
-    [bar, pubKeyHex, keyFp, sponsorFor, showFlash, state, patchMeta, radar, refreshLedger],
+    [bar, pubKeyHex, keyFp, sponsorFor, showFlash, state, patchMeta, radar, refreshLedger, flushScans],
   );
 
   // ── Demo panel ────────────────────────────────────────────────────────────
@@ -1089,16 +1126,23 @@ export default function StaffPad() {
     setSyncing(true);
     setSyncMsg(null);
     try {
-      const sent = await radar.flushOutboxNow();
+      const scans = await flushScans();
+      const other = await radar.flushOutboxNow();
+      const sent = scans.sent + other;
       const left = (await listOutboxActions()).length;
-      await reconcileLedger();
-      setSyncMsg(left === 0 ? `Trimis: ${sent}. Totul e sincronizat.` : `Trimis: ${sent}. Rămase: ${left}, reîncerc mai târziu.`);
+      await refreshLedger();
+      setSyncMsg(left === 0 ? `Trimis: ${sent}. Coada e goală.` : `Trimis: ${sent}. Rămase: ${left}, reîncerc mai târziu.`);
     } catch {
       setSyncMsg('Nu am putut trimite. Datele rămân salvate pe telefon.');
     } finally {
       setSyncing(false);
     }
-  }, [offline, syncing, radar, reconcileLedger]);
+  }, [offline, syncing, radar, flushScans, refreshLedger]);
+
+  // Reconnect: send queued scans as soon as the phone is back online.
+  useEffect(() => {
+    if (!offline) void flushScans();
+  }, [offline, flushScans]);
 
   // ── Recent redemptions for this bar ───────────────────────────────────────
   const recent = useMemo(() => {
@@ -1110,7 +1154,10 @@ export default function StaffPad() {
         at: r.redeemedAtMs,
         discountPct: r.discountPct,
         method: meta[r.voucherId]?.method ?? 'qr',
-        sync: (r.synced ? 'ok' : meta[r.voucherId]?.note === 'respins' ? 'rejected' : 'queued') as 'ok' | 'queued' | 'rejected',
+        sync: toSyncTag(
+          meta[r.voucherId]?.note === 'respins' && !r.status ? 'rejected' : scanDisplayStatus(r),
+        ),
+        reason: r.reason,
       }));
     const localIds = new Set(local.map((r) => r.voucherId));
     const server = (state?.vouchers ?? [])
@@ -1121,9 +1168,12 @@ export default function StaffPad() {
         at: v.redeemedAtMs ?? v.issuedAtMs,
         discountPct: v.discountPct,
         method: (meta[v.voucherId]?.method ?? 'qr') as Method,
-        sync: 'ok' as const,
+        sync: 'ok' as SyncTagKind,
+        reason: undefined as string | undefined,
       }));
-    return [...local, ...server].sort((a, b) => b.at - a.at).slice(0, 8);
+    const all = [...local, ...server].sort((a, b) => b.at - a.at);
+    // Rejected/conflict scans stay visible even when newer scans push them past the top 8.
+    return [...all.slice(0, 8), ...all.slice(8).filter((r) => r.sync === 'rejected' || r.sync === 'conflict')];
   }, [ledger, meta, state, bar]);
 
   const barName = STAFF_BARS.find((b) => b.id === bar)!.label;
@@ -1511,7 +1561,7 @@ export default function StaffPad() {
                         · {fmtClock(r.at)}
                       </span>
                     </span>
-                    <SyncTag sync={r.sync} />
+                    <SyncTag sync={r.sync} reason={r.reason} />
                   </span>
                   <span className="sp-tx-amt num">−{r.discountPct}%</span>
                 </li>
@@ -1622,15 +1672,23 @@ function DemoBtn({ icon, label, onClick }: { icon: ReactNode; label: string; onC
   );
 }
 
-function SyncTag({ sync }: { sync: 'ok' | 'queued' | 'rejected' }) {
+type SyncTagKind = 'ok' | 'queued' | 'rejected' | 'conflict';
+
+function toSyncTag(st: ScanSyncStatus): SyncTagKind {
+  return st === 'accepted' || st === 'duplicate' ? 'ok' : st === 'pending' ? 'queued' : st;
+}
+
+function SyncTag({ sync, reason }: { sync: SyncTagKind; reason?: string }) {
   const cfg =
     sync === 'ok'
-      ? { icon: <Check size={13} strokeWidth={3} aria-hidden />, text: 'Sincronizat', color: 'var(--clear)' }
+      ? { icon: <Check size={13} strokeWidth={3} aria-hidden />, text: 'Acceptat de server', color: 'var(--clear)' }
       : sync === 'queued'
-        ? { icon: <CloudOff size={13} aria-hidden />, text: 'Offline · în coadă', color: 'var(--build)' }
-        : { icon: <CircleX size={13} aria-hidden />, text: 'Respins de server', color: 'var(--jam)' };
+        ? { icon: <CloudOff size={13} aria-hidden />, text: 'Provizoriu · în coadă', color: 'var(--build)' }
+        : sync === 'conflict'
+          ? { icon: <CircleX size={13} aria-hidden />, text: 'Conflict · de verificat', color: 'var(--jam)' }
+          : { icon: <CircleX size={13} aria-hidden />, text: 'Respins de server', color: 'var(--jam)' };
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color: cfg.color, whiteSpace: 'nowrap' }}>
+    <span title={reason} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color: cfg.color, whiteSpace: 'nowrap' }}>
       {cfg.icon}
       {cfg.text}
     </span>

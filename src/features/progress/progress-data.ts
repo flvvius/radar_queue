@@ -160,9 +160,9 @@ export const FEATURES: Feature[] = [
     what: 'Friends see the zone of each other’s last check-in, never an exact spot. Sharing is opt-in.',
     status: 'partial',
     have: ['Squad invite and join', 'Last zone from QR posters', 'Manual "check in" requests', '16+, deleted at 06:00'],
-    missing: ['Sharing off by default (new members now appear at Bar Nord)', 'Who-can-see-me count', 'Stop sharing', 'Expiring, revocable invites'],
+    missing: ['New sharing rules (off by default, audience count, stop sharing, expiring invites) are built server-side but not wired into the app or shown yet', 'SquadTab still uses the old squads'],
     updated: '2026-12-12',
-    where: ['src/features/attendee/SquadTab.tsx', 'src/features/attendee/CheckinLanding.tsx'],
+    where: ['src/features/attendee/SquadTab.tsx', 'src/features/attendee/CheckinLanding.tsx', 'server/social.ts', 'src/features/attendee/SquadInbox.tsx'],
   },
   {
     id: 'checkin-alerts',
@@ -170,9 +170,10 @@ export const FEATURES: Feature[] = [
     title: 'Check-in notifications',
     what: 'When a friend checks in, the squad gets one in-app alert with its age. Mute works.',
     status: 'todo',
-    have: ['Toasts for manual check-in requests'],
-    missing: ['Inbox with one alert per check-in', 'Mute', 'Drop check-ins older than 30 min', 'Leaving or revoking hides the zone'],
+    have: ['Toasts for manual check-in requests', 'Inbox server: one alert per check-in, mute, 30-min expiry, leave/revoke hides the zone (tested)'],
+    missing: ['Register the inbox routes and show SquadInbox in the fan app'],
     updated: '2026-12-12',
+    where: ['server/social.ts', 'src/features/attendee/SquadInbox.tsx'],
   },
 
   /* -------------------------------------------------------------------- Ops */
@@ -298,10 +299,10 @@ export const FEATURES: Feature[] = [
     title: 'Offline pass scanner',
     what: 'Staff scan passes with no signal. A pass works once, and every result is visible until synced.',
     status: 'partial',
-    have: ['Camera QR and short code entry', 'Offline signature check', 'Duplicate scans blocked on one device'],
-    missing: ['Show success only after the scan is saved', 'Rejected scans stay visible', 'A late sync can’t go over the cap'],
+    have: ['Camera QR and short code entry', 'Offline signature check', 'Duplicate scans blocked on one device', 'Success shows only after the scan is saved in one storage write', 'Rejected and conflicting scans stay visible for review'],
+    missing: ['A late sync can’t go over the cap', 'Server returns explicit accepted / duplicate / conflict / rejected'],
     updated: '2026-12-12',
-    where: ['src/features/staff/StaffPad.tsx'],
+    where: ['src/features/staff/StaffPad.tsx', 'src/lib/outbox-db.ts'],
   },
   {
     id: 'staff-pause',
@@ -322,9 +323,9 @@ export const FEATURES: Feature[] = [
     what: 'Sponsors get a provisional report at campaign close and a final one after late scans, as screen, print and CSV.',
     status: 'partial',
     have: ['Sponsor ROI panel and auction', 'Browser print'],
-    missing: ['CSV export', 'Provisional and final versions', 'Screen, print and CSV show the same totals'],
+    missing: ['Report routes (CSV, provisional/final versions, one cutoff) are built and tested but not registered or shown in ops yet', 'Fed by the durable ledger (in progress)'],
     updated: '2026-12-12',
-    where: ['src/features/ops/SponsorRoiPanel.tsx'],
+    where: ['src/features/ops/SponsorRoiPanel.tsx', 'server/reports.ts', 'src/features/ops/SponsorReportView.tsx'],
   },
   {
     id: 'honest-numbers',
@@ -342,9 +343,10 @@ export const FEATURES: Feature[] = [
     title: 'Sponsored challenges',
     what: 'Visit the refill station and the photo booth, get a €1 reward. Each station counts once.',
     status: 'todo',
-    have: [],
-    missing: ['Enroll and hold €1', 'One verified stamp per station', 'Pay once on the final stamp'],
+    have: ['Server: enroll holds €1, one stamp per station, pays once on the final stamp (tested)'],
+    missing: ['Register the routes', 'Refill station and photo booth scanners', 'Fan screen to enroll and see progress'],
     updated: '2026-12-12',
+    where: ['server/rewards.ts'],
   },
   {
     id: 'incrementality',
@@ -405,6 +407,16 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['checkin-alerts', 'zone-finder', 'challenges', 'sponsor-report'],
+    text: 'Server logic for the check-in inbox, two-stop challenges and versioned sponsor reports with CSV is in; not yet switched on in the app.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['offline-scanner'],
+    text: 'Staff see a scan as accepted only after the phone has saved it, and rejected scans stay on screen for review.',
+  },
   {
     date: '2026-12-12',
     features: ['one-more-song', 'dont-miss-show', 'my-schedule'],
