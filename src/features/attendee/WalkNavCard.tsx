@@ -1,5 +1,9 @@
+import { useMemo } from 'react';
 import { Check, Navigation, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
+import { useSiteModel } from '@/lib/use-site-model';
+import { routeLabel, venueRoute } from './map-route';
+import { userLocationFor } from './user-location';
 import { useWalkNav } from './use-walk-nav';
 import { etaMin, navSignal } from './walk-nav';
 import { useFanPrefs } from '@/lib/fan-prefs';
@@ -23,17 +27,37 @@ export function WalkNavCard({
   onSetZone: (zoneId: string) => void;
 }) {
   const t = useFanPrefs();
+  const site = useSiteModel();
   const { nav, geo, nowMs, start, stop, zoneFix } = useWalkNav({ routeTargetVenueId, userZoneId });
   const bottom = `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)`;
   const target = routeTargetVenueId ? VENUE_BY_ID[routeTargetVenueId] : null;
+  const preview = useMemo(
+    () => (target ? venueRoute(site, target, userLocationFor(userZoneId)) : null),
+    [site, target, userZoneId],
+  );
 
   if (!nav) {
-    if (!target) return null;
+    if (!target || !preview) return null;
     return (
-      <button type="button" className="qr-btn qr-btn-primary wn-start" style={{ bottom }} onClick={start}>
-        <Navigation size={16} strokeWidth={2.3} aria-hidden="true" />
-        {t.L('Start drum', 'Start walk')}
-      </button>
+      <section
+        className="wn-card wn-preview"
+        style={{ bottom }}
+        aria-label={t.L(`Traseu spre ${target.name}`, `Route to ${target.name}`)}
+      >
+        <div className="wn-head wn-preview-head">
+          <Navigation size={18} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
+          <div className="wn-main">
+            <div className="wn-dest" title={target.name}>
+              {t.L('Spre', 'To')} {target.shortName}
+            </div>
+            <div className="wn-preview-meta num">{routeLabel(preview, t)}</div>
+          </div>
+          <button type="button" className="qr-btn qr-btn-primary wn-start-btn" onClick={start}>
+            <Navigation size={15} strokeWidth={2.3} aria-hidden="true" />
+            {t.L('Start drum', 'Start walk')}
+          </button>
+        </div>
+      </section>
     );
   }
 
@@ -93,7 +117,7 @@ export function WalkNavCard({
   return (
     <section className="wn-card" style={{ bottom }} aria-label={t.L(`Navigare spre ${dest?.name ?? ''}`, `Navigating to ${dest?.name ?? ''}`)}>
       <div className="wn-head">
-        <Navigation size={20} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--accent)' }} />
+        <Navigation size={20} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
         <div className="wn-main">
           <div className="wn-dest">{t.L('Spre', 'To')} {dest?.name}</div>
           <div className="wn-big num">

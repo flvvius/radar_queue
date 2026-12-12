@@ -30,6 +30,7 @@ import type {
   WhatIfBranchSummary,
   WhatIfParams,
 } from '../src/engine/types.js';
+import { choosePause, isValidPauseMin, type ManualPause } from '../src/engine/staff-pause.js';
 import {
   NIBIRU_VENUES,
   SPONSOR_SEEDS,
@@ -83,6 +84,7 @@ import {
   type OfferTermsIssue,
   type ReviewedOfferTerms,
 } from '../src/engine/offer-review.js';
+import { buildArrivalList, isIncoming, type ArrivalList } from '../src/engine/arrival-estimates.js';
 import { ForecastAccuracyTracker } from '../src/engine/forecast-accuracy.js';
 import { createCrowdFeed, exitPeakMin, stepCrowdFeed, type CrowdFeedState } from '../src/engine/crowd-feed.js';
 import { longestQueue, ratioOrNull, salesAtRiskEurPerHr } from '../src/engine/ops-kpis.js';
@@ -629,6 +631,14 @@ export class RadarStore {
       v.staffOverride = (row.staffOverride ?? 'none') as StaffOverrideBand;
       v.live.opStatus = v.opStatus;
       v.live.staffOverride = v.staffOverride;
+      v.live.manualPause =
+        v.opStatus === 'paused_manual' && row.pauseStartedAtMs != null && row.pauseUntilMs != null
+          ? {
+              startedAtMs: row.pauseStartedAtMs,
+              untilMs: row.pauseUntilMs,
+              durationMin: Math.round((row.pauseUntilMs - row.pauseStartedAtMs) / 60_000),
+            }
+          : null;
       if (v.opStatus !== 'open') v.live.severity = 'paused';
     }
     for (const s of h.squads) this.squads.set(s.squadId, s);
@@ -1368,22 +1378,32 @@ export class RadarStore {
     this.pings = this.pings.filter((p) => nowMs - p.sentAtMs < 10 * 60_000 && this.squads.has(p.squadId)).slice(-50);
   }
 
+  /** Minutes from a claim's known start to its bar; null when the start is unknown (#43). */
+  private arrivalWalkMin = (v: IssuedVoucher, nowMs: number): number | null => {
+    const origin = (v.source ?? 'observed') === 'observed' ? this.verifiedZoneOf(v.claimedByDeviceId, nowMs) : ORIGIN_ID;
+    return origin ? walkMinBetween(origin, v.venueId) : null;
+  };
+
+  /** Estimated arrivals at one bar: timing only, safe for that bar's staff (#43). */
+  arrivalsFor(venueId: string, nowMs = this.now()): ArrivalList {
+    return buildArrivalList(venueId, this.vouchers.values(), nowMs, (v) => this.arrivalWalkMin(v, nowMs));
+  }
+
   private updatePrewarm(nowMs: number): void {
-    const counts = new Map<string, { all: number; u3: number; squads: Set<string> }>();
+    const byVenue = new Map<string, IssuedVoucher[]>();
     for (const v of this.vouchers.values()) {
-      if (v.status !== 'claimed') continue;
-      const etaMs = (v.rallyArrival?.startMs ?? (v.issuedAtMs + walkMinBetween(ORIGIN_ID, v.venueId) * 60_000)) - nowMs;
-      const c = counts.get(v.venueId) ?? { all: 0, u3: 0, squads: new Set<string>() };
-      c.all++;
-      if (etaMs < 3 * 60_000) c.u3++;
-      if (v.squadId) c.squads.add(v.squadId);
-      counts.set(v.venueId, c);
+      if (!isIncoming(v, nowMs)) continue;
+      const list = byVenue.get(v.venueId) ?? [];
+      list.push(v);
+      byVenue.set(v.venueId, list);
     }
     for (const v of this.venues.values()) {
-      const c = counts.get(v.node.id);
-      v.live.incomingPrewarmCount = c?.all ?? 0;
-      v.live.incomingPrewarmUnder3m = c?.u3 ?? 0;
-      v.live.incomingSquadsCount = c?.squads.size ?? 0;
+      const list = byVenue.get(v.node.id);
+      const s = list ? buildArrivalList(v.node.id, list, nowMs, (x) => this.arrivalWalkMin(x, nowMs)).summary : null;
+      v.live.incomingPrewarmCount = s?.total ?? 0;
+      // due within 3 min only: overdue and unknown timing are not "soon"
+      v.live.incomingPrewarmUnder3m = s?.soon ?? 0;
+      v.live.incomingSquadsCount = s?.groups ?? 0;
     }
   }
 
@@ -2725,15 +2745,45 @@ export class RadarStore {
 
   // ---------------- staff ----------------
 
-  setVenueStatus(venueId: string, opStatus: VenueOperationalStatus, staffOverride?: StaffOverrideBand): { ok: boolean; error?: string } {
+  /**
+   * Staff/Ops status change. `opStatus` undefined keeps the current one (a wait-band tap).
+   * `pause.minutes` sets or changes the staff pause length (paused_manual only). `ifOpStatus` /
+   * `ifPauseStartedAtMs` reject a change made from a stale view with PAUSE_CHANGED, so an old
+   * tap or timer never reopens or reshapes a newer pause, a POS fault, an ice pause or a close.
+   */
+  setVenueStatus(
+    venueId: string,
+    opStatusIn: VenueOperationalStatus | undefined,
+    staffOverride?: StaffOverrideBand,
+    pause?: { minutes?: number; ifOpStatus?: VenueOperationalStatus; ifPauseStartedAtMs?: number | null },
+  ): { ok: boolean; error?: string } {
     const v = this.venues.get(venueId);
     if (!v) return { ok: false, error: 'UNKNOWN_VENUE' };
     const nowMs = this.now();
+    const cur = v.opStatus === 'paused_manual' ? (v.live.manualPause ?? null) : null;
+    if (pause?.ifOpStatus !== undefined && pause.ifOpStatus !== v.opStatus) return { ok: false, error: 'PAUSE_CHANGED' };
+    if (pause?.ifPauseStartedAtMs !== undefined && pause.ifPauseStartedAtMs !== (cur?.startedAtMs ?? null)) {
+      return { ok: false, error: 'PAUSE_CHANGED' };
+    }
+    const opStatus = opStatusIn ?? v.opStatus;
+    if (pause?.minutes !== undefined && (opStatus !== 'paused_manual' || !isValidPauseMin(pause.minutes))) {
+      return { ok: false, error: 'INVALID_PAUSE_DURATION' };
+    }
+    const manualPause: ManualPause | null =
+      opStatus !== 'paused_manual' ? null : pause?.minutes !== undefined ? choosePause(cur, pause.minutes, nowMs) : cur;
     try {
-      this.db.upsertVenueStatus({ venueId, opStatus, staffOverride: staffOverride ?? v.staffOverride, updatedAtMs: nowMs });
+      this.db.upsertVenueStatus({
+        venueId,
+        opStatus,
+        staffOverride: staffOverride ?? v.staffOverride,
+        updatedAtMs: nowMs,
+        pauseStartedAtMs: manualPause?.startedAtMs ?? null,
+        pauseUntilMs: manualPause?.untilMs ?? null,
+      });
     } catch {
       return { ok: false, error: 'STORE_UNAVAILABLE' };
     }
+    v.live.manualPause = manualPause;
     v.opStatus = opStatus;
     v.health = applyStaffStatus(
       v.health,
