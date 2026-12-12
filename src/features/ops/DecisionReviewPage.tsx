@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DecisionReviewResponse } from '../../../server/decision-log';
 import type { DecisionReview, DecisionStatus, VenueComparison } from '../../engine/decision-review';
-import { fmt1, fmtInt } from './ops-format';
+import { countRo } from '@/lib/ro-plural';
+import { fmt1, fmtEur, fmtInt } from './ops-format';
 import './decision-review.css';
 
 /*
@@ -68,7 +69,7 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
       </header>
       <p className="dr-terms">
         {r.originName} → {r.targets.map((t) => `${t.venueName} (${t.cap})`).join(', ') || 'fără ținte'} · plafon {r.terms.totalCap} · −
-        {r.terms.discountPct}% (max €{fmt1(r.terms.discountCapEur)}) · buget €{fmt1(r.terms.budgetCeilingEur)} · expiră {clock(r.terms.expiresAtMs, tz)}
+        {r.terms.discountPct}% (max {fmtEur(r.terms.discountCapEur, 2)}) · buget {fmtEur(r.terms.budgetCeilingEur)} · expiră {clock(r.terms.expiresAtMs, tz)}
       </p>
       {r.rationale && <p className="dr-rationale">{r.rationale}</p>}
       {d.status !== 'approved' ? (
@@ -90,7 +91,7 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
               <dl>
                 <dt>Schimbare la origine</dt>
                 <dd className="figure">{d.evidence.attributable ? signed(d.observedOriginChangeMin) : 'dovezi insuficiente'}</dd>
-                <dt>Uptake</dt>
+                <dt>Revendicate</dt>
                 <dd className="figure">
                   {d.uptake ? `${d.uptake.claims}/${d.uptake.cap} (${d.uptake.pct}%) · ${d.uptake.redeemed} scanate` : '–'}
                 </dd>
@@ -230,8 +231,8 @@ export default function DecisionReviewPage() {
               </select>
             </label>
             <span className="dr-subtle">
-              {dayLabel(rv.day)} {data.config.opening} → {data.config.closing} ({tz}) · {DAY_STATE[rv.state]} · {rv.counts.approved} aprobate,{' '}
-              {rv.counts.preview} previzualizări, {rv.counts.abandoned} abandonate
+              {dayLabel(rv.day)} {data.config.opening} → {data.config.closing} ({tz}) · {DAY_STATE[rv.state]} · {countRo(rv.counts.approved, 'aprobată', 'aprobate')},{' '}
+              {countRo(rv.counts.preview, 'previzualizare', 'previzualizări')}, {countRo(rv.counts.abandoned, 'abandonată', 'abandonate')}
             </span>
             <button type="button" className="qr-btn qr-btn-quiet" onClick={() => void load()}>
               Reîncarcă

@@ -470,7 +470,7 @@ export default function OpsAnalyticsPage() {
                   <th scope="col">Revendicări obs. / sim.</th>
                   <th scope="col">Răscumpărări obs. / sim.</th>
                   <th scope="col">În verificare</th>
-                  <th scope="col">Cost obs. / sim. (€)</th>
+                  <th scope="col">Cost obs. / sim.</th>
                   <th scope="col">În risc (€/h, model)</th>
                 </tr>
               </thead>
@@ -491,7 +491,7 @@ export default function OpsAnalyticsPage() {
                     </td>
                     <td>{b.redeemedReview}</td>
                     <td>
-                      {b.spendObservedEur.toFixed(2)} / {b.spendSimulatedEur.toFixed(2)}
+                      {fmtEur(b.spendObservedEur, 2)} / {fmtEur(b.spendSimulatedEur, 2)}
                     </td>
                     <td>{b.atRiskEurPerHr === null ? '–' : fmtInt(b.atRiskEurPerHr)}</td>
                   </tr>

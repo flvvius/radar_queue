@@ -227,8 +227,8 @@ export function reviewDecision(
     );
   }
   if (outcome && outcome.lateScans > 0) notes.push(`${outcome.lateScans} scanări sincronizate după expirare (case offline): incluse.`);
-  if (outcome && nowMs < outcome.syncClosesAtMs) notes.push('Scanările offline se mai pot sincroniza: uptake și cheltuiala nu sunt finale.');
-  if (!outcome) notes.push('Lipsesc datele Campaniei (resetată sau ștearsă): fără uptake și cheltuială.');
+  if (outcome && nowMs < outcome.syncClosesAtMs) notes.push('Scanările offline se mai pot sincroniza: revendicările și cheltuiala nu sunt finale.');
+  if (!outcome) notes.push('Lipsesc datele campaniei (resetată sau ștearsă): fără revendicări și cheltuială.');
 
   const enoughWaits = origin.samplesBefore >= MIN_SAMPLES && origin.samplesAfter >= MIN_SAMPLES;
   const attributable = enoughWaits && overlapsWith.length === 0 && !(nowMs < w.after.endMs);
