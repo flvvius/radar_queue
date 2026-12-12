@@ -21,12 +21,8 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import type { StaffOverrideBand, VenueOperationalStatus } from '@/engine/types';
-import {
-  DEMO_ED25519_PUBLIC_KEY_HEX,
-  signVoucherPayload,
-  verifyVoucherOffline,
-} from '@/engine/crypto-voucher';
+import type { IssuedVoucher, StaffOverrideBand, VenueOperationalStatus } from '@/engine/types';
+import { verifyVoucherOffline } from '@/engine/crypto-voucher';
 import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
@@ -155,6 +151,61 @@ function tamperSignature(token: string): string {
   return `Q1:${out}`;
 }
 
+/** Voucher lifecycle (GLOSSARY): Claimed -> Redeemed | Expired. Tolerates the legacy `state` field. */
+function isRedeemed(v: IssuedVoucher): boolean {
+  const legacy = (v as { state?: string }).state;
+  return v.status ? v.status === 'redeemed' : Boolean(legacy?.startsWith('redeemed'));
+}
+function isClaimedLive(v: IssuedVoucher, nowMs: number): boolean {
+  const legacy = (v as { state?: string }).state;
+  const claimed = v.status ? v.status === 'claimed' : legacy === 'active';
+  return claimed && v.expiresAtSec * 1000 > nowMs;
+}
+
+// ── Demo tokens: signed on the server (the signing key never ships to the browser) ──
+interface DemoToken {
+  qrPayload: string;
+  shortCode?: string;
+}
+const DEMO_ROUTES = (venueId: string) => [
+  `/api/staff/demo-tokens?venueId=${encodeURIComponent(venueId)}`,
+  `/api/staff/demo-token?venueId=${encodeURIComponent(venueId)}`,
+];
+function asToken(x: unknown): DemoToken | null {
+  if (typeof x === 'string' && x.startsWith('Q1:')) return { qrPayload: x };
+  if (x && typeof x === 'object') {
+    const o = x as Record<string, unknown>;
+    const q = o.qrPayload ?? o.token ?? o.qr;
+    if (typeof q === 'string' && q.startsWith('Q1:')) {
+      return { qrPayload: q, shortCode: typeof o.shortCode === 'string' ? o.shortCode : undefined };
+    }
+  }
+  return null;
+}
+/** Returns {valid, tampered?, wrongBar?} or null when the server has no demo route. */
+async function fetchDemoTokens(
+  venueId: string,
+): Promise<{ valid: DemoToken; tampered: DemoToken | null; wrongBar: DemoToken | null } | null> {
+  for (const url of DEMO_ROUTES(venueId)) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const j = (await res.json()) as Record<string, unknown>;
+      const src = (j.tokens && typeof j.tokens === 'object' ? j.tokens : j) as Record<string, unknown>;
+      const valid = asToken(src.valid);
+      if (!valid) continue;
+      return {
+        valid,
+        tampered: asToken(src.tampered ?? src.badSignature ?? src.forged),
+        wrongBar: asToken(src.wrongBar ?? src.wrong_bar ?? src.wrongVenue ?? src.otherBar),
+      };
+    } catch {
+      // try next route
+    }
+  }
+  return null;
+}
+
 function vibrate(pattern: number[]) {
   try {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(pattern);
@@ -270,8 +321,8 @@ export default function StaffPad() {
     return () => window.clearInterval(id);
   }, []);
 
-  // ── Verification key (server snapshot → IndexedDB cache → compiled demo key)
-  const [cachedKey, setCachedKey] = useState(DEMO_ED25519_PUBLIC_KEY_HEX);
+  // ── Verification key (server snapshot → IndexedDB cache). Public key only; signing stays on the server.
+  const [cachedKey, setCachedKey] = useState('');
   useEffect(() => {
     loadCachedPublicKeyHex().then(setCachedKey).catch(() => {});
   }, []);
@@ -413,7 +464,7 @@ export default function StaffPad() {
         // Single use: local IndexedDB ledger first (works in airplane mode), then the last server snapshot.
         const local = await checkLocalRedeemed(p.voucherId).catch(() => null);
         const serverV = state?.vouchers.find((v) => v.voucherId === p.voucherId);
-        const serverUsed = serverV?.state.startsWith('redeemed') ?? false;
+        const serverUsed = serverV ? isRedeemed(serverV) : false;
         if (local || serverUsed) {
           const at = local?.redeemedAtMs ?? serverV?.redeemedAtMs ?? null;
           showFlash({
@@ -488,46 +539,76 @@ export default function StaffPad() {
   const lastValidRef = useRef<string | null>(null);
   const [demoHint, setDemoHint] = useState<string | null>(null);
 
-  const mint = useCallback(
-    (venueId: string) => {
-      const alloc = state?.activeCampaign?.allocations.find((a) => a.venueId === venueId);
-      const signed = signVoucherPayload({
-        venueId,
-        campNum: state?.activeCampaign?.campNum ?? 220,
-        discountPct: alloc?.discountPct ?? 15,
-        expiresAtSec: Math.floor(Date.now() / 1000) + 15 * 60,
-        isSquadRally: false,
-        isSponsorFunded: true,
-        kid: 1,
-      });
-      demoCodesRef.current.set(signed.shortCode, signed.qrPayload);
-      return signed;
+  // Demo tokens are fetched while online and kept, so the offline demo still works.
+  // null = not loaded yet, false = the server has no demo route (panel hidden).
+  type DemoSet = { valid: DemoToken; tampered: DemoToken | null; wrongBar: DemoToken | null };
+  const demoCacheRef = useRef(new Map<string, DemoSet>());
+  const [demoAvail, setDemoAvail] = useState<boolean | null>(null);
+  const loadDemo = useCallback(async (venueId: string): Promise<DemoSet | null> => {
+    const got = await fetchDemoTokens(venueId);
+    if (got) {
+      demoCacheRef.current.set(venueId, got);
+      for (const t of [got.valid, got.tampered, got.wrongBar]) {
+        if (t?.shortCode) demoCodesRef.current.set(t.shortCode.toUpperCase(), t.qrPayload);
+      }
+      setDemoAvail(true);
+    } else if (!demoCacheRef.current.size) {
+      setDemoAvail(false);
+    }
+    return got;
+  }, []);
+  useEffect(() => {
+    if (!demoCacheRef.current.has(bar)) void loadDemo(bar);
+  }, [bar, loadDemo]);
+
+  /** Take this bar's demo set and refill it in the background (a valid token is single-use). */
+  const takeDemo = useCallback(
+    async (venueId: string): Promise<DemoSet | null> => {
+      const cached = demoCacheRef.current.get(venueId) ?? (await loadDemo(venueId));
+      if (cached) {
+        demoCacheRef.current.delete(venueId);
+        void loadDemo(venueId);
+      }
+      return cached ?? null;
     },
-    [state],
+    [loadDemo],
   );
 
   const demoValid = useCallback(async () => {
     const usedLocally = new Set(ledger.map((r) => r.voucherId));
     const live = state?.vouchers.find(
-      (v) => v.venueId === bar && v.state === 'active' && v.expiresAtSec * 1000 > Date.now() && !usedLocally.has(v.voucherId),
+      (v) => v.venueId === bar && isClaimedLive(v, Date.now()) && !usedLocally.has(v.voucherId),
     );
-    const token = live?.qrPayload ?? mint(bar).qrPayload;
-    const code = live?.shortCode ?? [...demoCodesRef.current].find(([, t]) => t === token)?.[0];
+    const demo = live ? null : await takeDemo(bar);
+    const token = live?.qrPayload ?? demo?.valid.qrPayload;
+    if (!token) {
+      setDemoHint('Niciun voucher de test acum. Conectează-te o dată ca să descarci altele.');
+      return;
+    }
+    const code = live?.shortCode ?? demo?.valid.shortCode;
     const verdict = await redeemToken(token, 'qr');
     if (verdict === 'ok') {
       lastValidRef.current = token;
       setDemoHint(code ? `Ultimul voucher: ${code}. Rescanează-l offline ca să vezi respingerea.` : null);
     }
-  }, [ledger, state, bar, mint, redeemToken]);
+  }, [ledger, state, bar, takeDemo, redeemToken]);
 
-  const demoTampered = useCallback(() => {
-    void redeemToken(tamperSignature(mint(bar).qrPayload), 'qr');
-  }, [mint, bar, redeemToken]);
+  const demoTampered = useCallback(async () => {
+    const demo = demoCacheRef.current.get(bar) ?? (await loadDemo(bar));
+    // Flipping a signature byte needs no key; prefer the server's own tampered sample when it sends one.
+    const token = demo?.tampered?.qrPayload ?? (demo ? tamperSignature(demo.valid.qrPayload) : null);
+    if (token) void redeemToken(token, 'qr');
+  }, [bar, loadDemo, redeemToken]);
 
-  const demoWrongBar = useCallback(() => {
-    const other = STAFF_BARS.find((b) => b.id !== bar)!.id;
-    void redeemToken(mint(other).qrPayload, 'qr');
-  }, [mint, bar, redeemToken]);
+  const demoWrongBar = useCallback(async () => {
+    const own = demoCacheRef.current.get(bar) ?? (await loadDemo(bar));
+    let token = own?.wrongBar?.qrPayload ?? null;
+    if (!token) {
+      const other = STAFF_BARS.find((b) => b.id !== bar)!.id;
+      token = (demoCacheRef.current.get(other) ?? (await loadDemo(other)))?.valid.qrPayload ?? null;
+    }
+    if (token) void redeemToken(token, 'qr');
+  }, [bar, loadDemo, redeemToken]);
 
   const demoReplay = useCallback(async () => {
     setAirplane(true);
@@ -536,12 +617,16 @@ export default function StaffPad() {
       return;
     }
     // Nothing redeemed yet: redeem one now (offline), the next tap shows the rejection.
-    const token = mint(bar).qrPayload;
+    const token = (await takeDemo(bar))?.valid.qrPayload;
+    if (!token) {
+      setDemoHint('Niciun voucher de test salvat. Conectează-te o dată ca să descarci.');
+      return;
+    }
     if ((await redeemToken(token, 'qr')) === 'ok') {
       lastValidRef.current = token;
       setDemoHint('Voucher folosit în Mod avion. Apasă din nou „Rescanează” ca să vezi respingerea.');
     }
-  }, [setAirplane, mint, bar, redeemToken]);
+  }, [setAirplane, takeDemo, bar, redeemToken]);
 
   // ── Manual Crockford Base32 entry (3 fails / 60 s → 15 s lockout) ─────────
   const [code, setCode] = useState('');
@@ -813,9 +898,9 @@ export default function StaffPad() {
   // ── Pre-warm counter ──────────────────────────────────────────────────────
   const prewarm = useMemo(() => {
     const active = (state?.vouchers ?? []).filter(
-      (v) => v.venueId === bar && v.state === 'active' && v.expiresAtSec * 1000 > now,
+      (v) => v.venueId === bar && isClaimedLive(v, now),
     );
-    const fansFromClaims = active.reduce((n, v) => n + Math.max(1, v.partySize), 0);
+    const fansFromClaims = active.length;
     const squadsFromClaims = new Set(active.filter((v) => v.squadId).map((v) => v.squadId)).size;
     const rallies = Object.values(state?.squads ?? {}).filter((s) => s.activeRally?.targetVenueId === bar).length;
     const total = Math.max(venue?.incomingPrewarmCount ?? 0, fansFromClaims);
@@ -875,7 +960,7 @@ export default function StaffPad() {
       }));
     const localIds = new Set(local.map((r) => r.voucherId));
     const server = (state?.vouchers ?? [])
-      .filter((v) => v.venueId === bar && v.state.startsWith('redeemed') && !localIds.has(v.voucherId))
+      .filter((v) => v.venueId === bar && isRedeemed(v) && !localIds.has(v.voucherId))
       .map((v) => ({
         key: `s-${v.voucherId}`,
         voucherId: v.voucherId,
@@ -1094,15 +1179,16 @@ export default function StaffPad() {
             {cam === 'off' ? (camError ? 'Reîncearcă camera' : 'Pornește camera') : cam === 'starting' ? 'Anulează' : 'Oprește camera'}
           </button>
 
-          {/* Demo panel */}
+          {/* Demo panel (hidden when the server offers no demo tokens) */}
+          {demoAvail !== false && (
           <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px dashed var(--rule)' }}>
             <p className="sp-kicker" style={{ marginBottom: 10 }}>
               <span>Demo · testează fără telefon de client</span>
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <DemoBtn icon={<CircleCheck size={18} color="var(--clear)" aria-hidden />} label="Voucher valid" onClick={() => void demoValid()} />
-              <DemoBtn icon={<CircleX size={18} color="var(--jam)" aria-hidden />} label="Semnătură falsă" onClick={demoTampered} />
-              <DemoBtn icon={<TriangleAlert size={18} color="var(--build)" aria-hidden />} label="Voucher alt bar" onClick={demoWrongBar} />
+              <DemoBtn icon={<CircleX size={18} color="var(--jam)" aria-hidden />} label="Semnătură falsă" onClick={() => void demoTampered()} />
+              <DemoBtn icon={<TriangleAlert size={18} color="var(--build)" aria-hidden />} label="Voucher alt bar" onClick={() => void demoWrongBar()} />
               <DemoBtn icon={<Ban size={18} color="var(--jam)" aria-hidden />} label="Rescanează offline" onClick={() => void demoReplay()} />
             </div>
             {demoHint && (
@@ -1111,6 +1197,7 @@ export default function StaffPad() {
               </p>
             )}
           </div>
+          )}
         </section>
 
         {/* ── 5. Manual Base32 code ─────────────────────────────────────── */}

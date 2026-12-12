@@ -34,7 +34,8 @@ export function applyOfflineTimetableFallback(
       if (weight <= 0) continue;
       const walkM = walkMinBetween(st.stageId, node.id);
       const peakAt = minutesUntilArenaEnd + walkM + 4;
-      const peakWait = (st.expectedExitCrowd * 0.28 * weight) / Math.max(4, node.serviceRatePerMin);
+      // ~9.4% of the exit crowd × spillover still queued at the peak (fit to the live sim: Bar Nord ≈ 30 min)
+      const peakWait = (st.expectedExitCrowd * 0.094 * weight) / Math.max(4, node.serviceRatePerMin);
       const exponent = -Math.pow(dtMin - peakAt, 2) / (2 * sigma * sigma);
       waveBump += peakWait * Math.exp(exponent);
     }

@@ -183,6 +183,8 @@ export default function BridgeInspector() {
   }, [push]);
 
   // ── WEB → HOST: everything the module posts through window.ReactNativeWebView ──
+  // One handshake per frame load: drop a repeated `ready` (StrictMode / HMR re-runs) and unchanged `logos`.
+  const handshakeRef = useRef<{ ready: boolean; logos: string | null }>({ ready: false, logos: null });
   const handleOutbound = useCallback(
     (raw: string) => {
       let parsed: unknown;
@@ -197,6 +199,14 @@ export default function BridgeInspector() {
         return;
       }
       const msg = parsed;
+      if (msg.type === 'ready') {
+        if (handshakeRef.current.ready) return;
+        handshakeRef.current.ready = true;
+      } else if (msg.type === 'logos') {
+        const key = JSON.stringify(msg.payload);
+        if (handshakeRef.current.logos === key) return;
+        handshakeRef.current.logos = key;
+      }
       append('WEB -> HOST', msg.type, msg.payload);
       switch (msg.type) {
         case 'ready':
@@ -246,6 +256,7 @@ export default function BridgeInspector() {
       try {
         if (win && win.location.href.includes('hostSim=1') && !win.__qrHostShim) {
           win.__qrHostShim = true;
+          handshakeRef.current = { ready: false, logos: null }; // new document, new handshake
           if (!win.ReactNativeWebView) {
             win.ReactNativeWebView = { postMessage: (data: string) => outboundRef.current(data) };
           }
@@ -351,6 +362,7 @@ export default function BridgeInspector() {
   };
 
   const reloadFrame = () => {
+    handshakeRef.current = { ready: false, logos: null };
     setReady(null);
     setSelection(null);
     setFrameKey((k) => k + 1);
@@ -547,8 +559,8 @@ export default function BridgeInspector() {
                 </div>
               </div>
 
-              {/* WebView area */}
-              <div style={{ position: 'relative', flex: 1, minHeight: 0, background: 'var(--bg)' }}>
+              {/* WebView area (clips the wallet sheet so it never shows over the native tab bar) */}
+              <div style={{ position: 'relative', flex: 1, minHeight: 0, background: 'var(--bg)', overflow: 'hidden' }}>
                 <iframe
                   key={frameKey}
                   ref={iframeRef}
@@ -603,6 +615,7 @@ export default function BridgeInspector() {
                 />
                 <div
                   role="dialog"
+                  aria-hidden={!wallet}
                   aria-label="Festival wallet"
                   style={{
                     position: 'absolute',
@@ -613,8 +626,12 @@ export default function BridgeInspector() {
                     borderRadius: '22px 22px 0 0',
                     background: '#1B1814',
                     boxShadow: '0 -1px 0 rgba(246,241,230,0.12)',
-                    transform: wallet ? 'translateY(0)' : 'translateY(105%)',
-                    transition: 'transform 380ms var(--ease-drawer)',
+                    transform: wallet ? 'translateY(0)' : 'translateY(110%)',
+                    visibility: wallet ? 'visible' : 'hidden',
+                    transition: wallet
+                      ? 'transform 380ms var(--ease-drawer), visibility 0s'
+                      : 'transform 380ms var(--ease-drawer), visibility 0s linear 380ms',
+                    pointerEvents: wallet ? 'auto' : 'none',
                     zIndex: 5,
                   }}
                 >

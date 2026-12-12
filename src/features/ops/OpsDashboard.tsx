@@ -7,7 +7,7 @@ import { NibiruCrowdTwin3D, severityGlyph, severityVar, type TwinFallbackReason,
 import { ForecastWhatIfPanel } from './ForecastWhatIfPanel';
 import { SponsorRoiPanel } from './SponsorRoiPanel';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
-import { Estimat, fmtEurK, fmtInt, fmtMin, fmtX } from './ops-format';
+import { fmtEurK, fmtInt, fmtMin, fmtX } from './ops-format';
 
 /*
  * Ops command center for the 16:9 stage projector (1920×1080 and 1280×720).
@@ -420,7 +420,7 @@ export default function OpsDashboard() {
             <small>/h</small>
           </div>
           <div className="ops-kpi-k">
-            vânzări în risc <Estimat />
+            vânzări în risc
           </div>
         </div>
         <div className="ops-kpi">
@@ -429,7 +429,7 @@ export default function OpsDashboard() {
             <small> · {fmtX(k?.directRoasAllIn)}</small>
           </div>
           <div className="ops-kpi-k">
-            GMV verificat · ROAS <Estimat />
+            GMV verificat · ROAS
           </div>
         </div>
         <div className="ops-kpi">
@@ -439,6 +439,10 @@ export default function OpsDashboard() {
           </div>
           <div className="ops-kpi-k">fani mutați · răscumpărați</div>
         </div>
+        <p className="ops-kpi-note">
+          <span className="ops-est-word">estimat</span> · cozi, vânzări în risc și ROAS vin din simulator. Claim-urile și
+          răscumpărările sunt numărate live.
+        </p>
       </section>
 
       {/* -------------------------------------------------------------- main */}
@@ -570,6 +574,9 @@ kbd{font:500 .78em var(--mono);padding:0 .3em;border-radius:3px;box-shadow:inset
 .ops-h3{font-family:var(--serif);font-weight:400;font-size:clamp(18px,1.3vw,26px);line-height:1.1;margin:0}
 .ops-lede{color:var(--body);margin:.4em 0 0;max-width:42em}
 .ops-note{color:var(--muted);font-size:.92em;margin:.7em 0 0}
+.ops-est-word{color:var(--muted)}
+.ops-est-note{margin:.4em 0 .6em}
+.ops-kpi-note{grid-column:1/-1;margin:0;padding:6px 20px 8px;border-top:1px solid var(--rule);color:var(--muted);font-size:11.5px;line-height:1.4}
 .ops-empty{color:var(--muted);padding:1.2em 0}
 .ops-flag{color:var(--jam);font-size:.85em;font-family:var(--mono)}
 .ops-btn-sm{height:2.4em;padding:0 1em;border-radius:9px;font-size:.92em}

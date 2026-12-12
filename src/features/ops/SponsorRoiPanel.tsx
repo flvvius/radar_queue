@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { computeWaveEconomics, type WaveEconomicsOutput } from '@/engine/economics';
 import type { OperatingMode, RadarWorldState } from '@/engine/types';
 import { useRadar } from '@/lib/radar-client';
-import { Estimat, fmtEur, fmtInt, fmtMin, fmtX } from './ops-format';
+import { EstimatNote, fmtEur, fmtInt, fmtMin, fmtX } from './ops-format';
 
 /*
  * Sponsor ROI: live Claims / Redemptions per Sponsor, the 1-hour surge accounting
@@ -36,7 +36,7 @@ function sponsorRows(state: RadarWorldState | null): SponsorRow[] {
     const mine = state.vouchers.filter((v) => v.sponsorName === b.sponsorName);
     // One Voucher = one Claim (GLOSSARY), whatever the party size.
     const claims = mine.length;
-    const redemptions = mine.filter((v) => v.state === 'redeemed_online' || v.state === 'redeemed_offline').length;
+    const redemptions = mine.filter((v) => (v.status ? v.status === 'redeemed' : v.state?.startsWith('redeemed'))).length;
     const spend = Math.max(0, b.budgetTotalEur - b.budgetRemainingEur);
     return {
       name: b.sponsorName,
@@ -151,14 +151,15 @@ function SponsorReport({ onClose }: { onClose: () => void }) {
           <h1>Ce a cumpărat bugetul de sponsorizare.</h1>
           <p style={{ margin: 0, color: '#3D352C' }}>
             {date} · ora festivalului {state?.simClockLabel ?? '–'} · fereastra {econ.live.windowLabel}. Cifrele „live” sunt numărate din
-            Claim-uri și răscumpărări la casă. Cele marcate „estimat” sunt modelate de simulator.
+            Claim-uri și răscumpărări la casă. Estimat (modelat de simulator): incrementalitatea, GMV-ul net, ROAS-ul, vânzările în
+            risc și toată coloana de proiecție.
           </p>
 
           <div className="hero">
             <div><b>{fmtInt(k?.verifiedRedemptions)}</b>răscumpărări verificate</div>
             <div><b>{fmtEur(k?.directVerifiedGmvEur)}</b>GMV verificat</div>
             <div><b>{fmtEur(k?.totalSponsorSpendEur)}</b>cheltuială sponsori</div>
-            <div><b>{fmtX(k?.netRoasAllIn)}</b>ROAS net<span className="est">estimat</span></div>
+            <div><b>{fmtX(k?.netRoasAllIn)}</b>ROAS net</div>
           </div>
 
           <h2>Pe sponsor</h2>
@@ -183,12 +184,12 @@ function SponsorReport({ onClose }: { onClose: () => void }) {
           <h2>Contabilitatea valului de 1 oră</h2>
           <table>
             <thead>
-              <tr><th>Indicator</th><th className="num">Live acum</th><th className="num">Proiecție {econ.projectedRedeems}/{econ.capSlots}<span className="est">estimat</span></th></tr>
+              <tr><th>Indicator</th><th className="num">Live acum</th><th className="num">Proiecție {econ.projectedRedeems}/{econ.capSlots}</th></tr>
             </thead>
             <tbody>
               {ACCOUNT_ROWS.map((r) => (
                 <tr key={r.label}>
-                  <td>{r.label}{r.modelled && <span className="est">estimat</span>}</td>
+                  <td>{r.label}</td>
                   <td className="num">{r.get(econ.live)}</td>
                   <td className="num">{r.get(econ.projected)}</td>
                 </tr>
@@ -273,10 +274,7 @@ export function SponsorRoiPanel() {
         <tbody>
           {ACCOUNT_ROWS.map((r) => (
             <tr key={r.label}>
-              <td>
-                {r.label}
-                {r.modelled && <Estimat />}
-              </td>
+              <td>{r.label}</td>
               <td className="num">{r.get(econ.live)}</td>
               <td className="num">{r.get(econ.projected)}</td>
             </tr>
@@ -284,9 +282,11 @@ export function SponsorRoiPanel() {
         </tbody>
       </table>
       <p className="ops-note">
-        Coada de la origine în calcul: {fmtMin(econ.base.originWaitMin)} fără acțiune, {fmtMin(econ.base.destWaitMin)} la ținte. Proiecția
-        este <Estimat />.
+        Coada de la origine în calcul: {fmtMin(econ.base.originWaitMin)} fără acțiune, {fmtMin(econ.base.destWaitMin)} la ținte.
       </p>
+      <EstimatNote>
+        incrementalitatea, GMV-ul net, ROAS-ul, vânzările în risc și coloana Proiecție. Claim-urile și răscumpărările sunt live.
+      </EstimatNote>
       {reportOpen && <SponsorReport onClose={() => setReportOpen(false)} />}
     </div>
   );
