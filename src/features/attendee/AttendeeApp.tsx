@@ -7,6 +7,7 @@ import {
   List,
   Map as MapIcon,
   MapPin,
+  MessageCircle,
   Moon,
   ShieldCheck,
   Sun,
@@ -29,6 +30,7 @@ import {
 import { NibiruMap2D, type SquadZoneBadge, type UserLocation } from './NibiruMap2D';
 import { VenueBottomSheet } from './VenueBottomSheet';
 import { QueueListTab } from './QueueListTab';
+import { FanChat } from './FanChat';
 import { VoucherPassTab } from './VoucherPassTab';
 import { SquadTab } from './SquadTab';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
@@ -238,6 +240,7 @@ export default function AttendeeApp() {
     return t === 'queues' || t === 'vouchers' || t === 'squad' ? t : 'map';
   });
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
   const [routeTargetVenueId, setRouteTargetVenueId] = useState<string | null>(null);
   const [rallyVenueId, setRallyVenueId] = useState<string | null>(null);
   const [category, setCategory] = useState<'all' | VenueKind>('all');
@@ -914,6 +917,7 @@ export default function AttendeeApp() {
                     }}
                     topInsetPx={44}
                     bottomInsetPx={sheetPx}
+                    crowd={state.crowd}
                   />
                   <VenueBottomSheet
                     selectedVenueId={selectedVenueId}
@@ -1145,17 +1149,40 @@ export default function AttendeeApp() {
                 </button>
               )
             )}
+            {tab === 'map' && isOnline && (
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                className="qr-btn qr-btn-float qa-round"
+                aria-label="Întreabă unde e coadă mică sau cum ajungi"
+              >
+                <MessageCircle size={18} strokeWidth={2} />
+              </button>
+            )}
             {tab === 'map' && (
               <button
                 type="button"
                 onClick={toggleTheme}
                 className="qr-btn qr-btn-float qa-round"
+                style={isOnline ? { marginLeft: 0 } : undefined}
                 aria-label={theme === 'night' ? 'Temă de zi' : 'Temă de noapte'}
               >
                 {theme === 'night' ? <Sun size={18} strokeWidth={2} /> : <Moon size={18} strokeWidth={2} />}
               </button>
             )}
           </div>
+        )}
+
+        {chatOpen && (
+          <FanChat
+            userZoneId={userZoneId}
+            isOnline={isOnline}
+            onClose={() => setChatOpen(false)}
+            onShowVenue={(id) => {
+              setChatOpen(false);
+              routeOnly(id);
+            }}
+          />
         )}
 
         {/* Voucher push / notices */}

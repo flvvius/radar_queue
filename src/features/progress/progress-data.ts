@@ -52,10 +52,10 @@ export const FEATURES: Feature[] = [
     title: 'Live queue map and waits',
     what: 'Fans see every bar on a map and list with its wait.',
     status: 'done',
-    have: ['2D map and list with wait badges', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
+    have: ['2D map of the real site with wait pins, walk routes, gates, WC, first aid, info, top-up and place names that fill in as you zoom', 'Zoom and pan stay on the site', 'Optional simulated crowd-density overlay when the feed is live', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
+    where: ['src/features/attendee/', 'src/features/attendee/MapPlaces2D.tsx', 'src/features/attendee/CrowdLayer2D.tsx'],
     missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/'],
   },
   {
     id: 'voucher-claims',
@@ -124,6 +124,21 @@ export const FEATURES: Feature[] = [
     missing: [],
     updated: '2026-12-12',
     where: ['src/lib/outbox-db.ts', 'src/engine/offline-forecast.ts', 'src/components/OfflineReadinessBanner.tsx'],
+  },
+  {
+    id: 'fan-chat',
+    area: 'Fan app',
+    title: 'Ask for directions',
+    what: 'Fans ask in a chat where the shortest open line is or how to get somewhere, and tap the answer to see the route.',
+    status: 'partial',
+    have: [
+      'Chat button on the map answers from live waits, open/closed state and walking metres on the real paths',
+      'Answers name venues as buttons that open the walking route on the map',
+      'Claude Haiku words the answer; a rules answer from the same data covers no key or a slow gateway',
+    ],
+    missing: ['No chat button inside the festival partner app view', 'Romanian only', 'Needs a connection; no offline answer'],
+    updated: '2026-12-12',
+    where: ['src/features/attendee/FanChat.tsx', 'server/fan-chat.ts'],
   },
   {
     id: 'festival-app-bridge',
@@ -354,6 +369,17 @@ export const FEATURES: Feature[] = [
     updated: '2026-12-12',
   },
 
+  {
+    id: 'flash-activations',
+    area: 'Ops',
+    title: 'Flash activations near a jam',
+    what: 'Ops deploy a short sponsor activation (sampling, DJ pop-up, merch, photo booth, water and shade) at a quiet spot near a jam; nearby fans claim a slot with a signed pass, staff redeem it, ops watch slots, crowd moved and cost.',
+    status: 'partial',
+    have: ['Server: deploy, end early, claim with signed pass, staff redeem, slot and budget limits in SQL', 'Spot suggestion from live waits and walk time', 'Simulated crowd shifts toward a live activation (labelled)'],
+    missing: ['Ops panel and fan card'],
+    updated: '2026-12-12',
+    where: ['server/flash-activations.ts', 'src/engine/flash-activations.ts'],
+  },
   /* ------------------------------------------------------------------ Staff */
   {
     id: 'offline-scanner',
@@ -485,6 +511,21 @@ export const LOG: LogEntry[] = [
     date: '2026-12-12',
     features: ['ops-crowd-heatmap', 'twin-3d'],
     text: 'Ops can switch a simulated crowd density heatmap (phones, cameras or fused) on the twin, see camera cones with counts, and read gates, first aid and WC on the map.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['flash-activations'],
+    text: 'Ops can deploy a flash activation near a jam through the API; fans claim a signed pass that staff redeem at the spot.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['fan-chat'],
+    text: 'Fans can open a chat on the map, ask where the shortest open bar, food, water or toilet is or how to get somewhere, and tap the answer to see the route.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['live-waits'],
+    text: 'Fans get a fuller site map: gates, WC, first aid, info and top-up points, paths, trees and shop names as they zoom, a map that no longer drifts away, and a simulated crowd overlay.',
   },
   {
     date: '2026-12-12',

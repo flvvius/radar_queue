@@ -12,11 +12,13 @@
  */
 import type {
   CampaignAllocation,
+  CrowdFeed,
   FrictionCode,
   ForecastPoint,
   IssuedVoucher,
   OperatingMode,
   RadarWorldState,
+  SimTimeline,
   SquadGroup,
   SquadMember,
   SquadPing,
@@ -67,6 +69,9 @@ import {
   type VenueOperationalStatus as VenueHealthStatus,
 } from '../src/engine/venue-health.js';
 import { ForecastAccuracyTracker } from '../src/engine/forecast-accuracy.js';
+import { createCrowdFeed, exitPeakMin, stepCrowdFeed, type CrowdFeedState } from '../src/engine/crowd-feed.js';
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import {
   createEstimatorState,
   effectiveWait,
@@ -117,6 +122,26 @@ const CHECKIN_RATE_PER_MIN = 6;
 const SHORTCODE_LOOKUPS_PER_MIN = 12;
 const FRICTION_COOLDOWN_MS = 60_000;
 const SURGE_DEMO_CAP = 220;
+/** Largest sim step the queue model takes in one go; faster speeds sub-step */
+const MAX_SUBSTEP_SEC = 15;
+/** Recompute the crowd feed every N ticks (payload: emitted only when fresh) */
+const CROWD_EVERY_TICKS = 2;
+/** Longest single timeline skip (sim minutes) */
+const MAX_SKIP_MIN = 180;
+export const SIM_SPEEDS = [1, 5, 20, 60] as const;
+
+/** Real walking lines between venues from the built site model; null when the file is absent */
+function loadSitePaths(): Record<string, number[]> | null {
+  for (const p of ['public/site/nibiru-site.json', 'dist/site/nibiru-site.json']) {
+    try {
+      const m = JSON.parse(readFileSync(resolvePath(process.cwd(), p), 'utf8')) as { paths?: Record<string, number[]> };
+      if (m.paths) return m.paths;
+    } catch {
+      // try the next location; the feed falls back to the hub routes
+    }
+  }
+  return null;
+}
 /** A shared Squad location is dropped after this; older check-ins are rejected */
 const CHECKIN_MAX_AGE_MS = 30 * 60_000;
 
@@ -200,6 +225,8 @@ export interface StoreOptions {
   now?: () => number;
   /** Simulated sensor fleet (POS, queue cameras, counters) feeding telemetry (default on; SIM_SENSORS=0 turns it off) */
   sensors?: boolean;
+  /** Simulated crowd feed (phone pings + cameras -> density grid) (default on; SIM_CROWD_FEED=0 turns it off) */
+  crowdFeed?: boolean;
 }
 
 interface VenueSim {
@@ -363,7 +390,13 @@ export class RadarStore {
   readonly reports: CampaignReports;
   private readonly receipts: ScanReceipts;
   private readonly now: () => number;
-  private readonly simSpeed: number;
+  private simSpeed: number;
+  private readonly defaultSimSpeed: number;
+  private simPaused = false;
+  /** Set by any timeline action: the scheduled Arena set end then fires by itself */
+  private timelineArmed = false;
+  /** True while a timeline skip replays sim time (wall clock stands still) */
+  private skipping = false;
   private readonly tickMs: number;
   private rand: () => number;
   private timer: NodeJS.Timeout | null = null;
@@ -390,6 +423,11 @@ export class RadarStore {
   /** Simulated sensor fleet; own RNG so the crowd simulation's random stream is unchanged */
   private sensorRig: SensorRigState | null = null;
   private readonly sensorRand: () => number;
+  /** Simulated crowd feed; own RNG so the queue model's random stream is unchanged */
+  private crowdFeedState: CrowdFeedState | null = null;
+  private crowdFeed: CrowdFeed | null = null;
+  private crowdFresh = false;
+  private readonly crowdRand: () => number;
 
   // campaigns & vouchers
   private campNumSeq = 1;
@@ -431,6 +469,7 @@ export class RadarStore {
   constructor(opts: StoreOptions = {}) {
     this.now = opts.now ?? Date.now;
     this.simSpeed = opts.simSpeed ?? Number(process.env.SIM_SPEED ?? 6);
+    this.defaultSimSpeed = this.simSpeed;
     this.tickMs = opts.tickMs ?? 1000;
     this.crowdUptake = opts.crowdUptake ?? process.env.SIM_CROWD_UPTAKE !== '0';
     this.rand = mulberry32(opts.seed ?? 7);
@@ -447,6 +486,11 @@ export class RadarStore {
       this.sensorRig = createSensorRig(NIBIRU_VENUES, this.now(), this.sensorRand, {
         faults: process.env.SIM_SENSOR_FAULTS !== '0',
       });
+    }
+    this.crowdRand = mulberry32((opts.seed ?? 7) ^ 0xc70d);
+    if (opts.crowdFeed ?? process.env.SIM_CROWD_FEED !== '0') {
+      this.crowdFeedState = createCrowdFeed(loadSitePaths());
+      this.refreshCrowdFeed(0);
     }
     this.whatIfSummary = this.emptyWhatIf();
     this.hydrate();
@@ -635,7 +679,37 @@ export class RadarStore {
   /** Observed Claims need sponsor headroom for every Voucher's maximum liability */
   private hasHeadroom(a: CampaignAllocation, count: number, source: EventSource): boolean {
     if (source !== 'observed') return true;
-    return this.ledger.availableCents(a.sponsorName) >= count * holdCents(a.discountCapEur, this.economicsParams().mediaFee);
+    return this.sponsorAvailableCents(a.sponsorName) >= count * holdCents(a.discountCapEur, this.economicsParams().mediaFee);
+  }
+
+  // ---------------- hooks for other incentives (server/flash-activations.ts) ----------------
+
+  /** Observed sponsor money reserved outside this ledger (flash activations), in cents */
+  private sponsorHeldElsewhere: (sponsorName: string) => number = () => 0;
+
+  setSponsorHoldsElsewhere(fn: (sponsorName: string) => number): void {
+    this.sponsorHeldElsewhere = fn;
+  }
+
+  /** Observed sponsor budget left after Voucher holds, settlements and other incentives' reservations */
+  sponsorAvailableCents(sponsorName: string): number {
+    return this.ledger.availableCents(sponsorName) - this.sponsorHeldElsewhere(sponsorName);
+  }
+
+  /**
+   * Simulated crowd response to another incentive: up to `n` fans leave `fromId`'s line
+   * (known exactly, like a Claim) and a `joinShare` of them walk on to `toId`'s queue.
+   */
+  shiftCrowd(fromId: string, toId: string, n: number, joinShare = 0): number {
+    const from = this.venues.get(fromId);
+    if (!from || !this.venues.has(toId)) return 0;
+    const moved = Math.max(0, Math.min(Math.floor(n), Math.floor(from.trueQueue)));
+    if (!moved) return 0;
+    from.trueQueue -= moved;
+    this.departures.set(fromId, (this.departures.get(fromId) ?? 0) + moved);
+    const joiners = Math.round(moved * joinShare);
+    for (let i = 0; i < joiners; i++) this.walkers.push({ venueId: toId, arriveSimSec: this.simSec + walkSecBetween(fromId, toId) });
+    return moved;
   }
 
   // ---------------- venues ----------------
@@ -732,11 +806,82 @@ export class RadarStore {
 
   /** Advance the world by `realSec` seconds of wall time (sim runs simSpeed× faster) */
   step(realSec = 1): void {
-    const dtSec = realSec * this.simSpeed;
-    const dtMin = dtSec / 60;
     this.tick++;
-    this.simSec += dtSec;
     const nowMs = this.now();
+    if (this.simPaused) {
+      // sim time stands still; wall-clock duties (expiry, prewarm) keep running
+      this.expireVouchers(nowMs);
+      this.expireSquads(nowMs);
+      this.updatePrewarm(nowMs);
+      this.emitSnapshot();
+      return;
+    }
+    const totalSec = realSec * this.simSpeed;
+    const n = Math.max(1, Math.ceil(totalSec / MAX_SUBSTEP_SEC));
+    const truth = new Map<string, VenueTruth>();
+    for (let i = 0; i < n; i++) {
+      for (const [id, t] of this.advanceVenues(totalSec / n, nowMs)) {
+        const prev = truth.get(id);
+        truth.set(id, prev ? { ...t, servedSinceLastStep: prev.servedSinceLastStep + t.servedSinceLastStep } : t);
+      }
+    }
+    const dtMin = totalSec / 60;
+
+    this.stepSensors(truth, nowMs, realSec * 1000);
+    this.expireVouchers(nowMs);
+    this.expireSquads(nowMs);
+    if (this.tick % 10 === 0) {
+      this.rewards.expire(nowMs);
+      this.reports.captureDue(nowMs);
+    }
+    this.updatePrewarm(nowMs);
+    this.updateCheckinCounts(nowMs);
+    this.applyRules(nowMs);
+    this.maybeProposeCampaign(nowMs);
+    this.campaignControl(nowMs);
+    this.crowdStep(dtMin);
+    this.recordHistory();
+
+    if (this.tick % 5 === 0) this.runTwin();
+    else this.rebuildForecast();
+    this.refreshCampaignLive(this.proposedCampaign);
+    this.refreshCampaignLive(this.activeCampaign);
+    if (this.tick % CROWD_EVERY_TICKS === 0) this.refreshCrowdFeed(CROWD_EVERY_TICKS * totalSec);
+
+    if (this.tick % 10 === 0) {
+      try {
+        const s = this.snapshot();
+        this.db.saveSnapshot(this.tick, JSON.stringify({ kpis: s.kpis, venues: s.venues, clock: s.simClockLabel }), nowMs);
+      } catch {
+        // persistence is best-effort for snapshots
+      }
+    }
+
+    this.emitSnapshot();
+  }
+
+  /** Broadcast; the crowd grid rides along only when it was just recomputed (clients keep the last one) */
+  private emitSnapshot(): void {
+    const state = this.snapshot();
+    if (!this.crowdFresh) delete state.crowd;
+    this.crowdFresh = false;
+    this.emit({ type: 'SNAPSHOT', state });
+  }
+
+  private recordHistory(): void {
+    const simMin = Math.floor(this.simSec / 60);
+    const originWait = this.venues.get(ORIGIN_ID)!.live.effectiveWaitMin;
+    const last = this.observedHistory[this.observedHistory.length - 1];
+    if (!last || last.simMin !== simMin) this.observedHistory.push({ simMin, originWait });
+    else last.originWait = originWait;
+    if (this.observedHistory.length > 31) this.observedHistory.shift();
+  }
+
+  /** Queue model only: walkers, ground truth and estimator for `dtSec` sim seconds */
+  private advanceVenues(dtSec: number, nowMs: number): Map<string, VenueTruth> {
+    const dtMin = dtSec / 60;
+    this.simSec += dtSec;
+    this.maybeScheduledSetEnd();
 
     // walkers arriving this step (Voucher holders on the way to a Target bar)
     const arrivingBy = new Map<string, number>();
@@ -815,43 +960,122 @@ export class RadarStore {
     }
 
     this.departures.clear();
-    this.stepSensors(truth, nowMs, realSec * 1000);
-    this.expireVouchers(nowMs);
-    this.expireSquads(nowMs);
-    if (this.tick % 10 === 0) {
-      this.rewards.expire(nowMs);
-      this.reports.captureDue(nowMs);
+    return truth;
+  }
+
+  // ---------------- simulated timeline + crowd feed ----------------
+
+  private arenaSetEndSec(): number {
+    return (ARENA_SET_END_MIN - DEMO_CLOCK_START_MIN) * 60;
+  }
+
+  /** Once the operator drives the timeline, the scheduled Arena set end fires by itself (festival night only) */
+  private maybeScheduledSetEnd(): void {
+    if (!this.timelineArmed || this.mode !== 'surge' || this.setEndSimSec !== null) return;
+    const end = this.arenaSetEndSec();
+    if (this.simSec < end) return;
+    this.setEndSimSec = end;
+    this.planRevision++;
+    this.lastAlertRo = 'Sfârșit set Arena 23:00 (cronologie simulată) · valul pornește spre baruri';
+  }
+
+  private refreshCrowdFeed(dtSimSec: number): void {
+    const st = this.crowdFeedState;
+    if (!st) return;
+    this.crowdFeed = stepCrowdFeed(
+      st,
+      {
+        mode: this.mode,
+        minutesSinceSetEnd: this.minutesSinceSetEnd(),
+        venues: [...this.venues.values()].map((v) => ({
+          id: v.node.id,
+          kind: v.node.kind,
+          queueLen: v.trueQueue,
+          baselinePerMin: v.node.kind === 'stage' ? 0 : this.baselineDemand(v),
+        })),
+      },
+      dtSimSec,
+      this.crowdRand,
+    );
+    this.crowdFresh = true;
+  }
+
+  private simTimeline(): SimTimeline {
+    const marks: SimTimeline['marks'] = [];
+    if (this.mode === 'surge') {
+      const arena = STAGE_SCHEDULE[0];
+      const shift = this.setEndSimSec === null ? 0 : this.setEndSimSec / 60 - arena.endOffsetMin;
+      for (const st of STAGE_SCHEDULE) {
+        const end = st.endOffsetMin + shift;
+        const stageName = st.stageId === 'nibiru-arena' ? 'Arena' : 'Central';
+        marks.push({ label: `Sfârșit set ${stageName}`, atSimMin: round1(end) });
+        // the bar that takes most of this stage's exit wave
+        const [barId] = Object.entries(st.spilloverWeights).sort((a, b) => b[1] - a[1])[0] ?? [];
+        if (barId) {
+          const name = VENUE_BY_ID[barId]?.shortName ?? barId;
+          marks.push({ label: `Val la bar · ${name}`, atSimMin: round1(end + exitPeakMin(st.stageId, barId)) });
+        }
+      }
+      marks.sort((a, b) => a.atSimMin - b.atSimMin);
     }
-    this.updatePrewarm(nowMs);
-    this.updateCheckinCounts(nowMs);
-    this.applyRules(nowMs);
-    this.maybeProposeCampaign(nowMs);
-    this.campaignControl(nowMs);
-    this.crowdStep(dtMin);
+    return {
+      speed: this.simSpeed,
+      paused: this.simPaused,
+      simMinute: round1(this.simSec / 60),
+      clockLabel: clockLabel(DEMO_CLOCK_START_MIN + this.simSec / 60),
+      marks,
+    };
+  }
 
-    // history (per sim minute)
-    const simMin = Math.floor(this.simSec / 60);
-    const originWait = this.venues.get(ORIGIN_ID)!.live.effectiveWaitMin;
-    const last = this.observedHistory[this.observedHistory.length - 1];
-    if (!last || last.simMin !== simMin) this.observedHistory.push({ simMin, originWait });
-    else last.originWait = originWait;
-    if (this.observedHistory.length > 31) this.observedHistory.shift();
+  /** Operator timeline: sim speed (sim seconds per real second) and pause. Simulated world only. */
+  setSimSpeed(speed?: number, paused?: boolean): { ok: boolean; error?: string; sim?: SimTimeline } {
+    if (speed !== undefined) {
+      if (!Number.isFinite(speed) || speed < 1 || speed > 60) return { ok: false, error: 'BAD_SPEED' };
+      this.simSpeed = speed;
+    }
+    if (paused !== undefined) this.simPaused = paused;
+    this.timelineArmed = true;
+    this.emitSnapshot();
+    return { ok: true, sim: this.simTimeline() };
+  }
 
-    if (this.tick % 5 === 0) this.runTwin();
-    else this.rebuildForecast();
+  /**
+   * Jump the simulated clock forward to `toSimMin` (minutes since 22:55). Replays the queue
+   * model in 15 s steps with the wall clock standing still, so caps, ledger and budgets go
+   * through the same paths as live; sensors stay quiet (no wall time passes). Forward only.
+   */
+  skipSim(toSimMin: number): { ok: boolean; error?: string; sim?: SimTimeline } {
+    if (!Number.isFinite(toSimMin)) return { ok: false, error: 'BAD_TARGET' };
+    const target = Math.min(toSimMin * 60, this.simSec + MAX_SKIP_MIN * 60);
+    if (target <= this.simSec + 0.5) return { ok: false, error: 'SKIP_BACKWARD' };
+    this.timelineArmed = true;
+    const nowMs = this.now();
+    this.skipping = true;
+    try {
+      let minuteAcc = 0;
+      while (this.simSec < target - 0.001) {
+        const dt = Math.min(MAX_SUBSTEP_SEC, target - this.simSec);
+        this.advanceVenues(dt, nowMs);
+        minuteAcc += dt;
+        if (minuteAcc >= 60 || this.simSec >= target - 0.001) {
+          this.updatePrewarm(nowMs);
+          this.applyRules(nowMs);
+          this.maybeProposeCampaign(nowMs);
+          this.campaignControl(nowMs);
+          this.crowdStep(minuteAcc / 60);
+          this.recordHistory();
+          minuteAcc = 0;
+        }
+      }
+    } finally {
+      this.skipping = false;
+    }
+    this.runTwin();
     this.refreshCampaignLive(this.proposedCampaign);
     this.refreshCampaignLive(this.activeCampaign);
-
-    if (this.tick % 10 === 0) {
-      try {
-        const s = this.snapshot();
-        this.db.saveSnapshot(this.tick, JSON.stringify({ kpis: s.kpis, venues: s.venues, clock: s.simClockLabel }), nowMs);
-      } catch {
-        // persistence is best-effort for snapshots
-      }
-    }
-
-    this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
+    this.refreshCrowdFeed(60);
+    this.emitSnapshot();
+    return { ok: true, sim: this.simTimeline() };
   }
 
   /** Keep the Campaign's display fields equal to the live venue figures (one number everywhere) */
@@ -1273,7 +1497,7 @@ export class RadarStore {
 
     // closed-loop discount every 10 ticks. Approved terms are fixed: the stepper only
     // sets the tier the NEXT proposal starts from (operator approves any change).
-    if (this.tick % 10 === 0) {
+    if (this.tick % 10 === 0 && !this.skipping) {
       const windowMs = 10 * this.tickMs;
       this.claimTimesMs = this.claimTimesMs.filter((t) => nowMs - t < windowMs);
       const claimPace = this.claimTimesMs.length / (windowMs / 60_000);
@@ -2619,6 +2843,8 @@ export class RadarStore {
       planRevision: this.planRevision,
       affectedPassAlerts,
       forecastAccuracy: this.accuracy.report(),
+      ...(this.crowdFeed ? { crowd: this.crowdFeed } : {}),
+      sim: this.simTimeline(),
     };
   }
 
@@ -2661,12 +2887,25 @@ export class RadarStore {
         return this.simulateSquadRally();
       case 'set_mode': {
         const m = extra.mode === 'promenade' ? 'promenade' : 'surge';
+        if (m === this.mode) return { ok: true };
         this.mode = m;
         if (m === 'promenade') {
+          // Daytime promenade: no concerts, so no exit waves; bars run quieter, food and water busier
           this.surgeActive = false;
           this.setEndSimSec = null;
           this.proposedCampaign = null;
+          for (const v of this.venues.values()) {
+            if (v.node.kind !== 'bar') continue;
+            const calm = counterMinOf(v.node) + 1.5;
+            if (v.live.effectiveWaitMin > calm) this.seedWait(v.node.id, calm);
+          }
+          this.lastAlertRo = 'Scenariu: promenadă de zi · fără concerte, fără valuri; barurile mai liniștite, food și apă mai căutate';
+        } else {
+          this.lastAlertRo = 'Scenariu: noapte de festival · valuri după fiecare set (vezi marcajele din cronologie)';
         }
+        this.planRevision++;
+        this.refreshCrowdFeed(0);
+        this.runTwin();
         return { ok: true };
       }
       default:
@@ -2678,6 +2917,9 @@ export class RadarStore {
     for (const t of this.pendingTimers) clearTimeout(t);
     this.pendingTimers.clear();
     this.simSec = 0;
+    this.simSpeed = this.defaultSimSpeed;
+    this.simPaused = false;
+    this.timelineArmed = false;
     this.mode = 'surge';
     this.surgeActive = false;
     this.setEndSimSec = null;
@@ -2713,6 +2955,8 @@ export class RadarStore {
     this.db.clearVenueStatuses();
     this.planRevision++;
     this.resetVenues();
+    this.crowdFeedState?.agents.clear();
+    this.refreshCrowdFeed(0);
     this.runTwin();
   }
 

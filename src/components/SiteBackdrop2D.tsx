@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactElement } from 'react';
 import { flatToPoints, type SiteModel } from '@/lib/site-model';
 
 /**
@@ -23,6 +23,9 @@ const SURFACE_FILL: Record<string, string> = {
   sand: 'var(--sand)',
   rail: 'var(--map-road)',
 };
+/** Walkways drawn as paving, not streets. */
+const FOOT_ROADS = new Set(['pedestrian', 'footway', 'path', 'steps', 'track']);
+
 const PAD_FILL: Record<string, string> = {
   enclosure: 'var(--sand)',
   padel: 'var(--map-block)',
@@ -46,13 +49,34 @@ function SiteBackdrop2DImpl({ site, festival = false, context = true, onStageTap
           {site.beaches.map((r, i) => (
             <polygon key={`b${i}`} points={flatToPoints(r)} fill="var(--sand)" />
           ))}
+          {site.water.map((r, i) => (
+            <polygon key={`w${i}`} points={flatToPoints(r)} fill="var(--sea)" />
+          ))}
+          {site.coast.map((l, i) => (
+            <polyline key={`co${i}`} points={flatToPoints(l)} fill="none" stroke="var(--sea-wave)" strokeWidth={1.6} strokeLinejoin="round" />
+          ))}
+          {/* Streets get a 1px casing so they read on paper-white ground too. */}
+          {site.roads.map((r, i) =>
+            FOOT_ROADS.has(r.k) ? null : (
+              <polyline
+                key={`rc${i}`}
+                points={flatToPoints(r.l)}
+                fill="none"
+                stroke="var(--map-block-edge)"
+                strokeWidth={r.w + 1.4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ),
+          )}
           {site.roads.map((r, i) => (
             <polyline
               key={`r${i}`}
               points={flatToPoints(r.l)}
               fill="none"
-              stroke="var(--map-road)"
+              stroke={FOOT_ROADS.has(r.k) ? 'var(--map-paving)' : 'var(--map-road)'}
               strokeWidth={r.w}
+              strokeDasharray={r.k === 'steps' ? '1 1' : undefined}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -93,6 +117,11 @@ function SiteBackdrop2DImpl({ site, festival = false, context = true, onStageTap
         </g>
       )}
 
+      {/* Trees: small flat dots, a shade off the grass so they read on it. */}
+      <g fill="color-mix(in srgb, var(--map-grass) 72%, var(--ink))">
+        {treeDots(site.trees)}
+      </g>
+
       {site.buildings.map((b) => (
         <polygon key={b.id} points={flatToPoints(b.r)} fill="var(--map-block)" stroke="var(--map-block-edge)" strokeWidth={0.35} />
       ))}
@@ -113,6 +142,12 @@ function SiteBackdrop2DImpl({ site, festival = false, context = true, onStageTap
       {festival && <polygon points={flatToPoints(fs.mainStage.r)} fill="var(--map-stage)" stroke="var(--map-block-edge)" strokeWidth={0.5} />}
     </g>
   );
+}
+
+function treeDots(t: number[]) {
+  const out: ReactElement[] = [];
+  for (let i = 0; i + 2 < t.length; i += 3) out.push(<circle key={i} cx={t[i]} cy={t[i + 1]} r={t[i + 2] === 1 ? 1.4 : 1.9} />);
+  return out;
 }
 
 export const SiteBackdrop2D = memo(SiteBackdrop2DImpl);

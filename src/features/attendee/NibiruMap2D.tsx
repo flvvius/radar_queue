@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw, WifiOff } from 'lucide-react';
-import type { VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
+import { RotateCcw, Users, WifiOff } from 'lucide-react';
+import type { CrowdFeed, VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
 import { SITE_SVG_TRANSFORM, siteToSvg, walkPath } from '@/lib/site-model';
 import { useSiteModel } from '@/lib/use-site-model';
-import { severityColor, severityGlyph } from '@/components/WaitBadge';
+import { severityGlyph } from '@/components/WaitBadge';
+import { MapPlaces2D } from './MapPlaces2D';
+import { CrowdLayer2D } from './CrowdLayer2D';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -49,6 +51,8 @@ export interface NibiruMap2DProps {
   bottomInsetPx?: number;
   /** Beach, Please! festival night: draw the temporary Main Stage. */
   festival?: boolean;
+  /** Simulated crowd feed; when present the fan can toggle a density overlay. */
+  crowd?: CrowdFeed | null;
 }
 
 const VB_W = 344;
@@ -63,17 +67,6 @@ const FIT = (() => {
 /** Shoreline (the sea is east, on the right of the poster-turned map): shown with any spare width. */
 const SEA_X = FIT.x1 + 50;
 
-/** Landmarks from the official map, in site metres (x east, z south). */
-const MAP_LABELS: { text: string; x: number; z: number; tone?: 'sea' }[] = [
-  { text: 'Nibiru Arena', x: -72, z: 190 },
-  { text: 'Central Stage', x: 182, z: -62 },
-  { text: 'Berăria', x: -196, z: -186 },
-  { text: 'Camping', x: -20, z: -330 },
-  { text: 'Poarta 1', x: -150, z: -196 },
-  { text: 'Poarta 2', x: 86, z: 232 },
-  { text: 'Marea Neagră', x: 430, z: 330, tone: 'sea' },
-  { text: 'Costinești', x: -40, z: 420 },
-];
 /** px per SVG unit the marker sizes were drawn for. */
 const K_REF = 1.35;
 const ZOOM_MAX = 6;
@@ -114,14 +107,35 @@ function fitCam(
   return { k, tx, ty: cy - (topPx + availH / 2) / k };
 }
 
-function clampCam(c: CamState, w: number, h: number, minK: number): CamState {
-  const k = Math.min(minK * ZOOM_MAX, Math.max(minK * 0.8, c.k));
-  // keep the view centre on the site
-  const halfW = w / 2 / k;
-  const halfH = h / 2 / k;
-  const cx = Math.max(0, Math.min(VB_W, c.tx + halfW));
-  const cy = Math.max(0, Math.min(VB_H, c.ty + halfH));
-  return { k, tx: cx - halfW, ty: cy - halfH };
+/** The site area (SVG units) the camera may show: every Venue plus a strip of beach and sea. */
+const PAN_BOUNDS = { x0: FIT.x0 - 30, x1: SEA_X + 40, y0: FIT.y0 - 50, y1: FIT.y1 + 50 };
+
+/** Keep `start..start+span` inside `lo..hi`; centre it when it is wider. */
+function clampSpan(start: number, span: number, lo: number, hi: number): number {
+  if (span >= hi - lo) return (lo + hi) / 2 - span / 2;
+  return Math.max(lo, Math.min(hi - span, start));
+}
+
+interface CamLimits {
+  w: number;
+  h: number;
+  minK: number;
+  maxK: number;
+  /** screen px hidden by chrome at the top and by the sheet / tab bar at the bottom */
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Zoom stays between about the whole-site fit and ZOOM_MAX; pan keeps the visible strip
+ * (between the top chrome and the sheet) on the site, so the map can never slide away.
+ */
+function clampCam(c: CamState, l: CamLimits): CamState {
+  const k = Math.min(l.maxK, Math.max(l.minK, c.k));
+  const tx = clampSpan(c.tx, l.w / k, PAN_BOUNDS.x0, PAN_BOUNDS.x1);
+  const visH = Math.max(80, l.h - l.top - l.bottom);
+  const vy = clampSpan(c.ty + l.top / k, visH / k, PAN_BOUNDS.y0, PAN_BOUNDS.y1);
+  return { k, tx, ty: vy - l.top / k };
 }
 
 export function NibiruMap2D({
@@ -141,7 +155,9 @@ export function NibiruMap2D({
   topInsetPx = 52,
   bottomInsetPx = 0,
   festival = false,
+  crowd = null,
 }: NibiruMap2DProps) {
+  const [showCrowd, setShowCrowd] = useState(false);
   const site = useSiteModel();
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -168,27 +184,37 @@ export function NibiruMap2D({
   // Without a selection, keep the fan's own position in view.
   const focusX = focusVenue?.svgX ?? userLocation.svgX;
   const focusY = focusVenue?.svgY ?? userLocation.svgY;
-  const fit = useMemo(
-    () =>
-      size.w > 0
-        ? fitCam(
-            size.w,
-            size.h,
-            topPx,
-            bottomPx,
-            // Floor: as if only a peek-height sheet were open.
-            Math.min(bottomPx, chrome.dock + 110),
-            { x: focusX, y: focusY },
-          )
-        : null,
-    [size.w, size.h, topPx, bottomPx, chrome.dock, focusX, focusY],
-  );
-  const minKRef = useRef(1);
-  if (size.w > 0) minKRef.current = fitCam(size.w, size.h, topPx, 0).k * 0.6;
+  // Whole-site fit with no sheet open: the reference for zoom limits and label levels.
+  const kSite = size.w > 0 ? fitCam(size.w, size.h, topPx, chrome.dock).k : 0;
+  const fit = useMemo(() => {
+    if (size.w <= 0) return null;
+    const raw = fitCam(
+      size.w,
+      size.h,
+      topPx,
+      bottomPx,
+      // Floor: as if only a peek-height sheet were open.
+      Math.min(bottomPx, chrome.dock + 110),
+      { x: focusX, y: focusY },
+    );
+    return clampCam(raw, {
+      w: size.w,
+      h: size.h,
+      minK: Math.min(raw.k, kSite * 0.85),
+      maxK: kSite * ZOOM_MAX,
+      top: topPx,
+      bottom: bottomPx,
+    });
+  }, [size.w, size.h, topPx, bottomPx, chrome.dock, focusX, focusY, kSite]);
+  const limitsRef = useRef<CamLimits | null>(null);
+  limitsRef.current =
+    size.w > 0 && fit
+      ? { w: size.w, h: size.h, minK: Math.min(fit.k, kSite * 0.85), maxK: kSite * ZOOM_MAX, top: topPx, bottom: bottomPx }
+      : null;
 
   const commitCam = useCallback((next: CamState) => {
-    const { w, h } = sizeRef.current;
-    const clamped = w > 0 ? clampCam(next, w, h, minKRef.current) : next;
+    const l = limitsRef.current;
+    const clamped = l ? clampCam(next, l) : next;
     camRef.current = clamped;
     setCam(clamped);
   }, []);
@@ -320,7 +346,9 @@ export function NibiruMap2D({
       takeCamera();
       const rect = el.getBoundingClientRect();
       const cur = camRef.current;
-      const k = cur.k * (e.deltaY < 0 ? 1.18 : 1 / 1.18);
+      // Trackpad pinch (ctrlKey) sends many small deltas; a wheel notch sends one big one.
+      const d = Math.max(-60, Math.min(60, e.deltaY));
+      const k = cur.k * Math.exp(-d * (e.ctrlKey ? 0.012 : 0.004));
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
       const sx = cur.tx + px / cur.k;
@@ -382,6 +410,8 @@ export function NibiruMap2D({
       ? `${cam.tx.toFixed(2)} ${cam.ty.toFixed(2)} ${(size.w / cam.k).toFixed(2)} ${(size.h / cam.k).toFixed(2)}`
       : `0 0 ${VB_W} ${VB_H}`;
   const zoomRel = fit ? cam.k / fit.k : 1;
+  const zoomLevel = kSite > 0 ? cam.k / kSite : 1;
+  const pinPoints = useMemo(() => NIBIRU_VENUES.filter((v) => v.kind !== 'stage').map((v) => ({ x: v.svgX, y: v.svgY })), []);
 
   // Put selected venue last so its marker sits on top cleanly
   const orderedVenues = useMemo(() => {
@@ -396,14 +426,6 @@ export function NibiruMap2D({
 
   // Markers keep a readable on-screen size: grow slowly when zoomed in, never shrink below ~85 %.
   const invScale = cam.k > 0 ? Math.max(0.85 * (K_REF / cam.k), 1 / Math.sqrt(cam.k / K_REF)) : 1;
-
-  const zoneLabelStyle: React.CSSProperties = {
-    fontFamily: 'var(--sans)',
-    fontSize: 8.6,
-    fontWeight: 600,
-    letterSpacing: '-0.01em',
-    pointerEvents: 'none',
-  };
 
   return (
     <div
@@ -459,6 +481,11 @@ export function NibiruMap2D({
             <SiteBackdrop2D site={site} festival={festival} onStageTap={handleVenueTap} />
           </g>
         )}
+        {showCrowd && crowd && cam.k > 0 && (
+          <g transform={SITE_SVG_TRANSFORM}>
+            <CrowdLayer2D crowd={crowd} k={cam.k} />
+          </g>
+        )}
 
         {/* Crowd density halos: flat tint, data-encoding only */}
         {NIBIRU_VENUES.map((v) => {
@@ -479,34 +506,8 @@ export function NibiruMap2D({
           );
         })}
 
-        {/* Place names at their real positions: sentence case, sans 600 */}
-        <g style={{ ...zoneLabelStyle, paintOrder: 'stroke', stroke: 'var(--map-land)', strokeWidth: 2.5 }}>
-          {MAP_LABELS.map((l) => {
-            const p = siteToSvg(l.x, l.z);
-            return (
-              <text
-                key={l.text}
-                x={p.x}
-                y={p.y}
-                textAnchor="middle"
-                fill={l.tone === 'sea' ? 'var(--sea-label)' : 'var(--muted)'}
-                style={l.tone === 'sea' ? { fontStyle: 'italic', stroke: 'none' } : undefined}
-              >
-                {l.text}
-              </text>
-            );
-          })}
-          {festival &&
-            site &&
-            (() => {
-              const p = siteToSvg(site.festival.mainStage.c[0], site.festival.mainStage.c[1]);
-              return (
-                <text x={p.x} y={p.y + 16} textAnchor="middle" fill="var(--accent)">
-                  Main Stage
-                </text>
-              );
-            })()}
-        </g>
+        {/* Place names, gates, WC, first aid, info: more detail as the fan zooms in */}
+        <MapPlaces2D site={site} festival={festival} k={cam.k} level={zoomLevel} avoid={pinPoints} />
 
         {/* Heatwave hydration highlight rings (>30C) */}
         {heatwaveActive &&
@@ -555,12 +556,14 @@ export function NibiruMap2D({
                   width={stackW + 6}
                   height="24"
                   rx="12"
-                  fill="var(--raised)"
+                  fill="var(--accent)"
+                  stroke="var(--paper-ink)"
+                  strokeWidth="1"
                 />
               </g>
               {shown.map((initial, i) => (
                 <g key={i} transform={`translate(${-stackW / 2 + 9 + i * 11} 0)`}>
-                  <circle r="9" fill="var(--accent)" stroke="var(--raised)" strokeWidth="1.5" />
+                  <circle r="9" fill="var(--accent)" stroke="var(--accent-ink)" strokeWidth="1.5" />
                   <text
                     y="3.3"
                     textAnchor="middle"
@@ -576,7 +579,7 @@ export function NibiruMap2D({
                   x={stackW / 2 - 7}
                   y="3.3"
                   textAnchor="middle"
-                  fill="var(--ink)"
+                  fill="var(--accent-ink)"
                   style={{ fontFamily: 'var(--sans)', fontSize: 9, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
                 >
                   +{extra}
@@ -632,7 +635,8 @@ export function NibiruMap2D({
         {/* User location: iOS blue dot with white ring and accuracy halo */}
         <g transform={`translate(${userLocation.svgX} ${userLocation.svgY}) scale(${invScale})`}>
           <circle cx="0" cy="0" r="15" fill="var(--accent)" opacity="0.16" />
-          <circle cx="0" cy="0" r="7.5" fill="var(--paper)" filter="url(#qr-pin-shadow)" />
+          {/* White ring with a dark hairline: reads on white paths (paper) and dark paths (night). */}
+          <circle cx="0" cy="0" r="7.5" fill="var(--paper)" stroke="var(--paper-ink)" strokeWidth="1" filter="url(#qr-pin-shadow)" />
           <circle cx="0" cy="0" r="5.4" fill="var(--accent)" />
         </g>
 
@@ -809,6 +813,32 @@ export function NibiruMap2D({
         </div>
       )}
 
+      {/* Crowd density toggle: simulated data, says so */}
+      {crowd && (
+        <button
+          type="button"
+          onClick={() => setShowCrowd((v) => !v)}
+          className="qr-btn qr-btn-float"
+          aria-pressed={showCrowd}
+          aria-label={showCrowd ? 'Ascunde aglomerația (simulată)' : 'Arată aglomerația (simulată)'}
+          style={{
+            position: 'absolute',
+            right: 12,
+            top: 'calc(var(--head-h) + 56px)',
+            height: 36,
+            minHeight: 36,
+            padding: '0 12px',
+            fontSize: 13,
+            fontWeight: 600,
+            zIndex: 6,
+            ...(showCrowd ? { background: 'var(--ink)', color: 'var(--bg)' } : null),
+          }}
+        >
+          <Users size={14} strokeWidth={2.4} />
+          {showCrowd ? 'Aglomerație · simulată' : 'Aglomerație'}
+        </button>
+      )}
+
       {/* Zoom reset: solid chip top-right, under the theme button */}
       {userCam && (
         <button
@@ -819,7 +849,7 @@ export function NibiruMap2D({
           style={{
             position: 'absolute',
             right: 12,
-            top: 'calc(var(--head-h) + 56px)',
+            top: crowd ? 'calc(var(--head-h) + 100px)' : 'calc(var(--head-h) + 56px)',
             height: 36,
             minHeight: 36,
             padding: '0 14px 0 12px',
