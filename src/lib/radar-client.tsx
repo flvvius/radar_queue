@@ -1,3 +1,4 @@
+import type { ReviewedOfferTerms } from '@/engine/offer-review';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CopilotResponse,
@@ -105,6 +106,8 @@ export interface RadarContextValue {
 
   // Ops & Demo Conductor actions
   approveCampaign: (fixedEurTier?: 0 | 1 | 2 | 3) => Promise<void>;
+  /** Approve the operator's reviewed draft of the proposal on screen, exactly as edited (#41) */
+  approveReviewedOffer: (terms: ReviewedOfferTerms) => Promise<void>;
   runConductor: (
     action:
       | 'reset_calm'
@@ -780,6 +783,25 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     });
   }, [isOnline, postOps, rawState?.proposedCampaign, rawState?.planRevision]);
 
+  const approveReviewedOffer = useCallback(async (terms: ReviewedOfferTerms) => {
+    if (!isOnline) throw new Error('Aprobarea are nevoie de conexiune la server. Reîncearcă după reconectare.');
+    const offer = rawState?.proposedCampaign;
+    if (!offer || offer.campaignId !== terms.baseCampaignId) {
+      throw new Error('Propunerea pe care ai editat-o nu mai există. Anulează ciorna și deschide propunerea nouă.');
+    }
+    let r: { status: number; data: (ServerReply & { errors?: { messageRo: string }[] }) | null };
+    try {
+      r = await postRaw('/api/ops/approve', { campaignId: offer.campaignId, cap: offer.totalCap, terms });
+    } catch {
+      throw new Error('Serverul nu răspunde. Verifică conexiunea și încearcă din nou.');
+    }
+    const d = r.data && typeof r.data === 'object' ? r.data : null;
+    if (r.status >= 400 || !d || d.ok === false) {
+      const detail = d?.errors?.map((e) => e.messageRo).join(' ');
+      throw new Error(detail || opsErrorMessage(r.status, d?.reason ?? d?.error));
+    }
+  }, [isOnline, postRaw, rawState?.proposedCampaign]);
+
   const runConductor = useCallback(
     async (
       action:
@@ -855,6 +877,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     syncStaffRedemption,
     setStaffVenueStatus,
     approveCampaign,
+    approveReviewedOffer,
     runConductor,
     runWhatIf,
     setSimSpeed,

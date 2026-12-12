@@ -321,6 +321,27 @@ export const FEATURES: Feature[] = [
     where: ['src/features/ops/OpsDashboard.tsx', 'server/app.ts', 'server/store.ts'],
   },
   {
+    id: 'offer-review',
+    area: 'Ops',
+    title: 'Edit an offer before approval',
+    what: 'Ops open any suggested offer as a draft, change every term, see what changed and what it costs, and approve exactly that version.',
+    status: 'partial',
+    have: [
+      'Open a draft from Plan AI, a Copilot approval suggestion or the intervention picker (prefilled with its euro tier)',
+      'Edit vouchers per bar, discount %, cap in €, funder, media fee, budget, how long the offer stays open and the fan text',
+      'See changes against the suggestion, total vouchers, worst-case cost, new waits at each bar and the origin; reset or cancel without touching anything live',
+      'Approval sends the draft and its revision; the server refuses replaced, expired, over-budget or unavailable-bar drafts and stores exactly what was approved',
+      'Suggested flash activations open into the launch form with the changes listed, then launch the edited version',
+    ],
+    missing: [
+      'Scheduled (future) offers: depends on the manual campaign editor (#39), not on main yet',
+      'Origin, eligibility and redemption window are shown as fixed policy, not editable',
+      'Forecast surge suggestions (#40) start in the future, so their edit button waits for scheduling (#39)',
+    ],
+    updated: '2026-12-13',
+    where: ['src/features/ops/OfferReviewEditor.tsx', 'src/engine/offer-review.ts', 'server/app.ts', 'server/store.ts'],
+  },
+  {
     id: 'best-action',
     area: 'Ops',
     title: 'Best action picker',
@@ -656,6 +677,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['offer-review', 'campaign-approval'],
+    text: 'Ops can edit a suggested offer (vouchers per bar, discount, funder, fee, budget, duration, fan text), see the changes and cost, and approve exactly that draft; stale or over-budget drafts are refused.',
+  },
   {
     date: '2026-12-12',
     features: ['decision-review'],

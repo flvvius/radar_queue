@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CopilotResponse, CopilotToolArtifact } from '@/engine/types';
 import { LoaderCircle, Mic } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
+import { OfferReviewEditor } from './OfferReviewEditor';
 
 /*
  * Ops copilot: RO/EN questions, optional push-to-talk (Web Speech), answers as
@@ -66,6 +67,7 @@ export function OpsCopilotDrawer() {
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [actionState, setActionState] = useState<'idle' | 'running' | 'done' | 'failed'>('idle');
+  const [reviewing, setReviewing] = useState(false);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const canSpeak = typeof window !== 'undefined' && speechCtor() !== null;
 
@@ -271,7 +273,19 @@ export function OpsCopilotDrawer() {
               >
                 {actionState === 'done' ? '✓ Aprobat' : actionState === 'running' ? '…' : 'Aprob'}
               </button>
+              {answer.suggestedAction.type === 'APPROVE_CAMPAIGN' && proposal && actionState !== 'done' && (
+                <button type="button" className="qr-btn ops-btn-sm" onClick={() => setReviewing(true)} disabled={reviewing}>
+                  Editează
+                </button>
+              )}
             </div>
+          )}
+          {reviewing && (
+            <OfferReviewEditor
+              sourceLabel="Copilot"
+              onClose={() => setReviewing(false)}
+              onApproved={() => setActionState('done')}
+            />
           )}
         </section>
       )}

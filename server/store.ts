@@ -74,6 +74,14 @@ import {
   type VenueHealthRecord,
   type VenueOperationalStatus as VenueHealthStatus,
 } from '../src/engine/venue-health.js';
+import {
+  diffOfferTerms,
+  offerTermsErrors,
+  projectedTargetWaitMin,
+  termsFromCampaign,
+  type OfferTermsIssue,
+  type ReviewedOfferTerms,
+} from '../src/engine/offer-review.js';
 import { ForecastAccuracyTracker } from '../src/engine/forecast-accuracy.js';
 import { createCrowdFeed, exitPeakMin, stepCrowdFeed, type CrowdFeedState } from '../src/engine/crowd-feed.js';
 import { longestQueue, ratioOrNull, salesAtRiskEurPerHr } from '../src/engine/ops-kpis.js';
@@ -1560,9 +1568,92 @@ export class RadarStore {
           ? `Direcții gratuite: coadă mai scurtă la ${VENUE_BY_ID[firstAlloc.venueId]?.shortName ?? firstAlloc.venueName}.`
           : `-${fixedEurTier} € (${fmtRon(capRon)} lei) la ${VENUE_BY_ID[firstAlloc.venueId]?.shortName ?? firstAlloc.venueName} · ofertă limitată`;
     }
+    return this.activateCampaign(c, nowMs, CAMPAIGN_TTL_MS);
+  }
+
+  /**
+   * Approve exactly the reviewed draft of the current proposal (issue #41).
+   * The caller (server/app.ts) already checked staleness; this re-validates the
+   * terms against live venues and sponsor balances, then activates them as-is.
+   */
+  approveReviewedCampaign(
+    terms: ReviewedOfferTerms,
+  ): { ok: boolean; reason?: string; errors?: OfferTermsIssue[]; campaign?: VoucherCampaign } {
+    const nowMs = this.now();
+    const base = this.proposedCampaign;
+    if (!base || base.status !== 'proposed' || base.campaignId !== terms.baseCampaignId || base.expiresAtMs <= nowMs ||
+        (this.activeCampaign && this.activeCampaign.status === 'active')) {
+      return { ok: false, reason: 'STALE_PROPOSAL' };
+    }
+    const errors = offerTermsErrors(terms, {
+      venues: Object.fromEntries([...this.venues].map(([id, v]) => [id, { opStatus: v.opStatus, severity: v.live.severity, effectiveWaitMin: v.live.effectiveWaitMin }])),
+      fixedOriginVenueId: base.originVenueId,
+      sponsorAvailableEur: (name) => this.sponsorAvailableCents(name) / 100,
+    });
+    if (errors.length) {
+      const reason = errors.some((e) => e.code === 'OVER_BUDGET' || e.code === 'OVER_SPONSOR_BUDGET')
+        ? 'OVER_BUDGET'
+        : errors.some((e) => e.code === 'TARGET_UNAVAILABLE') ? 'TARGET_UNAVAILABLE' : 'INVALID_TERMS';
+      return { ok: false, reason, errors };
+    }
+    const prev = new Map(base.allocations.map((a) => [a.venueId, a]));
+    const allocations: CampaignAllocation[] = terms.targets.filter((t) => t.cap > 0).map((t) => {
+      const v = this.venues.get(t.venueId)!;
+      const old = prev.get(t.venueId);
+      const walkMin = walkMinBetween(base.originVenueId, t.venueId);
+      const before = old?.expectedWaitBeforeMin ?? v.live.effectiveWaitMin;
+      const after = projectedTargetWaitMin(t.venueId, v.live.effectiveWaitMin, t.cap);
+      return {
+        venueId: t.venueId,
+        venueName: VENUE_BY_ID[t.venueId]?.name ?? t.venueId,
+        sponsorName: t.sponsorName,
+        cap: t.cap,
+        claimed: 0,
+        redeemed: 0,
+        discountPct: t.discountPct,
+        discountCapEur: t.discountCapEur,
+        discountCapRon: eurToRon(t.discountCapEur),
+        discountTier: old?.discountTier ?? this.stepper.tier,
+        expectedWaitBeforeMin: before,
+        expectedWaitAfterMin: after,
+        currentWaitMin: v.live.effectiveWaitMin,
+        walkMin,
+        walkMeters: walkMetersBetween(base.originVenueId, t.venueId),
+        tripWaitMin: round1(walkMin + after),
+        status: 'proposed',
+      };
+    });
+    const first = allocations[0];
+    const original = termsFromCampaign(base);
+    const c: VoucherCampaign = {
+      ...base,
+      allocations,
+      totalCap: allocations.reduce((s, a) => s + a.cap, 0),
+      budgetCeilingEur: round2(terms.budgetCeilingEur),
+      mediaFeePerRedeemEur: terms.mediaFeePerRedeemEur,
+      fanCopyRo: terms.fanCopyRo.trim(),
+      discountPct: first.discountPct,
+      discountCapEur: first.discountCapEur,
+      discountCapRon: first.discountCapRon,
+      review: {
+        baseCampaignId: base.campaignId,
+        revision: terms.revision,
+        changed: diffOfferTerms(original, terms).map((d) => d.field),
+        approvedAtMs: nowMs,
+      },
+    };
+    return this.activateCampaign(c, nowMs, terms.validityMin * 60_000, Math.round(terms.budgetCeilingEur * 100));
+  }
+
+  private activateCampaign(
+    c: VoucherCampaign,
+    nowMs: number,
+    ttlMs: number,
+    budgetCapCents?: number,
+  ): { ok: boolean; reason?: string; campaign?: VoucherCampaign } {
     c.status = 'active';
     c.createdAtMs = nowMs;
-    c.expiresAtMs = nowMs + CAMPAIGN_TTL_MS;
+    c.expiresAtMs = nowMs + ttlMs;
     for (const a of c.allocations) a.status = 'active';
     this.activeCampaign = c;
     this.proposedCampaign = null;
@@ -1576,7 +1667,7 @@ export class RadarStore {
     }
     // funded passes: every place at its maximum liability (discount cap + media fee)
     const maxHold = Math.max(0, ...c.allocations.map((a) => holdCents(a.discountCapEur, c.mediaFeePerRedeemEur)));
-    this.plan.ensureBudget(c.campaignId, c.totalCap * maxHold);
+    this.plan.ensureBudget(c.campaignId, budgetCapCents ?? c.totalCap * maxHold);
     this.syncSlots(c);
     this.planRevision++;
     const first = c.allocations[0];

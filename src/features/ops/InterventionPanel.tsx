@@ -11,6 +11,8 @@ import {
 } from '@/engine/interventions';
 import { EstimatNote, fmt1, fmtEur, fmtInt, fmtMin } from './ops-format';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
+import { withFixedEurTier } from '@/engine/offer-review';
+import { OfferReviewEditor } from './OfferReviewEditor';
 import './interventions.css';
 
 /*
@@ -39,6 +41,7 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
   const [target, setTarget] = useState(D.targetWaitMin);
   const [applying, setApplying] = useState(false);
   const [applyMsg, setApplyMsg] = useState<{ text: string; failed: boolean } | null>(null);
+  const [reviewTier, setReviewTier] = useState<0 | 1 | 2 | 3 | null>(null);
   const a = useMemo(() => ({ responseUplift: uplift, targetWaitMin: target }), [uplift, target]);
   const ev = useMemo(() => evaluateInterventions(state, a), [state, a]);
   const sens = useMemo(() => interventionSensitivity(state, a), [state, a]);
@@ -109,6 +112,14 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
                   ? 'Aprobă direcții gratuite (€0)'
                   : `Aprobă prag recomandat (-€${recommendedTier})`}
             </button>
+            <button
+              type="button"
+              className="qr-btn ops-btn-sm"
+              disabled={applying || reviewTier !== null}
+              onClick={() => setReviewTier(recommendedTier)}
+            >
+              Editează înainte
+            </button>
             {applyMsg && (
               <span
                 className="iv-dim"
@@ -121,6 +132,15 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
           </div>
         )}
       </div>
+
+      {reviewTier !== null && (
+        <OfferReviewEditor
+          sourceLabel={`Intervenție · ${reviewTier === 0 ? 'direcții gratuite' : `-€${reviewTier}`}`}
+          prefill={(t) => withFixedEurTier(t, reviewTier, state.mode === 'promenade' ? 15 : 12)}
+          onClose={() => setReviewTier(null)}
+          onApproved={() => setApplyMsg({ text: 'Campanie aprobată în versiunea editată.', failed: false })}
+        />
+      )}
 
       <div className="ops-controls iv-controls">
         <label className="ops-ctl">

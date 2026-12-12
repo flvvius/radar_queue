@@ -17,6 +17,7 @@ import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { TimelineBar } from './TimelineBar';
 import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 import { nounRo } from '@/lib/ro-plural';
+import { OfferReviewEditor } from './OfferReviewEditor';
 
 /*
  * Ops command center for the 16:9 stage projector (1920×1080 and 1280×720).
@@ -255,6 +256,7 @@ function PlanPanel() {
   const offline = !isOnline || !connected;
   const [approving, setApproving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const proposed = state?.proposedCampaign ?? null;
   const active = state?.activeCampaign ?? null;
   const camp = proposed ?? active;
@@ -288,6 +290,14 @@ function PlanPanel() {
         </div>
         <TargetsTable state={state} />
         <SurgeSuggestionsPanel state={state} />
+      </div>
+    );
+  }
+
+  if (reviewing) {
+    return (
+      <div className="ops-panel-scroll">
+        <OfferReviewEditor sourceLabel="Plan AI" onClose={() => setReviewing(false)} />
       </div>
     );
   }
@@ -425,6 +435,9 @@ function PlanPanel() {
             aria-describedby={offline ? 'ops-approve-offline' : undefined}
           >
             {approving ? 'Se aprobă…' : `Aprobă ${fmtInt(camp.totalCap)} ${nounRo(camp.totalCap, 'voucher', 'vouchere')}`}
+          </button>
+          <button type="button" className="qr-btn ops-approve" onClick={() => setReviewing(true)} disabled={approving}>
+            Editează înainte de aprobare
           </button>
           {offline && (
             <p id="ops-approve-offline" className="ops-note" style={{ color: 'var(--build)' }}>

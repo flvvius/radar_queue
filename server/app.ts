@@ -35,6 +35,7 @@ import {
   staffVoucher,
   type Grants,
 } from './session.js';
+import { parseOfferTerms } from '../src/engine/offer-review.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.resolve(__dirname, '..', 'dist');
@@ -255,14 +256,28 @@ export async function buildApp(
     const plan = snapshot.proposedCampaign;
     // candidate + input revision: an approval reviewed on an older plan is stale (plan: stale_plan)
     const staleRevision = typeof b.inputRevision === 'number' && b.inputRevision !== snapshot.planRevision;
+    // reviewed draft (#41): the operator's own terms replace the plan's targets in the availability check
+    const hasTerms = b.terms !== undefined;
+    const terms = hasTerms ? parseOfferTerms(b.terms) : null;
+    if (hasTerms && !terms) {
+      reply.code(400);
+      return withState({ ok: false, reason: 'INVALID_TERMS', code: 'invalid_terms' }, g);
+    }
     if (!plan || staleRevision || plan.status !== 'proposed' || b.campaignId !== plan.campaignId ||
         b.cap !== plan.totalCap || plan.expiresAtMs <= snapshot.serverTimeMs ||
-        plan.allocations.some((a) => {
+        (terms && terms.baseCampaignId !== plan.campaignId) ||
+        (!terms && plan.allocations.some((a) => {
           const v = snapshot.venues[a.venueId];
           return a.cap > 0 && (!v || v.opStatus !== 'open' || v.severity === 'outage');
-        })) {
+        }))) {
       reply.code(409);
       return withState({ ok: false, reason: 'STALE_PROPOSAL', code: 'stale_plan' }, g);
+    }
+    if (terms) {
+      const r = store.approveReviewedCampaign(terms);
+      if (!r.ok) reply.code(r.reason === 'STALE_PROPOSAL' ? 409 : 422);
+      else demoLife?.hold();
+      return withState({ ok: r.ok, reason: r.reason, errors: r.errors, campaignId: r.campaign?.campaignId }, g);
     }
     const tierRaw = b.fixedEurTier;
     const fixedEurTier =

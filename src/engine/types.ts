@@ -148,6 +148,8 @@ export interface VoucherCampaign {
   discountPct: number;
   discountCapEur: number;
   discountCapRon: number;
+  /** Set when Ops edited and approved a reviewed draft (src/engine/offer-review.ts) */
+  review?: { baseCampaignId: string; revision: number; changed: string[]; approvedAtMs: number };
 }
 
 /** Voucher lifecycle (GLOSSARY): Claimed -> Redeemed | Expired */

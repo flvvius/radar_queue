@@ -74,6 +74,16 @@ export function FlashActivationPanel() {
   const [spot, setSpot] = useState<string>('');
   const [duration, setDuration] = useState(15);
   const [slots, setSlots] = useState(30);
+  // draft opened from the copilot suggestion (#41): the form keeps the edits; launch sends them as-is
+  const [fromSuggestion, setFromSuggestion] = useState<FlashSuggestion | null>(null);
+  const openDraft = (x: FlashSuggestion) => {
+    setFromSuggestion(x);
+    setKind(x.kind);
+    setJam(x.jamVenueId);
+    setSpot(x.spotVenueId);
+    setDuration(x.durationMin);
+    setSlots(x.slots);
+  };
 
   const refresh = useCallback(async () => {
     try {
@@ -113,6 +123,7 @@ export function FlashActivationPanel() {
     setBusy(false);
     setMsg(r.ok ? 'Activare lansată. Fanii din apropiere o văd acum.' : (r.messageRo ?? r.error ?? 'Nu s-a putut lansa.'));
     void refresh();
+    return r.ok;
   };
 
   const end = async (id: string) => {
@@ -165,6 +176,9 @@ export function FlashActivationPanel() {
           >
             Aprobă și lansează
           </button>
+          <button type="button" className="qr-btn" disabled={busy} onClick={() => openDraft(s)}>
+            Editează înainte
+          </button>
         </section>
       )}
 
@@ -173,8 +187,29 @@ export function FlashActivationPanel() {
         <ActivationRow key={a.id} a={a} serverNow={serverNow} onEnd={() => void end(a.id)} busy={busy || !isOnline} />
       ))}
 
-      <div className="kicker fa-head">Lansează manual</div>
+      <div className="kicker fa-head">{fromSuggestion ? 'Ciornă din propunerea copilot' : 'Lansează manual'}</div>
       <section className="fa-card fa-form">
+        {fromSuggestion && (() => {
+          const f = fromSuggestion;
+          const diff = [
+            f.kind !== kind && `tip ${FLASH_KINDS[f.kind].labelRo} → ${FLASH_KINDS[kind].labelRo}`,
+            f.jamVenueId !== jam && `coadă ${name(f.jamVenueId)} → ${name(jam)}`,
+            f.spotVenueId !== spotId && `loc ${name(f.spotVenueId)} → ${name(spotId)}`,
+            f.durationMin !== duration && `${f.durationMin} → ${duration} min`,
+            f.slots !== slots && `${f.slots} → ${slots} locuri`,
+          ].filter(Boolean);
+          return (
+            <p className="fa-meta" role="status">
+              {diff.length ? `Schimbat față de propunere: ${diff.join(' · ')}.` : 'Nicio schimbare față de propunere.'}{' '}
+              <button type="button" className="qr-btn" disabled={busy || !diff.length} onClick={() => openDraft(f)}>
+                Resetează
+              </button>{' '}
+              <button type="button" className="qr-btn" disabled={busy} onClick={() => setFromSuggestion(null)}>
+                Anulează ciorna
+              </button>
+            </p>
+          );
+        })()}
         <label className="fa-field">
           <span>Tip</span>
           <select className="field" value={kind} onChange={(e) => setKind(e.target.value as FlashKind)}>
@@ -230,9 +265,18 @@ export function FlashActivationPanel() {
           type="button"
           className="qr-btn qr-btn-primary"
           disabled={busy || !isOnline || !spotId}
-          onClick={() => void deploy({ kind, jamVenueId: jam, spotVenueId: spotId, durationMin: Math.round(duration), slots: Math.round(slots) })}
+          onClick={() => {
+            void deploy({
+              kind,
+              jamVenueId: jam,
+              spotVenueId: spotId,
+              durationMin: Math.round(duration),
+              slots: Math.round(slots),
+              ...(fromSuggestion ? { fromSuggestion: true } : {}),
+            }).then((ok) => ok && setFromSuggestion(null));
+          }}
         >
-          Lansează
+          {fromSuggestion ? 'Aprobă versiunea editată' : 'Lansează'}
         </button>
       </section>
 
