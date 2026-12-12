@@ -562,7 +562,7 @@ export function VenueBottomSheet({
                 label="Câștigi"
                 value={
                   <Figure
-                    n={savedMin > 0 ? `−${savedMin}` : '0'}
+                    n={savedMin > 0 ? String(savedMin) : '0'}
                     unit="min"
                     color={savedMin > 0 ? 'var(--clear)' : 'var(--ink)'}
                   />

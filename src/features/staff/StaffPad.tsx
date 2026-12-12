@@ -292,7 +292,7 @@ const SCOPED_CSS = `
 /* Inset-grouped rows (Settings style) */
 .sp-row { width: 100%; min-height: 64px; padding: 10px 16px; display: flex; align-items: center; gap: 14px;
   text-align: left; background: transparent; border-radius: 0; }
-.sp-tile { width: 34px; height: 34px; border-radius: var(--r-xs); display: grid; place-items: center; flex-shrink: 0; color: var(--accent-ink); }
+.sp-tile { width: 28px; height: 34px; display: grid; place-items: center; flex-shrink: 0; color: var(--body); }
 .sp-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sp-row-title { font: 600 17px/1.2 var(--sans); letter-spacing: -0.015em; color: var(--ink); }
 .sp-row-sub { font-size: 13px; font-weight: 500; color: var(--muted); }
@@ -1350,13 +1350,13 @@ export default function StaffPad() {
         {/* ── 1. Top bar ─────────────────────────────────────────────────── */}
         <header className="sp-head">
           <h1 className="sp-title">
-            <span className="sp-title-sub">Staff · </span>
+            <span className="sp-title-sub">Staff</span>
             <span className="sp-title-main">{barName}</span>
           </h1>
           <ConnBadge offline={offline} airplane={airplane} netOnline={netOnline} />
         </header>
 
-        <div style={{ marginTop: 8 }}>
+        <div style={{ margin: '8px 0 12px', padding: '0 16px' }}>
           <OfflineReadinessBanner
             surface="staff"
             offline={offline}
@@ -1406,7 +1406,7 @@ export default function StaffPad() {
               className="sp-btn sp-row"
               onClick={() => setAirplane(!airplane)}
             >
-              <span className="sp-tile" style={{ background: 'var(--build)' }} aria-hidden>
+              <span className="sp-tile" aria-hidden>
                 <Plane size={19} />
               </span>
               <span className="sp-row-text">
@@ -1422,7 +1422,7 @@ export default function StaffPad() {
               disabled={offline || syncing || pending === 0}
               aria-label={`Sincronizează acum, ${pending} în coadă`}
             >
-              <span className="sp-tile" style={{ background: 'var(--accent)' }} aria-hidden>
+              <span className="sp-tile" aria-hidden>
                 <RefreshCw size={18} />
               </span>
               <span className="sp-row-text">
@@ -1505,7 +1505,7 @@ export default function StaffPad() {
               <div className="sp-empty">
                 <span
                   className="sp-empty-icon"
-                  style={camError ? { background: 'var(--jam-bg)', color: 'var(--jam)' } : { background: 'var(--fill-2)', color: 'var(--muted)' }}
+                  style={camError ? { color: 'var(--jam)' } : { color: 'var(--muted)' }}
                 >
                   {camError ? <CameraOff size={36} aria-hidden /> : <QrCode size={36} aria-hidden />}
                 </span>
@@ -1718,10 +1718,7 @@ export default function StaffPad() {
               >
                 <span
                   className="sp-tile"
-                  style={{
-                    background: counterOpen ? 'var(--clear)' : 'var(--fill)',
-                    color: counterOpen ? 'var(--accent-ink)' : 'var(--ink)',
-                  }}
+                  style={counterOpen ? { color: 'var(--clear)' } : undefined}
                   aria-hidden
                 >
                   <Camera size={19} />
@@ -1773,7 +1770,7 @@ export default function StaffPad() {
             <ul className="group" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {recent.map((r) => (
                 <li key={r.key} className="sp-tx">
-                  <span className="sp-tile" style={r.method === 'cod' ? { background: 'var(--fill)', color: 'var(--ink)' } : { background: 'var(--accent)' }} aria-hidden>
+                  <span className="sp-tile" aria-hidden>
                     {r.method === 'cod' ? <Keyboard size={18} /> : <QrCode size={18} />}
                   </span>
                   <span className="sp-row-text">

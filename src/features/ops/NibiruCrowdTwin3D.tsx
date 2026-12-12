@@ -1352,7 +1352,8 @@ const LABEL_CSS = `
 .qrt-ramp-ticks span{position:absolute;top:0;transform:translateX(-50%)}
 .qrt-ramp-ticks span:first-child{transform:none}
 .qrt-ramp-ticks span:last-child{transform:translateX(-100%);color:var(--muted)}
-.qrt-ramp-bands{display:grid;grid-template-columns:20% 20% 40% 20%;font:500 12px/1.2 var(--sans);color:var(--muted)}
+.qrt-ramp-bands{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(max-content,1fr) 2fr minmax(max-content,1fr);column-gap:6px;font:500 12px/1.2 var(--sans);color:var(--muted)}
+.qrt-ramp-bands span:last-child{text-align:right}
 .qrt-crowd-stats{font:500 12px/1.35 var(--sans);font-variant-numeric:tabular-nums;color:var(--body)}
 .qrt-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--bg),0 0 0 2.5px var(--rule-strong);vertical-align:0}
 .qrt-loading{position:absolute;inset:0;display:grid;place-items:center;font:600 13px/1 var(--sans);color:var(--muted)}

@@ -29,13 +29,11 @@
 }
 
 .rw-badge-icon {
-  width: 34px;
+  width: 24px;
   height: 34px;
-  border-radius: var(--r-sm);
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent-text);
 }
 
