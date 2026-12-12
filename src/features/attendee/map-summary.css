@@ -1,0 +1,47 @@
+/*
+ * Local attendee map legibility tokens (#5) and unobstructed route summary bar (#8).
+ * Scoped to .qr-map-canvas so global theme tokens and ops surfaces stay untouched.
+ */
+
+:root:not([data-theme="paper"]) .qr-map-canvas {
+  /* Dark-mode cartographic separation: dark ground, lighter walkable paths, crisp outlines. */
+  --map-land: #101216;
+  --map-ground: #16191f;
+  --map-grass: #1a2e23;
+  --map-paving: #3c4350;
+  --map-deck: #363128;
+  --map-block: #252a34;
+  --map-block-edge: #8590a3;
+  --map-town: #1a1d23;
+  --map-road: #2f3540;
+  --map-stage: #5b346b;
+
+  --map-venue-edge: #768296;
+  --map-path-edge: #6d788c;
+  --map-building-edge: #8590a3;
+  --map-stage-edge: #c78ce0;
+}
+
+:root[data-theme="paper"] .qr-map-canvas {
+  /* Preserve light-mode surface fills from tokens.css; add crisp graphic boundaries. */
+  --map-venue-edge: #767168;
+  --map-path-edge: #948f86;
+  --map-building-edge: #767168;
+  --map-stage-edge: #864591;
+}
+
+@media (prefers-contrast: more) {
+  :root:not([data-theme="paper"]) .qr-map-canvas {
+    --map-venue-edge: #9ba7bc;
+    --map-path-edge: #909cb0;
+    --map-building-edge: #aab5c7;
+    --map-stage-edge: #dea9f5;
+  }
+
+  :root[data-theme="paper"] .qr-map-canvas {
+    --map-venue-edge: #524e47;
+    --map-path-edge: #5e5a52;
+    --map-building-edge: #4a4741;
+    --map-stage-edge: #642a6e;
+  }
+}

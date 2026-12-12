@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw, Users, WifiOff } from 'lucide-react';
 import type { CrowdFeed, VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
-import { SITE_SVG_TRANSFORM } from '@/lib/site-model';
+import { flatToPoints, SITE_SVG_TRANSFORM, type SiteModel } from '@/lib/site-model';
 import { useSiteModel } from '@/lib/use-site-model';
 import { severityGlyph } from '@/components/WaitBadge';
 import { MapPlaces2D, pinScaleFor } from './MapPlaces2D';
@@ -14,6 +14,7 @@ import { ClusterCard, PlaceCard } from './PlaceCard';
 import { buildMapPlaces, type MapPlace } from './place-queues';
 import { placeRoute, routeLabel, venueRoute } from './map-route';
 import { useFanPrefs } from '@/lib/fan-prefs';
+import './map-summary.css';
 
 export interface SquadZoneBadge {
   zoneId: string;
@@ -520,6 +521,7 @@ export function NibiruMap2D({
   return (
     <div
       ref={containerRef}
+      className="qr-map-canvas"
       style={{
         position: 'absolute',
         inset: 0,
@@ -575,6 +577,7 @@ export function NibiruMap2D({
         {site && (
           <g transform={SITE_SVG_TRANSFORM}>
             <SiteBackdrop2D site={site} festival={festival} onStageTap={handleVenueTap} />
+            <MapBoundaryOverlay site={site} festival={festival} />
           </g>
         )}
         {showCrowd && crowd && cam.k > 0 && (
@@ -1071,5 +1074,114 @@ export function NibiruMap2D({
     </div>
   );
 }
+
+const WALKABLE_SURFACES = new Set(['path', 'plaza', 'concrete', 'terrace']);
+const OUTLINED_PADS = new Set(['enclosure', 'concrete', 'asphalt', 'padel', 'basket', 'rink', 'track']);
+
+/**
+ * Zoom-independent graphic outlines for walkable paths, site/arena enclosures,
+ * buildings and stages (#5). Uses non-scaling-stroke so thin edges stay crisp
+ * from overview to maximum zoom without interfering with map taps.
+ */
+const MapBoundaryOverlay = memo(function MapBoundaryOverlay({
+  site,
+  festival,
+}: {
+  site: SiteModel;
+  festival: boolean;
+}) {
+  const fs = site.festival;
+  return (
+    <g style={{ pointerEvents: 'none' }} aria-hidden="true" fill="none" strokeLinejoin="round">
+      {/* Walkable paths, plazas and decks */}
+      {site.surfaces.map((s, i) =>
+        WALKABLE_SURFACES.has(s.k) ? (
+          <polygon
+            key={`we-${i}`}
+            points={flatToPoints(s.r)}
+            stroke="var(--map-path-edge)"
+            strokeWidth={1}
+            opacity={0.9}
+            vectorEffect="non-scaling-stroke"
+          />
+        ) : null,
+      )}
+
+      {/* Venue & camping perimeter + key enclosures (Nibiru Arena, Beer Garden, courts) */}
+      <polygon
+        points={flatToPoints(site.venue)}
+        stroke="var(--map-venue-edge)"
+        strokeWidth={1.25}
+        strokeDasharray="6 4"
+        vectorEffect="non-scaling-stroke"
+      />
+      <polygon
+        points={flatToPoints(site.camping)}
+        stroke="var(--map-venue-edge)"
+        strokeWidth={1.1}
+        strokeDasharray="6 4"
+        opacity={0.85}
+        vectorEffect="non-scaling-stroke"
+      />
+      {site.pads.map((p) =>
+        OUTLINED_PADS.has(p.k) ? (
+          <polygon
+            key={`pe-${p.id}`}
+            points={flatToPoints(p.r)}
+            stroke="var(--map-venue-edge)"
+            strokeWidth={p.k === 'enclosure' ? 1.5 : 1}
+            vectorEffect="non-scaling-stroke"
+          />
+        ) : null,
+      )}
+
+      {/* Building footprints */}
+      {site.buildings.map((b) => (
+        <polygon
+          key={`be-${b.id}`}
+          points={flatToPoints(b.r)}
+          stroke="var(--map-building-edge)"
+          strokeWidth={1.15}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+
+      {/* Stage boundaries & festival audience area */}
+      {site.stages.map((s) => (
+        <polygon
+          key={`se-${s.id}`}
+          points={flatToPoints(s.r)}
+          stroke="var(--map-stage-edge)"
+          strokeWidth={1.6}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+      {festival && (
+        <>
+          <polygon
+            points={flatToPoints(fs.audience)}
+            stroke="var(--map-stage-edge)"
+            strokeWidth={1.25}
+            strokeDasharray="5 4"
+            opacity={0.9}
+            vectorEffect="non-scaling-stroke"
+          />
+          <polygon
+            points={flatToPoints(fs.vip)}
+            stroke="var(--map-building-edge)"
+            strokeWidth={1.15}
+            vectorEffect="non-scaling-stroke"
+          />
+          <polygon
+            points={flatToPoints(fs.mainStage.r)}
+            stroke="var(--map-stage-edge)"
+            strokeWidth={1.7}
+            vectorEffect="non-scaling-stroke"
+          />
+        </>
+      )}
+    </g>
+  );
+});
 
 export default NibiruMap2D;
