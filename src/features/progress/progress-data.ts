@@ -185,7 +185,7 @@ export const FEATURES: Feature[] = [
     title: 'What-if scenarios',
     what: 'Ops preview a set delay, heatwave or outage without changing what fans see.',
     status: 'done',
-    have: ['Preview set delay, heat and outages privately', 'Compare three policies for 15 minutes without changing live venue forecasts'],
+    have: ['Preview set delay, heat and outages privately', 'Compare three policies for 15 minutes without changing live venue forecasts', 'An approval reviewed on an older plan revision is refused'],
     missing: [],
     updated: '2026-12-12',
     where: ['src/features/ops/ForecastWhatIfPanel.tsx'],
@@ -258,10 +258,13 @@ export const FEATURES: Feature[] = [
     title: 'Camera crowd counting',
     what: 'A camera counts people in a queue zone on the device. No images leave it.',
     status: 'partial',
-    have: ['Count people in a photo or live camera frame on this device', 'Confirm the count or enter a manual headcount before updating the forecast'],
-    missing: ['Connect the staff queue-area counter and validate camera accuracy on a phone'],
+    have: [
+      'Count people in a photo, clip or live camera frame on this device with local offline WASM/model',
+      'Staff can draw a queue zone on /staff and submit confirmed camera or manual headcounts to update the forecast',
+    ],
+    missing: ['Validate camera accuracy on a physical phone at the venue'],
     updated: '2026-12-12',
-    where: ['src/features/vision/', 'server/observations.ts', 'src/engine/observations.ts'],
+    where: ['src/features/vision/', 'src/engine/vision.ts', 'server/queue-observations.ts'],
   },
   {
     id: 'live-feeds',
@@ -389,7 +392,7 @@ export const FEATURES: Feature[] = [
     title: 'Sponsor budget is never overspent',
     what: 'Caps and the sponsor budget hold through retries, offline scans and restarts.',
     status: 'partial',
-    have: ['Reserve sponsor liability when claiming, even for groups', 'Restore balances and pause state after restart', 'Reconcile late scans without charging cases flagged for review'],
+    have: ['Reserve sponsor liability when claiming, even for groups', 'Restore balances and pause state after restart', 'Reconcile late scans without charging cases flagged for review', 'Each claim takes its place and budget hold in the shared slot ledger in the same transaction; balances rebuild from ledger entries'],
     missing: ['Review conflicts across disconnected scanners before real payouts'],
     updated: '2026-12-12',
   },
@@ -400,11 +403,12 @@ export const FEATURES: Feature[] = [
     area: 'Experiments',
     title: 'Bluetooth offline messages',
     what: 'Two Android phones swap short messages with no network. Separate from passes and money.',
-    status: 'todo',
+    status: 'partial',
     priority: 'low',
-    have: [],
-    missing: ['Separate Android prototype', 'Acknowledged, deduplicated messages'],
+    have: ['Standalone Android paired-phone RFCOMM app in android-messenger/', 'Framed UUID messages with ACK, retry queue, receiver deduplication and persistent pending storage'],
+    missing: ['Two-phone field test on physical Android devices'],
     updated: '2026-12-12',
+    where: ['android-messenger/'],
   },
 ];
 
@@ -412,13 +416,38 @@ export const FEATURES: Feature[] = [
 export const LOG: LogEntry[] = [
   {
     date: '2026-12-12',
-    features: ["offline-scanner","budget-safety"],
-    text: "Staff see a conflict if another scanner used the pass, even when both scans had the same timestamp.",
+    features: ['bluetooth-messaging'],
+    text: 'Added the standalone Android paired-phone Bluetooth messenger prototype with framed ACKs, deduplication and pending offline queue.',
   },
   {
     date: '2026-12-12',
-    features: ["squad-rally"],
-    text: "Every member confirms the same bar and sees a shared meeting time on their own pass.",
+    features: ['camera-counting'],
+    text: 'Staff can open the local on-device queue area counter directly on their bar pad and submit confirmed camera or manual counts.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['live-waits', 'one-more-song'],
+    text: 'On a phone the fan app has no header bar, list screens let Safari shrink its address bar, and the trip planner and sponsor challenge open from one row each.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['camera-counting'],
+    text: 'The ops camera counter now loads its detector and model from the app, so a prepared device counts without internet.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['budget-safety', 'what-if'],
+    text: 'Claims now reserve a place and budget in one shared ledger, and ops cannot approve a plan that changed after they reviewed it.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['offline-scanner', 'budget-safety'],
+    text: 'Staff see a conflict if another scanner used the pass, even when both scans had the same timestamp.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['squad-rally'],
+    text: 'Every member confirms the same bar and sees a shared meeting time on their own pass.',
   },
   {
     date: '2026-12-12',

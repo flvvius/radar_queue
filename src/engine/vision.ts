@@ -72,12 +72,32 @@ export function isDetectorLoaded(): boolean {
   return modelLoaded;
 }
 
+/** Bundled model (public/vision) so a prepared venue device works offline; Google URL is the fallback. */
+export const LOCAL_MODEL_URL = `${import.meta.env?.BASE_URL ?? '/'}vision/efficientdet_lite0.tflite`;
+
 async function createDetector(): Promise<PersonDetectorInstance> {
-  const bundleUrl: string = `${MEDIAPIPE_VISION_BASE}/vision_bundle.mjs`;
-  const mod = (await import(/* @vite-ignore */ bundleUrl)) as MediaPipeVisionModule;
-  const wasm = await mod.FilesetResolver.forVisionTasks(`${MEDIAPIPE_VISION_BASE}/wasm`);
+  // Prefer the pinned local package + WASM (offline-capable, cached by the service worker);
+  // fall back to the CDN bundle if the local load fails.
+  let mod: MediaPipeVisionModule;
+  let wasm: unknown;
+  try {
+    const [pkg, loader, binary] = await Promise.all([
+      import('@mediapipe/tasks-vision'),
+      import('@mediapipe/tasks-vision/vision_wasm_internal.js?url'),
+      import('@mediapipe/tasks-vision/vision_wasm_internal.wasm?url'),
+    ]);
+    mod = pkg as unknown as MediaPipeVisionModule;
+    wasm = { wasmLoaderPath: loader.default, wasmBinaryPath: binary.default };
+  } catch {
+    const bundleUrl: string = `${MEDIAPIPE_VISION_BASE}/vision_bundle.mjs`;
+    mod = (await import(/* @vite-ignore */ bundleUrl)) as MediaPipeVisionModule;
+    wasm = await mod.FilesetResolver.forVisionTasks(`${MEDIAPIPE_VISION_BASE}/wasm`);
+  }
+  const modelUrl = await fetch(LOCAL_MODEL_URL, { method: 'HEAD' })
+    .then((r) => (r.ok ? LOCAL_MODEL_URL : MEDIAPIPE_MODEL_URL))
+    .catch(() => MEDIAPIPE_MODEL_URL);
   const detector = await mod.ObjectDetector.createFromOptions(wasm, {
-    baseOptions: { modelAssetPath: MEDIAPIPE_MODEL_URL },
+    baseOptions: { modelAssetPath: modelUrl },
     runningMode: 'IMAGE',
     scoreThreshold: 0.5,
     categoryAllowlist: ['person'],

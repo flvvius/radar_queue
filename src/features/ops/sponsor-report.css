@@ -20,8 +20,7 @@
 .qr-report-root {
   position: fixed; inset: 0; z-index: 10000; display: flex; align-items: flex-start; justify-content: center;
   overflow: auto; padding: 32px 16px;
-  background: color-mix(in srgb, #000 48%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%);
+  background: rgba(0, 0, 0, 0.62);
   animation: fadeUp 260ms var(--ease-out) both;
 }
 .qr-report-wrap { width: min(794px, 100%); }
@@ -87,7 +86,7 @@
   }
   .qr-report-root {
     position: static; background: none; padding: 0; display: block; overflow: visible;
-    -webkit-backdrop-filter: none; backdrop-filter: none; animation: none;
+    animation: none;
   }
   .qr-report-sheet { box-shadow: none; width: auto; padding: 0; border-radius: 0; animation: none; }
   .qr-report-sheet .hero > div, .qr-report-sheet th, .qr-report-sheet .spr-basis {

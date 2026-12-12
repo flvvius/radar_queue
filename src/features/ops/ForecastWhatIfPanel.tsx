@@ -10,7 +10,7 @@ import { EstimatNote, fmtEur, fmtInt, fmtMin, fmtX, smoothPath } from './ops-for
  * T+15 forecast for the Origin bar + what-if controls.
  * Series are told apart by dash pattern, area fill and end-of-line labels, never colour alone.
  * Look: Apple Stocks / Weather (smooth lines, gradient area under the recommended policy,
- * soft gridlines, lollipop selection with a glass tooltip).
+ * soft gridlines, lollipop selection with a solid tooltip).
  */
 
 type SeriesKey = 'observedMin' | 'noActionMin' | 'mapOnlyMin' | 'cappedVouchersMin';

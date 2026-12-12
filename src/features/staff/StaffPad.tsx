@@ -248,7 +248,7 @@ const SCOPED_CSS = `
 .sp-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .sp-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* Header: large title over a scroll-edge fade, glass status capsule on the right */
+/* Header: large title over a scroll-edge fade, solid status capsule on the right */
 .sp-head {
   position: sticky; top: 0; z-index: 40;
   padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 16px;
@@ -1480,7 +1480,7 @@ export default function StaffPad() {
                   <span className="sp-corner" data-c="bl" />
                   <span className="sp-corner" data-c="br" />
                 </div>
-                <p className="sp-hint glass" style={{ margin: 0 }}>
+                <p className="sp-hint map-chip" style={{ margin: 0 }}>
                   Ține QR-ul clientului în cadru.
                 </p>
               </>
@@ -1506,7 +1506,7 @@ export default function StaffPad() {
               </div>
             )}
             {engine && (
-              <span className="sp-hud glass">
+              <span className="sp-hud map-chip">
                 <span className="sp-dot" style={{ color: 'var(--clear)' }} aria-hidden />
                 <span className="font-code" style={{ fontSize: 12 }}>
                   {engine}
@@ -1515,7 +1515,7 @@ export default function StaffPad() {
             )}
             <button
               type="button"
-              className={`sp-btn qr-btn sp-cta ${cam === 'off' ? 'qr-btn-accent' : 'qr-btn-glass'}`}
+              className={`sp-btn qr-btn sp-cta ${cam === 'off' ? 'qr-btn-accent' : 'qr-btn-float'}`}
               onClick={() => (cam === 'off' ? void startCamera() : stopCamera())}
             >
               {cam === 'off' ? <Camera size={21} aria-hidden /> : <CameraOff size={21} aria-hidden />}
@@ -1783,7 +1783,7 @@ export default function StaffPad() {
       </div>
 
       {/* ── 6. Floating dock ───────────────────────────────────────────── */}
-      <div className="sp-dock glass-thick">
+      <div className="sp-dock surface-sheet">
         {statusMsg && (
           <p
             role="status"
@@ -1851,7 +1851,7 @@ export default function StaffPad() {
 function ConnBadge({ offline, airplane, netOnline }: { offline: boolean; airplane: boolean; netOnline: boolean }) {
   const label = airplane ? 'Mod avion' : !netOnline ? 'Fără rețea' : offline ? 'Server offline' : 'Online';
   return (
-    <span role="status" className="sp-conn glass" style={{ color: offline ? 'var(--build)' : 'var(--clear)' }}>
+    <span role="status" className="sp-conn map-chip" style={{ color: offline ? 'var(--build)' : 'var(--clear)' }}>
       <span className="sp-dot" aria-hidden />
       <span style={{ color: 'var(--ink)' }}>{label}</span>
       {offline ? <WifiOff size={16} aria-hidden /> : <Wifi size={16} aria-hidden />}

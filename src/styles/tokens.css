@@ -1,135 +1,139 @@
 @import "tailwindcss";
 
 /*
- * Queue Radar design system: "Glass"
+ * Queue Radar design system: "Board"
  *
- * Based on Apple's Liquid Glass (WWDC25 "Meet Liquid Glass", HIG Materials / Tab bars):
- *  - Two layers. Content is opaque and full-bleed; controls (bars, sheets, toasts,
- *    map HUD) float above it on a translucent glass material.
- *  - Glass = small blur + boosted saturation + light tint + bright top rim + hairline
- *    edge + soft lift shadow + a specular sheen. No SVG refraction: fans are on
- *    iPhones (WebKit), which renders url() backdrop filters as nothing.
- *  - Concentric radii: an inner radius = outer radius − padding. Controls are capsules.
- *  - System font (SF Pro on Apple, Inter elsewhere), tabular numbers, no all-caps labels.
- *  - Legibility first: solid fallbacks for prefers-reduced-transparency and
- *    prefers-contrast: more; text never sits on raw glass over busy content without tint.
- *
- * Theme keys stay "night" / "paper" (code toggles them); "paper" is now the light look.
- * Queue colors are always paired with minutes + a shape glyph (●▲◆), never color alone.
+ * A flat, high-contrast departure board for a festival crowd. References:
+ *  - Transit 6.0: the wait time is the hero, big and solid (blog.transitapp.com/six-o).
+ *  - Flighty: one row per item, status colour is the only colour, tabular figures.
+ *  - Uber Base / Cash App: solid black and white surfaces, one accent, no blur, no glow.
+ *  - Google Maps "Live": a live number next to what is usual.
+ * Rules:
+ *  - Every surface is opaque. No backdrop-filter, no translucency, no glow.
+ *  - Separation comes from solid colour steps and 1px lines, not shadows.
+ *  - Colour has one job each: status (clear / build / jam), one accent for "you" and
+ *    vouchers, ink for primary actions. Nothing decorative.
+ *  - Radius follows role: tags 6, controls 10, cards 14, sheet 20. Only avatars are round.
+ *  - Numbers use the display face (Archivo, semi-condensed) with tabular figures.
+ *    Everything else uses the system font. Nothing under 12px; metadata stays ≥ 4.5:1.
+ * Theme keys stay "night" / "paper" (code toggles them); "paper" is the sun mode.
+ * Queue colours always come with minutes and a glyph (● ▲ ◆), never colour alone.
  */
 
 :root,
 :root[data-theme="night"] {
   color-scheme: dark;
 
-  --bg: #050507;
-  --raised: #1C1C1E;
-  --raised-2: #2C2C2E;
-  --ink: #F5F5F7;
-  --body: #D1D1D6;
-  --muted: #98989F;
-  --rule: rgba(255, 255, 255, 0.08);
-  --rule-strong: rgba(255, 255, 255, 0.15);
-  --fill: rgba(120, 120, 128, 0.24);
-  --fill-2: rgba(120, 120, 128, 0.16);
-  --accent: #0A84FF;
+  --bg: #0B0B0C;
+  --raised: #161618;
+  --raised-2: #222225;
+  --ink: #F7F7F5;
+  --body: #D4D4D0;
+  --muted: #A3A39E;
+  --rule: #2A2A2D;
+  --rule-strong: #3A3A3E;
+  --fill: #2A2A2D;
+  --fill-2: #1E1E21;
+  --accent: #4C82FF;
   --accent-ink: #FFFFFF;
   /* Accent used as text/icon colour on surfaces (may be darker than the fill). */
-  --accent-text: #0A84FF;
+  --accent-text: #7FA6FF;
 
-  --clear: #30D158;
-  --clear-bg: rgba(48, 209, 88, 0.16);
-  --build: #FF9F0A;
-  --build-bg: rgba(255, 159, 10, 0.16);
-  --jam: #FF453A;
-  --jam-bg: rgba(255, 69, 58, 0.17);
+  /* Status, text grade (passes 4.5:1 on --bg and --raised). */
+  --clear: #3DDC84;
+  --build: #FFB627;
+  --jam: #FF6150;
+  /* Status, solid fills for pins and blocks; text on them is --on-status. */
+  --clear-fill: #3DDC84;
+  --build-fill: #FFB627;
+  --jam-fill: #FF6150;
+  --off-fill: #5A5A5F;
+  --on-status: #0B0B0C;
+  /* Quiet tints for map areas and wells. */
+  --clear-bg: #12291C;
+  --build-bg: #2E2410;
+  --jam-bg: #331714;
 
-  /* Wallet-style pass (voucher). Kept light in both themes, like Apple Wallet. */
+  /* Voucher pass: white in both themes so a scanner reads it. */
   --paper: #FFFFFF;
-  --paper-raised: #F5F5F7;
-  --paper-ink: #1D1D1F;
-  --paper-body: #3A3A3C;
-  --paper-muted: #6E6E73;
-  --paper-rule: #D2D2D7;
+  --paper-raised: #F3F3F1;
+  --paper-ink: #0B0B0C;
+  --paper-body: #2E2E30;
+  --paper-muted: #5E5E62;
+  --paper-rule: #D9D9D5;
 
-  --sea: #071322;
-  --sea-wave: #1B3A5C;
-  --sea-label: #6A8DB3;
-  --sand: #111114;
+  --sea: #0D1A28;
+  --sea-wave: #1D3A57;
+  --sea-label: #7C9BBA;
+  --sand: #141413;
 
-  /* Wallpaper colour fields. Off in Glass (flat system background, like iOS);
-     the Beach, Please! layer sets them from the festival's own site. */
+  /* Brand layers may set wallpaper fields; the base look keeps them off. */
   --wall-1: transparent;
   --wall-2: transparent;
   --wall-3: transparent;
 
-  /* Glass material */
-  --glass-bg: rgba(36, 36, 40, 0.52);
-  --glass-bg-thick: rgba(28, 28, 32, 0.74);
-  --glass-border: rgba(255, 255, 255, 0.12);
-  --glass-rim: rgba(255, 255, 255, 0.22);
-  --glass-rim-low: rgba(255, 255, 255, 0.05);
-  --glass-sheen: rgba(255, 255, 255, 0.10);
-  --glass-shadow: 0 12px 40px -8px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.30);
-  --panel-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.70), 0 2px 8px -2px rgba(0, 0, 0, 0.40);
-  --card-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+  /* Only floating map controls get a lift, and only enough to read as "above". */
+  --lift: 0 1px 0 rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.45);
+  --card-shadow: none;
+  --panel-shadow: none;
   --grain-opacity: 0;
 }
 
 :root[data-theme="paper"] {
   color-scheme: light;
 
-  --bg: #F2F2F7;
-  --raised: #FFFFFF;
-  --raised-2: #E5E5EA;
-  --ink: #1D1D1F;
-  --body: #3A3A3C;
-  --muted: #6E6E73;
-  --rule: rgba(60, 60, 67, 0.12);
-  --rule-strong: rgba(60, 60, 67, 0.22);
-  --fill: rgba(120, 120, 128, 0.16);
-  --fill-2: rgba(120, 120, 128, 0.10);
-  --accent: #007AFF;
+  --bg: #FFFFFF;
+  --raised: #F4F4F2;
+  --raised-2: #E8E8E5;
+  --ink: #0B0B0C;
+  --body: #2E2E30;
+  --muted: #5E5E62;
+  --rule: #E2E2DE;
+  --rule-strong: #C9C9C4;
+  --fill: #E8E8E5;
+  --fill-2: #F4F4F2;
+  --accent: #1F5BFF;
   --accent-ink: #FFFFFF;
-  --accent-text: #007AFF;
+  --accent-text: #1A4FE0;
 
-  /* Darker system variants so text on white passes WCAG 4.5:1. */
-  --clear: #1E7F37;
-  --clear-bg: rgba(52, 199, 89, 0.14);
-  --build: #B34700;
-  --build-bg: rgba(255, 149, 0, 0.15);
-  --jam: #D70015;
-  --jam-bg: rgba(255, 59, 48, 0.13);
+  /* Darker status text so it passes 4.5:1 on white in full sun. */
+  --clear: #0F7A3D;
+  --build: #9A5800;
+  --jam: #C8200F;
+  --clear-fill: #22C46B;
+  --build-fill: #FFB020;
+  --jam-fill: #FF5240;
+  --off-fill: #AEAEA9;
+  --on-status: #0B0B0C;
+  --clear-bg: #E3F6EA;
+  --build-bg: #FFF2D9;
+  --jam-bg: #FFE6E2;
 
   --paper: #FFFFFF;
-  --paper-raised: #F5F5F7;
-  --paper-ink: #1D1D1F;
-  --paper-body: #3A3A3C;
-  --paper-muted: #6E6E73;
-  --paper-rule: #D2D2D7;
+  --paper-raised: #F3F3F1;
+  --paper-ink: #0B0B0C;
+  --paper-body: #2E2E30;
+  --paper-muted: #5E5E62;
+  --paper-rule: #D9D9D5;
 
-  --sea: #CFE4F7;
-  --sea-wave: #9DC4EA;
-  --sea-label: #3B6790;
-  --sand: #F7F7FA;
+  --sea: #D6E8F7;
+  --sea-wave: #9CC2E6;
+  --sea-label: #2F5F8A;
+  --sand: #F7F5EF;
 
-  --glass-bg: rgba(255, 255, 255, 0.58);
-  --glass-bg-thick: rgba(255, 255, 255, 0.80);
-  --glass-border: rgba(0, 0, 0, 0.07);
-  --glass-rim: rgba(255, 255, 255, 0.95);
-  --glass-rim-low: rgba(255, 255, 255, 0.35);
-  --glass-sheen: rgba(255, 255, 255, 0.55);
-  --glass-shadow: 0 12px 36px -10px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.06);
-  --panel-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.20), 0 2px 8px -2px rgba(0, 0, 0, 0.08);
-  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -14px rgba(0, 0, 0, 0.14);
+  --lift: 0 1px 0 rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.12);
+  --card-shadow: none;
+  --panel-shadow: none;
   --grain-opacity: 0;
 }
 
 :root {
-  /* Type: system font first (SF Pro on Apple), Inter as the bundled fallback. */
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
-  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
-  /* --num: figures (waits, money, counts). Same family, tabular figures. */
+  /* Text: the system font (SF Pro on iPhone). Inter only where no good system face exists. */
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  /* Display: Archivo, semi-condensed and heavy. For wait times, money and big titles. */
+  --display: "Archivo Variable", "Archivo", system-ui, sans-serif;
+  --display-stretch: 82%;
+  /* --num: figures in running text. Same family as text, tabular. */
   --num: var(--sans);
   /* --code: real codes only (voucher short codes, ids, JSON logs). */
   --code: ui-monospace, "SF Mono", "IBM Plex Mono", Menlo, monospace;
@@ -137,24 +141,21 @@
   --mono: var(--num);
   --serif: var(--display);
 
-  /* Radius scale. Nest concentrically: inner = outer − padding. */
-  --r-xs: 8px;
-  --r-sm: 12px;
-  --r-md: 16px;
-  --r-lg: 22px;
-  --r-xl: 28px;
-  --r-sheet: 34px;
-  --r-pill: 999px;
+  /* Radius by role, not one size for everything. */
+  --r-xs: 6px;   /* tags, glyph blocks */
+  --r-sm: 10px;  /* buttons, chips, fields */
+  --r-md: 14px;  /* cards, list groups */
+  --r-lg: 14px;  /* legacy alias: cards */
+  --r-xl: 18px;  /* the voucher pass */
+  --r-sheet: 20px; /* bottom sheet top corners */
+  --r-pill: 999px; /* avatars and dots only */
 
-  /* Glass blur. Small radius keeps it "glass", not frosted plastic. */
-  --glass-blur: blur(20px) saturate(180%);
-  --glass-blur-thick: blur(32px) saturate(190%);
-
-  /* Motion (Emil Kowalski curves; spring-ish for glass morphs). */
+  /* Motion: short and plain. Presses answer in ~120ms; sheets move on a drawer curve. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  /* Legacy name; no overshoot any more. */
+  --ease-spring: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 *,
@@ -172,11 +173,25 @@ body,
   color: var(--ink);
   font-family: var(--sans);
   font-size: 15px;
-  letter-spacing: -0.008em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Installed app: no rubber-band of the whole shell; inner scrollers keep theirs. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+}
+
+button,
+[role="button"],
+[role="tab"] {
+  touch-action: manipulation;
 }
 
 ::selection {
@@ -193,17 +208,30 @@ body,
 .text-display,
 .font-serif-display {
   font-family: var(--display);
-  font-weight: 700;
-  letter-spacing: -0.035em;
-  line-height: 1;
+  font-stretch: var(--display-stretch);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 0.95;
+  font-variant-numeric: tabular-nums;
 }
 
 .text-title {
   font-family: var(--display);
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+  font-stretch: var(--display-stretch);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.05;
+}
+
+/* Big tabular figures: wait minutes, money, counts. */
+.figure {
+  font-family: var(--display);
+  font-stretch: var(--display-stretch);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 0.9;
+  font-variant-numeric: tabular-nums;
 }
 
 .font-mono-tabular,
@@ -219,96 +247,92 @@ body,
   letter-spacing: 0;
 }
 
-/* Section label (iOS grouped-list header style). Sentence case, no tracking. */
+/* Section label. Sentence case, readable contrast, no tracking. */
 .kicker {
   font-family: var(--sans);
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: -0.005em;
+  letter-spacing: 0;
   text-transform: none;
   color: var(--muted);
 }
 
-/* ---------- Glass material ---------- */
+/* ---------- Surfaces (all opaque) ---------- */
 
-.glass,
-.glass-thick,
-.map-glass {
+/* Docked bars (header, tab bar): solid page colour with a 1px line. */
+.surface-bar {
   position: relative;
-  isolation: isolate;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow:
-    inset 0 1px 0 var(--glass-rim),
-    inset 0 -1px 0 var(--glass-rim-low),
-    inset 0 0 0 0.5px var(--glass-border),
-    var(--glass-shadow);
+  background: var(--bg);
 }
 
-.glass-thick {
-  background: var(--glass-bg-thick);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  backdrop-filter: var(--glass-blur-thick);
+/* Sheets, toasts, popovers that hold text. */
+.surface-sheet {
+  position: relative;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 
-/* Specular sheen: light catching the top-left of the lens. */
-.glass::before,
-.glass-thick::before,
-.map-glass::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: -1;
-  background: radial-gradient(120% 80% at 20% 0%, var(--glass-sheen), transparent 55%);
+/* Small floating chips over the map (legend, offline note, zoom). */
+.map-chip {
+  position: relative;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--rule), var(--lift);
 }
 
-/* Opaque card on the content layer (lists, panels). Not glass: content stays solid. */
+/* Content card. */
 .card {
   background: var(--raised);
-  border-radius: var(--r-lg);
-  box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow);
+  border-radius: var(--r-md);
 }
 
-/* iOS inset-grouped list */
+/* Grouped list: rows split by 1px lines. */
 .group {
   background: var(--raised);
   border-radius: var(--r-md);
   overflow: hidden;
-  box-shadow: inset 0 0 0 0.5px var(--rule);
 }
 .group > * + * {
-  box-shadow: inset 0 0.5px 0 var(--rule);
+  box-shadow: inset 0 1px 0 var(--rule);
 }
 
-/* ---------- Buttons (capsules) ---------- */
+/* Legacy glass class names from before the Board redesign: other branches may still
+   use them, so they render as the solid equivalents. New code uses the names above. */
+.glass {
+  position: relative;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--rule), var(--lift);
+}
+.glass-thick {
+  position: relative;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+/* ---------- Buttons ---------- */
 
 .qr-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border-radius: var(--r-pill);
+  min-height: 44px;
+  border-radius: var(--r-sm);
   font-family: var(--sans);
-  font-weight: 600;
-  letter-spacing: -0.012em;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
   border: 0;
   transition:
-    transform 180ms var(--ease-spring),
-    background-color 180ms ease,
-    color 180ms ease,
-    box-shadow 180ms ease,
-    opacity 180ms ease,
-    filter 180ms ease;
+    transform 120ms var(--ease-out),
+    background-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
 }
 
 .qr-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .qr-btn:disabled {
@@ -316,15 +340,16 @@ body,
   cursor: not-allowed;
 }
 
+/* Primary: ink on page. The main action on a screen. */
 .qr-btn-primary {
   background: var(--ink);
   color: var(--bg);
 }
 
+/* Accent: vouchers and "you" actions only. */
 .qr-btn-accent {
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .qr-btn-quiet {
@@ -332,61 +357,61 @@ body,
   color: var(--ink);
 }
 
+/* Floating control over the map. (.qr-btn-glass is the legacy name.) */
+.qr-btn-float,
 .qr-btn-glass {
-  background: var(--glass-bg);
+  background: var(--raised);
   color: var(--ink);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 0.5px var(--glass-border), var(--glass-shadow);
+  box-shadow: inset 0 0 0 1px var(--rule), var(--lift);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .qr-btn-primary:hover:not(:disabled),
   .qr-btn-accent:hover:not(:disabled) {
-    filter: brightness(1.08);
+    opacity: 0.9;
   }
-  .qr-btn-quiet:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--fill) 100%, var(--ink) 6%);
+  .qr-btn-quiet:hover:not(:disabled),
+  .qr-btn-float:hover:not(:disabled) {
+    background: var(--raised-2);
   }
 }
 
-/* Segmented control (iOS) */
+/* Segmented control */
 .seg {
   display: inline-flex;
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
-  border-radius: var(--r-pill);
-  background: var(--fill-2);
+  border-radius: var(--r-sm);
+  background: var(--fill);
 }
 .seg > button {
   border: 0;
   background: transparent;
   color: var(--body);
   font: 600 13px/1 var(--sans);
-  height: 32px;
+  height: 34px;
   padding: 0 14px;
-  border-radius: var(--r-pill);
+  border-radius: 7px;
   cursor: pointer;
-  transition: background-color 200ms var(--ease-out), color 200ms ease, box-shadow 200ms ease;
+  transition: background-color 150ms var(--ease-out), color 150ms ease;
 }
 .seg > button[aria-pressed="true"],
 .seg > button[aria-selected="true"] {
-  background: var(--raised);
+  background: var(--bg);
   color: var(--ink);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), inset 0 0 0 0.5px var(--rule);
 }
 
-/* Chip */
+/* Filter chip: square-ish, solid when selected. */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--r-pill);
-  background: var(--fill-2);
-  color: var(--body);
-  font: 600 13px/1 var(--sans);
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  color: var(--ink);
+  font: 600 14px/1 var(--sans);
   border: 0;
   white-space: nowrap;
 }
@@ -396,33 +421,48 @@ body,
   color: var(--bg);
 }
 
-/* Text field */
+/* Text field (16px so iOS never zooms on focus) */
 .field {
   height: 48px;
   padding: 0 16px;
   border: 0;
   border-radius: var(--r-sm);
-  background: var(--fill-2);
+  background: var(--fill);
   color: var(--ink);
   font: 500 16px var(--sans);
   outline: none;
-  transition: box-shadow 160ms ease;
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: box-shadow 120ms ease;
 }
 .field:focus {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-/* Status dot (live / offline) with soft halo */
+/* Status dot (live / offline). Static: it maps to a state, it does not pulse. */
 .live-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--clear);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--clear) 25%, transparent);
+  background: var(--clear-fill);
   flex-shrink: 0;
 }
 
-/* ---------- Voucher pass (Wallet-style) ---------- */
+/* Status block: a solid tile in the state colour with dark text (map pins, list rows). */
+.status-block {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-xs);
+  color: var(--on-status);
+  font-variant-numeric: tabular-nums;
+}
+.status-block[data-sev="clear"] { background: var(--clear-fill); }
+.status-block[data-sev="build"] { background: var(--build-fill); }
+.status-block[data-sev="jam"] { background: var(--jam-fill); }
+.status-block[data-sev="paused"],
+.status-block[data-sev="outage"] { background: var(--off-fill); color: #fff; }
+
+/* ---------- Voucher pass ---------- */
 
 .paper-ticket {
   position: relative;
@@ -435,7 +475,6 @@ body,
     radial-gradient(circle at 100% var(--notch-y), transparent 12px, #000 12.5px) right / 51% 100% no-repeat;
   -webkit-mask: var(--notch);
   mask: var(--notch);
-  box-shadow: var(--panel-shadow);
 }
 
 .paper-ticket-perf {
@@ -450,31 +489,29 @@ body,
 
 @keyframes sheetIn {
   from {
-    transform: translateY(28px) scale(0.985);
+    transform: translateY(24px);
     opacity: 0;
   }
   to {
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
     opacity: 1;
   }
 }
 
 @keyframes toastIn {
   from {
-    transform: translateY(-14px) scale(0.94);
+    transform: translateY(-10px);
     opacity: 0;
-    filter: blur(4px);
   }
   to {
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
     opacity: 1;
-    filter: blur(0);
   }
 }
 
 @keyframes fadeUp {
   from {
-    transform: translateY(8px);
+    transform: translateY(6px);
     opacity: 0;
   }
   to {
@@ -484,66 +521,33 @@ body,
 }
 
 .animate-sheet-in {
-  animation: sheetIn 420ms var(--ease-drawer) both;
+  animation: sheetIn 320ms var(--ease-drawer) both;
 }
 
 .animate-toast-in {
-  animation: toastIn 380ms var(--ease-spring) both;
+  animation: toastIn 220ms var(--ease-out) both;
 }
 
 .animate-fade-up {
-  animation: fadeUp 360ms var(--ease-out) both;
+  animation: fadeUp 220ms var(--ease-out) both;
 }
 
 /* Hide scrollbars on touch scrollers but keep them scrollable. */
 .no-scrollbar {
   scrollbar-width: none;
+  overscroll-behavior: contain;
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 
-/* ---------- Accessibility fallbacks ---------- */
-
-@media (prefers-reduced-transparency: reduce) {
-  .glass,
-  .glass-thick,
-  .map-glass,
-  .qr-btn-glass {
-    background: var(--raised);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  .glass::before,
-  .glass-thick::before,
-  .map-glass::before {
-    display: none;
-  }
-}
+/* ---------- Accessibility ---------- */
 
 @media (prefers-contrast: more) {
   :root {
-    --rule: rgba(127, 127, 127, 0.5);
-    --rule-strong: rgba(127, 127, 127, 0.8);
-    --glass-border: rgba(127, 127, 127, 0.7);
-  }
-  .glass,
-  .glass-thick,
-  .map-glass,
-  .qr-btn-glass {
-    background: var(--raised);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-
-/* No backdrop-filter support (old WebViews): go solid instead of see-through. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass,
-  .glass-thick,
-  .map-glass,
-  .qr-btn-glass {
-    background: var(--raised);
+    --rule: #6B6B70;
+    --rule-strong: #8A8A90;
+    --muted: var(--body);
   }
 }
 
@@ -571,4 +575,14 @@ body,
     color: #1D1D1F !important;
     padding: 24px !important;
   }
+}
+
+/* Tappable list rows and cards: a plain pressed state, no hover on touch. */
+.qa-row,
+button.card {
+  transition: background-color 120ms ease;
+}
+.qa-row:active,
+button.card:active {
+  background-color: var(--raised-2) !important;
 }

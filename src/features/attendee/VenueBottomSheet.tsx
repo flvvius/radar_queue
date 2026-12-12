@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Droplets, Navigation, Ticket, Users } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Navigation, Ticket, Users } from 'lucide-react';
 import type {
   CampaignAllocation,
   FrictionCode,
@@ -53,8 +53,8 @@ const FRICTION_CHIPS: Array<{ code: FrictionCode; label: string }> = [
   { code: 'pos_offline', label: 'POS picat' },
 ];
 
-/** Tiles sit 14px inside the sheet, so their radius stays concentric with it. */
-const TILE_R = 'calc(var(--r-sheet) - 14px)';
+/** Tiles and buttons inside the sheet use the control radius. */
+const TILE_R = 'var(--r-sm)';
 
 const KIND_KICKER: Record<string, string> = {
   stage: 'Scenă',
@@ -66,11 +66,6 @@ const KIND_KICKER: Record<string, string> = {
 
 /** A bar counts as busy when it is jammed, or building past 8 min. */
 const BUSY_MIN = 8;
-
-function nearestWaterId(fromZoneId: string | null): string {
-  const from = fromZoneId ?? 'bar-nord';
-  return ['water-sud', 'water-center'].sort((a, b) => walkMetersBetween(from, a) - walkMetersBetween(from, b))[0];
-}
 
 function isBusyBar(v: VenueNode, st: VenueLiveState | undefined): boolean {
   if (!st || v.kind !== 'bar' || st.opStatus !== 'open') return false;
@@ -118,6 +113,7 @@ export function VenueBottomSheet({
   // Start at the peek so the whole map is visible; a tap on a Venue opens the sheet.
   const [collapsed, setCollapsed] = useState(true);
   const [sentFriction, setSentFriction] = useState<Record<string, number>>({});
+  const [showFriction, setShowFriction] = useState(false);
   const [dragY, setDragY] = useState(0);
   const dragRef = useRef<{ startY: number; id: number } | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
@@ -259,7 +255,6 @@ export function VenueBottomSheet({
     setSentFriction((prev) => ({ ...prev, [`${frictionVenue.id}:${code}`]: Date.now() }));
   };
 
-  const heatFirst = heatwaveActive && ambientTempC > 30;
   const isUnder16 = ageBand === 'under16';
 
   const redirect = decision.mode === 'redirect' ? decision : null;
@@ -328,26 +323,44 @@ export function VenueBottomSheet({
   const headSub = redirect
     ? `${redirect.origin.shortName} e ${redirect.fromSeverity === 'jam' ? 'plin' : 'aglomerat'} · ${redirect.walkM} m · ${redirect.walkMin} min de mers`
     : single
-      ? `${KIND_KICKER[single.venue.kind]} · ${single.venue.zoneLabel}`
+      ? [
+          KIND_KICKER[single.venue.kind],
+          // zoneLabel carries a distance from the stage; the fan's own walk is the one that counts.
+          single.venue.zoneLabel.split(' · ')[0],
+          single.walkM > 0 ? `${single.walkMin} min pe jos` : 'ești aici',
+          single.venue.kind === 'stage'
+            ? `${single.venue.capacityPersons.toLocaleString('ro-RO')} pers.`
+            : single.venue.kind === 'water'
+              ? 'gratuit'
+              : singleLive?.isOfflineEstimate
+                ? 'estimat orar'
+                : singleLive
+                  ? trendLabel(singleLive.severity, singleLive.waitVelocityPerMin)
+                  : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
       : 'Lângă tine · fără aglomerație';
 
   return (
     <section
       ref={sheetRef}
       aria-label="Detalii punct selectat"
-      className="glass-thick animate-sheet-in no-scrollbar"
+      className="surface-sheet animate-sheet-in no-scrollbar"
       style={{
         position: 'absolute',
-        left: 8,
-        right: 8,
-        bottom: 'calc(var(--dock-h) + 4px)',
+        left: 0,
+        right: 0,
+        bottom: 'var(--dock-h)',
         zIndex: 7,
-        borderRadius: 'var(--r-sheet)',
-        padding: '0 14px 14px',
+        borderRadius: 'var(--r-sheet) var(--r-sheet) 0 0',
+        boxShadow: 'inset 0 1px 0 var(--rule-strong)',
+        padding: '0 16px 16px',
         // `translate` composes with the entry animation's `transform`, so the drag stays visible.
         translate: dragY ? `0 ${dragY}px` : undefined,
         transition: dragRef.current ? 'none' : 'translate 260ms var(--ease-drawer)',
-        maxHeight: 'calc(100% - var(--head-h) - var(--dock-h) - 12px)',
+        // Leave a strip of map visible above the sheet; the rest scrolls inside it.
+        maxHeight: 'min(62%, calc(100% - var(--head-h) - var(--dock-h) - 24px))',
         overflowY: 'auto',
         overscrollBehavior: 'contain',
       }}
@@ -372,8 +385,8 @@ export function VenueBottomSheet({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          height: 22,
-          margin: '0 -14px',
+          height: 24,
+          margin: '0 -16px',
           cursor: 'grab',
           touchAction: 'none',
         }}
@@ -381,8 +394,8 @@ export function VenueBottomSheet({
         <span
           style={{
             width: 36,
-            height: 5,
-            borderRadius: 'var(--r-pill)',
+            height: 4,
+            borderRadius: 2,
             backgroundColor: 'var(--rule-strong)',
           }}
         />
@@ -396,7 +409,7 @@ export function VenueBottomSheet({
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
-            padding: '0 0 0 6px',
+            padding: 0,
           }}
         >
           <div style={{ minWidth: 0 }}>
@@ -432,20 +445,23 @@ export function VenueBottomSheet({
               alignItems: 'flex-start',
               justifyContent: 'space-between',
               gap: 8,
-              padding: '0 0 0 6px',
+              padding: 0,
             }}
           >
             <div style={{ minWidth: 0, paddingTop: 2 }}>
-              <h2 className="text-title" style={{ margin: 0, fontSize: 24, color: 'var(--ink)', textWrap: 'balance' }}>
+              <h2 className="text-title" style={{ margin: 0, fontSize: 26, color: 'var(--ink)', textWrap: 'balance' }}>
                 {headTitle}
               </h2>
-              <div className="num" style={{ marginTop: 3, fontSize: 14, fontWeight: 500, color: 'var(--muted)' }}>
+              <div className="num" style={{ marginTop: 4, fontSize: 15, fontWeight: 500, color: 'var(--body)' }}>
                 {headSub}
               </div>
             </div>
-            <RoundIconButton label="Restrânge panoul" onClick={() => setCollapsed(true)}>
-              <ChevronDown size={18} strokeWidth={2.4} />
-            </RoundIconButton>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {single && peekBadge}
+              <RoundIconButton label="Restrânge panoul" onClick={() => setCollapsed(true)}>
+                <ChevronDown size={18} strokeWidth={2.4} />
+              </RoundIconButton>
+            </div>
           </div>
 
           {/* Sponsor discount from the live Allocation */}
@@ -455,9 +471,8 @@ export function VenueBottomSheet({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
-                marginTop: 10,
-                padding: '0 6px',
-                fontSize: 13.5,
+                marginTop: 12,
+                fontSize: 14,
                 color: 'var(--body)',
               }}
             >
@@ -465,14 +480,14 @@ export function VenueBottomSheet({
                 className="num"
                 style={{
                   fontWeight: 700,
-                  fontSize: 13,
-                  color: 'var(--accent-text)',
-                  background: 'color-mix(in srgb, var(--accent) 15%, transparent)',
-                  height: 24,
-                  padding: '0 9px',
+                  fontSize: 14,
+                  color: 'var(--accent-ink)',
+                  background: 'var(--accent)',
+                  height: 26,
+                  padding: '0 8px',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  borderRadius: 'var(--r-pill)',
+                  borderRadius: 'var(--r-xs)',
                   flexShrink: 0,
                 }}
               >
@@ -489,9 +504,8 @@ export function VenueBottomSheet({
             <p
               style={{
                 margin: '10px 0 0',
-                padding: '0 6px',
-                fontSize: 13,
-                color: 'var(--muted)',
+                fontSize: 14,
+                color: 'var(--body)',
                 lineHeight: 1.45,
               }}
             >
@@ -501,7 +515,7 @@ export function VenueBottomSheet({
 
           {/* Action tiles: equal width, one accent primary */}
           {(redirect || single) && (
-            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>
               {redirect && canClaim ? (
                 <>
                   <ActionTile
@@ -539,6 +553,7 @@ export function VenueBottomSheet({
               ) : redirect ? (
                 <ActionTile
                   primary
+                  ink
                   icon={<Navigation size={19} strokeWidth={2.2} />}
                   label={`Traseu spre ${redirect.target.shortName} · ${redirect.walkM} m`}
                   ariaLabel={`Traseu spre ${redirect.target.shortName} (${redirect.walkM} m)`}
@@ -547,9 +562,10 @@ export function VenueBottomSheet({
               ) : single ? (
                 <ActionTile
                   primary
+                  ink
                   icon={<Navigation size={19} strokeWidth={2.2} />}
-                  label={`Arată traseul · ${single.walkM} m`}
-                  ariaLabel={`Arată traseul (${single.walkM} m)`}
+                  label={single.walkM > 0 ? `Arată traseul · ${single.walkM} m` : 'Arată pe hartă'}
+                  ariaLabel={single.walkM > 0 ? `Arată traseul (${single.walkM} m)` : 'Arată pe hartă'}
                   onClick={() => onRouteOnly(single.venue.id)}
                 />
               ) : null}
@@ -563,11 +579,6 @@ export function VenueBottomSheet({
                 label="Coadă"
                 value={<WaitValue sev={redirect.toSeverity} min={redirect.toWait} />}
                 foot={redirect.target.shortName}
-              />
-              <StatTile
-                label="Pe jos"
-                value={<Figure n={redirect.walkMin} unit="min" />}
-                foot={`${redirect.walkM} m`}
               />
               <StatTile
                 label="Câștigi"
@@ -588,43 +599,6 @@ export function VenueBottomSheet({
                 }
               />
             </div>
-          ) : single ? (
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              {single.venue.kind !== 'stage' && (
-                <StatTile
-                  label="Coadă"
-                  value={
-                    singleLive ? (
-                      <WaitValue sev={singleLive.severity} min={displayWait(singleLive)} />
-                    ) : (
-                      <Figure n="—" />
-                    )
-                  }
-                  foot={
-                    !singleLive
-                      ? 'fără date'
-                      : singleLive.isOfflineEstimate
-                        ? 'estimat orar'
-                        : trendLabel(singleLive.severity, singleLive.waitVelocityPerMin)
-                  }
-                />
-              )}
-              <StatTile
-                label="Pe jos"
-                value={<Figure n={single.walkMin} unit="min" />}
-                foot={`${single.walkM} m de tine`}
-              />
-              {single.venue.kind === 'stage' && (
-                <StatTile
-                  label="Capacitate"
-                  value={<Figure n={single.venue.capacityPersons.toLocaleString('ro-RO')} />}
-                  foot="persoane"
-                />
-              )}
-              {single.venue.kind === 'water' && (
-                <StatTile label="Apă potabilă" value={<Figure n="Gratuit" small />} foot="Lidl CSR" />
-              )}
-            </div>
           ) : decision.mode === 'calm' && decision.nearby.length > 0 ? (
             /* Calm: inset grouped list of the shortest queues nearby */
             <ul
@@ -632,13 +606,13 @@ export function VenueBottomSheet({
                 listStyle: 'none',
                 margin: '14px 0 0',
                 padding: 0,
-                borderRadius: TILE_R,
-                background: 'var(--fill-2)',
+                borderRadius: 'var(--r-md)',
+                background: 'var(--bg)',
                 overflow: 'hidden',
               }}
             >
               {decision.nearby.map((n, i) => (
-                <li key={n.venue.id} style={{ borderTop: i === 0 ? undefined : '1px solid var(--rule)' }}>
+                <li key={n.venue.id} style={{ borderTop: i === 0 ? undefined : '1px solid var(--rule)' }} className="qa-row">
                   <button
                     type="button"
                     className="qr-btn"
@@ -656,10 +630,10 @@ export function VenueBottomSheet({
                     }}
                   >
                     <span style={{ minWidth: 0 }}>
-                      <span style={{ display: 'block', fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
+                      <span style={{ display: 'block', fontSize: 16, fontWeight: 650, color: 'var(--ink)' }}>
                         {n.venue.shortName}
                       </span>
-                      <span className="num" style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--muted)' }}>
+                      <span className="num" style={{ fontSize: 13, fontWeight: 500, color: 'var(--body)' }}>
                         {KIND_KICKER[n.venue.kind]} · {n.walkM} m
                       </span>
                     </span>
@@ -675,62 +649,37 @@ export function VenueBottomSheet({
             </ul>
           ) : null}
 
-          {heatFirst && !(single && single.venue.kind === 'water') && (
-            <button
-              type="button"
-              onClick={() => onSelectVenue(nearestWaterId(userZoneId))}
-              className="qr-btn"
-              style={{
-                width: '100%',
-                justifyContent: 'flex-start',
-                gap: 10,
-                minHeight: 52,
-                marginTop: 8,
-                padding: '0 14px 0 12px',
-                borderRadius: TILE_R,
-                background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
-                color: 'var(--ink)',
-                fontSize: 14,
-                fontWeight: 600,
-                textAlign: 'left',
-              }}
-            >
-              <span
-                aria-hidden="true"
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: '50%',
-                  display: 'grid',
-                  placeItems: 'center',
-                  flexShrink: 0,
-                  color: 'var(--accent-ink)',
-                  background: 'var(--accent)',
-                }}
-              >
-                <Droplets size={16} strokeWidth={2.2} />
-              </span>
-              <span>
-                <span className="num">{Math.round(ambientTempC)} °C</span> · întâi apă gratuită la{' '}
-                {VENUE_BY_ID[nearestWaterId(userZoneId)].shortName}
-              </span>
-            </button>
-          )}
-
           {/* 1-tap friction pulse */}
           {frictionVenue && frictionVenue.kind !== 'stage' && (
-            <div style={{ marginTop: 18 }}>
-              <div className="kicker" style={{ padding: '0 6px', marginBottom: 8 }}>
-                Semnalează rapid · {frictionVenue.shortName}
-              </div>
+            <div style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                className="qr-btn"
+                aria-expanded={showFriction}
+                onClick={() => setShowFriction((v) => !v)}
+                style={{
+                  height: 36,
+                  minHeight: 36,
+                  padding: '0 2px',
+                  gap: 4,
+                  background: 'transparent',
+                  color: 'var(--muted)',
+                  fontSize: 14,
+                  fontWeight: 600,
+                }}
+              >
+                Semnalează o problemă la {frictionVenue.shortName}
+                {showFriction ? <ChevronUp size={15} strokeWidth={2.4} /> : <ChevronDown size={15} strokeWidth={2.4} />}
+              </button>
+              {showFriction && (
               <div
                 className="no-scrollbar"
                 style={{
                   display: 'flex',
                   gap: 8,
                   overflowX: 'auto',
-                  margin: '0 -14px',
-                  padding: '0 14px',
+                  margin: '0 -16px',
+                  padding: '0 16px',
                 }}
               >
                 {FRICTION_CHIPS.map((chip) => {
@@ -758,6 +707,7 @@ export function VenueBottomSheet({
                   );
                 })}
               </div>
+              )}
             </div>
           )}
         </div>
@@ -810,10 +760,11 @@ function RoundIconButton({
         style={{
           width: 32,
           height: 32,
-          borderRadius: '50%',
+          borderRadius: 8,
           display: 'grid',
           placeItems: 'center',
           background: 'var(--fill)',
+          color: 'var(--ink)',
         }}
       >
         {children}
@@ -822,12 +773,13 @@ function RoundIconButton({
   );
 }
 
-/** Equal-width action tile (Apple Maps place card): icon over label, accent when primary. */
+/** Sheet action. The primary one takes a full row; the rest share the next row. */
 function ActionTile({
   icon,
   label,
   ariaLabel,
   primary = false,
+  ink = false,
   disabled = false,
   onClick,
 }: {
@@ -835,43 +787,33 @@ function ActionTile({
   label: string;
   ariaLabel?: string;
   primary?: boolean;
+  /** Primary in ink (routes) instead of the accent (vouchers). */
+  ink?: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      className={`qr-btn ${primary ? 'qr-btn-accent' : 'qr-btn-quiet'}`}
+      className={`qr-btn ${primary ? (ink ? 'qr-btn-primary' : 'qr-btn-accent') : 'qr-btn-quiet'}`}
       disabled={disabled}
       onClick={onClick}
       aria-label={ariaLabel}
       style={{
-        flex: '1 1 0',
+        flex: primary ? '1 1 100%' : '1 1 0',
         minWidth: 0,
-        minHeight: 60,
-        flexDirection: 'column',
-        gap: 4,
-        padding: '6px 8px',
+        minHeight: primary ? 54 : 48,
+        gap: 8,
+        padding: '0 14px',
         borderRadius: TILE_R,
-        fontSize: 13,
-        fontWeight: 600,
-        color: primary ? undefined : 'var(--accent-text)',
+        fontSize: primary ? 17 : 15,
+        fontWeight: 650,
       }}
     >
       {icon}
-      {/* Two lines at most, so longer states (offline claim) still read whole. */}
       <span
         className="num"
-        style={{
-          maxWidth: '100%',
-          display: '-webkit-box',
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: 'vertical',
-          overflow: 'hidden',
-          lineHeight: 1.15,
-          textAlign: 'center',
-          color: primary ? 'var(--accent-ink)' : 'var(--ink)',
-        }}
+        style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
       >
         {label}
       </span>
@@ -886,9 +828,9 @@ function StatTile({ label, value, foot }: { label: string; value: React.ReactNod
       style={{
         flex: '1 1 0',
         minWidth: 0,
-        padding: '11px 12px 12px 14px',
+        padding: '10px 12px',
         borderRadius: TILE_R,
-        background: 'var(--fill-2)',
+        background: 'var(--bg)',
       }}
     >
       <div className="kicker">{label}</div>
@@ -897,11 +839,11 @@ function StatTile({ label, value, foot }: { label: string; value: React.ReactNod
         <div
           className="num"
           style={{
-            marginTop: 5,
-            fontSize: 12,
+            marginTop: 4,
+            fontSize: 13,
             fontWeight: 500,
             lineHeight: 1.3,
-            color: 'var(--muted)',
+            color: 'var(--body)',
             overflowWrap: 'anywhere',
           }}
         >
@@ -925,12 +867,9 @@ function Figure({
 }) {
   return (
     <span
-      className="num"
+      className="figure"
       style={{
-        fontFamily: 'var(--display)',
-        fontSize: small ? 19 : 24,
-        fontWeight: 700,
-        letterSpacing: '-0.03em',
+        fontSize: small ? 20 : 26,
         lineHeight: 1,
         color,
         whiteSpace: 'nowrap',
@@ -938,7 +877,7 @@ function Figure({
     >
       {n}
       {unit && (
-        <small style={{ fontSize: 13, marginLeft: 3, fontWeight: 600, letterSpacing: 0, color: 'var(--muted)' }}>
+        <small style={{ fontFamily: 'var(--sans)', fontSize: 14, marginLeft: 3, fontWeight: 650, letterSpacing: 0, color: 'var(--body)' }}>
           {unit}
         </small>
       )}

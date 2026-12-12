@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { QrCode, WifiOff, RefreshCw } from 'lucide-react';
+import { ChevronRight, QrCode, WifiOff, RefreshCw } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import {
   NIBIRU_VENUES,
@@ -96,6 +96,7 @@ export function QueueListTab({
   onFlushOutbox,
 }: QueueListTabProps) {
   const [tripPrefs, setTripPrefs] = useState<TripPlannerPrefs>(() => readTripPrefs());
+  const [showTrip, setShowTrip] = useState(false);
   const simClockLabel = useRadar().state?.simClockLabel ?? null;
 
   const updateTripPrefs = useCallback((patch: Partial<TripPlannerPrefs>) => {
@@ -205,45 +206,49 @@ export function QueueListTab({
       ? `Fără semnal · estimare din orar, date de acum ${age}`
       : `Fără semnal · date de acum ${age}`
     : `Live · actualizat acum ${age}`;
+  // Fresh live data needs no label; only stale, offline or unsent state earns a line.
+  const showFreshness = !isOnline || offlineAgeSec > 60 || pendingOutboxCount > 0;
 
   const nextStageEnd = STAGE_SCHEDULE[0];
 
+  const best = shortest[0];
+  const rest = shortest.slice(1);
+
+  const voucherLine = (alloc: (typeof shortest)[number]['alloc']) =>
+    alloc ? `−${allocationDiscount(alloc, activeCampaign)?.pct ?? alloc.discountPct}% cu voucher ${alloc.sponsorName}` : null;
+
   return (
     <div
-      className="no-scrollbar"
+      className="no-scrollbar qa-scroll"
       style={{
         position: 'absolute',
         inset: 0,
         overflowY: 'auto',
-        background: 'transparent',
-        padding: 'calc(var(--head-h) + 12px) 16px calc(var(--dock-h) + 16px)',
+        background: 'var(--bg)',
+        padding: 'calc(var(--head-h) + 16px) 16px calc(var(--dock-h) + 24px)',
         WebkitOverflowScrolling: 'touch',
       }}
     >
-      {/* Large title + scan action */}
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, padding: '0 4px' }}>
-        <div style={{ minWidth: 0 }}>
-          <div className="kicker num">
-            {serviceVenues.length} puncte
-          </div>
-          <h1 className="text-title" style={{ margin: '4px 0 0', fontSize: 34, color: 'var(--ink)' }}>
-            Cozi acum
-          </h1>
-        </div>
+      {/* Title + scan action */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
+          Cozi acum
+        </h1>
         {onOpenDemoQrCheckin && (
-        <button
-          type="button"
-          onClick={onOpenDemoQrCheckin}
-          className="qr-btn qr-btn-quiet"
-          style={{ height: 36, padding: '0 14px 0 12px', fontSize: 14, flexShrink: 0, color: 'var(--accent-text)' }}
-        >
-          <QrCode size={16} strokeWidth={2.2} />
-          Scanează QR
-        </button>
+          <button
+            type="button"
+            onClick={onOpenDemoQrCheckin}
+            className="qr-btn qr-btn-quiet"
+            style={{ height: 40, minHeight: 40, padding: '0 14px 0 12px', fontSize: 14, flexShrink: 0 }}
+          >
+            <QrCode size={17} strokeWidth={2.2} aria-hidden="true" />
+            Scanează QR
+          </button>
         )}
       </div>
 
       {/* Honest freshness line + offline outbox */}
+      {showFreshness && (
       <div
         className="num"
         style={{
@@ -251,15 +256,14 @@ export function QueueListTab({
           alignItems: 'center',
           gap: 8,
           minHeight: 28,
-          margin: '8px 0 0',
-          padding: '0 4px',
-          fontSize: 13,
+          marginTop: 6,
+          fontSize: 14,
           fontWeight: 500,
           color: isOnline ? 'var(--muted)' : 'var(--build)',
         }}
       >
         {!isOnline ? (
-          <WifiOff size={14} strokeWidth={2.2} style={{ flexShrink: 0 }} />
+          <WifiOff size={14} strokeWidth={2.2} style={{ flexShrink: 0 }} aria-hidden="true" />
         ) : (
           <span className="live-dot" aria-hidden="true" style={{ width: 7, height: 7 }} />
         )}
@@ -273,21 +277,23 @@ export function QueueListTab({
             className="chip qr-btn num"
             title="Evenimente salvate local în outbox"
             style={{
-              height: 28,
+              height: 32,
+              minHeight: 32,
               padding: '0 10px',
-              fontSize: 12,
+              fontSize: 13,
               flexShrink: 0,
               background: 'var(--build-bg)',
               color: 'var(--build)',
             }}
           >
-            <RefreshCw size={12} strokeWidth={2.4} />
+            <RefreshCw size={13} strokeWidth={2.4} aria-hidden="true" />
             {pendingOutboxCount} în coadă
           </button>
         )}
       </div>
+      )}
 
-      {/* Category filter chips */}
+      {/* Category filter */}
       <div
         role="tablist"
         aria-label="Filtrează după categorie"
@@ -310,7 +316,7 @@ export function QueueListTab({
               aria-selected={active}
               onClick={() => onCategoryChange(cat.id)}
               className="chip qr-btn"
-              style={{ flex: 'none', height: 36, padding: '0 16px', fontSize: 14 }}
+              style={{ flex: 'none', minHeight: 40, height: 40, padding: '0 16px', fontSize: 15 }}
             >
               {cat.label}
             </button>
@@ -318,7 +324,88 @@ export function QueueListTab({
         })}
       </div>
 
-      {/* One More Song + Don't Miss the Show trip planner */}
+      {/* Hero: the fastest option right now, Transit-style (the number is the answer). */}
+      {best ? (
+        <button
+          type="button"
+          onClick={() => onSelectVenueOnMap(best.v.id)}
+          className="card"
+          style={{
+            display: 'block',
+            width: '100%',
+            marginTop: 20,
+            padding: '16px 16px 14px',
+            border: 0,
+            textAlign: 'left',
+            color: 'inherit',
+            font: 'inherit',
+            cursor: 'pointer',
+          }}
+        >
+          <div className="kicker">Cel mai rapid acum</div>
+          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginTop: 6 }}>
+            <div style={{ minWidth: 0, paddingBottom: 4 }}>
+              <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.15, color: 'var(--ink)' }}>
+                {best.v.name}
+              </div>
+              <div className="num" style={{ marginTop: 4, fontSize: 15, color: 'var(--body)' }}>
+                {best.walkM} m · {Math.max(1, Math.round(best.walkM / 75))} min pe jos
+              </div>
+            </div>
+            <BigWait st={best.st} />
+          </div>
+          {(voucherLine(best.alloc) || best.v.kind === 'water') && (
+            <div
+              className="num"
+              style={{
+                marginTop: 14,
+                paddingTop: 12,
+                boxShadow: 'inset 0 1px 0 var(--rule)',
+                fontSize: 14,
+                fontWeight: 600,
+                color: best.alloc ? 'var(--accent-text)' : 'var(--body)',
+              }}
+            >
+              {voucherLine(best.alloc) ?? 'Gratuit · Lidl CSR'}
+            </div>
+          )}
+        </button>
+      ) : (
+        <div className="card" style={{ marginTop: 20, padding: 16, fontSize: 15, color: 'var(--body)' }}>
+          Niciun punct liber în categoria selectată acum.
+        </div>
+      )}
+
+      {/* One More Song + Don't Miss the Show trip planner: one row until the fan opens it */}
+      <div style={{ marginTop: 12 }}>
+      <button
+        type="button"
+        className="qr-btn"
+        aria-expanded={showTrip}
+        onClick={() => setShowTrip((v) => !v)}
+        style={{
+          width: '100%',
+          background: 'var(--raised)',
+          borderRadius: 'var(--r-md)',
+          minHeight: 48,
+          padding: '0 12px 0 16px',
+          justifyContent: 'space-between',
+          gap: 12,
+          color: 'var(--ink)',
+          fontSize: 15,
+          fontWeight: 600,
+        }}
+      >
+        <span>Nu rata setul · planifică o pauză</span>
+        <ChevronRight
+          size={17}
+          strokeWidth={2.4}
+          aria-hidden="true"
+          style={{ color: 'var(--muted)', transform: showTrip ? 'rotate(90deg)' : undefined, transition: 'transform 160ms ease' }}
+        />
+      </button>
+      {showTrip && (
+      <div style={{ marginTop: 8 }}>
       <TripPlanner
         prefs={tripPrefs}
         onUpdatePrefs={updateTripPrefs}
@@ -331,80 +418,80 @@ export function QueueListTab({
         fallbackAnyFeasible={allVenueTrips.bestFeasible}
         onSelectVenueOnMap={onSelectVenueOnMap}
       />
+      </div>
+      )}
+      </div>
 
-      {/* Section 1: shortest near you */}
-      <Section
-        title="Cele mai scurte lângă tine"
-        trailing={<span className="num">{shortest.length}</span>}
-      >
-        {shortest.length === 0 ? (
-          <div style={{ padding: '16px', fontSize: 14, color: 'var(--muted)' }}>
-            Niciun punct liber în categoria selectată acum.
-          </div>
-        ) : (
-          shortest.map(({ v, st, walkM, alloc }) => {
-            const badge = tripRowBadge(allVenueTrips.byVenueId[v.id]);
+
+      {/* Board: every other open point, shortest first */}
+      {rest.length > 0 && (
+        <Section title="Mai departe" trailing={<span className="num">{serviceVenues.length} puncte</span>}>
+          {rest.map(({ v, st, walkM, alloc }) => {
+            // Trip tags only while the planner is open; the plain list stays name, distance, wait.
+            const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id]) : null;
             return (
-              <QueueRow
-                key={v.id}
-                name={v.name}
-                st={st}
-                onClick={() => onSelectVenueOnMap(v.id)}
-                meta={
-                  <>
-                    <span className="num">{walkM} m</span>
-                    {badge && (
-                      <span className="tp-row-tag num" data-rec={badge.rec}>
-                        · {badge.text}
-                      </span>
-                    )}
-                    {alloc && (
-                      <span className="num" style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
-                        · −{allocationDiscount(alloc, activeCampaign)?.pct ?? alloc.discountPct}% cu voucher ({alloc.sponsorName})
-                      </span>
-                    )}
-                    {!alloc && v.kind === 'water' && <span>· gratuit Lidl CSR</span>}
-                  </>
-                }
-              />
+            <QueueRow
+              key={v.id}
+              name={v.name}
+              st={st}
+              onClick={() => onSelectVenueOnMap(v.id)}
+              meta={
+                <>
+                  <span className="num">{walkM} m</span>
+                  {badge && (
+                    <span className="tp-row-tag num" data-rec={badge.rec}>
+                      · {badge.text}
+                    </span>
+                  )}
+                  {alloc ? (
+                    <span className="num" style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
+                      · {voucherLine(alloc)}
+                    </span>
+                  ) : v.kind === 'water' ? (
+                    <span>· gratuit</span>
+                  ) : null}
+                </>
+              }
+            />
             );
-          })
-        )}
-      </Section>
+          })}
+        </Section>
+      )}
 
-      {/* Section 2: avoid in the next 15 min */}
+      {/* Avoid in the next 15 min */}
       {avoidNext15.length > 0 && (
         <Section
           title="De evitat în următoarele 15 min"
           trailing={<span className="num">final set {nextStageEnd.endClock}</span>}
         >
           {avoidNext15.map(({ v, st, walkM }) => {
-            const badge = tripRowBadge(allVenueTrips.byVenueId[v.id]);
+            // Trip tags only while the planner is open; the plain list stays name, distance, wait.
+            const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id]) : null;
             return (
-              <QueueRow
-                key={v.id}
-                name={v.name}
-                st={st}
-                onClick={() => onSelectVenueOnMap(v.id)}
-                meta={
-                  <>
-                    <span className="num">
-                      {v.id === 'bar-nord'
-                        ? `Scena principală · ${walkM} m · val la ${nextStageEnd.endClock}`
-                        : st?.opStatus === 'paused_ice'
-                          ? `${walkM} m · pauză reîncărcare gheață`
-                          : st?.opStatus === 'paused_pos'
-                            ? `${walkM} m · POS în revenire`
-                            : `${walkM} m · în 15 min ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
-                    </span>
-                    {badge && (
-                      <span className="tp-row-tag num" data-rec={badge.rec}>
-                        · {badge.text}
-                      </span>
-                    )}
-                  </>
-                }
-              />
+            <QueueRow
+              key={v.id}
+              name={v.name}
+              st={st}
+              onClick={() => onSelectVenueOnMap(v.id)}
+              meta={
+                <>
+                <span className="num">
+                  {v.id === 'bar-nord'
+                    ? `Scena principală · ${walkM} m · val la ${nextStageEnd.endClock}`
+                    : st?.opStatus === 'paused_ice'
+                      ? `${walkM} m · pauză reîncărcare gheață`
+                      : st?.opStatus === 'paused_pos'
+                        ? `${walkM} m · POS în revenire`
+                        : `${walkM} m · în 15 min ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
+                </span>
+                {badge && (
+                  <span className="tp-row-tag num" data-rec={badge.rec}>
+                    · {badge.text}
+                  </span>
+                )}
+                </>
+              }
+            />
             );
           })}
         </Section>
@@ -413,7 +500,7 @@ export function QueueListTab({
   );
 }
 
-/** Weather-style rounded tile: a small header inside the card, rows below it. */
+/** Plain heading above a grouped list. No card-in-card. */
 function Section({
   title,
   trailing,
@@ -424,29 +511,51 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="card" style={{ marginTop: 16, overflow: 'hidden' }}>
+    <section style={{ marginTop: 28 }}>
       <div
         style={{
           display: 'flex',
           alignItems: 'baseline',
           justifyContent: 'space-between',
           gap: 12,
-          padding: '14px 16px 4px',
+          padding: '0 2px 8px',
         }}
       >
-        <h2 className="kicker" style={{ margin: 0 }}>
+        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--ink)' }}>
           {title}
         </h2>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', flexShrink: 0 }}>{trailing}</span>
+        <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--muted)', flexShrink: 0 }}>{trailing}</span>
       </div>
-      <div className="group" style={{ background: 'transparent', boxShadow: 'none', borderRadius: 0 }}>
-        {children}
-      </div>
+      <div className="group">{children}</div>
     </section>
   );
 }
 
-/** Flighty-style row: bold name, meta line, load capsule; big tinted minutes on the right. */
+/** The hero number: status colour, big tabular figures, glyph and trend for colour-blind reading. */
+function BigWait({ st }: { st: VenueLiveState | undefined }) {
+  if (!st) return null;
+  const sev = st.severity;
+  const off = sev === 'paused' || sev === 'outage';
+  const color = severityColor(sev);
+  return (
+    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 4, color }}>
+        <span className="figure" style={{ fontSize: off ? 30 : 64 }}>
+          {sev === 'paused' ? 'Pauză' : sev === 'outage' ? 'Defect' : displayWait(st)}
+        </span>
+        {!off && <span style={{ fontSize: 17, fontWeight: 700 }}>min</span>}
+      </div>
+      <div style={{ marginTop: 6, fontSize: 14, fontWeight: 600, color }}>
+        <span aria-hidden="true" style={{ fontSize: 11, marginRight: 5 }}>
+          {severityGlyph(sev)}
+        </span>
+        {st.isOfflineEstimate ? 'estimat din orar' : waitTrend(sev, st.waitVelocityPerMin)}
+      </div>
+    </div>
+  );
+}
+
+/** Departure-board row: a solid status block with the minutes, then name and details. */
 function QueueRow({
   name,
   st,
@@ -461,22 +570,21 @@ function QueueRow({
   const sev = st?.severity ?? 'clear';
   const off = sev === 'paused' || sev === 'outage';
   const wait = displayWait(st);
-  // Load capsule: 30 min of queue fills it. Paused / outage shows empty.
-  const load = off ? 0 : Math.max(0.04, Math.min(1, wait / 30));
-  const color = severityColor(sev);
 
   return (
     <button
       type="button"
       onClick={onClick}
+      className="qa-row"
       style={{
         width: '100%',
+        minHeight: 72,
         textAlign: 'left',
         background: 'transparent',
         border: 0,
-        padding: '13px 16px 14px',
+        padding: '10px 14px 10px 10px',
         display: 'grid',
-        gridTemplateColumns: '1fr auto',
+        gridTemplateColumns: '60px 1fr auto',
         alignItems: 'center',
         columnGap: 14,
         cursor: 'pointer',
@@ -484,10 +592,37 @@ function QueueRow({
         font: 'inherit',
       }}
     >
+      {st ? (
+        <span
+          className="status-block"
+          data-sev={sev}
+          style={{
+            width: 60,
+            height: 52,
+            flexDirection: 'column',
+            gap: 2,
+            outline: st.isOfflineEstimate ? '2px dashed var(--muted)' : undefined,
+            outlineOffset: 2,
+          }}
+        >
+          {off ? (
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{sev === 'paused' ? 'Pauză' : 'Defect'}</span>
+          ) : (
+            <>
+              <span className="figure" style={{ fontSize: 26, lineHeight: 1 }}>
+                {wait}
+              </span>
+              <span style={{ fontSize: 12, fontWeight: 700, lineHeight: 1 }}>min</span>
+            </>
+          )}
+        </span>
+      ) : (
+        <span />
+      )}
       <div style={{ minWidth: 0 }}>
         <div
           style={{
-            fontSize: 16,
+            fontSize: 17,
             fontWeight: 650,
             letterSpacing: '-0.015em',
             color: 'var(--ink)',
@@ -500,9 +635,9 @@ function QueueRow({
         </div>
         <div
           style={{
-            fontSize: 13,
-            color: 'var(--muted)',
-            marginTop: 2,
+            fontSize: 14,
+            color: 'var(--body)',
+            marginTop: 3,
             display: 'flex',
             flexWrap: 'wrap',
             gap: '0 4px',
@@ -511,64 +646,17 @@ function QueueRow({
         >
           {meta}
         </div>
-        {st && (
-          <div
-            aria-hidden="true"
-            style={{
-              marginTop: 9,
-              height: 4,
-              borderRadius: 'var(--r-pill)',
-              background: 'var(--fill-2)',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                width: `${load * 100}%`,
-                height: '100%',
-                borderRadius: 'inherit',
-                background: color,
-                transition: 'width 500ms var(--ease-out)',
-              }}
-            />
-          </div>
-        )}
       </div>
-
-      {st ? (
-        <div style={{ textAlign: 'right', minWidth: 64 }}>
-          <div
-            className="num"
-            style={{
-              fontFamily: 'var(--display)',
-              fontSize: off ? 18 : 28,
-              fontWeight: 700,
-              letterSpacing: '-0.035em',
-              lineHeight: 1,
-              color,
-              whiteSpace: 'nowrap',
-              outline: st.isOfflineEstimate ? `1.5px dashed ${color}` : undefined,
-              outlineOffset: 3,
-              borderRadius: 6,
-            }}
-          >
-            <span aria-hidden="true" style={{ fontSize: 11, marginRight: 4, verticalAlign: off ? 1 : 4 }}>
+      <span style={{ fontSize: 13, fontWeight: 600, color: severityColor(sev), whiteSpace: 'nowrap' }}>
+        {st && (
+          <>
+            <span aria-hidden="true" style={{ fontSize: 10, marginRight: 4 }}>
               {severityGlyph(sev)}
             </span>
-            {sev === 'paused' ? 'Pauză' : sev === 'outage' ? 'Defect' : wait}
-            {!off && (
-              <small style={{ fontSize: 13, fontWeight: 600, marginLeft: 2, letterSpacing: 0, color: 'var(--muted)' }}>
-                min
-              </small>
-            )}
-          </div>
-          <div style={{ marginTop: 5, fontSize: 12, fontWeight: 500, color: 'var(--muted)' }}>
-            {st.isOfflineEstimate ? 'estimat orar' : waitTrend(sev, st.waitVelocityPerMin)}
-          </div>
-        </div>
-      ) : (
-        <span />
-      )}
+            {st.isOfflineEstimate ? 'estimat' : waitTrend(sev, st.waitVelocityPerMin)}
+          </>
+        )}
+      </span>
     </button>
   );
 }

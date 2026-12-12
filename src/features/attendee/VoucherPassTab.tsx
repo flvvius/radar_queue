@@ -1,6 +1,6 @@
 import { FanRewards } from '@/features/rewards/Rewards';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { ChevronRight, CreditCard, Map as MapIcon, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
+import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
@@ -25,7 +25,8 @@ export interface VoucherPassTabProps {
   onClaimQuickVoucher: (venueId?: string) => void;
   onOpenRouteOnMap: (venueId: string) => void;
   onWalletOpen: (venueId: string, shortCode: string) => void;
-  onBackToMap: () => void;
+  /** Kept for host callers; the tab bar already links back to the map. */
+  onBackToMap?: () => void;
 }
 
 /* Pass geometry. The notch (tokens.css --notch-y) sits on the tear line between stub and QR. */
@@ -177,9 +178,9 @@ export function VoucherPassTab({
   onClaimQuickVoucher,
   onOpenRouteOnMap,
   onWalletOpen,
-  onBackToMap,
 }: VoucherPassTabProps) {
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [showRewards, setShowRewards] = useState(false);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [walletOpenedAt, setWalletOpenedAt] = useState<number | null>(null);
 
@@ -250,16 +251,17 @@ export function VoucherPassTab({
 
   return (
     <div
-      className="no-scrollbar"
+      className="no-scrollbar qa-scroll"
       style={{
         position: 'absolute',
         inset: 0,
         display: 'flex',
         flexDirection: 'column',
-        background: 'transparent',
+        // One step off the page colour so the white pass keeps its edge in sun mode.
+        background: 'var(--raised)',
         overflowY: 'auto',
         WebkitOverflowScrolling: 'touch',
-        padding: 'calc(var(--head-h) + 12px) 16px calc(var(--dock-h) + 16px)',
+        padding: 'calc(var(--head-h) + 16px) 16px calc(var(--dock-h) + 24px)',
       }}
     >
       {/* Large title row */}
@@ -269,79 +271,43 @@ export function VoucherPassTab({
           alignItems: 'flex-end',
           justifyContent: 'space-between',
           gap: 12,
-          padding: '4px 4px 0',
         }}
       >
         <div style={{ minWidth: 0 }}>
           <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
             Vouchere
           </h1>
-          <div className="num" style={{ fontSize: 15, color: 'var(--muted)', marginTop: 4 }}>
-            {vouchers.length > 0
-              ? `${selectedIdx + 1} din ${vouchers.length} · arată-l la casă`
-              : 'Niciun bilet activ'}
-          </div>
+          {vouchers.length > 0 && (
+            <div className="num" style={{ fontSize: 15, color: 'var(--body)', marginTop: 6 }}>
+              {`${selectedIdx + 1} din ${vouchers.length} · arată-l la casă`}
+            </div>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onBackToMap}
-          className="qr-btn qr-btn-quiet"
-          style={{ height: 36, padding: '0 14px', fontSize: 14, flexShrink: 0 }}
-        >
-          <MapIcon size={15} />
-          Hartă
-        </button>
       </div>
 
       {!currentVoucher ? (
-        /* Empty state: glyph, title, body, one clear primary action */
-        <div
-          className="card animate-fade-up"
-          style={{
-            marginTop: 20,
-            padding: '28px 20px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
-          }}
-        >
-          <div
-            aria-hidden="true"
-            style={{
-              width: 76,
-              height: 76,
-              borderRadius: '50%',
-              display: 'grid',
-              placeItems: 'center',
-              background: 'color-mix(in srgb, var(--accent) 16%, transparent)',
-              color: 'var(--accent-text)',
-            }}
-          >
-            <Ticket size={34} strokeWidth={2} />
-          </div>
-          <h2 className="text-title" style={{ margin: '18px 0 8px', color: 'var(--ink)' }}>
+        /* Empty state: what it is, what is on offer now, one action */
+        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column' }}>
+          <h2 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink)' }}>
             {bestDiscount ? `Sari peste coadă, primești −${bestDiscount.pct}%.` : 'Sari peste coadă.'}
           </h2>
           <p
             style={{
               margin: 0,
-              fontSize: 15,
+              fontSize: 16,
               lineHeight: 1.45,
               color: 'var(--body)',
-              maxWidth: 330,
+              maxWidth: 420,
             }}
           >
-            Când un bar de lângă scenă se aglomerează, sponsorii finanțează vouchere cu fereastră de 15 minute la barurile libere din apropiere. Biletul funcționează și fără semnal.
+            Când un bar e plin, primești reducere la un bar liber din apropiere. Biletul merge și fără semnal.
           </p>
 
           <div
             className="group"
             style={{
               alignSelf: 'stretch',
-              marginTop: 20,
-              background: 'var(--fill-2)',
-              boxShadow: 'none',
+              marginTop: 16,
             }}
           >
             {bestAlloc ? (
@@ -371,11 +337,11 @@ export function VoucherPassTab({
                   padding: '12px 16px',
                   fontSize: 15,
                   lineHeight: 1.45,
-                  color: 'var(--muted)',
+                  color: 'var(--body)',
                   textAlign: 'left',
                 }}
               >
-                Nicio campanie activă acum. Te anunțăm când un bar din apropiere are vouchere.
+                Nicio ofertă acum. Te anunțăm când apare una.
               </div>
             )}
           </div>
@@ -384,8 +350,8 @@ export function VoucherPassTab({
             <p
               style={{
                 margin: '16px 0 0',
-                fontSize: 13,
-                color: 'var(--muted)',
+                fontSize: 14,
+                color: 'var(--body)',
                 lineHeight: 1.45,
               }}
             >
@@ -399,7 +365,7 @@ export function VoucherPassTab({
                   className="qr-btn qr-btn-accent"
                   disabled={claiming || !isOnline}
                   onClick={() => onClaimQuickVoucher(bestAlloc.venueId)}
-                  style={{ height: 52, fontSize: isOnline ? 17 : 15, padding: '0 20px' }}
+                  style={{ height: 54, fontSize: isOnline ? 17 : 15, padding: '0 20px' }}
                 >
                   {isOnline ? <Ticket size={18} /> : <WifiOff size={17} />}
                   {!isOnline
@@ -409,14 +375,6 @@ export function VoucherPassTab({
                       : `Revendică voucher · ${bestName}`}
                 </button>
               )}
-              <button
-                type="button"
-                className="qr-btn qr-btn-quiet"
-                onClick={onBackToMap}
-                style={{ height: 48, fontSize: 15 }}
-              >
-                Vezi harta live
-              </button>
             </div>
           )}
         </div>
@@ -784,7 +742,36 @@ export function VoucherPassTab({
           </div>
         </>
       )}
-      <FanRewards />
+      {/* Optional sponsor challenge: one row until the fan asks for it. */}
+      <div className="group" style={{ marginTop: 20 }}>
+        <button
+          type="button"
+          className="qr-btn"
+          aria-expanded={showRewards}
+          onClick={() => setShowRewards((v) => !v)}
+          style={{
+            width: '100%',
+            minHeight: 48,
+            padding: '0 12px 0 16px',
+            justifyContent: 'space-between',
+            gap: 12,
+            borderRadius: 0,
+            background: 'transparent',
+            color: 'var(--ink)',
+            fontSize: 15,
+            fontWeight: 600,
+          }}
+        >
+          <span>Provocare sponsor · bonusuri</span>
+          <ChevronRight
+            size={17}
+            strokeWidth={2.4}
+            aria-hidden="true"
+            style={{ color: 'var(--muted)', transform: showRewards ? 'rotate(90deg)' : undefined, transition: 'transform 160ms ease' }}
+          />
+        </button>
+      </div>
+      {showRewards && <FanRewards />}
     </div>
   );
 }

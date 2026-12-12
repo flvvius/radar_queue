@@ -133,7 +133,7 @@ export function CheckinLanding({
 
   return (
     <div
-      className="no-scrollbar"
+      className="no-scrollbar qa-scroll"
       style={{
         position: 'absolute',
         inset: 0,
@@ -159,23 +159,23 @@ export function CheckinLanding({
       {/* Hero confirmation */}
       <div
         className="animate-fade-up"
-        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '28px 8px 0' }}
+        style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', padding: '24px 0 0' }}
       >
         <span
           aria-hidden="true"
           style={{
-            width: 88,
-            height: 88,
-            borderRadius: '50%',
+            width: 48,
+            height: 48,
+            borderRadius: 'var(--r-sm)',
             display: 'grid',
             placeItems: 'center',
             background: statusLine.tint,
             color: statusLine.color,
           }}
         >
-          <HeroIcon size={42} strokeWidth={2.4} className={statusLine.spin ? 'animate-spin' : undefined} />
+          <HeroIcon size={26} strokeWidth={2.4} className={statusLine.spin ? 'animate-spin' : undefined} />
         </span>
-        <div className="kicker" style={{ marginTop: 20 }}>
+        <div className="kicker" style={{ marginTop: 16 }}>
           Check-in poster · {venue?.zoneLabel ?? zoneId}
         </div>
         <h1 className="text-display" style={{ margin: '6px 0 0', fontSize: 40, color: 'var(--ink)', textWrap: 'balance' }}>
@@ -186,8 +186,8 @@ export function CheckinLanding({
             role="status"
             style={{
               marginTop: 10,
-              maxWidth: 300,
-              fontSize: 15,
+              maxWidth: 420,
+              fontSize: 16,
               fontWeight: 600,
               lineHeight: 1.4,
               color: statusLine.color,
@@ -282,7 +282,7 @@ export function CheckinLanding({
 
       <button
         type="button"
-        className="qr-btn qr-btn-accent"
+        className="qr-btn qr-btn-primary"
         onClick={() => onBackToMap(alternative?.venue.id ?? venue?.id)}
         style={{ width: '100%', height: 52, fontSize: 17, flexShrink: 0 }}
       >

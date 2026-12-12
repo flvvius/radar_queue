@@ -102,19 +102,19 @@ function SponsorReport({ onClose }: { onClose: () => void }) {
     <div className="qr-report-root" role="dialog" aria-modal="true" aria-label="Raport sponsori">
       <div className="qr-report-wrap">
         <div className="qr-report-actions">
-          <button type="button" className="qr-btn qr-btn-glass" onClick={onClose}>
+          <button type="button" className="qr-btn qr-btn-float" onClick={onClose}>
             Închide
           </button>
           <button
             type="button"
-            className="qr-btn qr-btn-glass"
+            className="qr-btn qr-btn-quiet"
             disabled={!state}
             onClick={() => state && setSnap(buildSponsorReport(state))}
           >
             <RefreshCw size={16} strokeWidth={2.4} aria-hidden="true" />
             Snapshot nou
           </button>
-          <button type="button" className="qr-btn qr-btn-glass" disabled={!snap} onClick={() => snap && downloadCsv(snap)}>
+          <button type="button" className="qr-btn qr-btn-quiet" disabled={!snap} onClick={() => snap && downloadCsv(snap)}>
             <Download size={16} strokeWidth={2.4} aria-hidden="true" />
             Descarcă CSV
           </button>

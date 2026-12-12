@@ -1,12 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-// Apple devices use SF Pro (system font). Inter is the bundled fallback elsewhere;
+// Text uses the system font (SF Pro on iPhone, Roboto on Android): no download.
+// Archivo (variable width + weight) is the display face for wait times and titles;
 // all subsets, so Romanian diacritics work offline once cached. Plex Mono is for codes only.
-import '@fontsource/inter/400.css';
-import '@fontsource/inter/500.css';
-import '@fontsource/inter/600.css';
-import '@fontsource/inter/700.css';
+import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource/ibm-plex-mono/500.css';
 // Beach, Please! brand layer: Anton (display, closest OFL match to their "gravity") + Geist (body).
 import '@fontsource/anton/400.css';

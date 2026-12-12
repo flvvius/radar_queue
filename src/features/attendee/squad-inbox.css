@@ -50,7 +50,7 @@
 }
 .sqi-pill {
   padding: 2px 10px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-xs);
   background: var(--build-bg);
   color: var(--build);
   font-size: 12px;
@@ -94,7 +94,7 @@
   min-height: 44px;
   padding: 0 16px;
   border: 0;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   background: var(--fill);
   color: var(--accent-text);
   font-size: 15px;
