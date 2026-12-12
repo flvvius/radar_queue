@@ -24,6 +24,7 @@ import {
   waitTrend as trendLabel,
 } from '@/components/WaitBadge';
 import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
+import { estimateRedirect, type RedirectEstimate } from '@/engine/redirect-estimate';
 import { countRo } from '@/lib/ro-plural';
 import type { HostAgeBand } from '@/lib/host-bridge';
 
@@ -81,6 +82,8 @@ type Decision =
       walkM: number;
       walkMin: number;
       alloc: CampaignAllocation | undefined;
+      /** Net minutes from the fan's position, forecast at arrival (one result for rank, gate and display). */
+      estimate: RedirectEstimate;
     }
   | { mode: 'single'; venue: VenueNode; walkM: number; walkMin: number }
   | {
@@ -170,6 +173,23 @@ export function VenueBottomSheet({
       originId = busy[0]?.id ?? null;
     }
     const origin = originId ? VENUE_BY_ID[originId] : null;
+    // Both options start where the fan actually is; unknown position means standing at the Origin bar.
+    const startId = userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : origin?.id ?? here;
+    const estimateFor = (id: string): RedirectEstimate | null => {
+      if (!origin) return null;
+      const alloc = claimable.find((x) => x.venueId === id);
+      // The server's canonical Origin -> Target walk only applies when the fan starts at that Origin bar.
+      const useAllocWalk = startId === origin.id && origin.id === activeCampaign?.originVenueId;
+      return estimateRedirect({
+        startId,
+        origin,
+        originState: live[origin.id],
+        target: VENUE_BY_ID[id],
+        targetState: live[id],
+        activeCampaign,
+        switchWalkMinOverride: useAllocWalk ? alloc?.walkMin : undefined,
+      });
+    };
 
     // Target bars: Campaign Allocations first; with no Campaign, any quiet open Target bar.
     const pool: string[] =
@@ -181,25 +201,34 @@ export function VenueBottomSheet({
           });
     const candidates = pool
       .filter((id) => id !== originId)
-      .map((id) => ({
-        id,
-        score: displayWait(live[id]) + (origin ? walkMinBetween(origin.id, id) : walkMinBetween(here, id)),
-      }))
+      .map((id) => {
+        const est = estimateFor(id);
+        // Rank by time until service from the fan's position; unsupported estimates go last.
+        const score = est
+          ? est.supported
+            ? est.switchMin
+            : Number.POSITIVE_INFINITY
+          : displayWait(live[id]) + walkMinBetween(here, id);
+        return { id, score, est };
+      })
       .sort((a, b) => a.score - b.score);
 
     let targetId: string | null = null;
     if (selected && candidates.some((c) => c.id === selected.id)) targetId = selected.id;
     else if (!selected || selected.id === originId) targetId = candidates[0]?.id ?? null;
 
-    if (origin && targetId) {
+    const estimate = candidates.find((c) => c.id === targetId)?.est ?? null;
+    if (origin && targetId && estimate) {
       const target = VENUE_BY_ID[targetId];
       const fromWait = displayWait(live[origin.id]);
       const toWait = displayWait(live[target.id]);
       const alloc = claimable.find((x) => x.venueId === target.id);
-      const sameOrigin = origin.id === activeCampaign?.originVenueId;
-      const walkMinOT = (sameOrigin ? alloc?.walkMin : undefined) ?? walkMinBetween(origin.id, target.id);
-      // Only compare when the switch really pays off: a busy Origin bar and at least 3 min saved.
-      if (isBusyBar(origin, live[origin.id]) && fromWait - toWait - walkMinOT >= 3) {
+      // Show the same walk the estimate counts: from the fan's position to the Target bar.
+      const useAllocWalk = startId === origin.id && origin.id === activeCampaign?.originVenueId;
+      const walkMinOT = (useAllocWalk ? alloc?.walkMin : undefined) ?? walkMinBetween(startId, target.id);
+      // Only compare when the switch really pays off: a busy Origin bar and a net benefit at or past
+      // the minimum, forecast at arrival from the fan's own position (compared before rounding).
+      if (isBusyBar(origin, live[origin.id]) && estimate.eligible) {
         return {
           mode: 'redirect',
           origin,
@@ -209,9 +238,10 @@ export function VenueBottomSheet({
           fromSeverity: live[origin.id]?.severity ?? 'clear',
           toSeverity: live[target.id]?.severity ?? 'clear',
           // The server's canonical Origin -> Target walk when an Allocation exists
-          walkM: (sameOrigin ? alloc?.walkMeters : undefined) ?? walkMetersBetween(origin.id, target.id),
+          walkM: (useAllocWalk ? alloc?.walkMeters : undefined) ?? walkMetersBetween(startId, target.id),
           walkMin: walkMinOT,
           alloc,
+          estimate,
         };
       }
     }
@@ -254,7 +284,8 @@ export function VenueBottomSheet({
   const isMultiMemberSquad = squad !== null && squad.members.length > 1;
   const canSquadRally =
     canClaim && squad !== null && (isMultiMemberSquad ? Boolean(onOpenSquadRally) : isOnline);
-  const savedMin = redirect ? Math.max(0, redirect.fromWait - redirect.toWait - redirect.walkMin) : 0;
+  // Same net result that made the redirect eligible; null means no savings claim.
+  const savedMin = redirect?.estimate.displayMin ?? null;
   const squadSeats = squad ? Math.min(8, squad.members.length) : 0;
 
   // ---- Peek line ----
@@ -576,9 +607,9 @@ export function VenueBottomSheet({
                 label="Câștigi"
                 value={
                   <Figure
-                    n={savedMin > 0 ? String(savedMin) : '0'}
+                    n={savedMin !== null ? String(savedMin) : '–'}
                     unit="min"
-                    color={savedMin > 0 ? 'var(--clear)' : 'var(--ink)'}
+                    color={savedMin !== null ? 'var(--clear)' : 'var(--ink)'}
                   />
                 }
                 foot={

@@ -63,10 +63,10 @@ export const FEATURES: Feature[] = [
     title: 'Voucher offers and passes',
     what: 'A fan at a jammed bar gets a capped discount at a quieter bar and a pass with a QR and short code.',
     status: 'done',
-    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', '15-minute validity, expiry returns the slot'],
+    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', '15-minute validity, expiry returns the slot', 'The sheet suggests another bar only when it saves at least 3 min from where the fan stands, with each queue forecast for when they get there; "Câștigi N min" shows that same figure, never a negative one'],
     missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/VoucherPassTab.tsx'],
+    where: ['src/features/attendee/VoucherPassTab.tsx', 'src/engine/redirect-estimate.ts'],
   },
   {
     id: 'one-more-song',
@@ -582,6 +582,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['voucher-claims'],
+    text: 'Fans see "Câștigi N min" only when going to the other bar really saves time from where they stand, counting the walk and how each queue will grow by the time they get there.',
+  },
   {
     date: '2026-12-12',
     features: ['fan-chat', 'flash-activations', 'alcohol-age-gate', 'sponsor-funders'],
