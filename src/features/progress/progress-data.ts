@@ -52,10 +52,10 @@ export const FEATURES: Feature[] = [
     title: 'Live queue map and waits',
     what: 'Fans see every bar on a map and list with its wait.',
     status: 'done',
-    have: ['2D map and list with wait badges', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
+    have: ['2D map of the real site with wait pins, walk routes, gates, WC, first aid, info, top-up and place names that fill in as you zoom', 'Zoom and pan stay on the site', 'Optional simulated crowd-density overlay when the feed is live', 'Filters and heatwave water links (fan problem reports removed; staff report instead)', 'Poster check-in landing'],
+    where: ['src/features/attendee/', 'src/features/attendee/MapPlaces2D.tsx', 'src/features/attendee/CrowdLayer2D.tsx'],
     missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/'],
   },
   {
     id: 'voucher-claims',
@@ -461,6 +461,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['live-waits'],
+    text: 'Fans get a fuller site map: gates, WC, first aid, info and top-up points, paths, trees and shop names as they zoom, a map that no longer drifts away, and a simulated crowd overlay.',
+  },
   {
     date: '2026-12-12',
     features: ['live-waits'],

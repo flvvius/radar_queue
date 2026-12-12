@@ -914,6 +914,7 @@ export default function AttendeeApp() {
                     }}
                     topInsetPx={44}
                     bottomInsetPx={sheetPx}
+                    crowd={state.crowd}
                   />
                   <VenueBottomSheet
                     selectedVenueId={selectedVenueId}
