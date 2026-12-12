@@ -4,9 +4,44 @@ import AttendeeApp from './features/attendee/AttendeeApp';
 
 // Heavy surfaces load on demand so the fan route stays small:
 // three.js only ships with /ops, jsQR only with /staff.
-const OpsDashboard = lazy(() => import('./features/ops/OpsDashboard'));
-const StaffPad = lazy(() => import('./features/staff/StaffPad'));
-const BridgeInspector = lazy(() => import('./features/bridge/BridgeInspector'));
+// import.meta.glob (not import()) so a surface that isn't built yet shows a
+// placeholder instead of breaking the whole app.
+type PageModule = { default: () => ReactNode };
+const pages = import.meta.glob<PageModule>([
+  './features/ops/OpsDashboard.tsx',
+  './features/staff/StaffPad.tsx',
+  './features/bridge/BridgeInspector.tsx',
+]);
+
+function lazyPage(path: string, label: string) {
+  return lazy(async () => {
+    const load = pages[path];
+    if (!load) return { default: () => <NotBuilt label={label} /> };
+    return load();
+  });
+}
+
+const OpsDashboard = lazyPage('./features/ops/OpsDashboard.tsx', '/ops');
+const StaffPad = lazyPage('./features/staff/StaffPad.tsx', '/staff');
+const BridgeInspector = lazyPage('./features/bridge/BridgeInspector.tsx', '/bridge');
+
+function NotBuilt({ label }: { label: string }) {
+  return (
+    <div
+      style={{
+        minHeight: '100dvh',
+        display: 'grid',
+        placeItems: 'center',
+        background: 'var(--bg)',
+        color: 'var(--muted)',
+        fontFamily: 'var(--mono)',
+        fontSize: 13,
+      }}
+    >
+      {label} nu e gata încă.
+    </div>
+  );
+}
 
 type Route = 'attendee' | 'ops' | 'staff' | 'bridge';
 

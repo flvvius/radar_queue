@@ -29,6 +29,10 @@ export interface SquadTabProps {
   onClaimSquadRally: (squadId: string, venueId: string) => Promise<void>;
   onSelectZoneOnMap: (zoneId: string) => void;
   onSelfCheckinZone: (zoneId: string, squadId: string) => Promise<void>;
+  /** Zone of the fan's last poster check-in; used for "Confirmă zona" */
+  userZoneId?: string | null;
+  /** Prefilled from an invite link (?join=CODE) */
+  initialJoinCode?: string;
 }
 
 const AGE_ATTEST_KEY = 'qr_law190_age_attest';
@@ -47,6 +51,7 @@ export function SquadTab({
   pings,
   live,
   hostContext,
+  deviceId,
   claiming,
   onCreateSquad,
   onJoinSquad,
@@ -55,6 +60,8 @@ export function SquadTab({
   onClaimSquadRally,
   onSelectZoneOnMap,
   onSelfCheckinZone,
+  userZoneId = null,
+  initialJoinCode = '',
 }: SquadTabProps) {
   const [selfAgeChoice, setSelfAgeChoice] = useState<'unknown' | '16+' | 'under16'>(() => {
     try {
@@ -66,8 +73,8 @@ export function SquadTab({
     return 'unknown';
   });
 
-  const [displayName, setDisplayName] = useState('Andrei');
-  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [joinCodeInput, setJoinCodeInput] = useState(initialJoinCode.toUpperCase());
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [showInviteQr, setShowInviteQr] = useState(false);
@@ -193,7 +200,8 @@ export function SquadTab({
 
   const handlePing = async (memberId: string) => {
     if (!squad) return;
-    const myName = squad.members[0]?.displayName ?? displayName;
+    const me = squad.members.find((m) => m.memberId === deviceId);
+    const myName = me?.displayName ?? (displayName.trim() || 'Un prieten');
     await onPingMember(squad.squadId, memberId, myName);
     setPingSentMap((prev) => ({ ...prev, [memberId]: Date.now() }));
   };
@@ -206,7 +214,7 @@ export function SquadTab({
     <div
       style={{
         position: 'absolute',
-        inset: '0 0 68px 0',
+        inset: 0,
         overflowY: 'auto',
         WebkitOverflowScrolling: 'touch',
         backgroundColor: 'var(--bg)',
@@ -285,8 +293,15 @@ export function SquadTab({
               <button
                 type="button"
                 className="qr-btn qr-btn-quiet"
-                onClick={() => setSelfAgeChoice('unknown')}
-                style={{ height: 40, fontSize: 13, fontWeight: 500 }}
+                onClick={() => {
+                  setSelfAgeChoice('unknown');
+                  try {
+                    sessionStorage.removeItem(AGE_ATTEST_KEY);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                style={{ height: 44, fontSize: 13, fontWeight: 500 }}
               >
                 Reverifică selecția de vârstă
               </button>
@@ -335,7 +350,7 @@ export function SquadTab({
               type="button"
               className="qr-btn qr-btn-quiet"
               onClick={() => setAgeAttest('under16')}
-              style={{ height: 42, fontSize: 13.5, fontWeight: 500 }}
+              style={{ height: 44, fontSize: 13.5, fontWeight: 500 }}
             >
               Am sub 16 ani
             </button>
@@ -352,7 +367,7 @@ export function SquadTab({
               color: 'var(--body)',
             }}
           >
-            Vezi în ce zonă s-au bifat prietenii tăi și blochează atomic un voucher de grup la un bar liber. Auto-ștergere la 06:00.
+            Vezi în ce zonă au scanat ultima dată prietenii tăi și strângeți-vă la un bar liber cu un voucher de grup. Fără chat, fără GPS. Totul se șterge la 06:00.
           </p>
 
           <form
@@ -494,7 +509,14 @@ export function SquadTab({
                 }}
               >
                 <Clock size={11} />
-                <span>Auto-ștergere la 06:00 · doar check-in pe zone</span>
+                <span>
+                  Se șterge la{' '}
+                  {new Date(squad.expiresAtMs).toLocaleTimeString('ro-RO', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}{' '}
+                  · doar zone, fără GPS
+                </span>
               </div>
             </div>
 
@@ -502,7 +524,7 @@ export function SquadTab({
               type="button"
               onClick={() => setShowInviteQr((s) => !s)}
               className="qr-btn qr-btn-quiet"
-              style={{ height: 36, padding: '0 11px', fontSize: 12.5, fontWeight: 500 }}
+              style={{ height: 44, padding: '0 12px', fontSize: 12.5, fontWeight: 500 }}
             >
               <QrCode size={14} />
               {showInviteQr ? 'Ascunde QR' : 'Invită QR'}
@@ -560,8 +582,8 @@ export function SquadTab({
               <button
                 type="button"
                 className="qr-btn qr-btn-quiet"
-                onClick={() => void onSelfCheckinZone('bar-nord', squad.squadId)}
-                style={{ height: 28, padding: '0 9px', fontSize: 11.5 }}
+                onClick={() => void onSelfCheckinZone(userZoneId ?? 'bar-nord', squad.squadId)}
+                style={{ height: 44, padding: '0 12px', fontSize: 12, flexShrink: 0 }}
               >
                 Confirmă zona
               </button>
@@ -576,7 +598,7 @@ export function SquadTab({
             }}
           >
             <div className="kicker" style={{ marginBottom: 6 }}>
-              Squad Rally · alocare atomică
+              Strânge grupul · voucher pentru toți
             </div>
             <div style={{ display: 'flex', gap: 6, marginBottom: 10, overflowX: 'auto' }}>
               {openTargetBars.map(({ id, venue, st }) => {
@@ -589,17 +611,17 @@ export function SquadTab({
                     className="qr-btn"
                     style={{
                       flex: 'none',
-                      height: 30,
-                      padding: '0 10px',
-                      borderRadius: 8,
-                      fontSize: 12,
+                      height: 44,
+                      padding: '0 12px',
+                      borderRadius: 10,
+                      fontSize: 12.5,
                       fontWeight: active ? 600 : 500,
                       backgroundColor: active ? 'var(--ink)' : 'transparent',
                       color: active ? 'var(--bg)' : 'var(--body)',
                       boxShadow: active ? 'none' : 'inset 0 0 0 1px var(--rule-strong)',
                     }}
                   >
-                    {venue.shortName} · {Math.round(st?.effectiveWaitMin ?? 3)}m
+                    {venue.shortName} · {Math.round(st?.effectiveWaitMin ?? 3)} min
                   </button>
                 );
               })}
@@ -619,8 +641,8 @@ export function SquadTab({
               <Users size={16} />
               <span>
                 {claiming
-                  ? 'Se blochează locurile…'
-                  : `Strânge grupul → ${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Sunset Bar'} · ${squad.members.length} locuri`}
+                  ? 'Se rezervă locurile…'
+                  : `Strânge grupul · ${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Sunset Bar'} · ${Math.min(8, squad.members.length)} locuri`}
               </span>
             </button>
           </div>
@@ -712,15 +734,18 @@ export function SquadTab({
                       </div>
                     </button>
 
+                    {m.memberId === deviceId ? (
+                      <span className="kicker">Tu</span>
+                    ) : (
                     <button
                       type="button"
                       onClick={() => void handlePing(m.memberId)}
                       className="qr-btn qr-btn-quiet"
                       style={{
-                        height: 30,
-                        padding: '0 9px',
-                        borderRadius: 8,
-                        fontSize: 11.5,
+                        height: 44,
+                        padding: '0 12px',
+                        borderRadius: 10,
+                        fontSize: 12,
                         fontWeight: 500,
                       }}
                     >
@@ -736,6 +761,7 @@ export function SquadTab({
                         </>
                       )}
                     </button>
+                    )}
                   </div>
                 );
               })
@@ -753,6 +779,7 @@ export function SquadTab({
                   background: 'transparent',
                   border: 0,
                   borderBottom: '1px solid var(--rule)',
+                  minHeight: 44,
                   padding: '10px 0',
                   display: 'flex',
                   alignItems: 'center',
@@ -792,7 +819,7 @@ export function SquadTab({
                       type="button"
                       onClick={() => void handlePing(m.memberId)}
                       className="qr-btn qr-btn-quiet"
-                      style={{ height: 28, padding: '0 8px', fontSize: 11 }}
+                      style={{ height: 44, padding: '0 12px', fontSize: 12 }}
                     >
                       Cere check-in
                     </button>
@@ -816,7 +843,7 @@ export function SquadTab({
               className="qr-btn qr-btn-quiet"
               style={{
                 width: '100%',
-                height: 42,
+                height: 44,
                 fontSize: 13.5,
                 fontWeight: 500,
                 color: 'var(--jam)',
@@ -824,7 +851,7 @@ export function SquadTab({
               }}
             >
               <LogOut size={14} />
-              Ieși și șterge datele mele
+              Ieși și șterge
             </button>
           </div>
         </div>

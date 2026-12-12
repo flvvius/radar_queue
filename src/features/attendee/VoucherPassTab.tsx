@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, CreditCard, Navigation, Ticket, Check } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, CreditCard, Navigation, Ticket, Check } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import { VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
@@ -76,6 +76,10 @@ export function VoucherPassTab({
     ? Math.max(0, Math.min(100, (remainingSec / totalWindowSec) * 100))
     : 0;
 
+  const isExpired =
+    currentVoucher !== null &&
+    (currentVoucher.state === 'expired' || (currentVoucher.state === 'active' && remainingSec <= 0));
+
   const venueInfo = useMemo(() => {
     if (!currentVoucher) return null;
     const node = VENUE_BY_ID[currentVoucher.venueId];
@@ -104,7 +108,7 @@ export function VoucherPassTab({
     <div
       style={{
         position: 'absolute',
-        inset: '0 0 68px 0',
+        inset: 0,
         display: 'flex',
         flexDirection: 'column',
         backgroundColor: 'var(--bg)',
@@ -119,8 +123,8 @@ export function VoucherPassTab({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          height: 36,
-          marginBottom: 8,
+          height: 44,
+          marginBottom: 4,
         }}
       >
         <button
@@ -130,9 +134,10 @@ export function VoucherPassTab({
             display: 'inline-flex',
             alignItems: 'center',
             gap: 4,
+            height: 44,
             background: 'transparent',
             border: 0,
-            padding: 0,
+            padding: '0 8px 0 0',
             color: 'var(--body)',
             fontSize: 15,
             fontWeight: 500,
@@ -144,33 +149,9 @@ export function VoucherPassTab({
         </button>
 
         {vouchers.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {vouchers.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setSelectedIdx((i) => (i - 1 + vouchers.length) % vouchers.length)}
-                className="qr-btn qr-btn-quiet"
-                style={{ width: 28, height: 28, borderRadius: 7, padding: 0 }}
-                aria-label="Voucherul anterior"
-              >
-                <ChevronLeft size={14} />
-              </button>
-            )}
-            <span className="kicker font-mono-tabular">
-              {selectedIdx + 1} din {vouchers.length}
-            </span>
-            {vouchers.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setSelectedIdx((i) => (i + 1) % vouchers.length)}
-                className="qr-btn qr-btn-quiet"
-                style={{ width: 28, height: 28, borderRadius: 7, padding: 0 }}
-                aria-label="Voucherul următor"
-              >
-                <ChevronRight size={14} />
-              </button>
-            )}
-          </div>
+          <span className="kicker font-mono-tabular">
+            {selectedIdx + 1} din {vouchers.length}
+          </span>
         )}
       </div>
 
@@ -195,10 +176,10 @@ export function VoucherPassTab({
                 className="qr-btn font-mono-tabular"
                 style={{
                   flex: 'none',
-                  height: 28,
-                  padding: '0 10px',
-                  borderRadius: 7,
-                  fontSize: 11.5,
+                  height: 44,
+                  padding: '0 12px',
+                  borderRadius: 10,
+                  fontSize: 12,
                   fontWeight: active ? 600 : 500,
                   backgroundColor: active ? 'var(--ink)' : 'transparent',
                   color: active ? 'var(--bg)' : 'var(--body)',
@@ -425,8 +406,8 @@ export function VoucherPassTab({
                   value={currentVoucher.qrPayload}
                   size={112}
                   fg="#1A1613"
-                  bg="#F2EDE1"
-                  label={`Cod QR Ed25519 ${currentVoucher.shortCode}`}
+                  bg="var(--paper)"
+                  label={`Cod QR voucher ${currentVoucher.shortCode}`}
                 />
               </div>
 
@@ -451,7 +432,7 @@ export function VoucherPassTab({
                     marginTop: 5,
                   }}
                 >
-                  Ed25519 offline. Casierul scanează QR-ul sau tastează codul în POS.
+                  Merge și fără internet. Casierul scanează QR-ul sau tastează codul în POS.
                 </div>
 
                 <div style={{ marginTop: 11 }}>
@@ -491,15 +472,39 @@ export function VoucherPassTab({
                     <div
                       style={{
                         height: '100%',
-                        width: `${currentVoucher.state === 'active' ? progressPct : 0}%`,
-                        backgroundColor: 'var(--paper-ink)',
-                        transition: 'width 400ms linear',
+                        width: '100%',
+                        transformOrigin: 'left center',
+                        transform: `scaleX(${(currentVoucher.state === 'active' ? progressPct : 0) / 100})`,
+                        backgroundColor: remainingSec < 120 ? 'var(--jam)' : 'var(--paper-ink)',
+                        transition: 'transform 1000ms linear',
                       }}
                     />
                   </div>
                 </div>
               </div>
             </div>
+            {(currentVoucher.state !== 'active' || remainingSec <= 0) && (
+              <div
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  right: 18,
+                  top: 96,
+                  transform: 'rotate(-8deg)',
+                  padding: '4px 10px',
+                  border: `2px solid ${isExpired ? '#C4321C' : '#2B6D2E'}`,
+                  borderRadius: 6,
+                  color: isExpired ? '#C4321C' : '#2B6D2E',
+                  fontFamily: 'var(--serif)',
+                  fontSize: 26,
+                  lineHeight: 1,
+                  opacity: 0.85,
+                  pointerEvents: 'none',
+                }}
+              >
+                {isExpired ? 'Expirat' : 'Folosit'}
+              </div>
+            )}
           </article>
 
           {/* Venue walking info row */}
@@ -560,7 +565,7 @@ export function VoucherPassTab({
                 }}
               >
                 <CreditCard size={15} style={{ color: 'var(--build)', flexShrink: 0 }} />
-                <span>BT Pay · Top-up instant cashless</span>
+                <span>BT Pay · alimentează brățara</span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
                 {hostContext.walletBalanceRon !== undefined
@@ -574,9 +579,9 @@ export function VoucherPassTab({
               onClick={handleWalletTap}
               className="qr-btn qr-btn-quiet"
               style={{
-                height: 34,
-                padding: '0 12px',
-                borderRadius: 9,
+                height: 44,
+                padding: '0 14px',
+                borderRadius: 12,
                 fontSize: 12.5,
                 fontWeight: 600,
                 flexShrink: 0,

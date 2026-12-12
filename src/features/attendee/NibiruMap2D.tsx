@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
@@ -32,6 +32,7 @@ export interface NibiruMap2DProps {
   activeVoucherVenueIds?: string[];
   squadZoneBadges?: SquadZoneBadge[];
   onSquadZoneBadgeClick?: (zoneId: string) => void;
+  /** @deprecated reset control now sits top-right */
   bottomOffsetPx?: number;
 }
 
@@ -83,7 +84,6 @@ export function NibiruMap2D({
   activeVoucherVenueIds = [],
   squadZoneBadges = [],
   onSquadZoneBadgeClick,
-  bottomOffsetPx = 248,
 }: NibiruMap2DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -140,7 +140,6 @@ export function NibiruMap2D({
     (e: React.PointerEvent<HTMLDivElement>) => {
       // Allow clicking buttons inside the HUD without capturing drag
       if ((e.target as HTMLElement).closest('button')) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointersRef.current.size === 1) {
         movedRef.current = false;
@@ -156,8 +155,14 @@ export function NibiruMap2D({
       if (!prev) return;
       const dxSingle = e.clientX - prev.x;
       const dySingle = e.clientY - prev.y;
-      if (Math.hypot(dxSingle, dySingle) > 4) {
+      if (Math.hypot(dxSingle, dySingle) > 4 && !movedRef.current) {
         movedRef.current = true;
+        // Capture only once it is a drag, so plain taps still reach venue markers.
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // pointer already released
+        }
       }
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -221,7 +226,7 @@ export function NibiruMap2D({
   );
 
   const onWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
+    (e: WheelEvent) => {
       e.preventDefault();
       const { rect } = screenToSvgRatio();
       const cur = camRef.current;
@@ -245,6 +250,13 @@ export function NibiruMap2D({
     },
     [commitCam, screenToSvgRatio],
   );
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [onWheel]);
 
   const handleResetZoom = useCallback(() => {
     commitCam({ scale: 1, tx: 0, ty: 0 });
@@ -310,7 +322,6 @@ export function NibiruMap2D({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      onWheel={onWheel}
     >
       <svg
         ref={svgRef}
@@ -327,18 +338,6 @@ export function NibiruMap2D({
         }}
       >
         <defs>
-          <radialGradient id="qr-heat-jam" r="50%">
-            <stop offset="0%" stopColor="var(--jam)" stopOpacity="0.52" />
-            <stop offset="100%" stopColor="var(--jam)" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id="qr-heat-build" r="50%">
-            <stop offset="0%" stopColor="var(--build)" stopOpacity="0.34" />
-            <stop offset="100%" stopColor="var(--build)" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id="qr-heat-clear" r="50%">
-            <stop offset="0%" stopColor="var(--clear)" stopOpacity="0.16" />
-            <stop offset="100%" stopColor="var(--clear)" stopOpacity="0" />
-          </radialGradient>
           <pattern id="qr-topo-dots" width="10" height="10" patternUnits="userSpaceOnUse">
             <circle cx="1" cy="1" r="0.7" fill="var(--ink)" opacity="0.06" />
           </pattern>
@@ -387,27 +386,20 @@ export function NibiruMap2D({
           <path d="M120 356 L242 326" strokeWidth="7" />
         </g>
 
-        {/* Live crowd density heat glows (strictly data-encoding wait/density) */}
+        {/* Crowd density halos: flat tint, data-encoding only (no gradient glow) */}
         {NIBIRU_VENUES.map((v) => {
           const st = live[v.id];
           if (!st || v.kind === 'stage' || isDimmed(v)) return null;
-          if (st.severity === 'paused' || st.severity === 'outage') return null;
-          const gradId =
-            st.severity === 'jam'
-              ? 'url(#qr-heat-jam)'
-              : st.severity === 'build'
-                ? 'url(#qr-heat-build)'
-                : 'url(#qr-heat-clear)';
-          const rx = st.severity === 'jam' ? 76 : st.severity === 'build' ? 54 : 32;
-          const ry = st.severity === 'jam' ? 60 : st.severity === 'build' ? 42 : 24;
+          if (st.severity !== 'jam' && st.severity !== 'build') return null;
+          const jam = st.severity === 'jam';
           return (
             <ellipse
               key={`heat-${v.id}`}
               cx={v.svgX}
               cy={v.svgY}
-              rx={rx}
-              ry={ry}
-              fill={gradId}
+              rx={jam ? 58 : 40}
+              ry={jam ? 44 : 30}
+              fill={jam ? 'var(--jam-bg)' : 'var(--build-bg)'}
               style={{ pointerEvents: 'none' }}
             />
           );
@@ -612,7 +604,7 @@ export function NibiruMap2D({
                 ? 'POS'
                 : isBarOrFood
                   ? `${Math.round(st?.effectiveWaitMin ?? 0)} min`
-                  : `${Math.round(st?.effectiveWaitMin ?? 0)}m`;
+                  : `${Math.round(st?.effectiveWaitMin ?? 0)}′`;
 
           const pillW = isBarOrFood ? Math.max(54, waitLabel.length * 6.4 + 22) : 44;
 
@@ -658,7 +650,7 @@ export function NibiruMap2D({
                     x="0"
                     y="-12.5"
                     textAnchor="middle"
-                    fill="#12100D"
+                    fill="var(--bg)"
                     style={{
                       fontFamily: 'var(--mono)',
                       fontSize: 10.5,
@@ -711,7 +703,7 @@ export function NibiruMap2D({
                     x="0"
                     y="3.5"
                     textAnchor="middle"
-                    fill="#12100D"
+                    fill="var(--bg)"
                     style={{
                       fontFamily: 'var(--mono)',
                       fontSize: 10,
@@ -765,9 +757,9 @@ export function NibiruMap2D({
           aria-label="Resetează zoom-ul hărții"
           style={{
             position: 'absolute',
-            right: 14,
-            bottom: bottomOffsetPx,
-            height: 36,
+            right: 12,
+            top: 12,
+            height: 44,
             padding: '0 12px',
             borderRadius: 10,
             color: 'var(--ink)',

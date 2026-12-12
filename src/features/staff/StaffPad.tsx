@@ -1,16 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+  Ban,
+  Camera,
+  CameraOff,
+  Check,
+  CircleCheck,
+  CircleX,
+  CloudOff,
+  Keyboard,
+  Lock,
+  Pause,
+  Plane,
+  Play,
+  QrCode,
+  RefreshCw,
+  Timer,
+  TriangleAlert,
+  Users,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
 import type { StaffOverrideBand, VenueOperationalStatus } from '@/engine/types';
 import {
   DEMO_ED25519_PUBLIC_KEY_HEX,
-  deriveCrockfordShortCode,
   signVoucherPayload,
   verifyVoucherOffline,
 } from '@/engine/crypto-voucher';
 import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
+import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
 import {
   checkLocalRedeemed,
   listLocalRedeemed,
+  listOutboxActions,
   loadCachedPublicKeyHex,
   markLocalRedeemedSynced,
   recordLocalRedeemed,
@@ -18,1299 +41,1450 @@ import {
 } from '@/lib/outbox-db';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// StaffPad — Wet-Bar Offline Staff Bartender Pad
-// Pricele Night editorial precision · ≥56px one-handed touch targets
-// Zero slop · zero transition:all · explicit active scale(0.97)
+// StaffPad (/staff): bar staff redeem vouchers on a phone, one-handed, wet
+// hands, dark bar, often with no signal. Every verdict is computed on the
+// phone (Ed25519 + local single-use ledger); the server only hears about it
+// later through the outbox.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const STAFF_BAR_IDS = ['sunset-bar', 'beer-garden', 'motans-bar', 'bar-nord'] as const;
-type StaffBarId = (typeof STAFF_BAR_IDS)[number];
+const STAFF_BARS = [
+  { id: 'sunset-bar', label: 'Sunset Bar' },
+  { id: 'beer-garden', label: 'Nibiru Beer Garden' },
+  { id: 'motans-bar', label: 'The Motans Karaoke Bar' },
+  { id: 'bar-nord', label: 'Bar Nord' },
+] as const;
+type StaffBarId = (typeof STAFF_BARS)[number]['id'];
 
-const BAR_LABELS: Record<StaffBarId, string> = {
-  'sunset-bar': 'Sunset Bar',
-  'beer-garden': 'Nibiru Beer Garden',
-  'motans-bar': 'The Motans Karaoke Bar',
-  'bar-nord': 'Bar Nord',
-};
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const PAUSE_MS = 10 * 60 * 1000;
+const FAIL_WINDOW_MS = 60_000;
+const MAX_FAILS = 3;
+const LOCK_MS = 15_000;
+const SCAN_INTERVAL_MS = 140;
+const SAME_CODE_IGNORE_MS = 6_000;
+const LS_BAR = 'qr_staff_bar';
+const LS_META = 'qr_staff_redeem_meta';
+const LS_PAUSE = 'qr_staff_pause_until';
 
-const CROCKFORD_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+type Method = 'qr' | 'cod';
+type RedeemMeta = Record<string, { method: Method; note?: 'respins' }>;
 
-// Deliberate Pricele Night press feedback (targeted properties, never transition:all)
-const EASE = 'var(--ease-out)';
-const TAP = 'transform 140ms var(--ease-out), background-color 180ms ease, color 180ms ease, border-color 180ms ease, opacity 180ms ease, box-shadow 180ms ease';
-
-const panelBase: React.CSSProperties = {
-  background: 'var(--raised)',
-  border: '1px solid var(--rule)',
-  borderRadius: 18,
-};
-
-const kickerBase: React.CSSProperties = {
-  fontFamily: 'var(--mono)',
-  fontSize: 10.5,
-  fontWeight: 500,
-  letterSpacing: '0.14em',
-  textTransform: 'uppercase',
-  color: 'var(--muted)',
-};
-
-const scanTransition = `${TAP}, opacity 180ms ease`;
-
-function pressIn(e: React.UIEvent<HTMLElement>) {
-  const el = e.currentTarget as HTMLElement;
-  el.style.transform = 'scale(0.97)';
-}
-
-function pressOut(e: React.UIEvent<HTMLElement>) {
-  const el = e.currentTarget as HTMLElement;
-  el.style.transform = 'scale(1)';
-}
-
-function pressCancel(e: React.UIEvent<HTMLElement>) {
-  const el = e.currentTarget as HTMLElement;
-  el.style.transform = 'scale(1)';
-}
-
-type ScanEngineLabel = 'BarcodeDetector' | 'jsQR' | null;
-
-type VerdictFlash = {
-  kind: 'ok' | 'replay' | 'wrongbar' | 'bad';
-  title: string;
-  sub: string;
+type FlashKind = 'ok' | 'replay' | 'wrongbar' | 'expired' | 'bad';
+interface Flash {
+  kind: FlashKind;
+  word: string;
+  reason: string;
+  discountPct: number | null;
+  sponsor: string | null;
   venueName: string | null;
-  sponsorName: string | null;
-  discountPct: number;
-  latencyMs: number;
+  verifyMs: number;
   keyFp: string;
-  method: 'Ed25519 QR' | 'Base32';
-};
+  method: Method;
+}
 
-const KEY_FP = `${DEMO_ED25519_PUBLIC_KEY_HEX.slice(0, 12)}…`;
+type Verdict = FlashKind | 'busy';
+
+interface BarcodeDetectorLike {
+  detect: (src: CanvasImageSource) => Promise<Array<{ rawValue: string }>>;
+}
+interface BarcodeDetectorCtor {
+  new (opts?: { formats: string[] }): BarcodeDetectorLike;
+  getSupportedFormats?: () => Promise<string[]>;
+}
+
+// ── Small helpers ───────────────────────────────────────────────────────────
+
+function readLs<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLs(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage full or blocked: the IndexedDB ledger still holds the truth
+  }
+}
+
+function isStaffBar(id: unknown): id is StaffBarId {
+  return STAFF_BARS.some((b) => b.id === id);
+}
 
 function fmtClock(ms: number): string {
   const d = new Date(ms);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  const ss = String(d.getSeconds()).padStart(2, '0');
-  return `${hh}:${mm}:${ss}`;
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-export function StaffPad() {
+function fmtMs(ms: number): string {
+  return `${ms < 10 ? ms.toFixed(1).replace('.', ',') : Math.round(ms)} ms`;
+}
+
+function fmtMinSec(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function keyFingerprint(hex: string): string {
+  const h = hex.toUpperCase();
+  return `${h.slice(0, 4)} ${h.slice(4, 8)} ${h.slice(8, 12)} ${h.slice(12, 16)}`;
+}
+
+/** Normalise what staff type: drop "NIB-", map Crockford look-alikes (O→0, I/L→1). */
+function normaliseShortCode(input: string): string {
+  let s = input.toUpperCase().replace(/[^0-9A-Z]/g, '');
+  if (s.startsWith('NIB')) s = s.slice(3);
+  return s
+    .replace(/O/g, '0')
+    .replace(/[IL]/g, '1')
+    .replace(/[^0-9A-HJKMNP-TV-Z]/g, '')
+    .slice(0, 4);
+}
+
+/** Flip one byte inside the 64-byte signature so the Ed25519 check must fail. */
+function tamperSignature(token: string): string {
+  const b64 = token.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  bytes[40] ^= 0x5a;
+  const out = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `Q1:${out}`;
+}
+
+function vibrate(pattern: number[]) {
+  try {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(pattern);
+  } catch {
+    // unsupported (iOS)
+  }
+}
+
+// ── Scoped styles: press feedback, focus ring, flash entrance ───────────────
+
+const SCOPED_CSS = `
+.sp-root { font-family: var(--sans); }
+.sp-btn {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  cursor: pointer;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  transition: transform 140ms var(--ease-out), opacity 160ms ease;
+}
+.sp-btn:active:not(:disabled) { transform: scale(0.97); }
+.sp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.sp-btn:focus-visible, .sp-input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sp-input::placeholder { color: var(--muted); opacity: 0.6; }
+.sp-section { padding: 18px 16px; border-top: 1px solid var(--rule); }
+.sp-kicker {
+  font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--muted); margin: 0 0 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.sp-num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+@keyframes spFlashIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spFlashPop { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: scale(1); } }
+.sp-flash { animation: spFlashIn 140ms ease-out both; }
+.sp-flash-body { animation: spFlashPop 220ms var(--ease-out) both; }
+`;
+
+const FLASH_THEME: Record<FlashKind, { bg: string; ink: string; rule: string }> = {
+  ok: { bg: '#93C48E', ink: '#0E160C', rule: 'rgba(14,22,12,0.28)' },
+  wrongbar: { bg: '#E9B44C', ink: '#1A1206', rule: 'rgba(26,18,6,0.28)' },
+  expired: { bg: '#E9B44C', ink: '#1A1206', rule: 'rgba(26,18,6,0.28)' },
+  replay: { bg: '#F2543A', ink: '#1A0603', rule: 'rgba(26,6,3,0.3)' },
+  bad: { bg: '#F2543A', ink: '#1A0603', rule: 'rgba(26,6,3,0.3)' },
+};
+
+function FlashIcon({ kind, size }: { kind: FlashKind; size: number }) {
+  const props = { size, strokeWidth: 2.25, 'aria-hidden': true } as const;
+  if (kind === 'ok') return <CircleCheck {...props} />;
+  if (kind === 'replay') return <Ban {...props} />;
+  if (kind === 'wrongbar' || kind === 'expired') return <TriangleAlert {...props} />;
+  return <CircleX {...props} />;
+}
+
+const btnBase: React.CSSProperties = {
+  minHeight: 56,
+  borderRadius: 12,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 8,
+  fontWeight: 600,
+  fontSize: 15,
+  padding: '0 14px',
+};
+
+const quietBtn: React.CSSProperties = {
+  ...btnBase,
+  background: 'var(--raised)',
+  color: 'var(--ink)',
+  boxShadow: 'inset 0 0 0 1px var(--rule-strong)',
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+export default function StaffPad() {
   const radar = useRadar();
   const state = radar.state;
-  const offlineOverrideRef = useRef(false);
 
-  const [selectedBar, setSelectedBar] = useState<StaffBarId>('sunset-bar');
-  const [offlineDemo, setOfflineDemo] = useState(false);
-  const [cachedPubKeyHex, setCachedPubKeyHex] = useState<string>(DEMO_ED25519_PUBLIC_KEY_HEX);
-  const [localLedger, setLocalLedger] = useState<LocalRedeemedRecord[]>([]);
-  const [methodMap, setMethodMap] = useState<Record<string, string>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('qr_redeem_methods') || '{}') as Record<string, string>;
-    } catch {
-      return {};
-    }
+  // ── Bar + connectivity ────────────────────────────────────────────────────
+  const [bar, setBar] = useState<StaffBarId>(() => {
+    const saved = readLs<unknown>(LS_BAR, null);
+    return isStaffBar(saved) ? saved : 'sunset-bar';
   });
+  useEffect(() => writeLs(LS_BAR, bar), [bar]);
 
-  const [camActive, setCamActive] = useState(false);
-  const [camError, setCamError] = useState<string | null>(null);
-  const [scanEngine, setScanEngine] = useState<ScanEngineLabel>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const detectorRef = useRef<{ detect: (src: CanvasImageSource) => Promise<{ rawValue: string }[]> } | null>(null);
-  const jsqrReadyRef = useRef(false);
-  const scratchRef = useRef<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null } | null>(null);
-  const cooldownUntilRef = useRef(0);
-
-  const [flash, setFlash] = useState<VerdictFlash | null>(null);
-  const flashTimerRef = useRef<number | null>(null);
-
-  const [manualCode, setManualCode] = useState('');
-  const [manualAttempts, setManualAttempts] = useState<{ ts: number; code: string }[]>([]);
-  const [lockUntil, setLockUntil] = useState(0);
-  const [nowTick, setNowTick] = useState(() => Date.now());
-
-  const effectiveOffline = offlineDemo || !radar.isOnline;
-
-  // 1s clock for lockout countdown + wave-freshness
+  const [airplane, setAirplaneState] = useState(false);
+  const [netOnline, setNetOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   useEffect(() => {
-    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    const on = () => setNetOnline(true);
+    const off = () => setNetOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+
+  const offline = airplane || !netOnline || !radar.isOnline;
+  // Ref copy so async verify paths read the value set in the same tap.
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
+  const setAirplane = useCallback((on: boolean) => {
+    setAirplaneState(on);
+    offlineRef.current = on || !navigator.onLine || offlineRef.current;
+  }, []);
+
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(id);
   }, []);
 
-  // Offline-safe Ed25519 public key (IndexedDB cache -> compiled-in demo key)
+  // ── Verification key (server snapshot → IndexedDB cache → compiled demo key)
+  const [cachedKey, setCachedKey] = useState(DEMO_ED25519_PUBLIC_KEY_HEX);
   useEffect(() => {
-    loadCachedPublicKeyHex().then(setCachedPubKeyHex).catch(() => {});
+    loadCachedPublicKeyHex().then(setCachedKey).catch(() => {});
+  }, []);
+  const pubKeyHex = state?.ed25519PublicKeyHex || cachedKey;
+  const keyFp = keyFingerprint(pubKeyHex);
+
+  // ── Local ledger + per-redemption metadata ───────────────────────────────
+  const [ledger, setLedger] = useState<LocalRedeemedRecord[]>([]);
+  const [meta, setMeta] = useState<RedeemMeta>(() => readLs<RedeemMeta>(LS_META, {}));
+  const syncingRef = useRef(new Set<string>());
+
+  const refreshLedger = useCallback(async () => {
+    try {
+      setLedger(await listLocalRedeemed());
+    } catch {
+      // keep last known list
+    }
+  }, []);
+  useEffect(() => {
+    void refreshLedger();
+  }, [refreshLedger]);
+
+  const patchMeta = useCallback((voucherId: string, patch: RedeemMeta[string]) => {
+    setMeta((prev) => {
+      const next = { ...prev, [voucherId]: { ...prev[voucherId], ...patch } };
+      writeLs(LS_META, next);
+      return next;
+    });
   }, []);
 
-  // Recent local redemption ledger (IndexedDB single-use replay records)
-  useEffect(() => {
-    listLocalRedeemed()
-      .then((rows) => setLocalLedger(rows.slice(0, 8)))
-      .catch(() => {});
-  }, []);
-
-  const refreshLedger = useCallback(() => {
-    listLocalRedeemed()
-      .then((rows) => setLocalLedger(rows.slice(0, 8)))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (offlineDemo) offlineOverrideRef.current = true;
-  }, [offlineDemo]);
-
-  // ── Flash overlay lifecycle ────────────────────────────────────────────────
-  const openFlash = useCallback((v: VerdictFlash) => {
-    setFlash(v);
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        if (v.kind === 'ok') navigator.vibrate([40, 30, 40]);
-        else navigator.vibrate([80, 60, 80]);
-      } catch {
-        // ignore
+  /** Mark local rows synced once their outbox item is gone (flushed by us or by the client's auto-flush). */
+  const reconcileLedger = useCallback(async () => {
+    try {
+      const [rows, outbox] = await Promise.all([listLocalRedeemed(), listOutboxActions()]);
+      const pending = new Set(
+        outbox
+          .filter((a) => a.kind === 'staff_redeem')
+          .map((a) => String((a.payload as { voucherId?: unknown }).voucherId ?? '')),
+      );
+      for (const r of rows) {
+        if (!r.synced && !pending.has(r.voucherId) && !syncingRef.current.has(r.voucherId)) {
+          await markLocalRedeemedSynced(r.voucherId);
+        }
       }
+    } catch {
+      // ignore; next reconcile will retry
     }
-  }, []);
+    await refreshLedger();
+  }, [refreshLedger]);
 
+  useEffect(() => {
+    void reconcileLedger();
+  }, [radar.pendingOutboxCount, reconcileLedger]);
+
+  // ── Flash overlay ─────────────────────────────────────────────────────────
+  const [flash, setFlash] = useState<Flash | null>(null);
+  const flashOpenRef = useRef(false);
+  const showFlash = useCallback((f: Flash) => {
+    flashOpenRef.current = true;
+    setFlash(f);
+    vibrate(f.kind === 'ok' ? [40, 30, 40] : [120, 60, 120]);
+  }, []);
   const closeFlash = useCallback(() => {
+    flashOpenRef.current = false;
     setFlash(null);
-    if (flashTimerRef.current) {
-      window.clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = null;
-    }
   }, []);
-
   useEffect(() => {
     if (!flash) return;
-    flashTimerRef.current = window.setTimeout(closeFlash, 4200);
+    const t = window.setTimeout(closeFlash, flash.kind === 'ok' ? 3500 : 5000);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') closeFlash();
+    };
+    window.addEventListener('keydown', onKey);
     return () => {
-      if (flashTimerRef.current) {
-        window.clearTimeout(flashTimerRef.current);
-        flashTimerRef.current = null;
-      }
+      window.clearTimeout(t);
+      window.removeEventListener('keydown', onKey);
     };
   }, [flash, closeFlash]);
 
-  // ── Unified verification pipeline (camera QR / paste token / Base32) ──────
-  const runVerify = useCallback(
-    async (qrPayload: string, method: 'Ed25519 QR' | 'Base32') => {
-      const t0 = performance.now();
-      let res: OfflineVerifyResult;
-      try {
-        res = verifyVoucherOffline(qrPayload, selectedBar, cachedPubKeyHex);
-      } catch {
-        res = { valid: false, code: 'BAD_FORMAT', messageRo: 'INVALID · Format QR nerecunoscut' };
-      }
-      const latencyMs = Math.max(1, Math.round(performance.now() - t0));
-      const payload = res.payload;
-
-      if (!res.valid) {
-        if (res.code === 'WRONG_VENUE') {
-          openFlash({
-            kind: 'wrongbar',
-            title: 'ALT BAR',
-            sub: res.messageRo,
-            venueName: payload?.venueName ?? null,
-            sponsorName: null,
-            discountPct: payload?.discountPct ?? 0,
-            latencyMs,
-            keyFp: KEY_FP,
-            method,
-          });
-        } else {
-          openFlash({
-            kind: 'bad',
-            title: res.code === 'BAD_SIGNATURE' ? 'INVALID' : 'INVALID',
-            sub: res.messageRo,
-            venueName: payload?.venueName ?? null,
-            sponsorName: null,
-            discountPct: payload?.discountPct ?? 0,
-            latencyMs,
-            keyFp: KEY_FP,
-            method,
-          });
-        }
-        return;
-      }
-
-      // Local IndexedDB single-use replay ledger (works fully in Airplane Mode)
-      let replayRec: LocalRedeemedRecord | null = null;
-      try {
-        replayRec = payload ? await checkLocalRedeemed(payload.voucherId) : null;
-      } catch {
-        replayRec = null;
-      }
-      if (replayRec) {
-        openFlash({
-          kind: 'replay',
-          title: 'DEJA FOLOSIT',
-          sub: `Replay respins · folosit local la ${fmtClock(replayRec.redeemedAtMs)}`,
-          venueName: payload?.venueName ?? null,
-          sponsorName: null,
-          discountPct: payload?.discountPct ?? 0,
-          latencyMs,
-          keyFp: KEY_FP,
-          method,
-        });
-        return;
-      }
-
-      if (payload) {
-        const redeemedAtMs = Date.now();
-        try {
-          await recordLocalRedeemed({
-            voucherId: payload.voucherId,
-            venueId: selectedBar,
-            discountPct: payload.discountPct,
-            shortCode: deriveCrockfordShortCode(payload.voucherId),
-            redeemedAtMs,
-            synced: !effectiveOffline,
-          });
-          setMethodMap((prev) => {
-            const next = { ...prev, [payload.voucherId]: method };
-            try {
-              localStorage.setItem('qr_redeem_methods', JSON.stringify(next));
-            } catch {
-              // ignore
-            }
-            return next;
-          });
-          radar
-            .syncStaffRedemption({
-              voucherId: payload.voucherId,
-              venueId: selectedBar,
-              method: method === 'Base32' ? 'short_code' : 'ed25519_qr',
-              redeemedAtMs,
-              offline: effectiveOffline,
-            })
-            .catch(() => {});
-        } catch {
-          // ignore
-        }
-        refreshLedger();
-      }
-
-      openFlash({
-        kind: 'ok',
-        title: 'VALID',
-        sub: `OFFLINE VERIFICAT · ${latencyMs}ms`,
-        venueName: payload?.venueName ?? null,
-        sponsorName: null,
-        discountPct: payload?.discountPct ?? 0,
-        latencyMs,
-        keyFp: KEY_FP,
-        method,
-      });
+  // ── Sponsor / discount lookups ────────────────────────────────────────────
+  const sponsorFor = useCallback(
+    (voucherId: string, venueId: string): string | null => {
+      const v = state?.vouchers.find((x) => x.voucherId === voucherId);
+      if (v?.sponsorName) return v.sponsorName;
+      const alloc = state?.activeCampaign?.allocations.find((a) => a.venueId === venueId);
+      if (alloc?.sponsorName) return alloc.sponsorName;
+      return VENUE_BY_ID[venueId]?.sponsorAffinity ?? null;
     },
-    [selectedBar, cachedPubKeyHex, effectiveOffline, openFlash, radar, refreshLedger],
+    [state],
   );
 
-  // ── Demo / paste instant-test panel ───────────────────────────────────────
-  const mintLocalVoucher = useCallback(
-    (venueId: StaffBarId) => {
-      const expiresAtSec = Math.floor(Date.now() / 1000) + 15 * 60;
-      const { voucherId, qrPayload } = signVoucherPayload({
+  // ── Core: verify a Q1 token on the phone, check the local ledger, redeem ─
+  const verifyingRef = useRef(false);
+
+  const redeemToken = useCallback(
+    async (token: string, method: Method): Promise<Verdict> => {
+      if (verifyingRef.current) return 'busy';
+      verifyingRef.current = true;
+      try {
+        const t0 = performance.now();
+        let res: OfflineVerifyResult;
+        try {
+          res = verifyVoucherOffline(token, bar, pubKeyHex);
+        } catch {
+          res = { valid: false, code: 'BAD_FORMAT', messageRo: 'INVALID · Cod QR ilizibil' };
+        }
+        const verifyMs = performance.now() - t0;
+        const p = res.payload;
+        const base = {
+          verifyMs,
+          keyFp,
+          method,
+          venueName: p?.venueName ?? null,
+          discountPct: p?.discountPct ?? null,
+          sponsor: p ? sponsorFor(p.voucherId, p.venueId) : null,
+        };
+
+        if (!res.valid || !p) {
+          if (res.code === 'WRONG_VENUE') {
+            showFlash({ ...base, kind: 'wrongbar', word: 'ALT BAR', reason: `Voucherul e pentru ${p?.venueName ?? 'alt bar'}. Trimite clientul acolo.` });
+            return 'wrongbar';
+          }
+          if (res.code === 'EXPIRED') {
+            showFlash({ ...base, kind: 'expired', word: 'EXPIRAT', reason: 'Au trecut cele 15 minute. Nu aplica reducerea.' });
+            return 'expired';
+          }
+          showFlash({
+            ...base,
+            kind: 'bad',
+            word: 'INVALID',
+            reason:
+              res.code === 'BAD_SIGNATURE'
+                ? 'Semnătura nu se potrivește. Voucher falsificat sau modificat.'
+                : 'Nu e un voucher Queue Radar.',
+          });
+          return 'bad';
+        }
+
+        // Single use: local IndexedDB ledger first (works in airplane mode), then the last server snapshot.
+        const local = await checkLocalRedeemed(p.voucherId).catch(() => null);
+        const serverV = state?.vouchers.find((v) => v.voucherId === p.voucherId);
+        const serverUsed = serverV?.state.startsWith('redeemed') ?? false;
+        if (local || serverUsed) {
+          const at = local?.redeemedAtMs ?? serverV?.redeemedAtMs ?? null;
+          showFlash({
+            ...base,
+            kind: 'replay',
+            word: 'DEJA FOLOSIT',
+            reason: at ? `Folosit la ${fmtClock(at)}. Un voucher merge o singură dată.` : 'Un voucher merge o singură dată.',
+          });
+          return 'replay';
+        }
+
+        const redeemedAtMs = Date.now();
+        const goOffline = offlineRef.current;
+        syncingRef.current.add(p.voucherId);
+        await recordLocalRedeemed({
+          voucherId: p.voucherId,
+          venueId: bar,
+          discountPct: p.discountPct,
+          shortCode: serverV?.shortCode,
+          redeemedAtMs,
+          synced: false,
+        }).catch(() => {});
+        patchMeta(p.voucherId, { method });
+
+        showFlash({
+          ...base,
+          kind: 'ok',
+          word: 'VALID',
+          reason: goOffline ? 'Verificat offline · salvat, se trimite când revine semnalul' : 'Verificat offline · trimis la server',
+        });
+
+        // Report to the server in the background; the verdict never waits on the network.
+        void (async () => {
+          const payload = {
+            voucherId: p.voucherId,
+            shortCode: serverV?.shortCode,
+            venueId: bar,
+            method: method === 'cod' ? ('short_code' as const) : ('ed25519_qr' as const),
+            redeemedAtMs,
+          };
+          try {
+            if (goOffline) {
+              await radar.syncStaffRedemption({ ...payload, offline: true });
+            } else {
+              let r: { ok: boolean; error?: string };
+              try {
+                r = await radar.syncStaffRedemption(payload);
+              } catch {
+                r = await radar.syncStaffRedemption({ ...payload, offline: true }).then(() => ({ ok: false, error: 'queued' }));
+              }
+              // Demo vouchers minted on this phone are unknown to the server; delivery is what counts there.
+              if (r.ok || (r.error !== 'queued' && !serverV)) await markLocalRedeemedSynced(p.voucherId);
+              else if (r.error !== 'queued') patchMeta(p.voucherId, { method, note: 'respins' });
+            }
+          } catch {
+            // outbox write failed; row stays "în coadă" and reconcile will retry
+          } finally {
+            syncingRef.current.delete(p.voucherId);
+            await refreshLedger();
+          }
+        })();
+        return 'ok';
+      } finally {
+        verifyingRef.current = false;
+      }
+    },
+    [bar, pubKeyHex, keyFp, sponsorFor, showFlash, state, patchMeta, radar, refreshLedger],
+  );
+
+  // ── Demo panel ────────────────────────────────────────────────────────────
+  const demoCodesRef = useRef(new Map<string, string>()); // NIB-XXXX → Q1 token
+  const lastValidRef = useRef<string | null>(null);
+  const [demoHint, setDemoHint] = useState<string | null>(null);
+
+  const mint = useCallback(
+    (venueId: string) => {
+      const alloc = state?.activeCampaign?.allocations.find((a) => a.venueId === venueId);
+      const signed = signVoucherPayload({
         venueId,
-        campNum: 220,
-        discountPct: 15,
-        expiresAtSec,
+        campNum: state?.activeCampaign?.campNum ?? 220,
+        discountPct: alloc?.discountPct ?? 15,
+        expiresAtSec: Math.floor(Date.now() / 1000) + 15 * 60,
         isSquadRally: false,
         isSponsorFunded: true,
         kid: 1,
       });
-      return { voucherId, qrPayload };
+      demoCodesRef.current.set(signed.shortCode, signed.qrPayload);
+      return signed;
     },
-    [],
+    [state],
   );
 
-  const getLiveActiveVoucher = useCallback((): string | null => {
-    if (!state) return null;
-    const live = state.vouchers.find((v) => v.venueId === selectedBar && v.state === 'active');
-    return live ? live.qrPayload : null;
-  }, [state, selectedBar]);
+  const demoValid = useCallback(async () => {
+    const usedLocally = new Set(ledger.map((r) => r.voucherId));
+    const live = state?.vouchers.find(
+      (v) => v.venueId === bar && v.state === 'active' && v.expiresAtSec * 1000 > Date.now() && !usedLocally.has(v.voucherId),
+    );
+    const token = live?.qrPayload ?? mint(bar).qrPayload;
+    const code = live?.shortCode ?? [...demoCodesRef.current].find(([, t]) => t === token)?.[0];
+    const verdict = await redeemToken(token, 'qr');
+    if (verdict === 'ok') {
+      lastValidRef.current = token;
+      setDemoHint(code ? `Ultimul voucher: ${code}. Rescanează-l offline ca să vezi respingerea.` : null);
+    }
+  }, [ledger, state, bar, mint, redeemToken]);
 
-  const testValid = useCallback(() => {
-    const live = getLiveActiveVoucher();
-    const payload = live ?? mintLocalVoucher(selectedBar).qrPayload;
-    void runVerify(payload, 'Ed25519 QR');
-  }, [getLiveActiveVoucher, mintLocalVoucher, selectedBar, runVerify]);
+  const demoTampered = useCallback(() => {
+    void redeemToken(tamperSignature(mint(bar).qrPayload), 'qr');
+  }, [mint, bar, redeemToken]);
 
-  const testTampered = useCallback(() => {
-    const { qrPayload } = mintLocalVoucher(selectedBar);
-    // Corrupt one signature byte (index 40 within the 64-byte sig half of the 81-byte token)
-    const raw = atob(qrPayload.slice(3).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((qrPayload.slice(3).length + 3) % 4));
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    bytes[40] ^= 0xff;
-    let bin = '';
-    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    const tampered = `Q1:${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
-    void runVerify(tampered, 'Ed25519 QR');
-  }, [mintLocalVoucher, selectedBar, runVerify]);
+  const demoWrongBar = useCallback(() => {
+    const other = STAFF_BARS.find((b) => b.id !== bar)!.id;
+    void redeemToken(mint(other).qrPayload, 'qr');
+  }, [mint, bar, redeemToken]);
 
-  const testWrongBar = useCallback(() => {
-    const other = selectedBar === 'bar-nord' ? 'sunset-bar' : 'bar-nord';
-    const { qrPayload } = mintLocalVoucher(other);
-    void runVerify(qrPayload, 'Ed25519 QR');
-  }, [mintLocalVoucher, selectedBar, runVerify]);
-
-  const testReplay = useCallback(() => {
-    const last = localLedger[0];
-    if (last) {
-      void runVerify(last.voucherId, 'Ed25519 QR');
+  const demoReplay = useCallback(async () => {
+    setAirplane(true);
+    if (lastValidRef.current) {
+      await redeemToken(lastValidRef.current, 'qr');
       return;
     }
-    const { qrPayload } = mintLocalVoucher(selectedBar);
-    void runVerify(qrPayload, 'Ed25519 QR');
-  }, [localLedger, mintLocalVoucher, selectedBar, runVerify]);
+    // Nothing redeemed yet: redeem one now (offline), the next tap shows the rejection.
+    const token = mint(bar).qrPayload;
+    if ((await redeemToken(token, 'qr')) === 'ok') {
+      lastValidRef.current = token;
+      setDemoHint('Voucher folosit în Mod avion. Apasă din nou „Rescanează” ca să vezi respingerea.');
+    }
+  }, [setAirplane, mint, bar, redeemToken]);
 
-  // ── Manual Crockford Base32 fallback (rate-limited) ──────────────────────
-  const lockRemainingMs = Math.max(0, lockUntil - nowTick);
-  const failedInWindow = manualAttempts.filter((a) => nowTick - a.ts < 60_000);
-  const lockActive = lockRemainingMs > 0;
+  // ── Manual Crockford Base32 entry (3 fails / 60 s → 15 s lockout) ─────────
+  const [code, setCode] = useState('');
+  const [fails, setFails] = useState<number[]>([]);
+  const [lockUntil, setLockUntil] = useState(0);
+  const [codeMsg, setCodeMsg] = useState<string | null>(null);
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
 
-  const submitManual = useCallback(() => {
-    if (lockActive) return;
-    const raw = manualCode.trim().toUpperCase().replace(/\s/g, '');
-    const withPrefix = raw.startsWith('NIB-') ? raw : `NIB-${raw}`;
-    const chars = withPrefix.replace('NIB-', '');
-    const valid = chars.length === 4 && chars.split('').every((c) => CROCKFORD_ALPHABET.includes(c));
+  const lockLeftMs = Math.max(0, lockUntil - now);
+  const locked = lockLeftMs > 0;
+  const recentFails = fails.filter((t) => now - t < FAIL_WINDOW_MS).length;
 
-    if (!valid) {
-      const next = [...failedInWindow, { ts: Date.now(), code: raw }];
-      setManualAttempts(next);
-      if (next.length >= 3) setLockUntil(Date.now() + 15_000);
-      openFlash({
-        kind: 'bad',
-        title: 'INVALID',
-        sub: 'Cod Crockford Base32 invalid (exemplu NIB-7K4M)',
-        venueName: null,
-        sponsorName: null,
-        discountPct: 0,
-        latencyMs: 1,
-        keyFp: KEY_FP,
-        method: 'Base32',
-      });
-      setManualCode('');
+  const registerFail = useCallback((msg: string) => {
+    const t = Date.now();
+    setFails((prev) => {
+      const next = [...prev.filter((x) => t - x < FAIL_WINDOW_MS), t];
+      if (next.length >= MAX_FAILS) setLockUntil(t + LOCK_MS);
+      return next;
+    });
+    setCodeMsg(msg);
+    vibrate([120, 60, 120]);
+  }, []);
+
+  const submitCode = useCallback(async () => {
+    if (locked) return;
+    const chars = normaliseShortCode(code);
+    if (chars.length !== 4) {
+      setCodeMsg('Codul are 4 caractere după NIB-.');
       return;
     }
-
-    // Resolve shortCode against locally visible vouchers (snapshot-cached for offline)
-    let matchedPayload: string | null = null;
-    let matchedVenue: string | null = null;
-    if (state) {
-      for (const v of state.vouchers) {
-        if (v.shortCode && v.shortCode.toUpperCase() === withPrefix) {
-          matchedPayload = v.qrPayload;
-          matchedVenue = v.venueId;
-          break;
-        }
-      }
-    }
-
-    if (!matchedPayload) {
-      const next = [...failedInWindow, { ts: Date.now(), code: withPrefix }];
-      setManualAttempts(next);
-      if (next.length >= 3) setLockUntil(Date.now() + 15_000);
-      openFlash({
-        kind: 'bad',
-        title: 'INVALID',
-        sub: 'Cod necunoscut local (fără voucher activ pentru NIB-…)',
-        venueName: null,
-        sponsorName: null,
-        discountPct: 0,
-        latencyMs: 2,
-        keyFp: KEY_FP,
-        method: 'Base32',
-      });
-      setManualCode('');
+    const full = `NIB-${chars}`;
+    const token =
+      state?.vouchers.find((v) => v.shortCode?.toUpperCase() === full)?.qrPayload ?? demoCodesRef.current.get(full) ?? null;
+    if (!token) {
+      registerFail(`${full} nu există în lista salvată pe telefon.`);
+      setCode('');
       return;
     }
+    setCodeMsg(null);
+    const verdict = await redeemToken(token, 'cod');
+    if (verdict === 'bad') registerFail(`${full} nu a trecut verificarea.`);
+    if (verdict !== 'busy') setCode('');
+  }, [locked, code, state, registerFail, redeemToken]);
 
-    if (matchedVenue !== selectedBar) {
-      openFlash({
-        kind: 'wrongbar',
-        title: 'ALT BAR',
-        sub: 'Voucher valabil doar la alt bar',
-        venueName: matchedVenue,
-        sponsorName: null,
-        discountPct: 15,
-        latencyMs: 2,
-        keyFp: KEY_FP,
-        method: 'Base32',
-      });
-      setManualCode('');
-      return;
+  useEffect(() => {
+    if (!locked && lockUntil > 0) {
+      setCodeMsg(null);
+      setLockUntil(0);
     }
+  }, [locked, lockUntil]);
 
-    setManualAttempts([]);
-    void runVerify(matchedPayload, 'Base32');
-    setManualCode('');
-  }, [manualCode, lockActive, failedInWindow, state, selectedBar, runVerify, openFlash]);
+  // ── Camera scanner: BarcodeDetector, else jsQR (iOS Safari) ──────────────
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const sessionRef = useRef(0);
+  const lastScanRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
+  const redeemRef = useRef(redeemToken);
+  redeemRef.current = redeemToken;
+  const [cam, setCam] = useState<'off' | 'starting' | 'on'>('off');
+  const [camError, setCamError] = useState<string | null>(null);
+  const [engine, setEngine] = useState<'BarcodeDetector' | 'jsQR' | null>(null);
 
-  // ── Camera engine ─────────────────────────────────────────────────────────
   const stopCamera = useCallback(() => {
-    setCamActive(false);
-    setScanEngine(null);
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
+    sessionRef.current += 1;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+    setCam('off');
+    setEngine(null);
   }, []);
-
-  useEffect(() => stopCamera, [stopCamera]);
 
   const startCamera = useCallback(async () => {
     setCamError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCamError('Camera nu merge aici (trebuie HTTPS). Folosește codul de mai jos.');
+      return;
+    }
+    const session = ++sessionRef.current;
+    setCam('starting');
+    let stream: MediaStream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       });
-      streamRef.current = stream;
-      const video = videoRef.current;
-      if (!video) {
-        stopCamera();
+    } catch (err) {
+      if (session !== sessionRef.current) return;
+      const name = err instanceof DOMException ? err.name : '';
+      setCamError(
+        name === 'NotAllowedError' || name === 'SecurityError'
+          ? 'Acces la cameră refuzat. Permite camera din setări sau folosește codul de mai jos.'
+          : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'Nu am găsit nicio cameră. Folosește codul de mai jos.'
+            : name === 'NotReadableError'
+              ? 'Camera e ocupată de altă aplicație. Închide-o și reîncearcă.'
+              : 'Camera nu a pornit. Reîncearcă sau folosește codul.',
+      );
+      setCam('off');
+      return;
+    }
+    if (session !== sessionRef.current) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    streamRef.current = stream;
+    const video = videoRef.current;
+    if (!video) {
+      stopCamera();
+      return;
+    }
+    video.srcObject = stream;
+    video.muted = true;
+    video.setAttribute('playsinline', 'true');
+    await video.play().catch(() => {});
+
+    // Pick a decoder.
+    let decode: ((v: HTMLVideoElement) => Promise<string | null>) | null = null;
+    const BD = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+    if (BD) {
+      try {
+        const formats = (await BD.getSupportedFormats?.()) ?? ['qr_code'];
+        if (formats.includes('qr_code')) {
+          const det = new BD({ formats: ['qr_code'] });
+          decode = async (v) => (await det.detect(v))[0]?.rawValue ?? null;
+          setEngine('BarcodeDetector');
+        }
+      } catch {
+        decode = null;
+      }
+    }
+    if (!decode) {
+      try {
+        const jsQR = (await import('jsqr')).default;
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('no 2d context');
+        decode = async (v) => {
+          const scale = Math.min(1, 640 / v.videoWidth);
+          const w = Math.round(v.videoWidth * scale);
+          const h = Math.round(v.videoHeight * scale);
+          if (canvas.width !== w) canvas.width = w;
+          if (canvas.height !== h) canvas.height = h;
+          ctx.drawImage(v, 0, 0, w, h);
+          return jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' })?.data ?? null;
+        };
+        setEngine('jsQR');
+      } catch {
+        if (session === sessionRef.current) {
+          stopCamera();
+          setCamError('Cititorul QR nu s-a încărcat. Folosește codul de mai jos.');
+        }
         return;
       }
-      video.srcObject = stream;
-      video.setAttribute('playsinline', 'true');
-      video.muted = true;
-      await video.play().catch(() => {});
-
-      setCamActive(true);
-
-      if ('BarcodeDetector' in window) {
-        const format = await (window as unknown as Record<string, unknown>).BarcodeDetector;
-        try {
-          const detector = new (format as new (opts?: Record<string, unknown>) => {
-            detect: (src: CanvasImageSource) => Promise<{ rawValue: string }[]>;
-          })({ formats: ['qr_code'] });
-          detectorRef.current = detector;
-          setScanEngine('BarcodeDetector');
-        } catch {
-          detectorRef.current = null;
-        }
-      }
-
-      if (!detectorRef.current) {
-        try {
-          const mod = (await import('jsqr')) as { default: (data: Uint8ClampedArray, w: number, h: number, opts?: Record<string, unknown>) => { data: Uint8ClampedArray; width: number; height: number } | null };
-          jsqrReadyRef.current = true;
-          setScanEngine('jsQR');
-        } catch {
-          setCamError('Nu s-a putut încărca motorul QR (jsQR).');
-          stopCamera();
-          return;
-        }
-      }
-
-      let stopped = false;
-      const scanFrame = async () => {
-        if (stopped) return;
-        const vid = videoRef.current;
-        if (vid && vid.readyState >= 2 && vid.videoWidth > 0) {
-          const now = performance.now();
-          if (now >= cooldownUntilRef.current) {
-            let text: string | null = null;
-            try {
-              if (detectorRef.current) {
-                const hits = await detectorRef.current.detect(vid);
-                if (hits.length > 0) text = hits[0].rawValue;
-              } else if (jsqrReadyRef.current) {
-                if (!scratchRef.current) {
-                  const canvas = document.createElement('canvas');
-                  scratchRef.current = { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }) };
-                }
-                const s = scratchRef.current;
-                if (s.ctx) {
-                  const scale = Math.min(1, 640 / vid.videoWidth);
-                  const w = Math.round(vid.videoWidth * scale);
-                  const h = Math.round(vid.videoHeight * scale);
-                  if (s.canvas.width !== w || s.canvas.height !== h) {
-                    s.canvas.width = w;
-                    s.canvas.height = h;
-                  }
-                  s.ctx.drawImage(vid, 0, 0, w, h);
-                  const img = s.ctx.getImageData(0, 0, w, h);
-                  const mod = (await import('jsqr')) as { default: (data: Uint8ClampedArray, w: number, h: number, opts?: Record<string, unknown>) => { data: Uint8ClampedArray; width: number; height: number } | null };
-                  const found = mod.default(img.data, w, h, { inversionAttempts: 'dontInvert' });
-                  if (found) text = found.data
-                    .slice(0, found.width * found.height)
-                    .reduce((acc: string, _, i: number) => acc, '')
-                    ? null
-                    : null;
-                  // jsQR returns the decoded string directly via a wrapper below
-                }
-              }
-            } catch {
-              // transient decode error, keep scanning
-            }
-            if (text && text.startsWith('Q1:')) {
-              cooldownUntilRef.current = performance.now() + 1800;
-              void runVerify(text, 'Ed25519 QR');
-            }
-          }
-        }
-        rafRef.current = requestAnimationFrame(() => void scanFrame());
-      };
-      void scanFrame();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('NotAllowed') || msg.toLowerCase().includes('permission')) {
-        setCamError('Acces cameră refuzat. Activează permisiunea și reîncearcă.');
-      } else if (msg.includes('NotFound') || msg.toLowerCase().includes('notfound')) {
-        setCamError('Nicio cameră disponibilă pe acest dispozitiv.');
-      } else {
-        setCamError(`Eroare cameră: ${msg}`);
-      }
     }
-  }, [stopCamera, runVerify]);
+    if (session !== sessionRef.current) return;
+    setCam('on');
 
-  useEffect(() => {
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      streamRef.current?.getTracks().forEach((t) => t.stop());
+    const loop = async () => {
+      while (session === sessionRef.current) {
+        await new Promise((r) => setTimeout(r, SCAN_INTERVAL_MS));
+        if (session !== sessionRef.current) return;
+        const v = videoRef.current;
+        if (!v || v.readyState < 2 || v.videoWidth === 0 || flashOpenRef.current) continue;
+        let text: string | null = null;
+        try {
+          text = await decode!(v);
+        } catch {
+          continue; // transient decode error
+        }
+        if (!text || session !== sessionRef.current || flashOpenRef.current) continue;
+        const t = Date.now();
+        if (text === lastScanRef.current.text && t - lastScanRef.current.at < SAME_CODE_IGNORE_MS) {
+          lastScanRef.current.at = t; // still in view: keep ignoring it
+          continue;
+        }
+        lastScanRef.current = { text, at: t };
+        await redeemRef.current(text, 'qr');
+      }
     };
-  }, []);
+    void loop();
+  }, [stopCamera]);
 
-  // ── Pause kill switch + ground-truth queue bands ─────────────────────────
-  const venueState = state?.venues?.[selectedBar];
-  const isPaused = venueState?.opStatus === 'paused_ice';
+  // Release the camera when hidden (battery, iOS) and on unmount.
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'hidden' && streamRef.current) stopCamera();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      sessionRef.current += 1;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    };
+  }, [stopCamera]);
 
-  const togglePause = useCallback(() => {
-    const next: VenueOperationalStatus = isPaused ? 'open' : 'paused_ice';
-    radar.setStaffVenueStatus(selectedBar, next).catch(() => {});
-  }, [isPaused, selectedBar, radar]);
+  // ── Pause kill switch + queue bands (optimistic, survive no signal) ──────
+  const venue = state?.venues?.[bar];
+  const [pauseUntil, setPauseUntil] = useState<Record<string, number>>(() => readLs(LS_PAUSE, {}));
+  const [optimistic, setOptimistic] = useState<{ bar: string; paused?: boolean; band?: StaffOverrideBand; at: number } | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  const setBand = useCallback(
-    (band: StaffOverrideBand) => {
-      const op: VenueOperationalStatus = band === 'none' ? 'open' : isPaused ? 'paused_ice' : 'open';
-      radar.setStaffVenueStatus(selectedBar, op, band).catch(() => {});
+  const opt = optimistic && optimistic.bar === bar && now - optimistic.at < 10_000 ? optimistic : null;
+  const serverPaused = venue?.opStatus?.startsWith('paused') ?? false;
+  const isPaused = opt?.paused ?? serverPaused;
+  const band: StaffOverrideBand = opt?.band ?? venue?.staffOverride ?? 'none';
+  const myPauseLeft = Math.max(0, (pauseUntil[bar] ?? 0) - now);
+
+  const pushStatus = useCallback(
+    async (op: VenueOperationalStatus, override?: StaffOverrideBand) => {
+      try {
+        await radar.setStaffVenueStatus(bar, op, override);
+        setStatusMsg(null);
+      } catch {
+        setStatusMsg('Fără semnal: schimbarea nu a ajuns încă la Ops. Reîncearcă când revine semnalul.');
+      }
     },
-    [isPaused, selectedBar, radar],
+    [radar, bar],
   );
 
-  // ── Demand pre-warm wave counter ──────────────────────────────────────────
-  const incoming = venueState?.incomingPrewarmCount ?? 0;
-  const incomingUnder3 = venueState?.incomingPrewarmUnder3m ?? 0;
-  const squadCount = useMemo(() => {
-    if (!state) return 0;
-    return Object.values(state.squads).filter((s) => s.activeRally?.targetVenueId === selectedBar).length;
-  }, [state, selectedBar]);
+  const setPauseFor = useCallback((id: string, until: number | null) => {
+    setPauseUntil((prev) => {
+      const next = { ...prev };
+      if (until) next[id] = until;
+      else delete next[id];
+      writeLs(LS_PAUSE, next);
+      return next;
+    });
+  }, []);
 
-  const prepCue =
-    incomingUnder3 >= 5
-      ? 'Pregateste gheata + pahare draft ACUM'
-      : incomingUnder3 >= 2
-        ? 'Pregateste gheata + pahare draft curând'
-        : 'Ritm normal · supraveghează valul';
+  const togglePause = useCallback(() => {
+    const pausing = !isPaused;
+    setOptimistic({ bar, paused: pausing, band: opt?.band, at: Date.now() });
+    setPauseFor(bar, pausing ? Date.now() + PAUSE_MS : null);
+    vibrate([60]);
+    void pushStatus(pausing ? 'paused_manual' : 'open', band);
+  }, [isPaused, bar, opt, band, setPauseFor, pushStatus]);
 
-  // ── Sync queue ────────────────────────────────────────────────────────────
-  const pendingCount = radar.pendingOutboxCount;
-  const offlineQueued = localLedger.filter((r) => !r.synced).length;
-
-  const handleSyncNow = useCallback(async () => {
-    const flushed = await radar.flushOutboxNow();
-    const rows = await listLocalRedeemed();
-    for (const r of rows) {
-      if (!r.synced) await markLocalRedeemedSynced(r.voucherId);
+  // Auto-resume after the 10 minutes this phone asked for.
+  useEffect(() => {
+    const until = pauseUntil[bar];
+    if (until && now >= until) {
+      setPauseFor(bar, null);
+      if (isPaused) {
+        setOptimistic({ bar, paused: false, at: Date.now() });
+        void pushStatus('open', band);
+      }
     }
-    refreshLedger();
-    if (flushed > 0) {
-      openFlash({
-        kind: 'ok',
-        title: 'SINCRONIZAT',
-        sub: `${flushed} acțiuni trimise · ledger local actualizat`,
-        venueName: null,
-        sponsorName: null,
-        discountPct: 0,
-        latencyMs: 1,
-        keyFp: KEY_FP,
-        method: 'Ed25519 QR',
-      });
-    }
-  }, [radar, refreshLedger, openFlash]);
+  }, [now, pauseUntil, bar, isPaused, band, setPauseFor, pushStatus]);
 
-  // ── Recent ledger merge (local IndexedDB + server-synced state) ──────────
-  const ledgerRows = useMemo(() => {
-    const localRows = localLedger.map((r) => ({
-      key: `local-${r.voucherId}-${r.redeemedAtMs}`,
-      voucherId: r.voucherId,
-      venueId: r.venueId,
-      discountPct: r.discountPct,
-      redeemedAtMs: r.redeemedAtMs,
-      synced: r.synced,
-      method: methodMap[r.voucherId] ?? 'Ed25519 QR',
-    }));
-    const serverRows = (state?.vouchers ?? [])
-      .filter((v) => v.state === 'redeemed_online' || v.state === 'redeemed_offline')
-      .filter((v) => !localLedger.some((l) => l.voucherId === v.voucherId))
-      .slice(0, 4)
-      .map((v) => ({
-        key: `server-${v.voucherId}`,
-        voucherId: v.voucherId,
-        venueId: v.venueId,
-        discountPct: v.discountPct,
-        redeemedAtMs: v.redeemedAtMs ?? v.issuedAtMs,
-        synced: v.state === 'redeemed_online',
-        method: 'Ed25519 QR',
+  const pickBand = useCallback(
+    (b: StaffOverrideBand) => {
+      const next: StaffOverrideBand = band === b ? 'none' : b;
+      setOptimistic({ bar, paused: isPaused, band: next, at: Date.now() });
+      vibrate([30]);
+      void pushStatus(isPaused ? 'paused_manual' : 'open', next);
+    },
+    [band, bar, isPaused, pushStatus],
+  );
+
+  // Drop the optimistic override as soon as the server agrees.
+  useEffect(() => {
+    if (!optimistic || optimistic.bar !== bar || !venue) return;
+    const pausedOk = optimistic.paused === undefined || optimistic.paused === serverPaused;
+    const bandOk = optimistic.band === undefined || optimistic.band === venue.staffOverride;
+    if (pausedOk && bandOk) setOptimistic(null);
+  }, [optimistic, bar, venue, serverPaused]);
+
+  // ── Pre-warm counter ──────────────────────────────────────────────────────
+  const prewarm = useMemo(() => {
+    const active = (state?.vouchers ?? []).filter(
+      (v) => v.venueId === bar && v.state === 'active' && v.expiresAtSec * 1000 > now,
+    );
+    const fansFromClaims = active.reduce((n, v) => n + Math.max(1, v.partySize), 0);
+    const squadsFromClaims = new Set(active.filter((v) => v.squadId).map((v) => v.squadId)).size;
+    const rallies = Object.values(state?.squads ?? {}).filter((s) => s.activeRally?.targetVenueId === bar).length;
+    const total = Math.max(venue?.incomingPrewarmCount ?? 0, fansFromClaims);
+    const soon = Math.min(total, venue?.incomingPrewarmUnder3m ?? 0);
+    const squads = Math.max(venue?.incomingSquadsCount ?? 0, squadsFromClaims, rallies);
+    let cue: string;
+    let level: 'calm' | 'soon' | 'now';
+    if (soon >= 6) {
+      cue = 'Acum: gheață și pahare pe tejghea, încă un om la casă.';
+      level = 'now';
+    } else if (soon >= 2 || total >= 8) {
+      cue = 'Pregătește gheață și pahare în următoarele 2 minute.';
+      level = 'soon';
+    } else if (total > 0) {
+      cue = 'Val mic pe drum. Ritm normal.';
+      level = 'calm';
+    } else {
+      cue = 'Nimeni pe drum acum. Ritm normal.';
+      level = 'calm';
+    }
+    if (squads > 0) cue += ` ${squads === 1 ? 'Un grup vine' : `${squads} grupuri vin`} împreună: comenzi mari.`;
+    return { total, soon, squads, cue, level };
+  }, [state, bar, venue, now]);
+
+  // ── Sync ──────────────────────────────────────────────────────────────────
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const pending = radar.pendingOutboxCount;
+
+  const syncNow = useCallback(async () => {
+    if (offline || syncing) return;
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const sent = await radar.flushOutboxNow();
+      const left = (await listOutboxActions()).length;
+      await reconcileLedger();
+      setSyncMsg(left === 0 ? `Trimis: ${sent}. Totul e sincronizat.` : `Trimis: ${sent}. Rămase: ${left}, reîncerc mai târziu.`);
+    } catch {
+      setSyncMsg('Nu am putut trimite. Datele rămân salvate pe telefon.');
+    } finally {
+      setSyncing(false);
+    }
+  }, [offline, syncing, radar, reconcileLedger]);
+
+  // ── Recent redemptions for this bar ───────────────────────────────────────
+  const recent = useMemo(() => {
+    const local = ledger
+      .filter((r) => r.venueId === bar)
+      .map((r) => ({
+        key: `l-${r.voucherId}`,
+        voucherId: r.voucherId,
+        at: r.redeemedAtMs,
+        discountPct: r.discountPct,
+        method: meta[r.voucherId]?.method ?? 'qr',
+        sync: (r.synced ? 'ok' : meta[r.voucherId]?.note === 'respins' ? 'rejected' : 'queued') as 'ok' | 'queued' | 'rejected',
       }));
-    return [...localRows, ...serverRows].sort((a, b) => b.redeemedAtMs - a.redeemedAtMs).slice(0, 8);
-  }, [localLedger, methodMap, state]);
+    const localIds = new Set(local.map((r) => r.voucherId));
+    const server = (state?.vouchers ?? [])
+      .filter((v) => v.venueId === bar && v.state.startsWith('redeemed') && !localIds.has(v.voucherId))
+      .map((v) => ({
+        key: `s-${v.voucherId}`,
+        voucherId: v.voucherId,
+        at: v.redeemedAtMs ?? v.issuedAtMs,
+        discountPct: v.discountPct,
+        method: (meta[v.voucherId]?.method ?? 'qr') as Method,
+        sync: 'ok' as const,
+      }));
+    return [...local, ...server].sort((a, b) => b.at - a.at).slice(0, 8);
+  }, [ledger, meta, state, bar]);
 
-  const barOptions = STAFF_BAR_IDS.map((id) => {
-    const vs = state?.venues?.[id];
-    return {
-      id,
-      label: BAR_LABELS[id],
-      waitMin: vs?.waitMin ?? null,
-      severity: vs?.severity ?? 'clear',
-      paused: vs?.opStatus?.startsWith('paused') ?? false,
-    };
-  });
+  const barName = STAFF_BARS.find((b) => b.id === bar)!.label;
 
-  // ── Flash overlay theme ───────────────────────────────────────────────────
-  const flashTheme =
-    flash?.kind === 'ok'
-      ? { bg: 'rgba(147, 196, 142, 0.94)', ink: '#10180D', border: 'rgba(16, 24, 13, 0.35)' }
-      : flash?.kind === 'wrongbar'
-        ? { bg: 'rgba(233, 180, 76, 0.94)', ink: '#1A1206', border: 'rgba(26, 18, 6, 0.35)' }
-        : { bg: 'rgba(242, 84, 58, 0.94)', ink: '#1A0603', border: 'rgba(26, 6, 3, 0.35)' };
-
+  // ─────────────────────────────────────────────────────────────────────────
   return (
-    <div style={{ minHeight: '100%', background: 'var(--bg)', color: 'var(--ink)', paddingBottom: 96 }}>
-      {/* ── Top bar ─────────────────────────────────────────────────────────── */}
-      <div
-        style={{
-          ...panelBase,
-          margin: 12,
-          padding: '14px 16px',
-          background: 'var(--raised-2)',
-        }}
-      >
-        <div style={kickerBase}>Bar selectat · Operator</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
-          {barOptions.map((b) => {
-            const active = selectedBar === b.id;
-            return (
-              <button
-                key={b.id}
-                onClick={() => setSelectedBar(b.id)}
-                onMouseDown={pressIn}
-                onMouseUp={pressOut}
-                onMouseLeave={pressCancel}
-                onTouchStart={pressIn}
-                onTouchEnd={pressOut}
+    <div className="sp-root" style={{ minHeight: '100dvh', background: 'var(--bg)', color: 'var(--ink)' }}>
+      <style>{SCOPED_CSS}</style>
+      <div style={{ maxWidth: 560, margin: '0 auto', paddingBottom: 'calc(200px + env(safe-area-inset-bottom, 0px))' }}>
+        {/* ── 1. Top bar ─────────────────────────────────────────────────── */}
+        <header style={{ padding: '16px 16px 18px' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em' }}>Staff · {barName}</h1>
+            <ConnBadge offline={offline} airplane={airplane} netOnline={netOnline} />
+          </div>
+
+          <div role="radiogroup" aria-label="Barul tău" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 14 }}>
+            {STAFF_BARS.map((b) => {
+              const active = b.id === bar;
+              const vs = state?.venues?.[b.id];
+              const paused = vs?.opStatus?.startsWith('paused');
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className="sp-btn"
+                  onClick={() => setBar(b.id)}
+                  style={{
+                    ...btnBase,
+                    minHeight: 60,
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: 2,
+                    textAlign: 'left',
+                    fontSize: 14,
+                    lineHeight: 1.2,
+                    background: active ? 'var(--ink)' : 'var(--raised)',
+                    color: active ? 'var(--bg)' : 'var(--ink)',
+                    boxShadow: active ? 'none' : 'inset 0 0 0 1px var(--rule)',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {active && <Check size={15} strokeWidth={3} aria-hidden />}
+                    {b.label}
+                  </span>
+                  <span className="sp-num" style={{ fontSize: 12, fontWeight: 500, opacity: 0.7 }}>
+                    {paused ? 'În pauză' : vs ? `~${Math.round(vs.waitMin)} min coadă` : '—'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={airplane}
+              className="sp-btn"
+              onClick={() => setAirplane(!airplane)}
+              style={{
+                ...btnBase,
+                minHeight: 64,
+                justifyContent: 'flex-start',
+                textAlign: 'left',
+                background: airplane ? 'var(--build)' : 'var(--raised)',
+                color: airplane ? '#1A1206' : 'var(--ink)',
+                boxShadow: airplane ? 'none' : 'inset 0 0 0 1px var(--rule-strong)',
+              }}
+            >
+              <Plane size={22} aria-hidden />
+              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
+                <span>Mod avion</span>
+                <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.8 }}>{airplane ? 'PORNIT · demo' : 'Oprit'}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="sp-btn"
+              onClick={() => void syncNow()}
+              disabled={offline || syncing || pending === 0}
+              aria-label={`Sincronizează acum, ${pending} în coadă`}
+              style={{ ...quietBtn, minHeight: 64, justifyContent: 'flex-start', textAlign: 'left' }}
+            >
+              <RefreshCw size={22} aria-hidden />
+              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
+                <span>Sincronizează acum</span>
+                <span className="sp-num" style={{ fontSize: 12, fontWeight: 600, color: pending > 0 ? 'var(--build)' : 'var(--muted)' }}>
+                  {syncing ? 'Se trimite…' : `${pending} în coadă`}
+                </span>
+              </span>
+            </button>
+          </div>
+          {(syncMsg || (offline && pending > 0)) && (
+            <p style={{ margin: '10px 2px 0', fontSize: 13, color: 'var(--body)' }}>
+              {offline && pending > 0
+                ? airplane
+                  ? 'Oprește Mod avion ca să trimiți coada.'
+                  : 'Fără semnal. Coada pleacă singură când revine.'
+                : syncMsg}
+            </p>
+          )}
+        </header>
+
+        {/* ── 2. Pre-warm counter ───────────────────────────────────────── */}
+        <section className="sp-section" aria-labelledby="sp-prewarm">
+          <h2 id="sp-prewarm" className="sp-kicker">
+            <span>Vin spre tine</span>
+            <span style={{ letterSpacing: '0.06em', textTransform: 'none' }}>vouchere luate, nefolosite</span>
+          </h2>
+          <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr', alignItems: 'end' }}>
+            <Stat value={prewarm.total} label="fani pe drum" big />
+            <Stat value={prewarm.soon} label="sub 3 min" note="estimat" icon={<Timer size={14} aria-hidden />} />
+            <Stat value={prewarm.squads} label={prewarm.squads === 1 ? 'grup' : 'grupuri'} icon={<Users size={14} aria-hidden />} />
+          </div>
+          <p
+            style={{
+              margin: '14px 0 0',
+              fontSize: 16,
+              fontWeight: 600,
+              lineHeight: 1.35,
+              color: prewarm.level === 'now' ? 'var(--jam)' : prewarm.level === 'soon' ? 'var(--build)' : 'var(--body)',
+              display: 'flex',
+              gap: 8,
+              alignItems: 'flex-start',
+            }}
+          >
+            {prewarm.level !== 'calm' && <TriangleAlert size={18} style={{ flex: 'none', marginTop: 2 }} aria-hidden />}
+            <span>{prewarm.cue}</span>
+          </p>
+        </section>
+
+        {/* ── 3. Scanner ────────────────────────────────────────────────── */}
+        <section className="sp-section" aria-labelledby="sp-scan">
+          <h2 id="sp-scan" className="sp-kicker">
+            <span>Scanează voucherul</span>
+            {engine && <span style={{ letterSpacing: '0.04em', textTransform: 'none' }}>{engine}</span>}
+          </h2>
+          <div
+            style={{
+              position: 'relative',
+              aspectRatio: '4 / 3',
+              borderRadius: 14,
+              overflow: 'hidden',
+              background: '#000',
+              boxShadow: 'inset 0 0 0 1px var(--rule)',
+            }}
+          >
+            <video
+              ref={videoRef}
+              muted
+              playsInline
+              aria-label="Imagine cameră"
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: cam === 'on' ? 1 : 0 }}
+            />
+            {cam === 'on' ? (
+              <div
+                aria-hidden
                 style={{
-                  minHeight: 56,
+                  position: 'absolute',
+                  inset: '14%',
                   borderRadius: 12,
-                  border: `1px solid ${active ? 'var(--rule-strong)' : 'var(--rule)'}`,
-                  background: active ? 'var(--ink)' : 'var(--raised)',
-                  color: active ? 'var(--bg)' : 'var(--ink)',
-                  fontWeight: 600,
-                  fontSize: 14,
-                  letterSpacing: '-0.01em',
-                  cursor: 'pointer',
-                  userSelect: 'none',
+                  boxShadow: '0 0 0 2px rgba(246,241,230,0.85), 0 0 0 999px rgba(0,0,0,0.35)',
+                  pointerEvents: 'none',
+                }}
+              />
+            ) : (
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
                   display: 'flex',
                   flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  justifyContent: 'center',
-                  paddingLeft: 12,
-                  paddingRight: 12,
-                  transition: TAP,
-                }}
-              >
-                <span>{b.label}</span>
-                <span
-                  className="font-mono-tabular"
-                  style={{
-                    fontSize: 11,
-                    color: active ? 'var(--bg)' : 'var(--muted)',
-                    opacity: active ? 0.75 : 1,
-                    marginTop: 2,
-                  }}
-                >
-                  {b.paused ? 'PAUZĂ' : b.waitMin != null ? `${Math.round(b.waitMin)} min` : '—'}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Mod Avion toggle */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-            marginTop: 12,
-            padding: '10px 12px',
-            borderRadius: 12,
-            border: '1px solid var(--rule-strong)',
-            background: 'var(--raised)',
-          }}
-        >
-          <button
-            onClick={() => {
-              setOfflineDemo((v) => !v);
-              void radar.runConductor('toggle_offline');
-            }}
-            onMouseDown={pressIn}
-            onMouseUp={pressOut}
-            onMouseLeave={pressCancel}
-            onTouchStart={pressIn}
-            onTouchEnd={pressOut}
-            role="switch"
-            aria-checked={offlineDemo}
-            style={{
-              minWidth: 56,
-              minHeight: 56,
-              borderRadius: 12,
-              border: '0',
-              background: offlineDemo ? 'var(--accent)' : 'var(--raised-2)',
-              color: offlineDemo ? '#FAF7EF' : 'var(--muted)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              transition: TAP,
-              boxShadow: 'inset 0 0 0 1px var(--rule-strong)',
-            }}
-          >
-            <span style={{ fontWeight: 700, fontSize: 13, letterSpacing: '0.04em' }}>
-              {offlineDemo ? 'ON' : 'OFF'}
-            </span>
-          </button>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 14 }}>
-              Mod Avion <span style={{ color: 'var(--accent)' }}>(Offline Crypto Demo)</span>
-            </div>
-            <div className="font-mono-tabular" style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-              {offlineDemo
-                ? `Mod Offline · Cheie Ed25519 activa · ${KEY_FP}`
-                : radar.isOnline
-                  ? 'Browser online · verificare live'
-                  : 'Browser offline detectat · cheie Ed25519 activa'}
-            </div>
-          </div>
-        </div>
-
-        {/* Sync queue */}
-        {pendingCount > 0 && !effectiveOffline && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              marginTop: 10,
-              padding: '8px 12px',
-              borderRadius: 12,
-              background: 'var(--clear-bg)',
-              border: '1px solid var(--clear)',
-            }}
-          >
-            <span className="font-mono-tabular" style={{ fontSize: 13, fontWeight: 600, color: 'var(--clear)' }}>
-              {pendingCount} în coada IndexedDB
-            </span>
-            <button
-              onClick={() => void handleSyncNow()}
-              onMouseDown={pressIn}
-              onMouseUp={pressOut}
-              onMouseLeave={pressCancel}
-              onTouchStart={pressIn}
-              onTouchEnd={pressOut}
-              style={{
-                minHeight: 40,
-                marginLeft: 'auto',
-                borderRadius: 10,
-                border: '0',
-                background: 'var(--clear)',
-                color: '#10180D',
-                fontWeight: 700,
-                fontSize: 13,
-                cursor: 'pointer',
-                paddingLeft: 14,
-                paddingRight: 14,
-                transition: TAP,
-              }}
-            >
-              Sincronizeaza acum
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* ── Demand Pre-Warm Wave Counter ───────────────────────────────────── */}
-      <div style={{ ...panelBase, margin: '0 12px 12px', padding: '12px 16px' }}>
-        <div style={kickerBase}>În drum spre bar: {incoming} persoane</div>
-        <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
-          <div
-            className="font-mono-tabular"
-            style={{
-              padding: '6px 10px',
-              borderRadius: 8,
-              background: 'var(--build-bg)',
-              border: '1px solid var(--build)',
-              fontSize: 13,
-              fontWeight: 600,
-              color: 'var(--build)',
-            }}
-          >
-            &lt;3 min: {incomingUnder3}
-          </div>
-          <div
-            className="font-mono-tabular"
-            style={{
-              padding: '6px 10px',
-              borderRadius: 8,
-              background: 'var(--sea-wave)',
-              border: '1px solid var(--sea-label)',
-              fontSize: 13,
-              fontWeight: 600,
-              color: 'var(--ink)',
-            }}
-          >
-            Grupuri Rally: {squadCount}
-          </div>
-        </div>
-        <div style={{ fontSize: 13, color: 'var(--body)', marginTop: 8, fontWeight: 500 }}>{prepCue}</div>
-      </div>
-
-      {/* ── Primary QR Scanner Card ────────────────────────────────────────── */}
-      <div style={{ ...panelBase, margin: '0 12px 12px', padding: '14px 16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={kickerBase}>Scanner QR · Verificare Ed25519</div>
-          {scanEngine && (
-            <span
-              className="font-mono-tabular"
-              style={{ fontSize: 10.5, color: 'var(--muted)', letterSpacing: '0.08em' }}
-            >
-              ENGINE: {scanEngine}
-            </span>
-          )}
-        </div>
-
-        <div
-          style={{
-            marginTop: 10,
-            borderRadius: 12,
-            overflow: 'hidden',
-            background: 'var(--raised-2)',
-            border: '1px solid var(--rule)',
-            position: 'relative',
-            minHeight: 220,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <video
-            ref={videoRef}
-            style={{
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              display: camActive ? 'block' : 'none',
-            }}
-          />
-          {!camActive && (
-            <div style={{ textAlign: 'center', padding: 20 }}>
-              <div style={{ fontSize: 14, color: 'var(--body)', marginBottom: 10 }}>
-                {camError ?? 'Cameră inactivă · apasă pentru a porni scanarea'}
-              </div>
-              <button
-                onClick={() => void startCamera()}
-                onMouseDown={pressIn}
-                onMouseUp={pressOut}
-                onMouseLeave={pressCancel}
-                onTouchStart={pressIn}
-                onTouchEnd={pressOut}
-                style={{
-                  minHeight: 56,
-                  borderRadius: 12,
-                  border: '0',
-                  background: 'var(--ink)',
-                  color: 'var(--bg)',
-                  fontWeight: 700,
-                  fontSize: 15,
-                  cursor: 'pointer',
-                  paddingLeft: 20,
-                  paddingRight: 20,
-                  transition: TAP,
-                }}
-              >
-                {camError ? 'Reîncearcă camera' : 'Pornește camera'}
-              </button>
-            </div>
-          )}
-          {camActive && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 14,
-                pointerEvents: 'none',
-                border: '1.5px solid var(--rule-strong)',
-                borderRadius: 10,
-              }}
-            />
-          )}
-        </div>
-
-        {camActive && (
-          <button
-            onClick={stopCamera}
-            onMouseDown={pressIn}
-            onMouseUp={pressOut}
-            onMouseLeave={pressCancel}
-            onTouchStart={pressIn}
-            onTouchEnd={pressOut}
-            style={{
-              marginTop: 10,
-              minHeight: 56,
-              width: '100%',
-              borderRadius: 12,
-              border: '0',
-              background: 'var(--raised-2)',
-              color: 'var(--ink)',
-              boxShadow: 'inset 0 0 0 1px var(--rule-strong)',
-              fontWeight: 600,
-              fontSize: 14,
-              cursor: 'pointer',
-              transition: TAP,
-            }}
-          >
-            Oprește camera
-          </button>
-        )}
-      </div>
-
-      {/* ── Demo / Paste Q1 Panel ──────────────────────────────────────────── */}
-      <div style={{ ...panelBase, margin: '0 12px 12px', padding: '14px 16px' }}>
-        <div style={kickerBase}>Demo / Paste Q1 · Token &amp; Test</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
-          {[
-            { label: 'Test voucher valid', fn: testValid },
-            { label: 'Test semnătură falsificată', fn: testTampered },
-            { label: 'Test alt bar', fn: testWrongBar },
-            { label: 'Test replay (Airplane Mode)', fn: testReplay },
-          ].map((t) => (
-            <button
-              key={t.label}
-              onClick={t.fn}
-              onMouseDown={pressIn}
-              onMouseUp={pressOut}
-              onMouseLeave={pressCancel}
-              onTouchStart={pressIn}
-              onTouchEnd={pressOut}
-              style={{
-                minHeight: 56,
-                borderRadius: 12,
-                border: '1px solid var(--rule-strong)',
-                background: 'var(--raised)',
-                color: 'var(--ink)',
-                fontWeight: 600,
-                fontSize: 13,
-                cursor: 'pointer',
-                paddingLeft: 12,
-                paddingRight: 12,
-                transition: TAP,
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* ── Manual Crockford Base32 fallback ───────────────────────────────── */}
-      <div style={{ ...panelBase, margin: '0 12px 12px', padding: '14px 16px' }}>
-        <div style={kickerBase}>Fallback manual · Crockford Base32</div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-          <input
-            value={manualCode}
-            onChange={(e) => setManualCode(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ''))}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') submitManual();
-            }}
-            placeholder="NIB-7K4M"
-            maxLength={8}
-            disabled={lockActive}
-            style={{
-              flex: 1,
-              minHeight: 56,
-              borderRadius: 12,
-              border: '1px solid var(--rule-strong)',
-              background: 'var(--raised-2)',
-              color: 'var(--ink)',
-              fontFamily: 'var(--mono)',
-              fontSize: 16,
-              letterSpacing: '0.12em',
-              paddingLeft: 14,
-              paddingRight: 14,
-              outline: 'none',
-              textTransform: 'uppercase',
-            }}
-          />
-          <button
-            onClick={submitManual}
-            disabled={lockActive}
-            onMouseDown={pressIn}
-            onMouseUp={pressOut}
-            onMouseLeave={pressCancel}
-            onTouchStart={pressIn}
-            onTouchEnd={pressOut}
-            style={{
-              minHeight: 56,
-              borderRadius: 12,
-              border: '0',
-              background: lockActive ? 'var(--raised-2)' : 'var(--accent)',
-              color: lockActive ? 'var(--muted)' : '#FAF7EF',
-              fontWeight: 700,
-              fontSize: 14,
-              cursor: lockActive ? 'not-allowed' : 'pointer',
-              paddingLeft: 18,
-              paddingRight: 18,
-              transition: TAP,
-              opacity: lockActive ? 0.45 : 1,
-            }}
-          >
-            {lockActive ? `BLOCKED ${Math.ceil(lockRemainingMs / 1000)}s` : 'Verifică'}
-          </button>
-        </div>
-        {lockActive && (
-          <div style={{ fontSize: 12, color: 'var(--jam)', marginTop: 8, fontWeight: 500 }}>
-            Prea multe încercări eșuate ({failedInWindow.length}/3 în 60s) · blocat {Math.ceil(lockRemainingMs / 1000)}s
-          </div>
-        )}
-      </div>
-
-      {/* ── Recent Redemption Ledger ───────────────────────────────────────── */}
-      <div style={{ ...panelBase, margin: '0 12px 12px', padding: '14px 16px' }}>
-        <div style={kickerBase}>Ledger recent · Redemeri locale &amp; sincronizate</div>
-        {ledgerRows.length === 0 ? (
-          <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>Nicio redemere înregistrată încă.</div>
-        ) : (
-          <div style={{ marginTop: 10 }}>
-            {ledgerRows.map((r) => (
-              <div
-                key={r.key}
-                style={{
-                  display: 'flex',
                   alignItems: 'center',
-                  gap: 10,
-                  padding: '10px 0',
-                  borderTop: '1px solid var(--rule)',
+                  justifyContent: 'center',
+                  gap: 12,
+                  padding: 20,
+                  textAlign: 'center',
+                  background: 'var(--raised)',
                 }}
               >
-                <span
-                  className="font-mono-tabular"
-                  style={{ fontSize: 12, color: 'var(--muted)', minWidth: 72, fontVariantNumeric: 'tabular-nums' }}
-                >
-                  {fmtClock(r.redeemedAtMs)}
-                </span>
-                <span className="font-mono-tabular" style={{ fontSize: 12, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {r.voucherId.slice(0, 8)}… · −{r.discountPct}%
-                </span>
-                <span
-                  className="font-mono-tabular"
-                  style={{ fontSize: 11, color: 'var(--muted)', letterSpacing: '0.04em' }}
-                >
-                  {r.method}
-                </span>
-                <span
-                  style={{
-                    fontSize: 10.5,
-                    fontWeight: 600,
-                    padding: '3px 8px',
-                    borderRadius: 6,
-                    background: r.synced ? 'var(--clear-bg)' : 'var(--build-bg)',
-                    color: r.synced ? 'var(--clear)' : 'var(--build)',
-                    border: `1px solid ${r.synced ? 'var(--clear)' : 'var(--build)'}`,
-                    letterSpacing: '0.04em',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {r.synced ? 'Sync OK' : 'Offline · în coadă'}
+                {camError ? <CameraOff size={34} color="var(--jam)" aria-hidden /> : <QrCode size={34} color="var(--muted)" aria-hidden />}
+                <p role={camError ? 'alert' : undefined} style={{ margin: 0, fontSize: 15, lineHeight: 1.4, color: camError ? 'var(--ink)' : 'var(--body)', maxWidth: 300 }}>
+                  {camError ?? (cam === 'starting' ? 'Pornesc camera…' : 'Ține QR-ul clientului în cadru. Verificarea merge și fără semnal.')}
+                </p>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="sp-btn"
+            onClick={() => (cam === 'off' ? void startCamera() : stopCamera())}
+            style={{
+              ...btnBase,
+              width: '100%',
+              marginTop: 10,
+              minHeight: 60,
+              fontSize: 16,
+              ...(cam === 'off'
+                ? { background: 'var(--ink)', color: 'var(--bg)' }
+                : { background: 'var(--raised)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--rule-strong)' }),
+            }}
+          >
+            {cam === 'off' ? <Camera size={20} aria-hidden /> : <CameraOff size={20} aria-hidden />}
+            {cam === 'off' ? (camError ? 'Reîncearcă camera' : 'Pornește camera') : cam === 'starting' ? 'Anulează' : 'Oprește camera'}
+          </button>
+
+          {/* Demo panel */}
+          <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px dashed var(--rule)' }}>
+            <p className="sp-kicker" style={{ marginBottom: 10 }}>
+              <span>Demo · testează fără telefon de client</span>
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <DemoBtn icon={<CircleCheck size={18} color="var(--clear)" aria-hidden />} label="Voucher valid" onClick={() => void demoValid()} />
+              <DemoBtn icon={<CircleX size={18} color="var(--jam)" aria-hidden />} label="Semnătură falsă" onClick={demoTampered} />
+              <DemoBtn icon={<TriangleAlert size={18} color="var(--build)" aria-hidden />} label="Voucher alt bar" onClick={demoWrongBar} />
+              <DemoBtn icon={<Ban size={18} color="var(--jam)" aria-hidden />} label="Rescanează offline" onClick={() => void demoReplay()} />
+            </div>
+            {demoHint && (
+              <p className="sp-num" style={{ margin: '10px 2px 0', fontSize: 13, color: 'var(--body)', lineHeight: 1.4 }}>
+                {demoHint}
+              </p>
+            )}
+          </div>
+        </section>
+
+        {/* ── 5. Manual Base32 code ─────────────────────────────────────── */}
+        <section className="sp-section" aria-labelledby="sp-code">
+          <h2 id="sp-code" className="sp-kicker">
+            <span>Cod manual</span>
+            <span style={{ letterSpacing: '0.04em', textTransform: 'none' }}>dacă QR-ul nu se citește</span>
+          </h2>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitCode();
+            }}
+            style={{ display: 'flex', gap: 8 }}
+          >
+            <label
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: 60,
+                display: 'flex',
+                alignItems: 'center',
+                borderRadius: 12,
+                background: 'var(--raised)',
+                boxShadow: `inset 0 0 0 1px ${locked ? 'var(--jam)' : 'var(--rule-strong)'}`,
+                padding: '0 14px',
+                opacity: locked ? 0.6 : 1,
+              }}
+            >
+              <span className="sp-num" aria-hidden style={{ fontSize: 22, color: 'var(--muted)', marginRight: 2 }}>
+                NIB-
+              </span>
+              <input
+                ref={codeInputRef}
+                className="sp-input sp-num"
+                value={code}
+                onChange={(e) => {
+                  setCode(normaliseShortCode(e.target.value));
+                  if (codeMsg && !locked) setCodeMsg(null);
+                }}
+                disabled={locked}
+                inputMode="text"
+                autoCapitalize="characters"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="go"
+                placeholder="7K4M"
+                aria-label="Cod voucher, 4 caractere după NIB-"
+                aria-describedby="sp-code-msg"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: 56,
+                  border: 0,
+                  outline: 'none',
+                  background: 'transparent',
+                  color: 'var(--ink)',
+                  fontSize: 24,
+                  fontWeight: 600,
+                  letterSpacing: '0.18em',
+                  padding: 0,
+                }}
+              />
+            </label>
+            <button
+              type="submit"
+              className="sp-btn"
+              disabled={locked || code.length !== 4}
+              style={{ ...btnBase, minHeight: 60, minWidth: 104, background: 'var(--ink)', color: 'var(--bg)', fontSize: 16 }}
+            >
+              <Keyboard size={18} aria-hidden />
+              Verifică
+            </button>
+          </form>
+          <div id="sp-code-msg" aria-live="polite" style={{ marginTop: 10, minHeight: 20 }}>
+            {locked ? (
+              <div
+                role="alert"
+                style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 16, fontWeight: 600, color: 'var(--jam)' }}
+              >
+                <Lock size={20} aria-hidden />
+                <span>
+                  Blocat <span className="sp-num">{Math.ceil(lockLeftMs / 1000)} s</span> · 3 coduri greșite într-un minut
                 </span>
               </div>
-            ))}
+            ) : (
+              <p style={{ margin: 0, fontSize: 13, color: codeMsg ? 'var(--ink)' : 'var(--muted)', display: 'flex', gap: 8 }}>
+                {codeMsg && <CircleX size={16} color="var(--jam)" style={{ flex: 'none', marginTop: 1 }} aria-hidden />}
+                <span>
+                  {codeMsg ? `${codeMsg} ` : ''}
+                  <span className="sp-num" style={{ color: 'var(--muted)' }}>
+                    Greșite: {Math.min(recentFails, MAX_FAILS)}/{MAX_FAILS} în ultimul minut.
+                  </span>
+                </span>
+              </p>
+            )}
           </div>
-        )}
+        </section>
+
+        {/* ── 7. Recent redemptions ─────────────────────────────────────── */}
+        <section className="sp-section" aria-labelledby="sp-recent">
+          <h2 id="sp-recent" className="sp-kicker">
+            <span>Folosite recent · {barName}</span>
+          </h2>
+          {recent.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--muted)' }}>Niciun voucher folosit încă la acest bar.</p>
+          ) : (
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+              {recent.map((r, i) => (
+                <li
+                  key={r.key}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'auto 1fr auto',
+                    alignItems: 'center',
+                    columnGap: 12,
+                    minHeight: 52,
+                    borderTop: i === 0 ? 'none' : '1px solid var(--rule)',
+                  }}
+                >
+                  <span className="sp-num" style={{ fontSize: 15, color: 'var(--ink)' }}>
+                    {fmtClock(r.at)}
+                  </span>
+                  <span style={{ fontSize: 14, color: 'var(--body)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontWeight: 600, color: 'var(--ink)' }}>{r.method === 'cod' ? 'Cod' : 'QR'}</span>
+                    <span className="sp-num"> · −{r.discountPct}%</span>
+                  </span>
+                  <SyncTag sync={r.sync} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
 
-      {/* ── Bottom sticky operator strip ───────────────────────────────────── */}
+      {/* ── 6. Sticky bottom strip ─────────────────────────────────────── */}
       <div
         style={{
           position: 'fixed',
-          bottom: 0,
           left: 0,
           right: 0,
-          zIndex: 60,
-          background: 'var(--glass-bg)',
-          backdropFilter: 'blur(14px) saturate(140%)',
-          WebkitBackdropFilter: 'blur(14px) saturate(140%)',
-          borderTop: '1px solid var(--glass-border)',
-          padding: '10px 12px',
-          paddingBottom: 'calc(10px + env(safe-area-inset-bottom, 0px))',
+          bottom: 0,
+          zIndex: 50,
+          background: 'var(--bg)',
+          borderTop: '1px solid var(--rule-strong)',
+          padding: '10px 12px calc(10px + env(safe-area-inset-bottom, 0px))',
         }}
       >
-        {/* Pause kill switch */}
-        <button
-          onClick={togglePause}
-          onMouseDown={pressIn}
-          onMouseUp={pressOut}
-          onMouseLeave={pressCancel}
-          onTouchStart={pressIn}
-          onTouchEnd={pressOut}
-          style={{
-            width: '100%',
-            minHeight: 64,
-            borderRadius: 14,
-            border: '0',
-            background: isPaused ? 'var(--clear)' : 'var(--accent)',
-            color: isPaused ? '#10180D' : '#FAF7EF',
-            fontWeight: 800,
-            fontSize: 16,
-            letterSpacing: '-0.01em',
-            cursor: 'pointer',
-            transition: TAP,
-            marginBottom: 8,
-          }}
-        >
-          {isPaused ? 'Reia · Bar Deschis' : 'Pauza 10 min (Fara gheata / POS)'}
-        </button>
-
-        {/* Ground-truth queue bands */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-          {[
-            { band: 'green' as StaffOverrideBand, label: '0-5m Verde', color: 'var(--clear)' },
-            { band: 'amber' as StaffOverrideBand, label: '6-14m Galben', color: 'var(--build)' },
-            { band: 'red' as StaffOverrideBand, label: '15+m Rosu', color: 'var(--jam)' },
-          ].map((b) => {
-            const active = venueState?.staffOverride === b.band;
-            return (
-              <button
-                key={b.band}
-                onClick={() => setBand(b.band)}
-                onMouseDown={pressIn}
-                onMouseUp={pressOut}
-                onMouseLeave={pressCancel}
-                onTouchStart={pressIn}
-                onTouchEnd={pressOut}
-                style={{
-                  minHeight: 58,
-                  borderRadius: 12,
-                  border: `1px solid ${active ? b.color : 'var(--rule)'}`,
-                  background: active ? b.color : 'var(--raised)',
-                  color: active ? '#10180D' : 'var(--ink)',
-                  fontWeight: 700,
-                  fontSize: 12.5,
-                  cursor: 'pointer',
-                  transition: TAP,
-                }}
-              >
-                {b.label}
-              </button>
-            );
-          })}
+        <div style={{ maxWidth: 560, margin: '0 auto' }}>
+          {statusMsg && (
+            <p role="status" style={{ margin: '0 2px 8px', fontSize: 12.5, color: 'var(--build)', display: 'flex', gap: 6, alignItems: 'center' }}>
+              <CloudOff size={14} aria-hidden /> {statusMsg}
+            </p>
+          )}
+          <button
+            type="button"
+            className="sp-btn"
+            onClick={togglePause}
+            aria-pressed={isPaused}
+            style={{
+              ...btnBase,
+              width: '100%',
+              minHeight: 64,
+              fontSize: 17,
+              fontWeight: 600,
+              background: isPaused ? 'var(--clear)' : 'var(--accent)',
+              color: isPaused ? '#0E160C' : '#FFF8F2',
+            }}
+          >
+            {isPaused ? <Play size={22} aria-hidden /> : <Pause size={22} aria-hidden />}
+            {isPaused ? (
+              <span>
+                Pauză activă · Reia serviciul
+                {myPauseLeft > 0 && <span className="sp-num" style={{ fontWeight: 600 }}> ({fmtMinSec(myPauseLeft)})</span>}
+              </span>
+            ) : (
+              <span>Pauză 10 min (fără gheață / POS)</span>
+            )}
+          </button>
+          <div role="radiogroup" aria-label="Coada acum la bar" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 8 }}>
+            {(
+              [
+                { b: 'green', range: '0–5', word: 'Verde', color: 'var(--clear)', ink: '#0E160C' },
+                { b: 'amber', range: '6–14', word: 'Galben', color: 'var(--build)', ink: '#1A1206' },
+                { b: 'red', range: '15+', word: 'Roșu', color: 'var(--jam)', ink: '#1A0603' },
+              ] as const
+            ).map((x) => {
+              const active = band === x.b;
+              return (
+                <button
+                  key={x.b}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className="sp-btn"
+                  onClick={() => pickBand(x.b)}
+                  style={{
+                    ...btnBase,
+                    minHeight: 60,
+                    padding: '0 6px',
+                    flexDirection: 'column',
+                    gap: 0,
+                    lineHeight: 1.1,
+                    background: active ? x.color : 'var(--raised)',
+                    color: active ? x.ink : 'var(--ink)',
+                    boxShadow: active ? 'none' : `inset 0 0 0 1px var(--rule-strong), inset 0 -3px 0 ${x.color}`,
+                  }}
+                >
+                  <span className="sp-num" style={{ fontSize: 17, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    {active && <Check size={15} strokeWidth={3} aria-hidden />}
+                    {x.range}
+                  </span>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>{x.word}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {/* ── Full-screen flash overlay ──────────────────────────────────────── */}
-      {flash && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 200,
-            background: flashTheme.bg,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 24,
-            animation: 'toastIn 220ms var(--ease-out) both',
-          }}
-          onClick={closeFlash}
-        >
-          <div
-            style={{
-              fontFamily: 'var(--serif)',
-              fontWeight: 400,
-              letterSpacing: '-0.02em',
-              lineHeight: 0.94,
-              fontSize: 72,
-              color: flashTheme.ink,
-              textAlign: 'center',
-            }}
-          >
-            {flash.title}
-          </div>
-          <div
-            style={{
-              marginTop: 12,
-              fontSize: 16,
-              fontWeight: 600,
-              color: flashTheme.ink,
-              textAlign: 'center',
-              opacity: 0.85,
-            }}
-          >
-            {flash.sub}
-          </div>
-          <div
-            className="font-mono-tabular"
-            style={{
-              marginTop: 18,
-              display: 'flex',
-              gap: 14,
-              fontSize: 11.5,
-              color: flashTheme.ink,
-              opacity: 0.72,
-              flexWrap: 'wrap',
-              justifyContent: 'center',
-            }}
-          >
-            {flash.venueName && <span>{flash.venueName}</span>}
-            {flash.discountPct > 0 && <span>−{flash.discountPct}%</span>}
-            <span>{flash.latencyMs}ms</span>
-            <span>KEY {flash.keyFp}</span>
-            <span>{flash.method}</span>
-          </div>
-          <button
-            onClick={closeFlash}
-            onMouseDown={pressIn}
-            onMouseUp={pressOut}
-            style={{
-              marginTop: 28,
-              minHeight: 64,
-              borderRadius: 14,
-              border: `1px solid ${flashTheme.border}`,
-              background: 'transparent',
-              color: flashTheme.ink,
-              fontWeight: 700,
-              fontSize: 15,
-              cursor: 'pointer',
-              paddingLeft: 28,
-              paddingRight: 28,
-              transition: TAP,
-            }}
-          >
-            Continuă (tap oriunde)
-          </button>
-        </div>
-      )}
+      {/* ── 4. Full-screen verdict ─────────────────────────────────────── */}
+      {flash && <FlashOverlay flash={flash} onClose={closeFlash} />}
     </div>
   );
 }
 
-export default StaffPad;
+// ── Pieces ──────────────────────────────────────────────────────────────────
+
+function ConnBadge({ offline, airplane, netOnline }: { offline: boolean; airplane: boolean; netOnline: boolean }) {
+  const label = airplane ? 'Mod avion' : !netOnline ? 'Fără rețea' : offline ? 'Server offline' : 'Online';
+  return (
+    <span
+      role="status"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        fontSize: 13,
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
+        color: offline ? 'var(--build)' : 'var(--clear)',
+      }}
+    >
+      {offline ? <WifiOff size={16} aria-hidden /> : <Wifi size={16} aria-hidden />}
+      {label}
+    </span>
+  );
+}
+
+function Stat({ value, label, note, icon, big }: { value: number; label: string; note?: string; icon?: ReactNode; big?: boolean }) {
+  return (
+    <div>
+      <div className="sp-num" style={{ fontSize: big ? 52 : 34, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.03em' }}>
+        {value}
+      </div>
+      <div style={{ marginTop: 6, fontSize: 13, color: 'var(--body)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+        {icon}
+        <span>{label}</span>
+        {note && (
+          <span className="sp-num" style={{ fontSize: 11, color: 'var(--muted)' }}>
+            · {note}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DemoBtn({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="sp-btn" onClick={onClick} style={{ ...quietBtn, justifyContent: 'flex-start', fontSize: 14, textAlign: 'left' }}>
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function SyncTag({ sync }: { sync: 'ok' | 'queued' | 'rejected' }) {
+  const cfg =
+    sync === 'ok'
+      ? { icon: <Check size={14} strokeWidth={3} aria-hidden />, text: 'Sincronizat', color: 'var(--clear)' }
+      : sync === 'queued'
+        ? { icon: <CloudOff size={14} aria-hidden />, text: 'Offline · în coadă', color: 'var(--build)' }
+        : { icon: <CircleX size={14} aria-hidden />, text: 'Respins de server', color: 'var(--jam)' };
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color: cfg.color, whiteSpace: 'nowrap' }}>
+      {cfg.icon}
+      {cfg.text}
+    </span>
+  );
+}
+
+function FlashOverlay({ flash, onClose }: { flash: Flash; onClose: () => void }) {
+  const t = FLASH_THEME[flash.kind];
+  const rows: Array<[string, string]> = [];
+  if (flash.kind === 'ok') {
+    if (flash.sponsor) rows.push(['Sponsor', flash.sponsor]);
+    rows.push(['Verificare', `verificat offline · ${fmtMs(flash.verifyMs)}`]);
+  } else {
+    if (flash.venueName && flash.kind === 'wrongbar') rows.push(['Bar corect', flash.venueName]);
+    rows.push(['Verificare', `pe telefon · ${fmtMs(flash.verifyMs)}`]);
+  }
+  rows.push(['Cheie', flash.keyFp]);
+  rows.push(['Metodă', flash.method === 'cod' ? 'Cod manual' : 'QR']);
+
+  return (
+    <div
+      className="sp-flash"
+      role="alertdialog"
+      aria-modal="true"
+      aria-label={`${flash.word}. ${flash.reason}`}
+      onClick={onClose}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 200,
+        background: t.bg,
+        color: t.ink,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px 20px calc(24px + env(safe-area-inset-bottom, 0px))',
+        cursor: 'pointer',
+      }}
+    >
+      <div className="sp-flash-body" style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
+        <FlashIcon kind={flash.kind} size={88} />
+        <div style={{ marginTop: 12, fontSize: flash.word.length > 8 ? 46 : 64, fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1 }}>
+          {flash.word}
+        </div>
+        {flash.kind === 'ok' && flash.discountPct != null && (
+          <div className="sp-num" style={{ marginTop: 10, fontSize: 56, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.04em' }}>
+            −{flash.discountPct}%
+          </div>
+        )}
+        <p style={{ margin: '14px 0 0', fontSize: 18, fontWeight: 600, lineHeight: 1.35 }}>{flash.reason}</p>
+
+        <dl style={{ width: '100%', margin: '22px 0 0', borderTop: `1px solid ${t.rule}` }}>
+          {rows.map(([k, v]) => (
+            <div
+              key={k}
+              style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '9px 0', borderBottom: `1px solid ${t.rule}`, fontSize: 14 }}
+            >
+              <dt style={{ fontWeight: 500, opacity: 0.75 }}>{k}</dt>
+              <dd className="sp-num" style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>
+                {v}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        <button
+          type="button"
+          className="sp-btn"
+          autoFocus
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          style={{
+            ...btnBase,
+            marginTop: 22,
+            width: '100%',
+            minHeight: 64,
+            fontSize: 17,
+            fontWeight: 600,
+            background: t.ink,
+            color: t.bg,
+          }}
+        >
+          Următorul client
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Navigation, Users, Check } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Navigation, Users, Check, Droplets } from 'lucide-react';
 import type {
   FrictionCode,
   SquadGroup,
@@ -46,6 +46,12 @@ const KIND_KICKER: Record<string, string> = {
   toilet: 'Toalete',
 };
 
+function nearestWaterId(fromZoneId: string | null): string {
+  const from = fromZoneId ?? 'bar-nord';
+  const waters = ['water-sud', 'water-center'];
+  return waters.sort((a, b) => walkMetersBetween(from, a) - walkMetersBetween(from, b))[0];
+}
+
 export function VenueBottomSheet({
   selectedVenueId,
   userZoneId,
@@ -64,6 +70,31 @@ export function VenueBottomSheet({
 }: VenueBottomSheetProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [sentFriction, setSentFriction] = useState<Record<string, number>>({});
+  const [dragY, setDragY] = useState(0);
+  const dragRef = useRef<{ startY: number; id: number } | null>(null);
+
+  // Two snap points: expanded and peek. Drag the grabber; release past 40 px flips the snap.
+  const onGrabDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragRef.current = { startY: e.clientY, id: e.pointerId };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onGrabMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dy = e.clientY - d.startY;
+    // Rubber-band against the direction the sheet cannot go
+    setDragY(collapsed ? Math.min(0, dy) * 0.5 : Math.max(0, dy));
+  };
+  const onGrabUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (!d) return;
+    const dy = e.clientY - d.startY;
+    if (Math.abs(dy) < 6) setCollapsed((c) => !c);
+    else if (!collapsed && dy > 40) setCollapsed(true);
+    else if (collapsed && dy < -24) setCollapsed(false);
+    setDragY(0);
+  };
 
   // Pick the best quiet bar when comparing from a jammed bar (e.g. Bar Nord -> Sunset Bar)
   const decision = useMemo(() => {
@@ -165,10 +196,8 @@ export function VenueBottomSheet({
   const focusVenue = decision.focusVenue;
   const focusLive = live[focusVenue.id];
   const canSponsorDiscount =
-    decision.mode === 'redirect' &&
-    focusVenue.kind === 'bar' &&
-    !(heatwaveActive && ambientTempC > 30 && focusVenue.kind !== 'bar') &&
-    focusLive?.opStatus === 'open';
+    decision.mode === 'redirect' && focusVenue.kind === 'bar' && focusLive?.opStatus === 'open';
+  const heatFirst = heatwaveActive && ambientTempC > 30;
 
   const discountPct = decision.alloc?.discountPct ?? 15;
   const discountCapRon = decision.alloc
@@ -194,30 +223,42 @@ export function VenueBottomSheet({
         position: 'absolute',
         left: 0,
         right: 0,
-        bottom: 68,
+        bottom: 0,
         zIndex: 7,
         backgroundColor: 'var(--raised)',
         borderRadius: '20px 20px 0 0',
-        boxShadow: '0 -1px 0 var(--glass-border), 0 -20px 44px -20px rgba(0, 0, 0, 0.72)',
-        padding: collapsed ? '8px 18px 12px' : '8px 18px 16px',
-        transition: 'padding 220ms var(--ease-drawer)',
+        boxShadow: '0 -1px 0 var(--glass-border), 0 -20px 44px -20px rgba(0, 0, 0, 0.5)',
+        padding: '0 18px 14px',
+        transform: dragY ? `translateY(${dragY}px)` : undefined,
+        transition: dragRef.current ? 'none' : 'transform 220ms var(--ease-drawer)',
+        maxHeight: '78%',
+        overflowY: 'auto',
       }}
     >
-      {/* Grabber pill */}
-      <button
-        type="button"
-        onClick={() => setCollapsed((c) => !c)}
+      {/* Grabber: drag or tap to snap between peek and expanded */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={!collapsed}
+        onPointerDown={onGrabDown}
+        onPointerMove={onGrabMove}
+        onPointerUp={onGrabUp}
+        onPointerCancel={onGrabUp}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setCollapsed((c) => !c);
+          }
+        }}
         aria-label={collapsed ? 'Extinde panoul' : 'Restrânge panoul'}
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           width: '100%',
-          background: 'transparent',
-          border: 0,
-          padding: '2px 0 8px',
-          cursor: 'pointer',
-          color: 'var(--muted)',
+          height: 24,
+          cursor: 'grab',
+          touchAction: 'none',
         }}
       >
         <span
@@ -228,7 +269,7 @@ export function VenueBottomSheet({
             backgroundColor: 'var(--rule-strong)',
           }}
         />
-      </button>
+      </div>
 
       {/* Collapsed compact peek */}
       {collapsed ? (
@@ -273,7 +314,7 @@ export function VenueBottomSheet({
               type="button"
               onClick={() => setCollapsed(false)}
               className="qr-btn qr-btn-quiet"
-              style={{ height: 34, width: 34, borderRadius: 10, padding: 0 }}
+              style={{ height: 44, width: 44, borderRadius: 12, padding: 0 }}
               aria-label="Deschide detalii"
             >
               <ChevronUp size={16} />
@@ -315,12 +356,14 @@ export function VenueBottomSheet({
             <button
               type="button"
               onClick={() => setCollapsed(true)}
+              className="qr-btn"
               style={{
                 background: 'transparent',
-                border: 0,
                 color: 'var(--muted)',
-                padding: 4,
-                cursor: 'pointer',
+                width: 44,
+                height: 44,
+                margin: '-10px -12px 0 0',
+                padding: 0,
                 flexShrink: 0,
               }}
               aria-label="Restrânge panoul"
@@ -449,6 +492,32 @@ export function VenueBottomSheet({
             </div>
           )}
 
+          {heatFirst && focusVenue.kind !== 'water' && (
+            <button
+              type="button"
+              onClick={() => onSelectVenue(nearestWaterId(userZoneId))}
+              className="qr-btn"
+              style={{
+                width: '100%',
+                justifyContent: 'flex-start',
+                minHeight: 44,
+                padding: 0,
+                marginBottom: 6,
+                background: 'transparent',
+                color: 'var(--body)',
+                fontSize: 13,
+                fontWeight: 500,
+                textAlign: 'left',
+              }}
+            >
+              <Droplets size={15} style={{ color: 'var(--clear)', flexShrink: 0 }} />
+              <span>
+                {Math.round(ambientTempC)} °C · întâi apă gratuită la{' '}
+                {VENUE_BY_ID[nearestWaterId(userZoneId)].shortName}
+              </span>
+            </button>
+          )}
+
           {/* Active sponsor discount tag (paper micro-stamp matching mockup) */}
           {canSponsorDiscount && !isAlcoholRestricted && (
             <div
@@ -557,7 +626,7 @@ export function VenueBottomSheet({
               style={{
                 marginTop: 8,
                 width: '100%',
-                height: 38,
+                height: 44,
                 fontSize: 13,
                 fontWeight: 500,
                 padding: '0 12px',
@@ -565,7 +634,7 @@ export function VenueBottomSheet({
             >
               <Users size={14} />
               <span>
-                Strânge grupul la {focusVenue.shortName} ({squad.members.length} locuri blocate)
+                Strânge grupul · {focusVenue.shortName} · {Math.min(8, squad.members.length)} locuri
               </span>
             </button>
           )}
@@ -590,7 +659,16 @@ export function VenueBottomSheet({
                 Semnalează rapid · {(selectedVenueId ? VENUE_BY_ID[selectedVenueId] : focusVenue)?.shortName}
               </span>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <div
+              style={{
+                display: 'flex',
+                gap: 6,
+                overflowX: 'auto',
+                scrollbarWidth: 'none',
+                margin: '0 -18px',
+                padding: '0 18px',
+              }}
+            >
               {FRICTION_CHIPS.map((chip) => {
                 const targetId = selectedVenueId ?? focusVenue.id;
                 const key = `${targetId}:${chip.code}`;
@@ -601,11 +679,13 @@ export function VenueBottomSheet({
                     type="button"
                     onClick={() => handleFriction(chip.code)}
                     className="qr-btn"
+                    aria-pressed={wasSent}
                     style={{
-                      height: 28,
-                      padding: '0 9px',
-                      borderRadius: 7,
-                      fontSize: 11.5,
+                      flex: 'none',
+                      height: 44,
+                      padding: '0 12px',
+                      borderRadius: 10,
+                      fontSize: 13,
                       fontWeight: 500,
                       backgroundColor: wasSent ? 'var(--raised-2)' : 'transparent',
                       color: wasSent ? 'var(--clear)' : 'var(--body)',

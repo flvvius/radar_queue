@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { QrCode, WifiOff, RefreshCw } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import {
@@ -20,6 +20,12 @@ export interface QueueListTabProps {
   onSelectVenueOnMap: (venueId: string) => void;
   onOpenDemoQrCheckin: () => void;
   onFlushOutbox?: () => void;
+}
+
+function formatAge(sec: number): string {
+  if (sec < 90) return `${sec} s`;
+  if (sec < 3600) return `${Math.round(sec / 60)} min`;
+  return `${Math.floor(sec / 3600)} h`;
 }
 
 const CATEGORIES: Array<{ id: 'all' | VenueKind; label: string }> = [
@@ -88,11 +94,12 @@ export function QueueListTab({
     [live],
   );
 
+  const age = formatAge(offlineAgeSec);
   const freshnessText = !isOnline
     ? anyOfflineEstimate
-      ? 'Estimare offline din orarul scenelor'
-      : `Fără semnal · date de acum ${offlineAgeSec} s`
-    : `Actualizat acum ${offlineAgeSec} s`;
+      ? `Fără semnal · estimare din orar, date de acum ${age}`
+      : `Fără semnal · date de acum ${age}`
+    : `Live · actualizat acum ${age}`;
 
   const nextStageEnd = STAGE_SCHEDULE[0];
 
@@ -100,7 +107,7 @@ export function QueueListTab({
     <div
       style={{
         position: 'absolute',
-        inset: '0 0 68px 0',
+        inset: 0,
         display: 'flex',
         flexDirection: 'column',
         backgroundColor: 'var(--bg)',
@@ -116,7 +123,7 @@ export function QueueListTab({
         }}
       >
         <div className="kicker">
-          {serviceVenues.length} puncte · {isOnline ? `actualizat acum ${offlineAgeSec} s` : 'mod offline'}
+          {serviceVenues.length} puncte · {isOnline ? `actualizat acum ${age}` : `date de acum ${age}`}
         </div>
         <h1
           style={{
@@ -156,8 +163,8 @@ export function QueueListTab({
                 className="qr-btn"
                 style={{
                   flex: 'none',
-                  height: 34,
-                  padding: '0 13px',
+                  height: 44,
+                  padding: '0 14px',
                   borderRadius: 10,
                   fontSize: 13,
                   fontWeight: active ? 600 : 500,
@@ -366,7 +373,8 @@ export function QueueListTab({
       <div
         style={{
           flexShrink: 0,
-          padding: '11px 18px',
+          padding: '0 20px',
+          minHeight: 48,
           borderTop: '1px solid var(--rule)',
           backgroundColor: 'var(--bg)',
           display: 'flex',
@@ -410,10 +418,10 @@ export function QueueListTab({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 4,
-                fontSize: 11,
-                padding: '2px 6px',
-                borderRadius: 4,
-                border: '1px solid var(--build)',
+                height: 44,
+                fontSize: 11.5,
+                padding: '0 4px',
+                border: 0,
                 backgroundColor: 'transparent',
                 color: 'var(--build)',
                 cursor: 'pointer',
@@ -431,19 +439,17 @@ export function QueueListTab({
           onClick={onOpenDemoQrCheckin}
           className="qr-btn"
           style={{
-            height: 30,
-            padding: '0 10px',
-            borderRadius: 8,
+            height: 44,
+            padding: '0 2px',
             backgroundColor: 'transparent',
             color: 'var(--ink)',
-            fontSize: 12,
+            fontSize: 13,
             fontWeight: 600,
-            boxShadow: 'inset 0 0 0 1px var(--rule-strong)',
             flexShrink: 0,
           }}
         >
-          <QrCode size={13} />
-          Demo QR
+          <QrCode size={14} />
+          Scanează QR
         </button>
       </div>
     </div>
