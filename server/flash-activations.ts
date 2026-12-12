@@ -94,7 +94,8 @@ export interface FlashOpsView extends FlashActivation {
 /** A flash pass is a Voucher-shaped token; a late scan that found no slot or money is kept for review */
 export type FlashPass = IssuedVoucher & { redeemReview?: 'OVER_CAP' | 'OVER_BUDGET' };
 
-export type FlashClaimResult = { ok: boolean; reason?: string; messageRo?: string; pass?: FlashPass };
+/** reason ACTIVE_PASS: `activePass` is the fan's live pass from another offer, to go back to */
+export type FlashClaimResult = { ok: boolean; reason?: string; messageRo?: string; pass?: FlashPass; activePass?: IssuedVoucher };
 
 type Body = Record<string, unknown>;
 
@@ -123,6 +124,7 @@ export class FlashActivations {
     this.load();
     store.setSponsorHoldsElsewhere((name) => this.reservedCents(name));
     store.setExternalShortCodeCheck((code) => this.byShortCode.has(code));
+    store.setExternalPasses((deviceId) => this.passesOf(deviceId));
     this.unsubscribe = store.subscribe((msg) => {
       if (msg.type === 'SNAPSHOT') this.onSnapshot(msg.state);
     });
@@ -233,6 +235,13 @@ export class FlashActivations {
       }));
   }
 
+  /** Every pass this device holds, any status (unsorted) */
+  private passesOf(deviceId: string): FlashPass[] {
+    const out: FlashPass[] = [];
+    for (const p of this.passes.values()) if (p.claimedByDeviceId === deviceId) out.push(p);
+    return out;
+  }
+
   passesFor(deviceId: string): FlashPass[] {
     const nowMs = this.now();
     return [...this.passes.values()]
@@ -335,6 +344,9 @@ export class FlashActivations {
       (p) => p.campaignId === this.budgetId(id) && p.claimedByDeviceId === deviceId && p.status !== 'expired',
     );
     if (held) return { ok: true, reason: 'ALREADY_CLAIMED', pass: held };
+    // one active pass per fan across offers (Campaign Vouchers, Squad Rally, other flash passes)
+    const other = this.store.activePassFor(deviceId, source);
+    if (other) return { ok: false, reason: 'ACTIVE_PASS', activePass: other };
     const refusal = claimRefusal(a, this.ledgerOf(id), source, nowMs);
     if (refusal) return { ok: false, reason: refusal };
 
@@ -529,14 +541,21 @@ export function registerFlashRoutes(
   app: FastifyInstance,
   deps: { flash: FlashActivations; store: RadarStore; grantsOf: (req: FastifyRequest) => Grants | null },
 ): void {
-  const { flash, grantsOf } = deps;
+  const { flash, store, grantsOf } = deps;
   const body = (req: { body: unknown }): Body => (req.body && typeof req.body === 'object' ? (req.body as Body) : {});
 
   /** Public: live activations; with a session also this fan's own passes */
   app.get('/api/flash', async (req) => {
     flash.tick();
     const g = grantsOf(req);
-    return { ok: true, serverTimeMs: Date.now(), activations: flash.publicView(), passes: g ? flash.passesFor(g.fanId) : [] };
+    return {
+      ok: true,
+      serverTimeMs: Date.now(),
+      activations: flash.publicView(),
+      passes: g ? flash.passesFor(g.fanId) : [],
+      // the fan's live pass from any offer: the attendee tabs hide other offers while it exists
+      activePass: (g && store.activePassFor(g.fanId)) || null,
+    };
   });
 
   app.post('/api/flash/claim', async (req, reply) => {

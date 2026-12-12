@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { IssuedVoucher } from '@/engine/types';
 import { FLASH_KINDS, type FlashKind } from '@/engine/flash-activations';
+import { activePassOf } from '@/engine/active-pass';
 import { QrSvg } from '@/components/QrSvg';
 import './flash-activation-card.css';
 import { countRo } from '@/lib/ro-plural';
@@ -51,7 +52,16 @@ function mmss(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function FlashActivationCard({ userZoneId, isOnline }: { userZoneId: string | null; isOnline: boolean }) {
+export function FlashActivationCard({
+  userZoneId,
+  isOnline,
+  heldPass = null,
+}: {
+  userZoneId: string | null;
+  isOnline: boolean;
+  /** The fan's active pass from any offer: no new claim until it is used or expires */
+  heldPass?: IssuedVoucher | null;
+}) {
   const [items, setItems] = useState<FlashPublic[]>([]);
   const [passes, setPasses] = useState<IssuedVoucher[]>(readPasses);
   const [skew, setSkew] = useState(0);
@@ -123,6 +133,7 @@ export function FlashActivationCard({ userZoneId, isOnline }: { userZoneId: stri
     (p) => p.status === 'claimed' && p.expiresAtSec * 1000 > serverNow && !visible.some((a) => p.campaignId === `flash-${a.id}`),
   );
   if (!visible.length && !orphanPasses.length) return null;
+  const held = heldPass ?? activePassOf(passes, serverNow) ?? null;
 
   return (
     <div className="fac-wrap">
@@ -149,6 +160,11 @@ export function FlashActivationCard({ userZoneId, isOnline }: { userZoneId: stri
             </div>
             {pass ? (
               <PassView pass={pass} serverNow={serverNow} />
+            ) : held ? (
+              <p className="fac-note">
+                Ai deja un voucher activ la {held.venueName} (cod <span className="font-code">{held.shortCode}</span>). Folosește-l sau
+                lasă-l să expire, apoi poți lua un loc aici.
+              </p>
             ) : (
               <>
                 <button

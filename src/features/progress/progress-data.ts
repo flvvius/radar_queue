@@ -80,10 +80,10 @@ export const FEATURES: Feature[] = [
     title: 'Voucher offers and passes',
     what: 'A fan at a jammed bar gets a capped discount at a quieter bar and a pass with a QR and short code.',
     status: 'done',
-    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', '15-minute validity, expiry returns the slot', 'The sheet suggests another bar only when it saves at least 3 min from where the fan stands, with each queue forecast for when they get there; "Câștigi N min" shows that same figure, never a negative one'],
+    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', '15-minute validity, expiry returns the slot', 'The sheet suggests another bar only when it saves at least 3 min from where the fan stands, with each queue forecast for when they get there; "Câștigi N min" shows that same figure, never a negative one', 'One active pass per fan across Vouchers, Squad Rally and flash passes: other offers and alerts hide on every tab and point to the pass until it is scanned or expires'],
     missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/VoucherPassTab.tsx', 'src/engine/redirect-estimate.ts'],
+    where: ['src/features/attendee/VoucherPassTab.tsx', 'src/engine/redirect-estimate.ts', 'src/engine/active-pass.ts'],
   },
   {
     id: 'one-more-song',
@@ -452,6 +452,7 @@ export const FEATURES: Feature[] = [
       'Slots and budget never oversold (SQL limits); a live activation reserves its budget against the sponsor',
       'Simulated crowd shifts toward a live activation, labelled as simulated',
       'Nearby fans get one in-app alert on any tab when an activation starts; the festival app gets a notify request for a push',
+      'A fan who already holds a Voucher or another pass sees a note pointing to it instead of the claim button, and gets no alert',
     ],
     missing: ['Fan card and ops tab not yet checked in a phone browser'],
     updated: '2026-12-12',
@@ -600,6 +601,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['voucher-claims', 'flash-activations', 'squad-rally'],
+    text: 'A fan holds one active pass at a time: Voucher, Squad and flash offers stay hidden and point back to it until it is scanned or expires.',
+  },
   {
     date: '2026-12-12',
     features: ['squad-rally'],

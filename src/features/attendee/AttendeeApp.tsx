@@ -36,6 +36,7 @@ import { FanChat } from './FanChat';
 import { VoucherPassTab } from './VoucherPassTab';
 import { FlashActivationCard } from './FlashActivationCard';
 import { useFlashAlert } from './use-flash-alert';
+import { ACTIVE_PASS_RO, activePassOf, isActivePass } from '@/engine/active-pass';
 import { SquadTab } from './SquadTab';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { CheckinLanding } from './CheckinLanding';
@@ -377,8 +378,24 @@ export default function AttendeeApp() {
     setNotice({ id: `${Date.now()}`, title, body, venueId });
   }, []);
 
+  // One active pass per fan (src/engine/active-pass.ts): while one is live, other offers, prompts
+  // and alerts stay hidden on every tab; routes and queue browsing stay. Simulated demo passes don't count.
+  const localActivePass = useMemo(() => activePassOf(myVouchers, effectiveNowMs) ?? null, [myVouchers, effectiveNowMs]);
   // a flash activation starting near the fan: one notice on any tab (+ host push request)
-  useFlashAlert({ zoneId: userZoneId, isOnline, onAlert: showNotice });
+  const serverActivePass = useFlashAlert({ zoneId: userZoneId, isOnline, hasActivePass: !!localActivePass, onAlert: showNotice });
+  const heldPass = useMemo(() => {
+    if (localActivePass) return localActivePass;
+    // the phone's own Voucher list is fresher than the poll for its own Vouchers (e.g. just redeemed)
+    if (!serverActivePass || myVouchers.some((v) => v.voucherId === serverActivePass.voucherId)) return null;
+    return isActivePass(serverActivePass, effectiveNowMs) ? serverActivePass : null;
+  }, [localActivePass, serverActivePass, myVouchers, effectiveNowMs]);
+  const offerCampaign = heldPass ? null : activeCampaign;
+  const showHeldPass = useCallback(() => {
+    if (!heldPass) return false;
+    showNotice('Ai deja un voucher activ', `${heldPass.venueName} · cod ${heldPass.shortCode}. ${ACTIVE_PASS_RO}`, heldPass.venueId);
+    setTab('vouchers');
+    return true;
+  }, [heldPass, showNotice]);
 
   const selectVenue = useCallback(
     (venueId: string) => {
@@ -432,6 +449,7 @@ export default function AttendeeApp() {
         if (venueId) routeOnly(venueId);
         return;
       }
+      if (showHeldPass()) return;
       if (!isOnline) {
         showNotice('Fără semnal', 'Conectează-te ca să revendici. Revendicarea are nevoie de rețea; harta rămâne disponibilă.');
         return;
@@ -463,7 +481,7 @@ export default function AttendeeApp() {
         setClaiming(false);
       }
     },
-    [hostContext.ageBand, isOnline, radar, showNotice, routeOnly],
+    [hostContext.ageBand, isOnline, radar, showNotice, routeOnly, showHeldPass],
   );
 
   const claimRally = useCallback(
@@ -471,6 +489,7 @@ export default function AttendeeApp() {
       if (!squadAllowed) {
         throw new Error('SQUAD_NOT_ALLOWED');
       }
+      if (showHeldPass()) throw new Error('ACTIVE_PASS');
       if (!isOnline) {
         showNotice('Fără semnal', 'Conectează-te ca să revendici pentru grup.');
         throw new Error('OFFLINE');
@@ -505,7 +524,7 @@ export default function AttendeeApp() {
       showNotice('Rezervarea de grup a eșuat', CLAIM_REASON_RO[res.reason ?? ''] ?? 'Încearcă din nou sau alege alt bar.');
       throw new Error(res.reason ?? 'CLAIM_FAILED');
     },
-    [hostContext.ageBand, isOnline, radar, showNotice, squadAllowed],
+    [hostContext.ageBand, isOnline, radar, showNotice, squadAllowed, showHeldPass],
   );
 
   const openSquadRally = useCallback((venueId: string) => {
@@ -940,7 +959,7 @@ export default function AttendeeApp() {
                     openRequest={selectNonce}
                     userZoneId={userZoneId}
                     live={live}
-                    activeCampaign={activeCampaign}
+                    activeCampaign={offerCampaign}
                     heatwaveActive={state.heatwaveActive}
                     ambientTempC={state.ambientTempC}
                     squad={squadAllowed ? mySquad : null}
@@ -978,10 +997,10 @@ export default function AttendeeApp() {
                       estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
                       compact
                     />
-                    <FlashActivationCard userZoneId={userZoneId} isOnline={isOnline} />
+                    <FlashActivationCard userZoneId={userZoneId} isOnline={isOnline} heldPass={heldPass} />
                   </>}
                   live={live}
-                  activeCampaign={activeCampaign}
+                  activeCampaign={offerCampaign}
                   category={category}
                   onCategoryChange={changeCategory}
                   userZoneId={userZoneId}
@@ -1009,7 +1028,7 @@ export default function AttendeeApp() {
                       estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
                       compact
                     />
-                    <FlashActivationCard userZoneId={userZoneId} isOnline={isOnline} />
+                    <FlashActivationCard userZoneId={userZoneId} isOnline={isOnline} heldPass={heldPass} />
                     {/* Only this fan's passes: a demo/ops session also receives everyone else's alerts. */}
                     {(state.affectedPassAlerts ?? []).filter((al) => myVouchers.some((v) => v.voucherId === al.voucherId)).map((al) => (
                       <div
@@ -1032,7 +1051,7 @@ export default function AttendeeApp() {
                   </>}
                   vouchers={myVouchers}
                   live={live}
-                  activeCampaign={activeCampaign}
+                  activeCampaign={heldPass && !myVouchers.includes(heldPass) ? null : activeCampaign}
                   userZoneId={userZoneId}
                   hostContext={hostContext}
                   isOnline={isOnline}

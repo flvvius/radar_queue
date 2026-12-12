@@ -11,6 +11,7 @@
  */
 import { NIBIRU_VENUES, SPONSOR_SEEDS, VENUE_BY_ID, walkMinBetween } from './nibiru-venues.js';
 import type { VenueLiveState } from './types.js';
+import { ACTIVE_PASS_RO } from './active-pass.js';
 
 export type FlashKind = 'sampling' | 'dj' | 'merch' | 'photo' | 'water';
 export type FlashStatus = 'live' | 'ended';
@@ -162,7 +163,7 @@ export type FlashDeployError =
   | 'TOO_MANY_LIVE'
   | 'NO_BUDGET';
 
-export const FLASH_ERROR_RO: Record<FlashDeployError | FlashClaimRefusal | 'NOT_FOUND' | 'NO_SESSION' | 'STORE_UNAVAILABLE', string> = {
+export const FLASH_ERROR_RO: Record<FlashDeployError | FlashClaimRefusal | 'NOT_FOUND' | 'NO_SESSION' | 'STORE_UNAVAILABLE' | 'ACTIVE_PASS', string> = {
   BAD_KIND: 'Tip de activare necunoscut.',
   BAD_VENUE: 'Loc necunoscut.',
   SAME_VENUE: 'Activarea trebuie să fie în alt loc decât coada blocată.',
@@ -181,6 +182,7 @@ export const FLASH_ERROR_RO: Record<FlashDeployError | FlashClaimRefusal | 'NOT_
   NOT_FOUND: 'Activarea nu există.',
   NO_SESSION: 'Deschide aplicația din nou ca să iei un loc.',
   STORE_UNAVAILABLE: 'Serverul nu a putut salva. Încearcă din nou.',
+  ACTIVE_PASS: ACTIVE_PASS_RO,
 };
 
 type VenueView = Pick<VenueLiveState, 'effectiveWaitMin' | 'severity' | 'opStatus' | 'queueLengthEst'>;

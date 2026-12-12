@@ -62,7 +62,8 @@ const REASON_RO: Record<string, string> = {
 };
 
 export const CLAIM_REASON_RO: Record<string, string> = {
-  MEMBER_HAS_PASS: 'Un membru are deja un voucher activ pentru această campanie.',
+  MEMBER_HAS_PASS: 'Un membru are deja un voucher activ. Grupul poate rezerva după ce îl folosește sau expiră.',
+  ACTIVE_PASS: 'Ai deja un voucher activ. Folosește-l sau lasă-l să expire, apoi poți lua altul.',
   WALK_TOO_LONG: 'Drumul e mai lung decât valabilitatea voucherului. Alegeți un bar mai aproape.',
   SOLD_OUT: 'S-au terminat locurile disponibile.',
   STORE_UNAVAILABLE: 'Nu am putut salva rezervarea. Încearcă din nou.',

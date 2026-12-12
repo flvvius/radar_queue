@@ -52,6 +52,7 @@ import {
   runSponsorAuction,
 } from '../src/engine/economics.js';
 import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher.js';
+import { activePassOf, isActivePass } from '../src/engine/active-pass.js';
 import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-secrets.js';
 import { RallyConsent, type RallyView } from './rally-consent.js';
 import {
@@ -196,6 +197,8 @@ export interface ClaimResult {
   reason?: string;
   voucher?: IssuedVoucher;
   vouchers?: IssuedVoucher[];
+  /** reason ACTIVE_PASS: the fan's live pass from another offer (Voucher or flash pass) to go back to */
+  activePass?: IssuedVoucher;
 }
 
 export interface RedeemRequest {
@@ -725,6 +728,22 @@ export class RadarStore {
   }
   isVoucherShortCodeTaken(code: string): boolean {
     return this.byShortCode.has(code);
+  }
+
+  /** Passes issued outside the voucher table (flash passes) count toward one active pass per fan. */
+  private externalPasses: (deviceId: string) => IssuedVoucher[] = () => [];
+  setExternalPasses(fn: (deviceId: string) => IssuedVoucher[]): void {
+    this.externalPasses = fn;
+  }
+
+  /**
+   * The fan's active (Claimed, unexpired) pass from any offer: Campaign Voucher, Squad Rally
+   * Voucher or flash pass (src/engine/active-pass.ts). While it exists no other claim is issued.
+   */
+  activePassFor(deviceId: string, source: EventSource = 'observed'): IssuedVoucher | undefined {
+    if (!deviceId) return undefined;
+    const nowMs = this.now();
+    return activePassOf(this.vouchersForDevice(deviceId), nowMs, source) ?? activePassOf(this.externalPasses(deviceId), nowMs, source);
   }
 
   setSponsorHoldsElsewhere(fn: (sponsorName: string) => number): void {
@@ -1841,13 +1860,16 @@ export class RadarStore {
 
     if (req.squadId) {
       const r = this.claimRally(c, req, nowMs, source, idemKey);
-      // transient refusals are not replayed: a retry after consent / roster change must be re-checked
-      return r.reason === 'STORE_UNAVAILABLE' || r.reason === 'CONSENT_REQUIRED' ? r : remember(r);
+      // transient refusals are not replayed: a retry after consent / roster / redemption must be re-checked
+      return r.reason === 'STORE_UNAVAILABLE' || r.reason === 'CONSENT_REQUIRED' || r.reason === 'MEMBER_HAS_PASS' ? r : remember(r);
     }
 
-    // one live Voucher per device per Campaign, solo or Squad Rally
+    // one live Voucher per device per Campaign, solo or Squad Rally: a retry gets the original back
     const held = this.liveHold(c, req.deviceId, nowMs);
     if (held) return remember({ ok: true, voucher: held, reason: 'ALREADY_CLAIMED' });
+    // one active pass per fan across offers (other Campaigns, flash passes); ends at redemption or expiry
+    const other = this.activePassFor(req.deviceId, source);
+    if (other) return { ok: false, reason: 'ACTIVE_PASS', activePass: other };
 
     const open = this.eligibleAllocations().filter((x) => !minor || !servesAlcohol(x.venueId));
     const eligible = open.filter((x) => this.hasHeadroom(x, 1, source));
@@ -1900,10 +1922,10 @@ export class RadarStore {
     if (exact && (!req.venueId || !this.rallyConsent.ready(squad, c, req.venueId, nowMs))) {
       return { ok: false, reason: 'CONSENT_REQUIRED' };
     }
-    // nobody holds a solo pass and a Squad pass in the same Campaign (the demo conductor re-runs its own Squad)
-    // a simulated demo pass (server/fan-demo.ts) never blocks a real Squad Rally
+    // one active pass per fan: no member may already hold a pass from any offer, or nobody is issued one
+    // (the demo conductor re-runs its own Squad; a simulated demo pass never blocks a real Squad Rally)
     if (source !== 'simulation' && members.some((m) => {
-      const h = this.liveHold(c, m.memberId, nowMs);
+      const h = this.activePassFor(m.memberId, source);
       return !!h && sourceOfVoucher(h) === 'observed';
     })) {
       return { ok: false, reason: 'MEMBER_HAS_PASS' };
@@ -1965,9 +1987,7 @@ export class RadarStore {
 
   /** This fan's live (claimed, unexpired) Voucher in the Campaign, solo or Squad, if any */
   private liveHold(c: VoucherCampaign, deviceId: string, nowMs: number): IssuedVoucher | undefined {
-    return this.vouchersForDevice(deviceId).find(
-      (v) => v.campaignId === c.campaignId && v.status === 'claimed' && v.expiresAtSec * 1000 > nowMs,
-    );
+    return this.vouchersForDevice(deviceId).find((v) => v.campaignId === c.campaignId && isActivePass(v, nowMs));
   }
 
   // ---------------- squad rally consent ----------------

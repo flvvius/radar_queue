@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { IssuedVoucher } from '@/engine/types';
 import { postToHost } from '@/lib/host-bridge';
 import { countRo } from '@/lib/ro-plural';
 
@@ -6,6 +7,8 @@ import { countRo } from '@/lib/ro-plural';
  * Tells a nearby fan once when a flash activation starts: an in-app notice on any tab, plus a
  * notify request to the festival app (it shows a push when the WebView is in the background).
  * Only activations whose nearVenueIds include the fan's zone; no zone known, no alert.
+ * A fan who already holds an active pass (any offer) gets no alert; the activation stays unseen,
+ * so the alert comes once the pass is used or expires. Returns the server's view of that pass.
  */
 
 interface FlashStart {
@@ -49,21 +52,28 @@ export function newNearbyFlashes(items: FlashStart[], zoneId: string | null, see
 export function useFlashAlert(opts: {
   zoneId: string | null;
   isOnline: boolean;
+  /** The fan holds an active pass the phone already knows about (Campaign or Squad Voucher) */
+  hasActivePass: boolean;
   onAlert: (title: string, body: string, venueId: string) => void;
-}): void {
+}): IssuedVoucher | null {
   const { zoneId, isOnline, onAlert } = opts;
   const seenRef = useRef<Set<string>>(readSeen());
   const alertRef = useRef(onAlert);
   alertRef.current = onAlert;
+  const heldRef = useRef(opts.hasActivePass);
+  heldRef.current = opts.hasActivePass;
+  const [activePass, setActivePass] = useState<IssuedVoucher | null>(null);
 
   useEffect(() => {
-    if (!isOnline || !zoneId) return;
+    if (!isOnline) return;
     let alive = true;
     const check = async () => {
       try {
         const res = await fetch('/api/flash');
-        const d = (await res.json()) as { ok: boolean; serverTimeMs?: number; activations?: FlashStart[] };
+        const d = (await res.json()) as { ok: boolean; serverTimeMs?: number; activations?: FlashStart[]; activePass?: IssuedVoucher | null };
         if (!alive || !d.ok) return;
+        setActivePass(d.activePass ?? null);
+        if (d.activePass || heldRef.current) return;
         const fresh = newNearbyFlashes(d.activations ?? [], zoneId, seenRef.current, d.serverTimeMs ?? Date.now());
         for (const a of fresh) seenRef.current.add(a.id);
         if (!fresh.length) return;
@@ -89,4 +99,5 @@ export function useFlashAlert(opts: {
       clearInterval(t);
     };
   }, [isOnline, zoneId]);
+  return activePass;
 }
