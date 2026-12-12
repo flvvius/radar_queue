@@ -298,6 +298,33 @@ export interface CopilotResponse {
   };
 }
 
+/** Fixed crowd camera at a real site spot (simulated). Counts people inside its cone. */
+export interface CrowdCamera { id: string; label: string; x_m: number; z_m: number; headingDeg: number; fovDeg: number; rangeM: number; count: number; venueId?: string }
+
+/**
+ * Simulated live crowd feed: phone location pings + fixed camera counts, fused into
+ * a density grid in site metres (x_m/z_m frame of src/lib/site-model.ts).
+ * Grid is row-major: index = row*cols+col; cell centre x = originX_m+(col+0.5)*cellM,
+ * z = originZ_m+(row+0.5)*cellM. Densities are people/m².
+ */
+export interface CrowdFeed {
+  simulated: true;
+  cellM: number; originX_m: number; originZ_m: number; cols: number; rows: number;
+  /** people/m² estimated from phone pings */
+  phone: number[];
+  /** people/m² from camera cones; -1 where no camera covers the cell */
+  camera: number[];
+  /** best estimate people/m² */
+  fused: number[];
+  cameras: CrowdCamera[];
+  /** Latest sample of phone positions, capped (~600), for drawing people dots */
+  pings: { x_m: number; z_m: number }[];
+  phonePingsPerMin: number; peopleTotal: number;
+}
+
+/** Simulated timeline state for the ops fast-forward bar */
+export interface SimTimeline { speed: number; paused: boolean; simMinute: number; clockLabel: string; marks: { label: string; atSimMin: number }[] }
+
 export interface RadarWorldState {
   tick: number;
   serverTimeMs: number;
@@ -345,4 +372,8 @@ export interface RadarWorldState {
   affectedPassAlerts?: AffectedPassAlertView[];
   /** Observed-vs-predicted forecast wait accuracy (MAE & bias) */
   forecastAccuracy?: ForecastAccuracyView;
+  /** Simulated live crowd feed (phone pings + cameras, fused density grid); sent at most every ~1.5 s */
+  crowd?: CrowdFeed;
+  /** Simulated timeline (speed, pause, skip marks) */
+  sim?: SimTimeline;
 }
