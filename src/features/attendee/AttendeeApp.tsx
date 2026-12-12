@@ -984,7 +984,8 @@ export default function AttendeeApp() {
                       estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
                       compact
                     />
-                    {(state.affectedPassAlerts ?? []).map((al) => (
+                    {/* Only this fan's passes: a demo/ops session also receives everyone else's alerts. */}
+                    {(state.affectedPassAlerts ?? []).filter((al) => myVouchers.some((v) => v.voucherId === al.voucherId)).map((al) => (
                       <div
                         key={al.voucherId}
                         role="alert"
