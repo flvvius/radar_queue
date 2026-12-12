@@ -491,6 +491,7 @@ export async function buildApp(
       idempotencyKey: key || undefined,
       // a real Squad needs every member's consent to this exact bar (see /api/squads/rally)
       requireConsent: true,
+      ageBand: str(b.ageBand) || undefined,
     });
     if (r.reason === 'STORE_UNAVAILABLE') reply.code(503);
     return withState(filterVouchersForFan(r, g.fanId), g);

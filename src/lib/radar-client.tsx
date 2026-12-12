@@ -73,8 +73,9 @@ export interface RadarContextValue {
   setBrand: (brand: Brand) => void;
 
   // Attendee & Squad actions
-  claimVoucher: (venueId?: string) => Promise<ClaimVoucherResult>;
-  claimSquadRally: (squadId: string, venueId?: string) => Promise<ClaimVoucherResult>;
+  /** ageBand: the host's or self-declared band; the server refuses bar vouchers to 16-17 */
+  claimVoucher: (venueId?: string, ageBand?: string) => Promise<ClaimVoucherResult>;
+  claimSquadRally: (squadId: string, venueId?: string, ageBand?: string) => Promise<ClaimVoucherResult>;
   createSquad: (displayName: string) => Promise<SquadGroup | null>;
   joinSquad: (joinCode: string, displayName: string) => Promise<SquadGroup | null>;
   leaveSquad: (squadId: string) => Promise<void>;
@@ -615,14 +616,14 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   );
 
   const claimVoucher = useCallback(
-    async (venueId?: string): Promise<ClaimVoucherResult> =>
-      postClaim(`v:${venueId ?? '*'}`, { venueId, partySize: 1 }),
+    async (venueId?: string, ageBand?: string): Promise<ClaimVoucherResult> =>
+      postClaim(`v:${venueId ?? '*'}`, { venueId, partySize: 1, ageBand }),
     [postClaim],
   );
 
   const claimSquadRally = useCallback(
-    async (squadId: string, venueId?: string): Promise<ClaimVoucherResult> =>
-      postClaim(`s:${squadId}|v:${venueId ?? '*'}`, { squadId, venueId }),
+    async (squadId: string, venueId?: string, ageBand?: string): Promise<ClaimVoucherResult> =>
+      postClaim(`s:${squadId}|v:${venueId ?? '*'}`, { squadId, venueId, ageBand }),
     [postClaim],
   );
 

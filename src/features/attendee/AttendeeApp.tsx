@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SquadGroup, VenueKind } from '@/engine/types';
-import { VENUE_BY_ID, walkMetersBetween } from '@/engine/nibiru-venues';
+import { VENUE_BY_ID, isMinorForAlcohol, servesAlcohol, walkMetersBetween } from '@/engine/nibiru-venues';
 import { fetchDemoPosterPath } from './demo-poster';
 import { displayWait, FAN_ZONES, formatAge, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
 import { useRadar } from '@/lib/radar-client';
@@ -34,6 +34,7 @@ import { QueueListTab } from './QueueListTab';
 import { FanChat } from './FanChat';
 import { VoucherPassTab } from './VoucherPassTab';
 import { FlashActivationCard } from './FlashActivationCard';
+import { useFlashAlert } from './use-flash-alert';
 import { SquadTab } from './SquadTab';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { CheckinLanding } from './CheckinLanding';
@@ -323,7 +324,7 @@ export default function AttendeeApp() {
 
   // 16+: the host app's age band inside the festival app, or a one-tap self-declaration in the plain PWA.
   const squadAllowed =
-    hostContext.ageBand === '16+' || (hostContext.ageBand === 'unknown' && selfDeclared16);
+    hostContext.ageBand === '16+' || hostContext.ageBand === '16-17' || (hostContext.ageBand === 'unknown' && selfDeclared16);
   const onAgeAttest = useCallback((band: '16+' | 'under16') => setSelfDeclared16(band === '16+'), []);
   const activeSquad = squadAllowed ? mySquad : null;
 
@@ -369,6 +370,9 @@ export default function AttendeeApp() {
   const showNotice = useCallback((title: string, body: string, venueId?: string) => {
     setNotice({ id: `${Date.now()}`, title, body, venueId });
   }, []);
+
+  // a flash activation starting near the fan: one notice on any tab (+ host push request)
+  useFlashAlert({ zoneId: userZoneId, isOnline, onAlert: showNotice });
 
   const selectVenue = useCallback(
     (venueId: string) => {
@@ -416,13 +420,19 @@ export default function AttendeeApp() {
         showNotice('Indisponibil', 'Voucherele pentru baruri nu sunt disponibile sub 16 ani.');
         return;
       }
+      // 16-17: no voucher where alcohol is served, but the free route still works
+      if (isMinorForAlcohol(hostContext.ageBand) && (venueId ? servesAlcohol(venueId) : true)) {
+        showNotice('Doar 18+', CLAIM_REASON_RO.AGE_GATE_18, venueId);
+        if (venueId) routeOnly(venueId);
+        return;
+      }
       if (!isOnline) {
         showNotice('Fără semnal', 'Conectează-te ca să revendici. Claim-ul are nevoie de rețea; harta rămâne disponibilă.');
         return;
       }
       setClaiming(true);
       try {
-        const res = await radar.claimVoucher(venueId);
+        const res = await radar.claimVoucher(venueId, hostContext.ageBand);
         if (res.ok && res.voucher) {
           const v = res.voucher;
           postToHost({
@@ -446,7 +456,7 @@ export default function AttendeeApp() {
         setClaiming(false);
       }
     },
-    [hostContext.ageBand, isOnline, radar, showNotice],
+    [hostContext.ageBand, isOnline, radar, showNotice, routeOnly],
   );
 
   const claimRally = useCallback(
@@ -461,7 +471,7 @@ export default function AttendeeApp() {
       setClaiming(true);
       let res: Awaited<ReturnType<typeof radar.claimSquadRally>>;
       try {
-        res = await radar.claimSquadRally(squadId, venueId);
+        res = await radar.claimSquadRally(squadId, venueId, hostContext.ageBand);
       } catch (err) {
         showNotice('Fără semnal', 'Conectează-te ca să revendici pentru Squad.');
         throw err;
@@ -487,7 +497,7 @@ export default function AttendeeApp() {
       showNotice('Rezervarea de grup a eșuat', CLAIM_REASON_RO[res.reason ?? ''] ?? 'Încearcă din nou sau alege alt bar.');
       throw new Error(res.reason ?? 'CLAIM_FAILED');
     },
-    [isOnline, radar, showNotice, squadAllowed],
+    [hostContext.ageBand, isOnline, radar, showNotice, squadAllowed],
   );
 
   const openSquadRally = useCallback((venueId: string) => {
@@ -1113,6 +1123,20 @@ export default function AttendeeApp() {
 
         {docFlow && <div className="qa-statusbar" aria-hidden="true" />}
 
+        {/* Inside the festival app the native header replaces ours: only the chat button floats. */}
+        {state && !zonePath && edgeToEdge && tab === 'map' && (
+          <div className="qa-hud">
+            <button
+              type="button"
+              onClick={() => setChatOpen(true)}
+              className="qr-btn qr-btn-float qa-round"
+              aria-label="Întreabă unde e coadă mică sau cum ajungi"
+            >
+              <MessageCircle size={18} strokeWidth={2} />
+            </button>
+          </div>
+        )}
+
         {/* Floating controls: only what needs the fan's attention, never a standing header. */}
         {state && !zonePath && !edgeToEdge && (tab === 'map' || offlineChip) && (
           <div className="qa-hud" style={offlineChip ? { top: 'calc(env(safe-area-inset-top) + 6px)' } : undefined}>
@@ -1152,7 +1176,8 @@ export default function AttendeeApp() {
                 </button>
               )
             )}
-            {tab === 'map' && isOnline && (
+            {/* offline too: the chat answers from the last cached waits */}
+            {tab === 'map' && (
               <button
                 type="button"
                 onClick={() => setChatOpen(true)}
@@ -1167,7 +1192,7 @@ export default function AttendeeApp() {
                 type="button"
                 onClick={toggleTheme}
                 className="qr-btn qr-btn-float qa-round"
-                style={isOnline ? { marginLeft: 0 } : undefined}
+                style={{ marginLeft: 0 }}
                 aria-label={theme === 'night' ? 'Temă de zi' : 'Temă de noapte'}
               >
                 {theme === 'night' ? <Sun size={18} strokeWidth={2} /> : <Moon size={18} strokeWidth={2} />}
@@ -1180,6 +1205,7 @@ export default function AttendeeApp() {
           <FanChat
             userZoneId={userZoneId}
             isOnline={isOnline}
+            live={live}
             onClose={() => setChatOpen(false)}
             onShowVenue={(id) => {
               setChatOpen(false);

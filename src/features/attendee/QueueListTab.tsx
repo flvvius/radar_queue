@@ -5,6 +5,7 @@ import {
   NIBIRU_VENUES,
   STAGE_SCHEDULE,
   VENUE_BY_ID,
+  funderKindOf,
   walkMetersBetween,
 } from '@/engine/nibiru-venues';
 import {
@@ -211,7 +212,7 @@ export function QueueListTab({
   const rest = shortest.slice(1);
 
   const voucherLine = (alloc: (typeof shortest)[number]['alloc']) =>
-    alloc ? `−${allocationDiscount(alloc, activeCampaign)?.pct ?? alloc.discountPct}% cu voucher ${alloc.sponsorName}` : null;
+    alloc ? `−${allocationDiscount(alloc, activeCampaign)?.pct ?? alloc.discountPct}% cu voucher ${funderKindOf(alloc.sponsorName) === 'organizer' ? 'de la festival' : alloc.sponsorName}` : null;
 
   return (
     <div

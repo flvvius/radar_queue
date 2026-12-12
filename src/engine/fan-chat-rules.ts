@@ -1,0 +1,134 @@
+/**
+ * Fan chat rules answer: pure, so the server uses it as the no-key fallback and the
+ * phone uses it offline over the last cached waits. Public venue data only.
+ */
+import type { VenueKind, VenueLiveState } from './types.js';
+import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween } from './nibiru-venues.js';
+
+export type ChatLocale = 'ro' | 'en';
+
+export const DEFAULT_FROM = 'bar-nord';
+const M_PER_MIN = 75;
+
+export interface VenueRow {
+  id: string;
+  name: string;
+  kind: VenueKind;
+  zone: string;
+  open: boolean;
+  waitMin: number;
+  walkM: number;
+  walkMin: number;
+}
+
+export const KIND_RO: Record<VenueKind, string> = { stage: 'scenă', bar: 'bar', food: 'mâncare', water: 'apă', toilet: 'toaletă' };
+const KIND_EN: Record<VenueKind, string> = { stage: 'stage', bar: 'bar', food: 'food', water: 'water', toilet: 'toilet' };
+
+function waitOf(st: VenueLiveState | undefined): number {
+  if (!st) return 0;
+  const ext = st as VenueLiveState & { displayWaitMin?: number };
+  return Math.max(0, Math.round(typeof ext.displayWaitMin === 'number' ? ext.displayWaitMin : st.effectiveWaitMin));
+}
+
+function isOpen(st: VenueLiveState | undefined): boolean {
+  if (!st) return true;
+  if (st.healthStatus === 'closed' || st.healthStatus === 'paused') return false;
+  return st.severity !== 'outage' && st.severity !== 'paused';
+}
+
+/** The public venue table the chat reasons over, nearest first. */
+export function venueTable(state: { venues: Record<string, VenueLiveState> }, fromVenueId: string): VenueRow[] {
+  const from = VENUE_BY_ID[fromVenueId] ? fromVenueId : DEFAULT_FROM;
+  return NIBIRU_VENUES.map((v) => {
+    const st = state.venues[v.id];
+    const walkM = walkMetersBetween(from, v.id);
+    return {
+      id: v.id,
+      name: v.name,
+      kind: v.kind,
+      zone: v.zoneLabel.split(' · ').slice(0, 2).join(' · '),
+      open: isOpen(st),
+      waitMin: v.kind === 'stage' ? 0 : waitOf(st),
+      walkM,
+      walkMin: Math.max(walkM > 0 ? 1 : 0, Math.round(walkM / M_PER_MIN)),
+    };
+  }).sort((a, b) => a.walkM - b.walkM);
+}
+
+const KIND_WORDS: Array<[VenueKind, RegExp]> = [
+  ['toilet', /toalet|wc\b|baie|bathroom|toilet|restroom|pipi/i],
+  ['water', /\bap[aă]\b|water|hidrat|s[eă]te|thirst/i],
+  ['food', /m[aâ]ncare|food|burger|pizza|foame|hungry|eat|m[aă]nc/i],
+  ['bar', /\bbar|bere|beer|drink|b[aă]utur|cocktail|ursus/i],
+  ['stage', /scen|stage|concert|cânt|cant|dj|headliner|arena/i],
+];
+
+export function detectKind(text: string): VenueKind | null {
+  for (const [k, re] of KIND_WORDS) if (re.test(text)) return k;
+  return null;
+}
+
+/** Best guess at the fan's language from their own words (the app's own setting wins when given). */
+export function detectLocale(text: string): ChatLocale {
+  if (/[ăâîșşțţ]/i.test(text)) return 'ro';
+  return /\b(where|how|the|nearest|queue|line|toilet|water|food|get|is|shortest)\b/i.test(text) ? 'en' : 'ro';
+}
+
+/** Wait + walk there: the cost a fan actually pays. */
+const cost = (r: VenueRow) => r.waitMin + r.walkMin;
+
+export function rulesAnswer(
+  rows: VenueRow[],
+  question: string,
+  fromVenueId: string,
+  locale: ChatLocale = 'ro',
+): { reply: string; venueIds: string[] } {
+  const en = locale === 'en';
+  const kind = detectKind(question);
+  const fromName = VENUE_BY_ID[fromVenueId]?.shortName ?? VENUE_BY_ID[DEFAULT_FROM]!.shortName;
+  // A named venue wins over a category ("cum ajung la Sunset Bar?")
+  const q = question.toLowerCase();
+  const named = rows.find((r) => q.includes(r.name.toLowerCase()) || q.includes((VENUE_BY_ID[r.id]?.shortName ?? '\0').toLowerCase()));
+  if (named) {
+    const state = named.open
+      ? named.kind === 'stage'
+        ? en ? 'open' : 'deschis'
+        : en ? `queue ~${named.waitMin} min` : `coadă ~${named.waitMin} min`
+      : en ? 'closed now' : 'închis acum';
+    return {
+      reply: en
+        ? `${named.name} (${named.zone}): ${named.walkM} m from ${fromName}, ~${named.walkMin} min on foot · ${state}. Tap the name to see the route on the map.`
+        : `${named.name} (${named.zone}): ${named.walkM} m de la ${fromName}, ~${named.walkMin} min pe jos · ${state}. Apasă pe nume ca să vezi traseul pe hartă.`,
+      venueIds: [named.id],
+    };
+  }
+  const pool = rows.filter((r) => r.open && (kind ? r.kind === kind : r.kind !== 'stage'));
+  if (!pool.length) {
+    const reply = en
+      ? kind ? `No ${KIND_EN[kind]} is open right now. Try again in a few minutes.` : 'I cannot find anything open right now.'
+      : kind ? `Nu e niciun loc de tip ${KIND_RO[kind]} deschis acum. Încearcă din nou în câteva minute.` : 'Nu găsesc niciun loc deschis acum.';
+    return { reply, venueIds: [] };
+  }
+  const best = [...pool].sort((a, b) => cost(a) - cost(b)).slice(0, 3);
+  const lines = best.map((r, i) =>
+    en
+      ? `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `queue ~${r.waitMin} min · `}${r.walkM} m (~${r.walkMin} min on foot)`
+      : `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `coadă ~${r.waitMin} min · `}${r.walkM} m (~${r.walkMin} min pe jos)`,
+  );
+  const head = en
+    ? kind ? `Fastest (${KIND_EN[kind]}) from ${fromName}:` : `Free spots now, from ${fromName}:`
+    : kind ? `Cele mai rapide (${KIND_RO[kind]}) de la ${fromName}:` : `Locuri libere acum, de la ${fromName}:`;
+  const tail = en ? 'Tap a name to see the route.' : 'Apasă pe un nume ca să vezi traseul.';
+  return { reply: `${head}\n${lines.join('\n')}\n${tail}`, venueIds: best.map((r) => r.id) };
+}
+
+/** Venues the reply names, in order of appearance (max 3), for "show on map" buttons. */
+export function venuesMentioned(text: string): string[] {
+  const t = text.toLowerCase();
+  const hits: Array<[number, string]> = [];
+  for (const v of NIBIRU_VENUES) {
+    const at = [v.name, v.shortName].map((n) => t.indexOf(n.toLowerCase())).filter((i) => i >= 0);
+    if (at.length) hits.push([Math.min(...at), v.id]);
+  }
+  return hits.sort((a, b) => a[0] - b[0]).map((h) => h[1]).slice(0, 3);
+}

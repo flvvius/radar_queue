@@ -14,6 +14,8 @@ import {
   VENUE_BY_ID,
   walkMetersBetween,
   walkMinBetween,
+  funderLineRo,
+  servesAlcohol,
 } from '@/engine/nibiru-venues';
 import {
   WaitBadge,
@@ -23,6 +25,7 @@ import {
 } from '@/components/WaitBadge';
 import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
 import { countRo } from '@/lib/ro-plural';
+import type { HostAgeBand } from '@/lib/host-bridge';
 
 export interface VenueBottomSheetProps {
   selectedVenueId: string | null;
@@ -32,7 +35,7 @@ export interface VenueBottomSheetProps {
   heatwaveActive: boolean;
   ambientTempC: number;
   squad: SquadGroup | null;
-  ageBand: '16+' | 'under16' | 'unknown';
+  ageBand: HostAgeBand;
   isOnline: boolean;
   claiming: boolean;
   onClaimVoucher: (venueId: string) => void;
@@ -241,11 +244,13 @@ export function VenueBottomSheet({
 
   const redirect = decision.mode === 'redirect' ? decision : null;
   const single = decision.mode === 'single' ? decision : null;
+  // 16-17: no voucher where alcohol is served (18+); the route stays free
+  const isUnder18AtBar = ageBand === '16-17' && servesAlcohol(redirect?.target.id);
   const singleLive = single ? live[single.venue.id] : undefined;
   const targetLive = redirect ? live[redirect.target.id] : undefined;
   const discount = redirect ? allocationDiscount(redirect.alloc, activeCampaign) : null;
   const slotsLeft = redirect?.alloc ? Math.max(0, redirect.alloc.cap - redirect.alloc.claimed) : null;
-  const canClaim = Boolean(redirect?.alloc && discount && !isUnder16 && targetLive?.opStatus === 'open');
+  const canClaim = Boolean(redirect?.alloc && discount && !isUnder16 && !isUnder18AtBar && targetLive?.opStatus === 'open');
   const isMultiMemberSquad = squad !== null && squad.members.length > 1;
   const canSquadRally =
     canClaim && squad !== null && (isMultiMemberSquad ? Boolean(onOpenSquadRally) : isOnline);
@@ -476,7 +481,7 @@ export function VenueBottomSheet({
                 −{discount.pct}%
               </span>
               <span className="num" style={{ lineHeight: 1.35, minWidth: 0 }}>
-                plafonat la {discount.capRon} RON · {redirect.alloc?.sponsorName}
+                plafonat la {discount.capRon} RON · {funderLineRo(redirect.alloc?.sponsorName)}
                 {slotsLeft !== null ? ` · ${countRo(slotsLeft, 'loc', 'locuri')}` : ''}
               </span>
             </div>
@@ -492,6 +497,11 @@ export function VenueBottomSheet({
               }}
             >
               Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Poți folosi traseul sau Apa Gratuită.
+            </p>
+          )}
+          {isUnder18AtBar && redirect?.alloc && (
+            <p style={{ margin: '10px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
+              Voucherele la bar cer 18+ (se servește alcool). Traseul spre {redirect.target.shortName} rămâne gratuit.
             </p>
           )}
 

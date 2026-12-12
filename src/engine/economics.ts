@@ -1,5 +1,5 @@
 import type { OperatingMode, SponsorAuctionBid } from './types.js';
-import { SPONSOR_SEEDS } from './nibiru-venues.js';
+import { ORGANIZER_FUNDER, SPONSOR_SEEDS } from './nibiru-venues.js';
 
 export interface WaveEconomicsInput {
   capSlots: number; // e.g. 220
@@ -147,10 +147,12 @@ export function runSponsorAuction(
   const wonBySponsor: Record<string, string[]> = {};
 
   for (const venueId of targetVenueIds) {
-    let bestSponsor = 'Ursus';
+    // nobody bids: the organizer pays (never a hardcoded brand)
+    let bestSponsor = ORGANIZER_FUNDER;
     let bestScore = -1;
     for (const s of SPONSOR_SEEDS) {
-      if (s.sponsorId === 'lidl' || s.sponsorId === 'btpay') continue;
+      // free water (Lidl) funds no bar discount; category, brand and organizer funders all bid
+      if (s.discountCapEur <= 0) continue;
       const rel = s.relevanceByVenue[venueId] ?? 0;
       if (rel <= 0) continue;
       const remaining = Math.max(0, s.budgetTotalEur - (spentBySponsor[s.sponsorName] ?? 0));

@@ -15,7 +15,7 @@ import type {
   WhatIfBranchSummary,
   WhatIfParams,
 } from './types.js';
-import { VENUE_BY_ID, TARGET_BAR_IDS } from './nibiru-venues.js';
+import { VENUE_BY_ID, TARGET_BAR_IDS, ORGANIZER_FUNDER } from './nibiru-venues.js';
 
 type Policy = WhatIfParams['policy'];
 type ToolName = CopilotToolArtifact['tool'];
@@ -180,7 +180,7 @@ export function toolDraftCopy(ctx: CopilotContext, locale: Locale): CopilotToolA
   const alloc = camp?.allocations.find((a) => a.venueId === targetId);
   const wait = ctx.state.venues[targetId]?.effectiveWaitMin ?? 0;
   const pct = alloc?.discountPct ?? 15;
-  const sponsor = alloc?.sponsorName ?? VENUE_BY_ID[targetId]?.sponsorAffinity ?? 'Ursus';
+  const sponsor = alloc?.sponsorName ?? VENUE_BY_ID[targetId]?.sponsorAffinity ?? ORGANIZER_FUNDER;
   const text =
     locale === 'ro'
       ? `Coadă scurtă la ${name(targetId)}: ~${wait} min. −${pct}% oferit de ${sponsor}, valabil 15 min.`

@@ -1,38 +1,86 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, MapPin, X } from 'lucide-react';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
+import { DEFAULT_FROM, rulesAnswer, venueTable, type ChatLocale } from '@/engine/fan-chat-rules';
+import type { VenueLiveState } from '@/engine/types';
 import './fan-chat.css';
 
 interface Msg {
   role: 'user' | 'assistant';
   content: string;
   venueIds?: string[];
+  greeting?: boolean;
 }
 
-const SUGGESTIONS = [
-  'Unde e cel mai liber bar?',
-  'Cea mai apropiată toaletă',
-  'Unde găsesc apă?',
-  'Cum ajung la Central Stage?',
-];
+const LOCALE_KEY = 'qr_chat_locale';
 
-const GREETING: Msg = {
-  role: 'assistant',
-  content: 'Salut! Întreabă-mă unde e coadă mică sau cum ajungi undeva. Văd cozile live.',
-};
+const T = {
+  ro: {
+    suggestions: ['Unde e cel mai liber bar?', 'Cea mai apropiată toaletă', 'Unde găsesc apă?', 'Cum ajung la Central Stage?'],
+    greeting: 'Salut! Întreabă-mă unde e coadă mică sau cum ajungi undeva. Văd cozile live.',
+    title: 'Întreabă',
+    near: (n: string) => `Ești lângă ${n}`,
+    sub: 'Cozi live · direcții pe jos',
+    subOffline: 'Offline · cozi salvate pe telefon',
+    dialog: 'Întreabă Queue Radar',
+    close: 'Închide chatul',
+    typing: 'Se scrie răspunsul',
+    placeholder: 'Ex: unde e coadă mică la mâncare?',
+    placeholderOffline: 'Offline · răspund din cozile salvate',
+    input: 'Întrebarea ta',
+    send: 'Trimite',
+    rateLimited: 'Prea multe întrebări într-un minut. Mai încearcă puțin mai târziu.',
+    offlineHead: 'Offline · după ultimele cozi salvate:',
+    switchTo: 'English',
+  },
+  en: {
+    suggestions: ['Where is the shortest bar queue?', 'Nearest toilet', 'Where can I get water?', 'How do I get to Central Stage?'],
+    greeting: 'Hi! Ask me where the queues are short or how to get somewhere. I see the live queues.',
+    title: 'Ask',
+    near: (n: string) => `You are near ${n}`,
+    sub: 'Live queues · walking directions',
+    subOffline: 'Offline · queues saved on this phone',
+    dialog: 'Ask Queue Radar',
+    close: 'Close chat',
+    typing: 'Writing the answer',
+    placeholder: 'E.g. where is a short food queue?',
+    placeholderOffline: 'Offline · answering from saved queues',
+    input: 'Your question',
+    send: 'Send',
+    rateLimited: 'Too many questions in a minute. Try again shortly.',
+    offlineHead: 'Offline · from the last saved queues:',
+    switchTo: 'Română',
+  },
+} as const;
+
+function initialLocale(): ChatLocale {
+  try {
+    const saved = localStorage.getItem(LOCALE_KEY);
+    if (saved === 'ro' || saved === 'en') return saved;
+  } catch {
+    // private mode: fall through to the browser language
+  }
+  const lang = typeof navigator !== 'undefined' ? navigator.language : 'ro';
+  return /^ro\b/i.test(lang) || !lang ? 'ro' : 'en';
+}
 
 export function FanChat({
   userZoneId,
   isOnline,
+  live,
   onClose,
   onShowVenue,
 }: {
   userZoneId: string | null;
   isOnline: boolean;
+  /** Last venue state the phone holds: the offline answer comes from it */
+  live: Record<string, VenueLiveState>;
   onClose: () => void;
   onShowVenue: (venueId: string) => void;
 }) {
-  const [msgs, setMsgs] = useState<Msg[]>([GREETING]);
+  const [locale, setLocale] = useState<ChatLocale>(initialLocale);
+  const t = T[locale];
+  const [msgs, setMsgs] = useState<Msg[]>(() => [{ role: 'assistant', content: T[initialLocale()].greeting, greeting: true }]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -48,32 +96,57 @@ export function FanChat({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const switchLocale = () => {
+    const next: ChatLocale = locale === 'ro' ? 'en' : 'ro';
+    setLocale(next);
+    try {
+      localStorage.setItem(LOCALE_KEY, next);
+    } catch {
+      // keeps working for this session
+    }
+    // the untouched greeting follows the language
+    setMsgs((m) => m.map((x) => (x.greeting ? { ...x, content: T[next].greeting } : x)));
+  };
+
+  /** Same rules the server falls back to, over the waits cached on the phone. */
+  const localAnswer = (q: string): Msg => {
+    const from = userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : DEFAULT_FROM;
+    const r = rulesAnswer(venueTable({ venues: live }, from), q, from, locale);
+    return { role: 'assistant', content: `${t.offlineHead}\n${r.reply}`, venueIds: r.venueIds };
+  };
+
   const send = async (text: string) => {
     const q = text.trim();
     if (!q || busy) return;
     const next = [...msgs, { role: 'user' as const, content: q }];
     setMsgs(next);
     setDraft('');
+    if (!isOnline) {
+      setMsgs((m) => [...m, localAnswer(q)]);
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch('/api/fan/chat', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          messages: next.filter((m) => m !== GREETING).map(({ role, content }) => ({ role, content })),
+          messages: next.filter((m) => !m.greeting).map(({ role, content }) => ({ role, content })),
           fromVenueId: userZoneId ?? undefined,
-          locale: 'ro',
+          locale,
         }),
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; reply?: string; venueIds?: string[]; error?: string } | null;
-      if (!res.ok || !data?.ok || !data.reply) {
-        const why = data?.error === 'RATE_LIMITED' ? 'Prea multe întrebări într-un minut. Mai încearcă puțin mai târziu.' : 'Nu am putut răspunde acum. Încearcă din nou.';
-        setMsgs((m) => [...m, { role: 'assistant', content: why }]);
+      if (data?.error === 'RATE_LIMITED') {
+        setMsgs((m) => [...m, { role: 'assistant', content: t.rateLimited }]);
+      } else if (!res.ok || !data?.ok || !data.reply) {
+        setMsgs((m) => [...m, localAnswer(q)]);
       } else {
         setMsgs((m) => [...m, { role: 'assistant', content: data.reply!, venueIds: data.venueIds ?? [] }]);
       }
     } catch {
-      setMsgs((m) => [...m, { role: 'assistant', content: 'Fără conexiune. Harta și cozile salvate merg în continuare.' }]);
+      // network dropped mid-question: answer from the saved waits
+      setMsgs((m) => [...m, localAnswer(q)]);
     } finally {
       setBusy(false);
       inputRef.current?.focus();
@@ -88,17 +161,23 @@ export function FanChat({
         className="fc-panel animate-fade-up"
         role="dialog"
         aria-modal="true"
-        aria-label="Întreabă Queue Radar"
+        aria-label={t.dialog}
+        lang={locale}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="fc-head">
           <div>
-            <div className="fc-title">Întreabă</div>
-            <div className="fc-sub num">{fromName ? `Ești lângă ${fromName}` : 'Cozi live · direcții pe jos'}</div>
+            <div className="fc-title">{t.title}</div>
+            <div className="fc-sub num">{!isOnline ? t.subOffline : fromName ? t.near(fromName) : t.sub}</div>
           </div>
-          <button type="button" className="qr-btn fc-close" onClick={onClose} aria-label="Închide chatul">
-            <X size={18} />
-          </button>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button type="button" className="fc-chip" onClick={switchLocale} lang={locale === 'ro' ? 'en' : 'ro'}>
+              {t.switchTo}
+            </button>
+            <button type="button" className="qr-btn fc-close" onClick={onClose} aria-label={t.close}>
+              <X size={18} />
+            </button>
+          </div>
         </header>
 
         <div className="fc-list no-scrollbar" ref={listRef} aria-live="polite">
@@ -119,7 +198,7 @@ export function FanChat({
           ))}
           {busy && (
             <div className="fc-msg fc-assistant">
-              <div className="fc-bubble fc-typing" aria-label="Se scrie răspunsul">
+              <div className="fc-bubble fc-typing" aria-label={t.typing}>
                 <span />
                 <span />
                 <span />
@@ -130,8 +209,8 @@ export function FanChat({
 
         {msgs.length === 1 && (
           <div className="fc-suggest no-scrollbar">
-            {SUGGESTIONS.map((s) => (
-              <button key={s} type="button" className="fc-chip" onClick={() => void send(s)} disabled={!isOnline}>
+            {t.suggestions.map((s) => (
+              <button key={s} type="button" className="fc-chip" onClick={() => void send(s)}>
                 {s}
               </button>
             ))}
@@ -150,12 +229,11 @@ export function FanChat({
             className="fc-input"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={isOnline ? 'Ex: unde e coadă mică la mâncare?' : 'Offline · chatul are nevoie de internet'}
+            placeholder={isOnline ? t.placeholder : t.placeholderOffline}
             maxLength={500}
-            disabled={!isOnline}
-            aria-label="Întrebarea ta"
+            aria-label={t.input}
           />
-          <button type="submit" className="qr-btn qr-btn-accent fc-send" disabled={!draft.trim() || busy || !isOnline} aria-label="Trimite">
+          <button type="submit" className="qr-btn qr-btn-accent fc-send" disabled={!draft.trim() || busy} aria-label={t.send}>
             <ArrowUp size={18} strokeWidth={2.4} />
           </button>
         </form>

@@ -1,7 +1,7 @@
 /**
  * Fan chat: "where is the nearest free bar?", "how do I get to the toilets?".
  *
- * POST /api/fan/chat { messages: [{ role, content }], fromVenueId?, locale? }
+ * POST /api/fan/chat { messages: [{ role, content }], fromVenueId?, locale?: 'ro' | 'en' | 'auto' }
  *   -> { ok, reply, venueIds, source: 'llm' | 'rules' }
  *
  * Answers come from the live venue table (waits, open/closed, walking metres on
@@ -11,116 +11,32 @@
  * vouchers reach the model.
  */
 import type { FastifyInstance } from 'fastify';
-import type { RadarWorldState, VenueKind, VenueLiveState } from '../src/engine/types.js';
-import { NIBIRU_VENUES, STAGE_SCHEDULE, VENUE_BY_ID, walkMetersBetween } from '../src/engine/nibiru-venues.js';
+import type { RadarWorldState } from '../src/engine/types.js';
+import { STAGE_SCHEDULE, VENUE_BY_ID } from '../src/engine/nibiru-venues.js';
+import {
+  DEFAULT_FROM,
+  KIND_RO,
+  detectKind,
+  detectLocale,
+  rulesAnswer,
+  venueTable,
+  venuesMentioned,
+  type ChatLocale,
+  type VenueRow,
+} from '../src/engine/fan-chat-rules.js';
 
 const MODEL = 'claude-haiku-5-5';
 const BASE_URL = process.env.OPENCCODE_BASE_URL || 'https://opencode.ai/zen';
 const TIMEOUT_MS = 8_000;
 const MAX_TURNS = 12;
 const MAX_CHARS = 500;
-const DEFAULT_FROM = 'bar-nord';
-const M_PER_MIN = 75;
 
 export interface ChatTurn { role: 'user' | 'assistant'; content: string }
 
-export interface VenueRow {
-  id: string;
-  name: string;
-  kind: VenueKind;
-  zone: string;
-  open: boolean;
-  waitMin: number;
-  walkM: number;
-  walkMin: number;
-}
+export { detectKind, rulesAnswer, venueTable, venuesMentioned };
+export type { VenueRow };
 
-const KIND_RO: Record<VenueKind, string> = { stage: 'scenă', bar: 'bar', food: 'mâncare', water: 'apă', toilet: 'toaletă' };
-
-function waitOf(st: VenueLiveState | undefined): number {
-  if (!st) return 0;
-  const ext = st as VenueLiveState & { displayWaitMin?: number };
-  return Math.max(0, Math.round(typeof ext.displayWaitMin === 'number' ? ext.displayWaitMin : st.effectiveWaitMin));
-}
-
-function isOpen(st: VenueLiveState | undefined): boolean {
-  if (!st) return true;
-  if (st.healthStatus === 'closed' || st.healthStatus === 'paused') return false;
-  return st.severity !== 'outage' && st.severity !== 'paused';
-}
-
-/** The public venue table the chat reasons over, nearest first. */
-export function venueTable(state: Pick<RadarWorldState, 'venues'>, fromVenueId: string): VenueRow[] {
-  const from = VENUE_BY_ID[fromVenueId] ? fromVenueId : DEFAULT_FROM;
-  return NIBIRU_VENUES.map((v) => {
-    const st = state.venues[v.id];
-    const walkM = walkMetersBetween(from, v.id);
-    return {
-      id: v.id,
-      name: v.name,
-      kind: v.kind,
-      zone: v.zoneLabel.split(' · ').slice(0, 2).join(' · '),
-      open: isOpen(st),
-      waitMin: v.kind === 'stage' ? 0 : waitOf(st),
-      walkM,
-      walkMin: Math.max(walkM > 0 ? 1 : 0, Math.round(walkM / M_PER_MIN)),
-    };
-  }).sort((a, b) => a.walkM - b.walkM);
-}
-
-const KIND_WORDS: Array<[VenueKind, RegExp]> = [
-  ['toilet', /toalet|wc\b|baie|bathroom|toilet|restroom|pipi/i],
-  ['water', /\bap[aă]\b|water|hidrat|s[eă]te|thirst/i],
-  ['food', /m[aâ]ncare|food|burger|pizza|foame|hungry|eat|m[aă]nc/i],
-  ['bar', /\bbar|bere|beer|drink|b[aă]utur|cocktail|ursus/i],
-  ['stage', /scen|stage|concert|cânt|cant|dj|headliner|arena/i],
-];
-
-export function detectKind(text: string): VenueKind | null {
-  for (const [k, re] of KIND_WORDS) if (re.test(text)) return k;
-  return null;
-}
-
-/** Wait + walk there: the cost a fan actually pays. */
-const cost = (r: VenueRow) => r.waitMin + r.walkMin;
-
-export function rulesAnswer(rows: VenueRow[], question: string, fromVenueId: string): { reply: string; venueIds: string[] } {
-  const kind = detectKind(question);
-  const fromName = VENUE_BY_ID[fromVenueId]?.shortName ?? VENUE_BY_ID[DEFAULT_FROM]!.shortName;
-  // A named venue wins over a category ("cum ajung la Sunset Bar?")
-  const q = question.toLowerCase();
-  const named = rows.find((r) => q.includes(r.name.toLowerCase()) || q.includes((VENUE_BY_ID[r.id]?.shortName ?? '\0').toLowerCase()));
-  if (named) {
-    const state = named.open ? (named.kind === 'stage' ? 'deschis' : `coadă ~${named.waitMin} min`) : 'închis acum';
-    return {
-      reply: `${named.name} (${named.zone}): ${named.walkM} m de la ${fromName}, ~${named.walkMin} min pe jos · ${state}. Apasă pe nume ca să vezi traseul pe hartă.`,
-      venueIds: [named.id],
-    };
-  }
-  const pool = rows.filter((r) => r.open && (kind ? r.kind === kind : r.kind !== 'stage'));
-  if (!pool.length) {
-    return { reply: kind ? `Nu e niciun loc de tip ${KIND_RO[kind]} deschis acum. Încearcă din nou în câteva minute.` : 'Nu găsesc niciun loc deschis acum.', venueIds: [] };
-  }
-  const best = [...pool].sort((a, b) => cost(a) - cost(b)).slice(0, 3);
-  const lines = best.map((r, i) =>
-    `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `coadă ~${r.waitMin} min · `}${r.walkM} m (~${r.walkMin} min pe jos)`,
-  );
-  const head = kind ? `Cele mai rapide (${KIND_RO[kind]}) de la ${fromName}:` : `Locuri libere acum, de la ${fromName}:`;
-  return { reply: `${head}\n${lines.join('\n')}\nApasă pe un nume ca să vezi traseul.`, venueIds: best.map((r) => r.id) };
-}
-
-/** Venues the reply names, in order of appearance (max 3), for "show on map" buttons. */
-export function venuesMentioned(text: string): string[] {
-  const t = text.toLowerCase();
-  const hits: Array<[number, string]> = [];
-  for (const v of NIBIRU_VENUES) {
-    const at = [v.name, v.shortName].map((n) => t.indexOf(n.toLowerCase())).filter((i) => i >= 0);
-    if (at.length) hits.push([Math.min(...at), v.id]);
-  }
-  return hits.sort((a, b) => a[0] - b[0]).map((h) => h[1]).slice(0, 3);
-}
-
-function systemPrompt(rows: VenueRow[], fromVenueId: string, locale: 'ro' | 'en'): string {
+function systemPrompt(rows: VenueRow[], fromVenueId: string, locale: ChatLocale): string {
   const fromName = VENUE_BY_ID[fromVenueId]?.name ?? VENUE_BY_ID[DEFAULT_FROM]!.name;
   const table = rows
     .map((r) => `${r.name} | ${KIND_RO[r.kind]} | ${r.zone} | ${r.open ? 'deschis' : 'ÎNCHIS'} | ${r.kind === 'stage' ? '-' : `${r.waitMin} min`} | ${r.walkM} m | ${r.walkMin} min`)
@@ -195,9 +111,10 @@ export function registerFanChatRoutes(app: FastifyInstance, deps: { snapshot: ()
     if (!turns) return reply.code(400).send({ ok: false, error: 'BAD_MESSAGES' });
     if (limited(req.ip)) return reply.code(429).send({ ok: false, error: 'RATE_LIMITED' });
     const from = typeof b.fromVenueId === 'string' && VENUE_BY_ID[b.fromVenueId] ? b.fromVenueId : DEFAULT_FROM;
-    const locale = b.locale === 'en' ? 'en' : 'ro';
-    const rows = venueTable(deps.snapshot(), from);
     const question = turns[turns.length - 1]!.content;
+    // the app's language setting wins; 'auto' (or none) follows the fan's own words
+    const locale: ChatLocale = b.locale === 'en' || b.locale === 'ro' ? b.locale : detectLocale(question);
+    const rows = venueTable(deps.snapshot(), from);
     reply.header('cache-control', 'no-store');
 
     const text = await askModel(turns, systemPrompt(rows, from, locale));
@@ -205,6 +122,6 @@ export function registerFanChatRoutes(app: FastifyInstance, deps: { snapshot: ()
       const venueIds = venuesMentioned(text);
       return { ok: true, reply: text, venueIds, source: 'llm' as const };
     }
-    return { ok: true, ...rulesAnswer(rows, question, from), source: 'rules' as const };
+    return { ok: true, ...rulesAnswer(rows, question, from, locale), source: 'rules' as const };
   });
 }

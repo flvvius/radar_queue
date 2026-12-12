@@ -2,7 +2,7 @@ import { FanRewards } from '@/features/rewards/Rewards';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
-import { VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
+import { VENUE_BY_ID, funderLineRo, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
 import type { HostContext } from '@/lib/host-bridge';
 import {
@@ -116,7 +116,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
             textOverflow: 'ellipsis',
           }}
         >
-          {voucher.sponsorName}
+          {funderLineRo(voucher.sponsorName)}
         </div>
         <div style={{ fontSize: 13, fontWeight: 500, opacity: 0.85, marginTop: 1 }}>
           Voucher · {venueName}
@@ -372,6 +372,10 @@ export function VoucherPassTab({
               }}
             >
               Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Consultă harta pentru punctele de Apă Gratuită.
+            </p>
+          ) : hostContext.ageBand === '16-17' ? (
+            <p style={{ margin: '16px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
+              Profil 16–17 ani: voucherele la bar cer 18+ (se servește alcool). Harta îți arată traseul și Apa Gratuită.
             </p>
           ) : (
             <div style={{ alignSelf: 'stretch', display: 'grid', gap: 10, marginTop: 16 }}>

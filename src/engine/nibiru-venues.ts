@@ -231,9 +231,21 @@ export function walkMinBetween(fromId: string, toId: string): number {
   return Math.max(1, Math.round(walkSecBetween(fromId, toId) / 60));
 }
 
+/**
+ * Who pays for a voucher (see docs: sponsor funding model):
+ *  - category: the brand that owns the venue category (Ursus at the beer bars)
+ *  - brand: a sponsor outside the category (BT Pay) buying the shorter queue
+ *  - organizer: the festival itself, last in line when no sponsor bids
+ */
+export type FunderKind = 'category' | 'brand' | 'organizer';
+
+/** The organizer as a funder: pays when no sponsor bids */
+export const ORGANIZER_FUNDER = 'Festival';
+
 export interface SponsorSeed {
   sponsorId: string;
   sponsorName: string;
+  funderKind: FunderKind;
   category: string;
   bidCpaEur: number;
   discountCapEur: number;
@@ -247,6 +259,7 @@ export const SPONSOR_SEEDS: SponsorSeed[] = [
   {
     sponsorId: 'ursus',
     sponsorName: 'Ursus',
+    funderKind: 'category',
     category: 'Bere & Baruri',
     bidCpaEur: 2.0,
     discountCapEur: 1.5,
@@ -262,6 +275,7 @@ export const SPONSOR_SEEDS: SponsorSeed[] = [
   {
     sponsorId: 'redbull',
     sponsorName: 'Red Bull',
+    funderKind: 'category',
     category: 'Nightlife & Mixers',
     bidCpaEur: 2.0,
     discountCapEur: 1.5,
@@ -277,6 +291,7 @@ export const SPONSOR_SEEDS: SponsorSeed[] = [
   {
     sponsorId: 'kfc-tacobell',
     sponsorName: 'KFC / Taco Bell',
+    funderKind: 'category',
     category: 'QSR Hub Nibiru',
     bidCpaEur: 2.5,
     discountCapEur: 2.0,
@@ -290,6 +305,7 @@ export const SPONSOR_SEEDS: SponsorSeed[] = [
   {
     sponsorId: 'lidl',
     sponsorName: 'Lidl CSR',
+    funderKind: 'category',
     category: 'Hidratare & Caniculă',
     bidCpaEur: 0.0,
     discountCapEur: 0.0,
@@ -304,9 +320,10 @@ export const SPONSOR_SEEDS: SponsorSeed[] = [
   {
     sponsorId: 'btpay',
     sponsorName: 'BT Pay',
+    funderKind: 'brand',
     category: 'Top-up Cashless Instant',
     bidCpaEur: 1.0,
-    discountCapEur: 0.0,
+    discountCapEur: 1.0,
     mediaFeeEur: 1.0,
     budgetTotalEur: 6000,
     relevanceByVenue: {
@@ -314,6 +331,43 @@ export const SPONSOR_SEEDS: SponsorSeed[] = [
       'beer-garden': 1.1,
       'motans-bar': 1.1,
     },
-    guardrailNote: 'Strat ortogonal de plată · nudge top-up sub biletul de voucher',
+    guardrailNote: 'Brand din afara categoriei · finanțează când berea și-a epuizat bugetul',
+  },
+  {
+    sponsorId: 'festival',
+    sponsorName: ORGANIZER_FUNDER,
+    funderKind: 'organizer',
+    category: 'Organizator',
+    bidCpaEur: 0.5,
+    discountCapEur: 1.0,
+    mediaFeeEur: 0.0,
+    budgetTotalEur: 2000,
+    relevanceByVenue: {
+      'sunset-bar': 1,
+      'beer-garden': 1,
+      'motans-bar': 1,
+    },
+    guardrailNote: 'Plasă de siguranță · plătește festivalul când niciun sponsor nu licitează',
   },
 ];
+
+const FUNDER_BY_NAME = new Map(SPONSOR_SEEDS.map((s) => [s.sponsorName, s.funderKind]));
+
+export function funderKindOf(sponsorName: string | undefined): FunderKind {
+  return (sponsorName && FUNDER_BY_NAME.get(sponsorName)) || (sponsorName === ORGANIZER_FUNDER ? 'organizer' : 'category');
+}
+
+/** Fan-facing line naming who pays for the shorter queue */
+export function funderLineRo(sponsorName: string | undefined): string {
+  return funderKindOf(sponsorName) === 'organizer' ? 'Ofertă de la festival' : `Coadă scurtată de ${sponsorName}`;
+}
+
+/** Alcohol is served at every bar: vouchers there need an 18+ fan */
+export function servesAlcohol(venueId: string | undefined): boolean {
+  return !!venueId && VENUE_BY_ID[venueId]?.kind === 'bar';
+}
+
+/** Age bands the host app (or a self-declaration) can give us; 16-17 may squad but not claim bar vouchers */
+export function isMinorForAlcohol(ageBand: string | undefined): boolean {
+  return ageBand === 'under16' || ageBand === '16-17';
+}

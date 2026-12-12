@@ -16,15 +16,18 @@ export type NibiruHartaOutbound =
 export type QueueRadarHostExtension =
   | { type: 'qr:voucher-claimed'; payload: { voucherId: string; venueId: string; discountPct: number; expiresAtSec: number; partySize: number } }
   | { type: 'qr:wallet-open'; payload: { provider: 'btpay' | 'nibiru-wallet'; reason: 'topup' | 'redeem'; venueId: string; shortCode?: string } }
-  | { type: 'qr:notify-request'; payload: { kind: 'voucher_expiring' | 'squad_ping'; title: string; body: string; targetFeatureId?: string } }
+  | { type: 'qr:notify-request'; payload: { kind: 'voucher_expiring' | 'squad_ping' | 'flash_activation'; title: string; body: string; targetFeatureId?: string } }
   | { type: 'qr:checkin'; payload: { zoneId: string; source: 'qr_poster' | 'voucher_claim' | 'voucher_redeem'; ts: number } };
 
 export type HostBridgeOutbound = NibiruHartaOutbound | QueueRadarHostExtension;
 
+export type HostAgeBand = '16+' | '16-17' | 'under16' | 'unknown';
+
 export interface HostContext {
   mode: 'rn-webview' | 'iframe-simulator' | 'standalone-pwa';
   hostApp: 'nibiru' | 'beach-please' | 'browser';
-  ageBand: '16+' | 'under16' | 'unknown';
+  /** '16-17': may use Squad, never gets a voucher at an alcohol venue (18+) */
+  ageBand: HostAgeBand;
   walletBalanceRon?: number;
   injectedZoneId?: string;
 }
@@ -47,7 +50,7 @@ declare global {
     __nibiruPushLocation?: (loc: { zoneId: string; accuracyM?: number }) => void;
     __NIBIRU_HOST_CONTEXT__?: {
       hostApp: 'nibiru' | 'beach-please';
-      ageBand: '16+' | 'under16' | 'unknown';
+      ageBand: HostAgeBand;
       walletBalanceRon?: number;
       injectedZoneId?: string;
     };

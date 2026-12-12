@@ -267,7 +267,7 @@ export function SquadTab({
   const effectiveAgeBand: '16+' | 'under16' | 'unknown' =
     hostContext.ageBand === 'under16'
       ? 'under16'
-      : hostContext.ageBand === '16+'
+      : hostContext.ageBand === '16+' || hostContext.ageBand === '16-17'
         ? '16+'
         : selfAgeChoice;
 

@@ -40,6 +40,9 @@ import {
   walkMetersBetween,
   walkMinBetween,
   walkSecBetween,
+  ORGANIZER_FUNDER,
+  isMinorForAlcohol,
+  servesAlcohol,
 } from '../src/engine/nibiru-venues.js';
 import {
   barclaycardWalkAwayProb,
@@ -183,6 +186,8 @@ export interface ClaimRequest {
    * Simulations and internal callers leave it off.
    */
   requireConsent?: boolean;
+  /** Host or self-declared age band; '16-17' and 'under16' never get a voucher at an alcohol venue */
+  ageBand?: string;
 }
 
 export interface ClaimResult {
@@ -1335,7 +1340,7 @@ export class RadarStore {
     const { winnerByVenue } = runSponsorAuction([...TARGET_BAR_IDS], this.ledger.committedEurBySponsor());
     const pct = discountPctForTier(this.stepper.tier);
     const allocations: CampaignAllocation[] = plan.allocations.map((a) => {
-      const sponsorName = winnerByVenue[a.venueId] ?? 'Ursus';
+      const sponsorName = winnerByVenue[a.venueId] ?? ORGANIZER_FUNDER;
       const seed = SPONSOR_SEEDS.find((s) => s.sponsorName === sponsorName);
       return {
         venueId: a.venueId,
@@ -1781,6 +1786,11 @@ export class RadarStore {
     if (req.squadId) this.ensureDemoCampaign(req.squadId);
     const c = this.activeCampaign;
     if (!c || c.status !== 'active' || c.expiresAtMs <= nowMs) return remember({ ok: false, reason: 'NO_ACTIVE_CAMPAIGN' });
+    // 18+ at alcohol venues: a 16-17 fan keeps free directions but gets no bar voucher (not remembered: the band may change)
+    const minor = isMinorForAlcohol(req.ageBand);
+    if (minor && (req.venueId ? servesAlcohol(req.venueId) : c.allocations.every((a) => servesAlcohol(a.venueId)))) {
+      return { ok: false, reason: 'AGE_GATE_18' };
+    }
 
     if (req.squadId) {
       const r = this.claimRally(c, req, nowMs, source, idemKey);
@@ -1792,7 +1802,7 @@ export class RadarStore {
     const held = this.liveHold(c, req.deviceId, nowMs);
     if (held) return remember({ ok: true, voucher: held, reason: 'ALREADY_CLAIMED' });
 
-    const open = this.eligibleAllocations();
+    const open = this.eligibleAllocations().filter((x) => !minor || !servesAlcohol(x.venueId));
     const eligible = open.filter((x) => this.hasHeadroom(x, 1, source));
     let a = req.venueId ? eligible.find((x) => x.venueId === req.venueId) : undefined;
     if (!a) a = eligible[0];
@@ -1851,7 +1861,8 @@ export class RadarStore {
     })) {
       return { ok: false, reason: 'MEMBER_HAS_PASS' };
     }
-    const eligible = this.eligibleAllocations().filter((x) => !exact || x.venueId === req.venueId).sort((x, y) => {
+    const minor = isMinorForAlcohol(req.ageBand);
+    const eligible = this.eligibleAllocations().filter((x) => (!exact || x.venueId === req.venueId) && (!minor || !servesAlcohol(x.venueId))).sort((x, y) => {
       if (req.venueId) {
         if (x.venueId === req.venueId) return -1;
         if (y.venueId === req.venueId) return 1;
@@ -2213,7 +2224,7 @@ export class RadarStore {
     } else {
       const expiresAtSec = nowSec + VOUCHER_TTL_SEC;
       const signed = this.crypto.signVoucher({ venueId, campNum: 0, discountPct, expiresAtSec, isSquadRally: false });
-      const sponsorName = alloc?.sponsorName ?? node.sponsorAffinity ?? 'Ursus';
+      const sponsorName = alloc?.sponsorName ?? node.sponsorAffinity ?? ORGANIZER_FUNDER;
       const v: IssuedVoucher = {
         voucherId: signed.voucherId,
         campaignId: STAFF_DEMO_CAMPAIGN_ID,

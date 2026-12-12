@@ -229,7 +229,10 @@ function SponsorTable({ p, ops }: { p: SponsorReportProjection; ops?: boolean })
             <tr key={r.sponsorName}>
               <td>
                 <span style={{ fontWeight: 600 }}>{r.sponsorName}</span>
-                <span className={ops ? 'ops-subtle' : 'muted'}> · {r.category}</span>
+                <span className={ops ? 'ops-subtle' : 'muted'}>
+                  {' '}· {r.funderKind === 'organizer' ? 'organizator' : r.funderKind === 'brand' ? 'brand' : r.category}
+                  {r.headline.valueEur !== null ? ` · ${r.headline.label} ${fmtEur(r.headline.valueEur, 2)}` : ''}
+                </span>
                 {ops && (
                   <span
                     className="ops-meter"

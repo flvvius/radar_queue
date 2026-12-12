@@ -1,4 +1,5 @@
 import type { RadarWorldState } from './types';
+import { funderKindOf, type FunderKind } from './nibiru-venues.js';
 
 /*
  * Sponsor report projection. One pure function turns a server snapshot into the
@@ -33,6 +34,13 @@ export interface ReportSection {
 
 export interface SponsorReportRow {
   sponsorName: string;
+  /** category brand, out-of-category brand, or the organizer (festival) */
+  funderKind: FunderKind;
+  /**
+   * The one figure this funder buys: a brand pays per real scan at its counter;
+   * the organizer pays per fan moved out of a jam (a real scan at the quieter bar).
+   */
+  headline: { key: 'eur_per_scan' | 'eur_per_fan_moved'; label: string; valueEur: number | null };
   category: string;
   budgetEur: number;
   /** held + settled in the server ledger, all sources */
@@ -121,8 +129,16 @@ export function buildSponsorReport(state: RadarWorldState): SponsorReportProject
         redeemedSimulated++;
       }
     }
+    const funderKind = funderKindOf(b.sponsorName);
+    const committed = Math.max(0, b.budgetTotalEur - b.budgetRemainingEur);
+    const perScan = redeemedObserved > 0 ? Math.round((committed / redeemedObserved) * 100) / 100 : null;
     return {
       sponsorName: b.sponsorName,
+      funderKind,
+      headline:
+        funderKind === 'organizer'
+          ? { key: 'eur_per_fan_moved' as const, label: 'Cost / fan mutat din coadă', valueEur: perScan }
+          : { key: 'eur_per_scan' as const, label: 'Cost / scanare reală', valueEur: perScan },
       category: b.category,
       budgetEur: b.budgetTotalEur,
       committedEurAllSources: Math.max(0, b.budgetTotalEur - b.budgetRemainingEur),
@@ -189,6 +205,8 @@ export function sponsorReportCsv(p: SponsorReportProjection): string {
   for (const r of p.sponsors) {
     const id = `sponsor:${r.sponsorName}`;
     rows.push(
+      [id, 'funder_kind', 'Tip finanțator', r.funderKind, 'text', ''],
+      [id, r.headline.key, r.headline.label, r.headline.valueEur, 'eur', 'calculat din scanări'],
       [id, 'budget_eur', 'Buget', r.budgetEur, 'eur', 'registru server'],
       [id, 'committed_eur_all_sources', 'Angajat (rezervat + decontat, toate sursele)', r.committedEurAllSources, 'eur', 'registru server'],
       [id, 'remaining_eur', 'Rămas', r.remainingEur, 'eur', 'registru server'],

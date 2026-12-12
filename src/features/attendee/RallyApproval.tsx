@@ -58,6 +58,7 @@ export const CLAIM_REASON_RO: Record<string, string> = {
   OFFLINE: 'Fără conexiune. Conectează-te ca să emiți voucherele.',
   SQUAD_NOT_READY: 'Nu au confirmat încă toți membrii grupului.',
   CONSENT_REQUIRED: 'Nu au confirmat încă toți membrii grupului.',
+  AGE_GATE_18: 'Voucherele la bar cer 18+ (se servește alcool). Traseul gratuit rămâne pe hartă.',
 };
 
 function mmss(ms: number): string {

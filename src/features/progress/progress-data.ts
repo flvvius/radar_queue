@@ -131,15 +131,33 @@ export const FEATURES: Feature[] = [
     area: 'Fan app',
     title: 'Ask for directions',
     what: 'Fans ask in a chat where the shortest open line is or how to get somewhere, and tap the answer to see the route.',
-    status: 'partial',
+    status: 'done',
     have: [
       'Chat button on the map answers from live waits, open/closed state and walking metres on the real paths',
       'Answers name venues as buttons that open the walking route on the map',
       'Claude Haiku words the answer; a rules answer from the same data covers no key or a slow gateway',
+      'Chat button also shows inside the festival app view (/bridge)',
+      'Romanian and English, with a one-tap language switch',
+      'With no signal it answers from the waits saved on the phone, marked as offline',
     ],
-    missing: ['No chat button inside the festival partner app view', 'Romanian only', 'Needs a connection; no offline answer'],
+    missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/FanChat.tsx', 'server/fan-chat.ts'],
+    where: ['src/features/attendee/FanChat.tsx', 'server/fan-chat.ts', 'src/engine/fan-chat-rules.ts'],
+  },
+  {
+    id: 'alcohol-age-gate',
+    area: 'Fan app',
+    title: '18+ for bar vouchers',
+    what: 'A 16–17 fan never gets a voucher at a bar that serves alcohol, but still sees the free route there.',
+    status: 'done',
+    have: [
+      'Server refuses the claim (AGE_GATE_18) for a 16–17 or under-16 band at alcohol venues, solo or squad',
+      'Fan sheet and Vouchers tab explain the 18+ rule and keep the walking route',
+      '/bridge simulator can set a 16–17 band',
+    ],
+    missing: [],
+    updated: '2026-12-12',
+    where: ['server/store.ts', 'src/engine/nibiru-venues.ts', 'src/features/attendee/VenueBottomSheet.tsx'],
   },
   {
     id: 'festival-app-bridge',
@@ -415,10 +433,11 @@ export const FEATURES: Feature[] = [
       'Staff redeem the pass with the existing scanner, online or offline',
       'Slots and budget never oversold (SQL limits); a live activation reserves its budget against the sponsor',
       'Simulated crowd shifts toward a live activation, labelled as simulated',
+      'Nearby fans get one in-app alert on any tab when an activation starts; the festival app gets a notify request for a push',
     ],
-    missing: ['Fan card and ops tab not yet checked in a phone browser', 'No push alert when an activation starts'],
+    missing: ['Fan card and ops tab not yet checked in a phone browser'],
     updated: '2026-12-12',
-    where: ['server/flash-activations.ts', 'src/engine/flash-activations.ts', 'src/features/ops/FlashActivationPanel.tsx', 'src/features/attendee/FlashActivationCard.tsx'],
+    where: ['server/flash-activations.ts', 'src/engine/flash-activations.ts', 'src/features/ops/FlashActivationPanel.tsx', 'src/features/attendee/FlashActivationCard.tsx', 'src/features/attendee/use-flash-alert.ts'],
   },
   /* ------------------------------------------------------------------ Staff */
   {
@@ -454,6 +473,22 @@ export const FEATURES: Feature[] = [
     missing: [],
     updated: '2026-12-12',
     where: ['server/campaign-reports.ts', 'src/features/ops/ReportArchive.tsx'],
+  },
+  {
+    id: 'sponsor-funders',
+    area: 'Sponsors',
+    title: 'Brand and festival-funded vouchers',
+    what: 'A voucher can be paid by the category sponsor, another brand (BT Pay) or the festival, and fans and reports say who paid.',
+    status: 'done',
+    have: [
+      'Each funder has a kind: category, brand or organizer',
+      'BT Pay funds once the beer sponsors run out of budget; the festival funds when nobody bids (no hardcoded Ursus)',
+      'Fans read "Coadă scurtată de {sponsor}" or "Ofertă de la festival"',
+      'Sponsor report shows cost per real scan for brands and cost per fan moved for the festival, also in the CSV',
+    ],
+    missing: [],
+    updated: '2026-12-12',
+    where: ['src/engine/nibiru-venues.ts', 'src/engine/economics.ts', 'src/engine/sponsor-report.ts'],
   },
   {
     id: 'honest-numbers',
@@ -547,6 +582,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['fan-chat', 'flash-activations', 'alcohol-age-gate', 'sponsor-funders'],
+    text: 'Fans can ask the chat in English or offline and inside the festival app, get an alert when a flash activation starts nearby, 16–17 fans get routes but no bar vouchers, and BT Pay or the festival can fund vouchers.',
+  },
   {
     date: '2026-12-12',
     features: ['demo-conductor', 'flash-activations', 'zone-finder'],

@@ -29,7 +29,7 @@ import { useRadar } from '@/lib/radar-client';
 // Right: the host hooks from host-bridge.ts, a two-way wire log and the RN drop-in code.
 // ─────────────────────────────────────────────────────────────────────────────
 
-type AgeBand = '16+' | 'under16';
+type AgeBand = '16+' | '16-17' | 'under16';
 type NativeTab = 'lineup' | 'harta' | 'wallet' | 'bilete';
 type RightTab = 'log' | 'code';
 type DirFilter = 'all' | BridgeWireEntry['direction'];
@@ -58,7 +58,7 @@ const MAX_LOG = 400;
 const DROP_IN_CODE = `import { forwardRef, useImperativeHandle, useRef } from 'react';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
-type HostContext = { hostApp: 'nibiru' | 'beach-please'; ageBand: '16+' | 'under16'; walletBalanceRon?: number };
+type HostContext = { hostApp: 'nibiru' | 'beach-please'; ageBand: AgeBand; walletBalanceRon?: number };
 type BridgeMsg = { type: string; payload?: unknown };
 export type QueueRadarHandle = {
   selectFeature(id: string): void;
@@ -730,7 +730,7 @@ export default function BridgeInspector() {
                         }}
                       >
                         {ageBand === 'under16' && <Lock size={11} />}
-                        {ageBand === '16+' ? '16+' : '<16'}
+                        {ageBand === '16+' ? '16+' : ageBand === '16-17' ? '16–17' : '<16'}
                       </span>
                     </div>
                   </div>
@@ -1087,9 +1087,16 @@ export default function BridgeInspector() {
                 <button type="button" aria-pressed={ageBand === 'under16'} onClick={() => changeAge('under16')}>
                   <Lock size={12} /> under 16
                 </button>
+                <button type="button" aria-pressed={ageBand === '16-17'} onClick={() => changeAge('16-17')}>
+                  16–17
+                </button>
               </div>
               <span style={{ font: '400 12.5px/1.35 var(--sans)', color: 'var(--muted)' }}>
-                {ageBand === 'under16' ? 'Squad sharing locks; queues stay.' : 'Squad sharing available.'}
+                {ageBand === 'under16'
+                  ? 'Squad sharing locks; queues stay.'
+                  : ageBand === '16-17'
+                    ? 'Squad works; bar vouchers need 18+ (alcohol), routes stay free.'
+                    : 'Squad sharing available.'}
               </span>
             </ControlGroup>
           </div>
