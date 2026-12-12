@@ -127,6 +127,9 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', theme === 'night' ? '#050507' : '#F2F2F7');
     try {
       localStorage.setItem('qr_theme', theme);
     } catch {

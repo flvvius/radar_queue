@@ -1,0 +1,19 @@
+# Design: Glass
+
+Queue Radar follows Apple's Liquid Glass language (iOS 26 / 27, macOS Tahoe). Tokens and shared classes live in `src/styles/tokens.css`. Read that file first.
+
+## Rules
+
+1. **Two layers.** Content (map, lists, cards, the 3D twin) is opaque and full-bleed. Controls float above it on glass: header, tab bar, sheets, toasts, map HUD, drawers, popovers. Never put glass on glass. Never put body text on glass over busy content without the thick variant.
+2. **Glass classes.** `.glass` for bars, pills and HUD. `.glass-thick` for sheets, drawers, toasts and popovers that hold text. `.qr-btn-glass` for floating round buttons. All of them fall back to solid under `prefers-reduced-transparency`, `prefers-contrast: more` and when `backdrop-filter` is missing.
+3. **Rounded and concentric.** Radii come from `--r-xs` 8, `--r-sm` 12, `--r-md` 16, `--r-lg` 22, `--r-xl` 28, `--r-sheet` 34 and `--r-pill`. An inner element's radius is the outer radius minus the padding between them. Buttons, chips, segmented controls and tab bars are capsules.
+4. **Type.** System font (`--sans` / `--display`: SF Pro on Apple, Inter elsewhere). Titles: `.text-title` (28/700, tight tracking) or `.text-display` for hero figures. Section labels: `.kicker`, sentence case, never all-caps tracking. Numbers: `.num` (tabular figures in the same font). Monospace (`.font-code`, `--code`) only for real codes: voucher short codes, IDs, JSON and logs.
+5. **Colour.** iOS system palette. `--accent` is system blue (primary actions, selection). Queue states are `--clear`, `--build` and `--jam`, always shown with minutes and a glyph (● ▲ ◆). Fills for quiet controls are `--fill` and `--fill-2`. Hairlines are 0.5px `--rule`.
+6. **Surfaces.** `.card` is an opaque content card (`--r-lg`). `.group` is an iOS inset-grouped list. `.seg` is a segmented control and `.chip` a filter chip (`aria-pressed` / `aria-selected` mark the selected one). `.field` is a text input.
+7. **Motion.** Springy but short: `--ease-spring` for presses and selection pills, `--ease-drawer` for sheets. Press feedback is `scale(0.96)`. Never `transition: all`. Reduced motion is honoured globally.
+8. **Fan app shell.** The header and the tab bar float over full-bleed content. Scroll containers pad their top with `calc(var(--head-h) + 12px)` and their bottom with `calc(var(--dock-h) + 16px)`, and keep a transparent background so the wallpaper and the scroll-edge fades show through.
+
+## Not used, on purpose
+
+- **SVG refraction** (`backdrop-filter: url(#displacement)`). It is Chromium-only, and WebKit (every iPhone browser) renders nothing. The glass has to look finished without it.
+- **Serif display type, mono "kicker" labels, paper grain and warm beige.** These were the old "editorial" look.

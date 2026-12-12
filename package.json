@@ -30,7 +30,6 @@
   },
   "devDependencies": {
     "@fontsource/ibm-plex-mono": "^5.2.5",
-    "@fontsource/instrument-serif": "^5.2.5",
     "@fontsource/inter": "^5.2.5",
     "@tailwindcss/vite": "^4.0.9",
     "@types/node": "^22.13.0",

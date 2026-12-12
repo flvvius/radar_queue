@@ -1,93 +1,160 @@
 @import "tailwindcss";
 
 /*
- * Queue Radar Design Tokens — Pricele Night / Paper Editorial Signature
- * Authored for high legibility in dark outdoor festivals and bright stage projection.
- * Deliberate queue temperature ramp is always paired with numeric minutes + shape glyphs.
+ * Queue Radar design system: "Glass"
+ *
+ * Based on Apple's Liquid Glass (WWDC25 "Meet Liquid Glass", HIG Materials / Tab bars):
+ *  - Two layers. Content is opaque and full-bleed; controls (bars, sheets, toasts,
+ *    map HUD) float above it on a translucent glass material.
+ *  - Glass = small blur + boosted saturation + light tint + bright top rim + hairline
+ *    edge + soft lift shadow + a specular sheen. No SVG refraction: fans are on
+ *    iPhones (WebKit), which renders url() backdrop filters as nothing.
+ *  - Concentric radii: an inner radius = outer radius − padding. Controls are capsules.
+ *  - System font (SF Pro on Apple, Inter elsewhere), tabular numbers, no all-caps labels.
+ *  - Legibility first: solid fallbacks for prefers-reduced-transparency and
+ *    prefers-contrast: more; text never sits on raw glass over busy content without tint.
+ *
+ * Theme keys stay "night" / "paper" (code toggles them); "paper" is now the light look.
+ * Queue colors are always paired with minutes + a shape glyph (●▲◆), never color alone.
  */
 
 :root,
 :root[data-theme="night"] {
-  --bg: #12100D;
-  --raised: #1B1814;
-  --raised-2: #231F1A;
-  --ink: #F6F1E6;
-  --body: #D9D0BF;
-  --muted: #A1978A;
-  --rule: #2E2922;
-  --rule-strong: #403830;
-  --accent: #F2543A;
+  color-scheme: dark;
 
-  --clear: #93C48E;
-  --clear-bg: rgba(147, 196, 142, 0.14);
-  --build: #E9B44C;
-  --build-bg: rgba(233, 180, 76, 0.14);
-  --jam: #F2543A;
-  --jam-bg: rgba(242, 84, 58, 0.15);
+  --bg: #050507;
+  --raised: #1C1C1E;
+  --raised-2: #2C2C2E;
+  --ink: #F5F5F7;
+  --body: #D1D1D6;
+  --muted: #98989F;
+  --rule: rgba(255, 255, 255, 0.08);
+  --rule-strong: rgba(255, 255, 255, 0.15);
+  --fill: rgba(120, 120, 128, 0.24);
+  --fill-2: rgba(120, 120, 128, 0.16);
+  --accent: #0A84FF;
+  --accent-ink: #FFFFFF;
 
-  --paper: #F2EDE1;
-  --paper-raised: #FAF7EF;
-  --paper-ink: #1A1613;
-  --paper-body: #3D352C;
-  --paper-muted: #6F6556;
-  --paper-rule: #D5CCB8;
+  --clear: #30D158;
+  --clear-bg: rgba(48, 209, 88, 0.16);
+  --build: #FF9F0A;
+  --build-bg: rgba(255, 159, 10, 0.16);
+  --jam: #FF453A;
+  --jam-bg: rgba(255, 69, 58, 0.17);
 
-  --sea: #101B1D;
-  --sea-wave: #2B4346;
-  --sea-label: #5E7C7F;
-  --sand: #1A1712;
+  /* Wallet-style pass (voucher). Kept light in both themes, like Apple Wallet. */
+  --paper: #FFFFFF;
+  --paper-raised: #F5F5F7;
+  --paper-ink: #1D1D1F;
+  --paper-body: #3A3A3C;
+  --paper-muted: #6E6E73;
+  --paper-rule: #D2D2D7;
 
-  --glass-bg: rgba(27, 24, 20, 0.78);
-  --glass-border: rgba(246, 241, 230, 0.11);
-  --panel-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.72), 0 2px 8px -2px rgba(0, 0, 0, 0.45);
-  --grain-opacity: 0.045;
+  --sea: #071322;
+  --sea-wave: #1B3A5C;
+  --sea-label: #6A8DB3;
+  --sand: #111114;
+
+  /* Ambient wallpaper behind the glass (gives the material something to tint from). */
+  --wall-1: rgba(10, 132, 255, 0.20);
+  --wall-2: rgba(191, 90, 242, 0.14);
+  --wall-3: rgba(48, 209, 88, 0.08);
+
+  /* Glass material */
+  --glass-bg: rgba(36, 36, 40, 0.52);
+  --glass-bg-thick: rgba(28, 28, 32, 0.74);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-rim: rgba(255, 255, 255, 0.22);
+  --glass-rim-low: rgba(255, 255, 255, 0.05);
+  --glass-sheen: rgba(255, 255, 255, 0.10);
+  --glass-shadow: 0 12px 40px -8px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.30);
+  --panel-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.70), 0 2px 8px -2px rgba(0, 0, 0, 0.40);
+  --card-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+  --grain-opacity: 0;
 }
 
 :root[data-theme="paper"] {
-  --bg: #F2EDE1;
-  --raised: #FAF7EF;
-  --raised-2: #E8E1D0;
-  --ink: #1A1613;
-  --body: #3D352C;
-  --muted: #6F6556;
-  --rule: #D5CCB8;
-  --rule-strong: #B8AE98;
-  --accent: #C4321C;
+  color-scheme: light;
 
-  --clear: #2B6D2E;
-  --clear-bg: rgba(43, 109, 46, 0.12);
-  --build: #9B6400;
-  --build-bg: rgba(155, 100, 0, 0.12);
-  --jam: #C4321C;
-  --jam-bg: rgba(196, 50, 28, 0.12);
+  --bg: #F2F2F7;
+  --raised: #FFFFFF;
+  --raised-2: #E5E5EA;
+  --ink: #1D1D1F;
+  --body: #3A3A3C;
+  --muted: #6E6E73;
+  --rule: rgba(60, 60, 67, 0.12);
+  --rule-strong: rgba(60, 60, 67, 0.22);
+  --fill: rgba(120, 120, 128, 0.16);
+  --fill-2: rgba(120, 120, 128, 0.10);
+  --accent: #007AFF;
+  --accent-ink: #FFFFFF;
 
-  --paper: #FAF7EF;
-  --paper-raised: #FFFFFF;
-  --paper-ink: #1A1613;
-  --paper-body: #3D352C;
-  --paper-muted: #6F6556;
-  --paper-rule: #D5CCB8;
+  /* Darker system variants so text on white passes WCAG 4.5:1. */
+  --clear: #1E7F37;
+  --clear-bg: rgba(52, 199, 89, 0.14);
+  --build: #B34700;
+  --build-bg: rgba(255, 149, 0, 0.15);
+  --jam: #D70015;
+  --jam-bg: rgba(255, 59, 48, 0.13);
 
-  --sea: #D6E4E6;
-  --sea-wave: #99B5B9;
-  --sea-label: #4C6B70;
-  --sand: #EAE2CE;
+  --paper: #FFFFFF;
+  --paper-raised: #F5F5F7;
+  --paper-ink: #1D1D1F;
+  --paper-body: #3A3A3C;
+  --paper-muted: #6E6E73;
+  --paper-rule: #D2D2D7;
 
-  --glass-bg: rgba(250, 247, 239, 0.86);
-  --glass-border: rgba(26, 22, 19, 0.12);
-  --panel-shadow: 0 24px 60px -24px rgba(26, 22, 19, 0.22), 0 2px 8px -2px rgba(26, 22, 19, 0.1);
-  --grain-opacity: 0.05;
+  --sea: #CFE4F7;
+  --sea-wave: #9DC4EA;
+  --sea-label: #3B6790;
+  --sand: #F7F7FA;
+
+  --wall-1: rgba(0, 122, 255, 0.12);
+  --wall-2: rgba(175, 82, 222, 0.08);
+  --wall-3: rgba(52, 199, 89, 0.06);
+
+  --glass-bg: rgba(255, 255, 255, 0.58);
+  --glass-bg-thick: rgba(255, 255, 255, 0.80);
+  --glass-border: rgba(0, 0, 0, 0.07);
+  --glass-rim: rgba(255, 255, 255, 0.95);
+  --glass-rim-low: rgba(255, 255, 255, 0.35);
+  --glass-sheen: rgba(255, 255, 255, 0.55);
+  --glass-shadow: 0 12px 36px -10px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --panel-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.20), 0 2px 8px -2px rgba(0, 0, 0, 0.08);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -14px rgba(0, 0, 0, 0.14);
+  --grain-opacity: 0;
 }
 
 :root {
-  --sans: "Inter", -apple-system, "SF Pro Text", system-ui, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  /* Type: system font first (SF Pro on Apple), Inter as the bundled fallback. */
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+  /* --num: figures (waits, money, counts). Same family, tabular figures. */
+  --num: var(--sans);
+  /* --code: real codes only (voucher short codes, ids, JSON logs). */
+  --code: ui-monospace, "SF Mono", "IBM Plex Mono", Menlo, monospace;
+  /* Legacy aliases kept so older inline styles don't fall back to Times. */
+  --mono: var(--num);
+  --serif: var(--display);
 
-  /* Emil Kowalski / Pricele custom motion curves */
+  /* Radius scale. Nest concentrically: inner = outer − padding. */
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 22px;
+  --r-xl: 28px;
+  --r-sheet: 34px;
+  --r-pill: 999px;
+
+  /* Glass blur. Small radius keeps it "glass", not frosted plastic. */
+  --glass-blur: blur(20px) saturate(180%);
+  --glass-blur-thick: blur(32px) saturate(190%);
+
+  /* Motion (Emil Kowalski curves; spring-ish for glass morphs). */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 
 *,
@@ -104,64 +171,157 @@ body,
   background-color: var(--bg);
   color: var(--ink);
   font-family: var(--sans);
-  font-feature-settings: "cv08", "cv11";
+  font-size: 15px;
+  letter-spacing: -0.008em;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* Subtle static publication grain (Pricele signature) */
-body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 9999;
-  opacity: var(--grain-opacity);
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+/* Ambient wallpaper: soft colour fields the glass picks up. Static, so it costs nothing. */
+body {
+  background-image:
+    radial-gradient(60% 45% at 12% 0%, var(--wall-1), transparent 70%),
+    radial-gradient(55% 40% at 100% 18%, var(--wall-2), transparent 70%),
+    radial-gradient(70% 50% at 50% 110%, var(--wall-3), transparent 70%);
+  background-attachment: fixed;
 }
 
+::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Type ---------- */
+
+.text-display,
 .font-serif-display {
-  font-family: var(--serif);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 0.94;
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1;
 }
 
-.font-mono-tabular {
-  font-family: var(--mono);
+.text-title {
+  font-family: var(--display);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.font-mono-tabular,
+.num {
+  font-family: var(--num);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
 }
 
+.font-code {
+  font-family: var(--code);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+/* Section label (iOS grouped-list header style). Sentence case, no tracking. */
 .kicker {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  text-transform: none;
   color: var(--muted);
 }
 
-/* Deliberate responsive press feedback (never transition: all) */
+/* ---------- Glass material ---------- */
+
+.glass,
+.glass-thick,
+.map-glass {
+  position: relative;
+  isolation: isolate;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 -1px 0 var(--glass-rim-low),
+    inset 0 0 0 0.5px var(--glass-border),
+    var(--glass-shadow);
+}
+
+.glass-thick {
+  background: var(--glass-bg-thick);
+  -webkit-backdrop-filter: var(--glass-blur-thick);
+  backdrop-filter: var(--glass-blur-thick);
+}
+
+/* Specular sheen: light catching the top-left of the lens. */
+.glass::before,
+.glass-thick::before,
+.map-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(120% 80% at 20% 0%, var(--glass-sheen), transparent 55%);
+}
+
+/* Opaque card on the content layer (lists, panels). Not glass: content stays solid. */
+.card {
+  background: var(--raised);
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow);
+}
+
+/* iOS inset-grouped list */
+.group {
+  background: var(--raised);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 0.5px var(--rule);
+}
+.group > * + * {
+  box-shadow: inset 0 0.5px 0 var(--rule);
+}
+
+/* ---------- Buttons (capsules) ---------- */
+
 .qr-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border-radius: 12px;
+  border-radius: var(--r-pill);
+  font-family: var(--sans);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.012em;
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
   border: 0;
-  transition: transform 140ms var(--ease-out), background-color 180ms ease, color 180ms ease, border-color 180ms ease, opacity 180ms ease;
+  transition:
+    transform 180ms var(--ease-spring),
+    background-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease,
+    opacity 180ms ease,
+    filter 180ms ease;
 }
 
 .qr-btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 .qr-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -170,47 +330,118 @@ body::after {
   color: var(--bg);
 }
 
-.qr-btn-primary:hover:not(:disabled) {
-  opacity: 0.92;
-}
-
 .qr-btn-accent {
   background: var(--accent);
-  color: #FAF7EF;
-}
-
-.qr-btn-accent:hover:not(:disabled) {
-  opacity: 0.92;
+  color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 18px -8px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .qr-btn-quiet {
-  background: transparent;
+  background: var(--fill);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--rule-strong);
 }
 
-.qr-btn-quiet:hover:not(:disabled) {
-  background: var(--raised-2);
-}
-
-/* Glass floating map HUD (only on map canvas, never floating nav docks) */
-.map-glass {
+.qr-btn-glass {
   background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  backdrop-filter: blur(14px) saturate(140%);
-  box-shadow: inset 0 0 0 1px var(--glass-border), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+  color: var(--ink);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 0.5px var(--glass-border), var(--glass-shadow);
 }
 
-/* Physical bone-paper perforated voucher pass (the sole paper object in Night Edition) */
+@media (hover: hover) {
+  .qr-btn-primary:hover:not(:disabled),
+  .qr-btn-accent:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+  .qr-btn-quiet:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fill) 100%, var(--ink) 6%);
+  }
+}
+
+/* Segmented control (iOS) */
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--r-pill);
+  background: var(--fill-2);
+}
+.seg > button {
+  border: 0;
+  background: transparent;
+  color: var(--body);
+  font: 600 13px/1 var(--sans);
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: background-color 200ms var(--ease-out), color 200ms ease, box-shadow 200ms ease;
+}
+.seg > button[aria-pressed="true"],
+.seg > button[aria-selected="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), inset 0 0 0 0.5px var(--rule);
+}
+
+/* Chip */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  background: var(--fill-2);
+  color: var(--body);
+  font: 600 13px/1 var(--sans);
+  border: 0;
+  white-space: nowrap;
+}
+.chip[aria-pressed="true"],
+.chip[aria-selected="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+/* Text field */
+.field {
+  height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill-2);
+  color: var(--ink);
+  font: 500 16px var(--sans);
+  outline: none;
+  transition: box-shadow 160ms ease;
+}
+.field:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* Status dot (live / offline) with soft halo */
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--clear);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--clear) 25%, transparent);
+  flex-shrink: 0;
+}
+
+/* ---------- Voucher pass (Wallet-style) ---------- */
+
 .paper-ticket {
   position: relative;
   background: var(--paper);
   color: var(--paper-ink);
-  border-radius: 18px;
+  border-radius: var(--r-xl);
   --notch-y: 238px;
   --notch:
-    radial-gradient(circle at 0 var(--notch-y), transparent 11px, #000 11.5px) left / 51% 100% no-repeat,
-    radial-gradient(circle at 100% var(--notch-y), transparent 11px, #000 11.5px) right / 51% 100% no-repeat;
+    radial-gradient(circle at 0 var(--notch-y), transparent 12px, #000 12.5px) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% var(--notch-y), transparent 12px, #000 12.5px) right / 51% 100% no-repeat;
   -webkit-mask: var(--notch);
   mask: var(--notch);
   box-shadow: var(--panel-shadow);
@@ -219,26 +450,16 @@ body::after {
 .paper-ticket-perf {
   position: absolute;
   top: var(--notch-y);
-  left: 18px;
-  right: 18px;
-  border-top: 2px dashed var(--paper-rule);
+  left: 22px;
+  right: 22px;
+  border-top: 1.5px dashed var(--paper-rule);
 }
 
-/* Bottom sheet & toast animations */
+/* ---------- Motion ---------- */
+
 @keyframes sheetIn {
   from {
-    transform: translateY(20px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-@keyframes toastIn {
-  from {
-    transform: translateY(-10px) scale(0.97);
+    transform: translateY(28px) scale(0.985);
     opacity: 0;
   }
   to {
@@ -247,12 +468,92 @@ body::after {
   }
 }
 
+@keyframes toastIn {
+  from {
+    transform: translateY(-14px) scale(0.94);
+    opacity: 0;
+    filter: blur(4px);
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 .animate-sheet-in {
-  animation: sheetIn 280ms var(--ease-drawer) both;
+  animation: sheetIn 420ms var(--ease-drawer) both;
 }
 
 .animate-toast-in {
-  animation: toastIn 220ms var(--ease-out) both;
+  animation: toastIn 380ms var(--ease-spring) both;
+}
+
+.animate-fade-up {
+  animation: fadeUp 360ms var(--ease-out) both;
+}
+
+/* Hide scrollbars on touch scrollers but keep them scrollable. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------- Accessibility fallbacks ---------- */
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-thick,
+  .map-glass,
+  .qr-btn-glass {
+    background: var(--raised);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .glass::before,
+  .glass-thick::before,
+  .map-glass::before {
+    display: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --rule: rgba(127, 127, 127, 0.5);
+    --rule-strong: rgba(127, 127, 127, 0.8);
+    --glass-border: rgba(127, 127, 127, 0.7);
+  }
+  .glass,
+  .glass-thick,
+  .map-glass,
+  .qr-btn-glass {
+    background: var(--raised);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* No backdrop-filter support (old WebViews): go solid instead of see-through. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass,
+  .glass-thick,
+  .map-glass,
+  .qr-btn-glass {
+    background: var(--raised);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -265,18 +566,18 @@ body::after {
   }
 }
 
-/* Clean 1-page print layout for AI-Generated Sponsor ROI PDF */
+/* Sponsor ROI print sheet */
 @media print {
-  body::after {
-    display: none !important;
+  body {
+    background: #fff !important;
   }
   .no-print {
     display: none !important;
   }
   .print-only-sheet {
     display: block !important;
-    background: #F2EDE1 !important;
-    color: #1A1613 !important;
+    background: #FFFFFF !important;
+    color: #1D1D1F !important;
     padding: 24px !important;
   }
 }
