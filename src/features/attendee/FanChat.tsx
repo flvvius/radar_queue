@@ -79,7 +79,7 @@ export function FanChat({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth') });
   }, [msgs, busy]);
 
   const panelRef = useRef<HTMLElement>(null);
