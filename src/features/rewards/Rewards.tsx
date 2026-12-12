@@ -784,7 +784,7 @@ export function StationRewards() {
               <div className="rw-sub">
                 {stations.length === 1
                   ? `Stație autorizată: ${STATION_META[activeStation].label}`
-                  : 'Verificare online · refill & foto'}
+                  : 'Verificare online · apă și foto'}
               </div>
             </div>
           </div>
@@ -801,13 +801,15 @@ export function StationRewards() {
                 key={st}
                 type="button"
                 aria-pressed={activeStation === st}
+                aria-label={STATION_META[st].label}
                 onClick={() => {
                   setSelectedStation(st);
                   setVerdict(null);
                 }}
               >
                 {st === 'refill' ? <Droplets size={15} aria-hidden="true" /> : <Camera size={15} aria-hidden="true" />}
-                {STATION_META[st].label}
+                {/* short: the full name wrapped and clipped in the segment on 320 px phones */}
+                {STATION_META[st].short}
               </button>
             ))}
           </div>
