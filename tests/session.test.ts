@@ -56,11 +56,37 @@ describe('sessions and role-scoped access', () => {
     const sq = (await app.inject({ method: 'POST', url: '/api/squads', headers: { cookie: b.cookie }, payload: { displayName: 'B' }, ...LAN })).json();
     const c = await fan(app, 'dev-cccccccc');
     await app.inject({ method: 'POST', url: '/api/squads/join', headers: { cookie: c.cookie }, payload: { joinCode: sq.squad.joinCode, displayName: 'C' }, ...LAN });
-    const rally = (await app.inject({
-      method: 'POST', url: '/api/vouchers/claim', headers: { cookie: b.cookie }, payload: { squadId: sq.squad.squadId }, ...LAN,
-    })).json() as { ok: boolean; vouchers: IssuedVoucher[] };
+    const squadId = sq.squad.squadId as string;
+    const bar = store.snapshot().activeCampaign!.allocations.find((x) => x.status === 'active' && x.cap - x.claimed >= 2)!.venueId;
+    const claimRally = (cookie: string) => app.inject({
+      method: 'POST', url: '/api/vouchers/claim', headers: { cookie }, payload: { squadId, venueId: bar }, ...LAN,
+    });
+    const consent = (cookie: string, payload: object) =>
+      app.inject({ method: 'POST', url: '/api/squads/rally', headers: { cookie }, payload: { squadId, ...payload }, ...LAN });
+    // no pass for anyone until every member agreed to this exact bar
+    const early = (await claimRally(b.cookie)).json() as { ok: boolean; reason: string; vouchers?: IssuedVoucher[] };
+    expect(early).toMatchObject({ ok: false, reason: 'CONSENT_REQUIRED' });
+    expect((await app.inject({ url: `/api/squads/rally?squadId=${squadId}`, headers: { cookie: a.cookie }, ...LAN })).statusCode).toBe(403);
+    const q1 = (await consent(b.cookie, { venueId: bar })).json();
+    expect(q1).toMatchObject({ ok: true, state: 'pending', approvals: 1, needed: 2 });
+    expect(JSON.stringify(q1)).not.toContain(c.fanId);
+    expect((await claimRally(b.cookie)).json().reason).toBe('CONSENT_REQUIRED');
+    expect((await consent(c.cookie, { venueId: bar, quoteId: q1.quoteId })).json().state).toBe('ready');
+    const rally = (await claimRally(b.cookie)).json() as { ok: boolean; vouchers: IssuedVoucher[] };
     expect(rally.ok).toBe(true);
     expect(rally.vouchers.map((v) => v.claimedByDeviceId)).toEqual([b.fanId]);
+    expect(rally.vouchers[0].venueId).toBe(bar);
+    // the other member's retry gets their own pass; no extra solo hold in the same Campaign
+    const again = (await claimRally(c.cookie)).json() as { ok: boolean; reason: string; vouchers: IssuedVoucher[] };
+    expect(again).toMatchObject({ ok: true, reason: 'RALLY_ACTIVE' });
+    expect(again.vouchers.map((v) => v.claimedByDeviceId)).toEqual([c.fanId]);
+    const meeting = rally.vouchers[0].rallyArrival!;
+    expect(again.vouchers[0].rallyArrival).toEqual(meeting);
+    expect(meeting.startMs).toBeLessThan(meeting.endMs);
+    expect(meeting.endMs).toBeLessThanOrEqual(rally.vouchers[0].expiresAtSec * 1000);
+    const solo = (await app.inject({ method: 'POST', url: '/api/vouchers/claim', headers: { cookie: c.cookie }, payload: {}, ...LAN })).json();
+    expect(solo).toMatchObject({ ok: true, reason: 'ALREADY_CLAIMED' });
+    expect(solo.voucher.squadId).toBe(squadId);
     const sa = (await app.inject({ url: '/api/state', headers: { cookie: a.cookie }, ...LAN })).json() as RadarWorldState;
     expect(Object.keys(sa.squads)).toHaveLength(0);
     expect(sa.vouchers.map((v) => v.claimedByDeviceId)).toEqual([a.fanId]);

@@ -1,3 +1,4 @@
+import { CLAIM_REASON_RO } from './RallyApproval';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
@@ -206,6 +207,7 @@ export default function AttendeeApp() {
   });
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   const [routeTargetVenueId, setRouteTargetVenueId] = useState<string | null>(null);
+  const [rallyVenueId, setRallyVenueId] = useState<string | null>(null);
   const [category, setCategory] = useState<'all' | VenueKind>('all');
   const [claiming, setClaiming] = useState(false);
   const [notice, setNotice] = useState<{ id: string; title: string; body: string; venueId?: string } | null>(
@@ -407,7 +409,7 @@ export default function AttendeeApp() {
           setRouteTargetVenueId(v.venueId);
           setTab('vouchers');
         } else {
-          showNotice('Nu am putut revendica voucherul', res.reason ?? 'Locurile s-au terminat. Încearcă alt bar.');
+          showNotice('Nu am putut revendica voucherul', CLAIM_REASON_RO[res.reason ?? ''] ?? 'Încearcă din nou sau alege alt bar.');
         }
       } catch {
         showNotice('Fără semnal', 'Conectează-te ca să revendici. Încearcă din nou.');
@@ -420,39 +422,49 @@ export default function AttendeeApp() {
 
   const claimRally = useCallback(
     async (squadId: string, venueId: string) => {
-      if (!squadAllowed) return;
+      if (!squadAllowed) {
+        throw new Error('SQUAD_NOT_ALLOWED');
+      }
       if (!isOnline) {
         showNotice('Fără semnal', 'Conectează-te ca să revendici pentru Squad.');
-        return;
+        throw new Error('OFFLINE');
       }
       setClaiming(true);
+      let res: Awaited<ReturnType<typeof radar.claimSquadRally>>;
       try {
-        const res = await radar.claimSquadRally(squadId, venueId);
-        const v = res.voucher ?? res.vouchers?.[0];
-        if (res.ok && v) {
-          postToHost({
-            type: 'qr:voucher-claimed',
-            payload: {
-              voucherId: v.voucherId,
-              venueId: v.venueId,
-              discountPct: v.discountPct,
-              expiresAtSec: v.expiresAtSec,
-              partySize: v.partySize,
-            },
-          });
-          setRouteTargetVenueId(v.venueId);
-          setTab('vouchers');
-        } else {
-          showNotice('Squad Rally nereușit', res.reason ?? 'Nu mai sunt destule locuri la barul ales.');
-        }
-      } catch {
+        res = await radar.claimSquadRally(squadId, venueId);
+      } catch (err) {
         showNotice('Fără semnal', 'Conectează-te ca să revendici pentru Squad.');
+        throw err;
       } finally {
         setClaiming(false);
       }
+      const v = res.voucher ?? res.vouchers?.[0];
+      if (res.ok && v) {
+        postToHost({
+          type: 'qr:voucher-claimed',
+          payload: {
+            voucherId: v.voucherId,
+            venueId: v.venueId,
+            discountPct: v.discountPct,
+            expiresAtSec: v.expiresAtSec,
+            partySize: v.partySize,
+          },
+        });
+        setRouteTargetVenueId(v.venueId);
+        setTab('vouchers');
+        return;
+      }
+      showNotice('Rezervarea de grup a eșuat', CLAIM_REASON_RO[res.reason ?? ''] ?? 'Încearcă din nou sau alege alt bar.');
+      throw new Error(res.reason ?? 'CLAIM_FAILED');
     },
     [isOnline, radar, showNotice, squadAllowed],
   );
+
+  const openSquadRally = useCallback((venueId: string) => {
+    setRallyVenueId(VENUE_BY_ID[venueId] ? venueId : null);
+    setTab('squad');
+  }, []);
 
   const sendFriction = useCallback(
     (venueId: string, code: FrictionCode) => {
@@ -891,7 +903,10 @@ export default function AttendeeApp() {
                     claiming={claiming}
                     onHeightChange={setSheetPx}
                     onClaimVoucher={(id) => void claim(id)}
-                    onClaimSquadRally={(sq, id) => void claimRally(sq, id)}
+                    onClaimSquadRally={(sq, id) => {
+                      void claimRally(sq, id).catch(() => {});
+                    }}
+                    onOpenSquadRally={openSquadRally}
                     onRouteOnly={routeOnly}
                     onSendFriction={sendFriction}
                     onSelectVenue={selectVenue}
@@ -935,9 +950,11 @@ export default function AttendeeApp() {
                   live={live}
                   hostContext={hostContext}
                   deviceId={deviceId}
+                  isOnline={isOnline}
                   claiming={claiming}
                   serverTimeMs={adjustedServerTimeMs}
                   userZoneId={userZoneId}
+                  preferredRallyVenueId={rallyVenueId}
                   initialJoinCode={initialJoin.current}
                   onAgeAttest={onAgeAttest}
                   onCreateSquad={async (name) => {
@@ -1151,6 +1168,7 @@ export default function AttendeeApp() {
                       setConfirmedCheckin(null);
                       navigate('/');
                     }
+                    setRallyVenueId(null);
                     setTab(id);
                   }}
                 >

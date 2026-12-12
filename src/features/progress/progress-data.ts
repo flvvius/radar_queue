@@ -138,11 +138,11 @@ export const FEATURES: Feature[] = [
     area: 'Squads',
     title: 'Squad Rally',
     what: 'One tap gets a pass for every squad member at the same bar, timed for the slowest member.',
-    status: 'partial',
-    have: ['Reserve the full roster together and show each fan their own pass', 'Freeze the group for bonus eligibility'],
-    missing: ['Confirm the trip individually', 'Use a shared arrival window'],
+    status: 'done',
+    have: ['Each person confirms the same bar before any pass is issued', 'See a shared arrival window based on the longest walk, without sharing individual start points', 'Keep the whole group together or decline if there is no room'],
+    missing: [],
     updated: '2026-12-12',
-    where: ['src/features/attendee/SquadTab.tsx'],
+    where: ['src/features/attendee/RallyApproval.tsx', 'src/features/attendee/VoucherPassTab.tsx', 'server/rally-consent.ts', 'server/store.ts'],
   },
   {
     id: 'group-bonus',
@@ -410,6 +410,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ["squad-rally"],
+    text: "Every member confirms the same bar and sees a shared meeting time on their own pass.",
+  },
   {
     date: '2026-12-12',
     features: ["private-data","protected-controls","offline-scanner","staff-pause","budget-safety","fan-offline"],

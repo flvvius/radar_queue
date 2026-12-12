@@ -147,6 +147,8 @@ export interface IssuedVoucher {
   /** Set on every Voucher of one Squad Rally; rallySize = how many Vouchers that Rally issued */
   rallyId?: string;
   rallySize?: number;
+  /** Shared suggested arrival, calculated from the longest walk. QR validity is independent. */
+  rallyArrival?: { startMs: number; endMs: number };
   status: VoucherStatus;
   /** Only when status === 'redeemed': whether the till was online or offline at that moment */
   redeemedVia?: 'online' | 'offline';

@@ -17,6 +17,7 @@ import { TARGET_BAR_IDS, VENUE_BY_ID, walkMetersBetween } from '@/engine/nibiru-
 import { QrSvg } from '@/components/QrSvg';
 import type { HostContext } from '@/lib/host-bridge';
 import { zoneOfVenue } from './fan-format';
+import { RallyApproval } from './RallyApproval';
 import {
   CHECKIN_MAX_AGE_MS,
   clearSquadLocalState,
@@ -36,6 +37,7 @@ export interface SquadTabProps {
   live: Record<string, VenueLiveState>;
   hostContext: HostContext;
   deviceId: string;
+  isOnline?: boolean;
   claiming: boolean;
   onCreateSquad: (displayName: string) => Promise<void>;
   onJoinSquad: (joinCode: string, displayName: string) => Promise<void>;
@@ -52,6 +54,8 @@ export interface SquadTabProps {
   onAgeAttest?: (band: '16+' | 'under16') => void;
   /** Zone of the fan's last poster check-in; used for "Confirmă zona" */
   userZoneId?: string | null;
+  /** Bar preselected when navigated from VenueBottomSheet into the squad approval flow */
+  preferredRallyVenueId?: string | null;
   /** Prefilled from an invite link (?join=CODE) */
   initialJoinCode?: string;
 }
@@ -183,6 +187,7 @@ export function SquadTab({
   live,
   hostContext,
   deviceId,
+  isOnline = true,
   claiming,
   onCreateSquad,
   onJoinSquad,
@@ -194,6 +199,7 @@ export function SquadTab({
   serverTimeMs,
   onStopSharing,
   userZoneId = null,
+  preferredRallyVenueId = null,
   initialJoinCode = '',
   onAgeAttest,
 }: SquadTabProps) {
@@ -212,7 +218,10 @@ export function SquadTab({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [showInviteQr, setShowInviteQr] = useState(false);
-  const [selectedRallyVenue, setSelectedRallyVenue] = useState<string>('sunset-bar');
+  const rallySectionRef = useRef<HTMLDivElement | null>(null);
+  const [selectedRallyVenue, setSelectedRallyVenue] = useState<string>(() =>
+    preferredRallyVenueId && VENUE_BY_ID[preferredRallyVenueId] ? preferredRallyVenueId : 'sunset-bar',
+  );
   const [pingSentMap, setPingSentMap] = useState<Record<string, number>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mode, setMode] = useState<'create' | 'join'>(initialJoinCode ? 'join' : 'create');
@@ -289,6 +298,13 @@ export function SquadTab({
       .filter((x) => x.st && x.st.opStatus === 'open' && x.st.severity !== 'paused')
       .sort((a, b) => (a.st?.effectiveWaitMin ?? 20) - (b.st?.effectiveWaitMin ?? 20));
   }, [live]);
+
+  useEffect(() => {
+    if (preferredRallyVenueId && VENUE_BY_ID[preferredRallyVenueId]) {
+      setSelectedRallyVenue(preferredRallyVenueId);
+      rallySectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    }
+  }, [preferredRallyVenueId]);
 
   useEffect(() => {
     if (
@@ -952,52 +968,70 @@ export function SquadTab({
           </div>
 
           {/* Squad rally voucher */}
-          <SectionHeader title="Strânge grupul" detail="voucher pentru toți" />
-          <div className="card" style={{ padding: 16 }}>
-            <div
-              className="no-scrollbar"
-              role="group"
-              aria-label="Alege barul"
-              style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '0 -16px', padding: '0 16px' }}
-            >
-              {openTargetBars.map(({ id, venue, st }) => {
-                const active = selectedRallyVenue === id;
-                const wait = Math.round(st?.effectiveWaitMin ?? 3);
-                const mark = queueMark(wait);
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setSelectedRallyVenue(id)}
-                    aria-pressed={active}
-                    className="chip num"
-                    style={{ flex: 'none', height: 36, padding: '0 14px', fontSize: 14, cursor: 'pointer' }}
-                  >
-                    {venue.shortName}
-                    <span style={{ color: active ? 'inherit' : mark.color, opacity: active ? 0.85 : 1 }}>
-                      {mark.glyph} {wait} min
-                    </span>
-                  </button>
-                );
-              })}
+          <div ref={rallySectionRef}>
+            <SectionHeader
+              title="Strânge grupul"
+              detail={activeSquad.members.length > 1 ? 'confirmare de grup' : 'voucher pentru toți'}
+            />
+            <div className="card" style={{ padding: 16 }}>
+              <div
+                className="no-scrollbar"
+                role="group"
+                aria-label="Alege barul"
+                style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '0 -16px', padding: '0 16px' }}
+              >
+                {openTargetBars.map(({ id, venue, st }) => {
+                  const active = selectedRallyVenue === id;
+                  const wait = Math.round(st?.effectiveWaitMin ?? 3);
+                  const mark = queueMark(wait);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setSelectedRallyVenue(id)}
+                      aria-pressed={active}
+                      className="chip num"
+                      style={{ flex: 'none', height: 36, padding: '0 14px', fontSize: 14, cursor: 'pointer' }}
+                    >
+                      {venue.shortName}
+                      <span style={{ color: active ? 'inherit' : mark.color, opacity: active ? 0.85 : 1 }}>
+                        {mark.glyph} {wait} min
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {openTargetBars.length === 0 && (
+                <div style={{ ...FOOTNOTE }}>Niciun bar liber deschis acum.</div>
+              )}
+              {activeSquad.members.length > 1 ? (
+                <RallyApproval
+                  squadId={activeSquad.squadId}
+                  venueId={selectedRallyVenue}
+                  isOnline={isOnline}
+                  defaultFromZoneId={userZoneId}
+                  onClaim={(agreedVenueId) => onClaimSquadRally(activeSquad.squadId, agreedVenueId)}
+                  onVenueChange={setSelectedRallyVenue}
+                />
+              ) : (
+                <button
+                  type="button"
+                  disabled={claiming || openTargetBars.length === 0}
+                  onClick={() => {
+                    void onClaimSquadRally(activeSquad.squadId, selectedRallyVenue).catch(() => {});
+                  }}
+                  className="qr-btn qr-btn-accent num"
+                  style={{ ...PRIMARY_BTN, width: '100%', marginTop: 14 }}
+                >
+                  <Users size={18} />
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {claiming
+                      ? 'Se rezervă locurile…'
+                      : `Strânge grupul · ${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Sunset Bar'} · ${Math.min(8, activeSquad.members.length)} loc`}
+                  </span>
+                </button>
+              )}
             </div>
-            {openTargetBars.length === 0 && (
-              <div style={{ ...FOOTNOTE }}>Niciun bar liber deschis acum.</div>
-            )}
-            <button
-              type="button"
-              disabled={claiming || openTargetBars.length === 0}
-              onClick={() => void onClaimSquadRally(activeSquad.squadId, selectedRallyVenue)}
-              className="qr-btn qr-btn-accent num"
-              style={{ ...PRIMARY_BTN, width: '100%', marginTop: 14 }}
-            >
-              <Users size={18} />
-              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {claiming
-                  ? 'Se rezervă locurile…'
-                  : `Strânge grupul · ${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Sunset Bar'} · ${Math.min(8, activeSquad.members.length)} locuri`}
-              </span>
-            </button>
           </div>
 
           {/* People: known locations within last 30 min */}

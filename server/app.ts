@@ -351,6 +351,8 @@ export async function buildApp(
       squadId: str(b.squadId) || undefined,
       // The store binds successful retries to this fan and persists the result.
       idempotencyKey: key || undefined,
+      // a real Squad needs every member's consent to this exact bar (see /api/squads/rally)
+      requireConsent: true,
     });
     if (r.reason === 'STORE_UNAVAILABLE') reply.code(503);
     return withState(filterVouchersForFan(r, g.fanId), g);
@@ -387,6 +389,32 @@ export async function buildApp(
     if (!g) return noSession;
     const b = body(req);
     return withState(store.leaveSquad(g.fanId, str(b.squadId)), g);
+  });
+
+  /** Squad Rally consent: ?squadId= -> RallyView (counts + the caller's own consent only). */
+  app.get('/api/squads/rally', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
+    const v = store.rallyView(g.fanId, str(((req.query ?? {}) as Record<string, unknown>).squadId));
+    if (v.reason === 'NOT_A_MEMBER') reply.code(403);
+    return v;
+  });
+
+  /** Body { squadId, venueId, fromZoneId?, quoteId? } confirms; { squadId, withdraw: true } takes it back. -> RallyView */
+  app.post('/api/squads/rally', async (req, reply) => {
+    const g = fanOf(req, reply);
+    if (!g) return noSession;
+    const b = body(req);
+    const squadId = str(b.squadId);
+    const v = b.withdraw === true
+      ? store.rallyWithdraw(g.fanId, squadId)
+      : store.rallyConfirm(g.fanId, squadId, {
+          venueId: str(b.venueId),
+          fromZoneId: str(b.fromZoneId) || undefined,
+          quoteId: str(b.quoteId) || undefined,
+        });
+    if (v.reason === 'NOT_A_MEMBER') reply.code(403);
+    return v;
   });
 
   app.post('/api/squads/ping', async (req, reply) => {

@@ -37,6 +37,8 @@ const PEEK_VISIBLE = 50;
 /* Text on the always-white pass: darken system colours so they stay legible in both themes. */
 const onPaper = (token: string) => `color-mix(in srgb, var(${token}) 72%, var(--paper-ink))`;
 
+const meetingTime = new Intl.DateTimeFormat('ro-RO', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit' });
+
 function formatCountdown(remainingSec: number): string {
   const clamped = Math.max(0, Math.floor(remainingSec));
   const mins = Math.floor(clamped / 60);
@@ -463,6 +465,12 @@ export function VoucherPassTab({
               }}
             >
               <PassBand voucher={currentVoucher} nowSec={nowSec} />
+              {isLive && currentVoucher.rallyArrival && nowSec * 1000 < currentVoucher.rallyArrival.endMs && (
+                <div style={{ padding: '12px 18px 0', color: 'var(--paper-ink)', fontSize: 14 }}>
+                  <strong>Întâlnire la {currentVoucher.venueName} · {meetingTime.format(currentVoucher.rallyArrival.startMs)}–{meetingTime.format(currentVoucher.rallyArrival.endMs)}</strong>
+                  <div>Interval sugerat după cel mai lung drum din grup.</div>
+                </div>
+              )}
 
               {/* Front of the pass: offer + fields. Height ends exactly on the tear line. */}
               <div

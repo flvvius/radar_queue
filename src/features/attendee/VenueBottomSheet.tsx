@@ -37,6 +37,8 @@ export interface VenueBottomSheetProps {
   claiming: boolean;
   onClaimVoucher: (venueId: string) => void;
   onClaimSquadRally: (squadId: string, venueId: string) => void;
+  /** Multi-member squads navigate to the Squad consent flow instead of claiming immediately. */
+  onOpenSquadRally?: (venueId: string) => void;
   onRouteOnly: (venueId: string) => void;
   onSendFriction: (venueId: string, code: FrictionCode) => void;
   onSelectVenue: (venueId: string) => void;
@@ -107,6 +109,7 @@ export function VenueBottomSheet({
   claiming,
   onClaimVoucher,
   onClaimSquadRally,
+  onOpenSquadRally,
   onRouteOnly,
   onSendFriction,
   onSelectVenue,
@@ -266,7 +269,9 @@ export function VenueBottomSheet({
   const discount = redirect ? allocationDiscount(redirect.alloc, activeCampaign) : null;
   const slotsLeft = redirect?.alloc ? Math.max(0, redirect.alloc.cap - redirect.alloc.claimed) : null;
   const canClaim = Boolean(redirect?.alloc && discount && !isUnder16 && targetLive?.opStatus === 'open');
-  const canSquadRally = canClaim && squad !== null && isOnline;
+  const isMultiMemberSquad = squad !== null && squad.members.length > 1;
+  const canSquadRally =
+    canClaim && squad !== null && (isMultiMemberSquad ? Boolean(onOpenSquadRally) : isOnline);
   const savedMin = redirect ? Math.max(0, redirect.fromWait - redirect.toWait - redirect.walkMin) : 0;
   const squadSeats = squad ? Math.min(8, squad.members.length) : 0;
 
@@ -514,10 +519,20 @@ export function VenueBottomSheet({
                   {canSquadRally && squad && (
                     <ActionTile
                       icon={<Users size={20} strokeWidth={2.2} />}
-                      label={`Squad Rally · ${squadSeats}`}
-                      ariaLabel={`Squad Rally · ${redirect.target.shortName} · ${squadSeats} vouchere`}
-                      disabled={claiming}
-                      onClick={() => onClaimSquadRally(squad.squadId, redirect.target.id)}
+                      label={isMultiMemberSquad ? `Propune grup · ${squadSeats}` : `Squad Rally · ${squadSeats}`}
+                      ariaLabel={
+                        isMultiMemberSquad
+                          ? `Deschide aprobarea de grup · ${redirect.target.shortName} · ${squadSeats} membri`
+                          : `Squad Rally · ${redirect.target.shortName} · ${squadSeats} vouchere`
+                      }
+                      disabled={!isMultiMemberSquad && claiming}
+                      onClick={() => {
+                        if (isMultiMemberSquad) {
+                          onOpenSquadRally?.(redirect.target.id);
+                        } else {
+                          onClaimSquadRally(squad.squadId, redirect.target.id);
+                        }
+                      }}
                     />
                   )}
                 </>

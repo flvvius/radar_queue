@@ -48,6 +48,7 @@ import {
 } from '../src/engine/economics.js';
 import { normalizeShortCode, verifyVoucherOffline } from '../src/engine/crypto-voucher.js';
 import { createVoucherCrypto, tamperToken, type VoucherCrypto } from './crypto-secrets.js';
+import { RallyConsent, type RallyView } from './rally-consent.js';
 import {
   createEstimatorState,
   effectiveWait,
@@ -123,6 +124,12 @@ export interface ClaimRequest {
   partySize?: number;
   squadId?: string;
   idempotencyKey?: string;
+  /**
+   * Authenticated fan claims: a Squad of 2+ needs every member's live consent
+   * (RallyConsent) for exactly `venueId`, and never spills over to another bar.
+   * Simulations and internal callers leave it off.
+   */
+  requireConsent?: boolean;
 }
 
 export interface ClaimResult {
@@ -376,6 +383,8 @@ export class RadarStore {
   private shortCodeLookups = new Map<string, number[]>();
   /** `${squadId}\u001f${deviceId}` -> stop-sharing time; check-ins at or before it never re-share */
   private shareFloorMs = new Map<string, number>();
+  /** Squad Rally pre-claim consent (memory only) */
+  private rallyConsent = new RallyConsent();
   private readonly observations = new ObservationTracker();
 
   // modelled outputs
@@ -836,6 +845,7 @@ export class RadarStore {
       if (s.expiresAtMs <= nowMs) {
         this.squads.delete(s.squadId);
         this.db.deleteSquad(s.squadId);
+        this.rallyConsent.clear(s.squadId);
         continue;
       }
       if (s.activeRally && s.activeRally.expiresAtSec * 1000 <= nowMs) s.activeRally = undefined;
@@ -862,7 +872,7 @@ export class RadarStore {
     const counts = new Map<string, { all: number; u3: number; squads: Set<string> }>();
     for (const v of this.vouchers.values()) {
       if (v.status !== 'claimed') continue;
-      const etaMs = v.issuedAtMs + walkMinBetween(ORIGIN_ID, v.venueId) * 60_000 - nowMs;
+      const etaMs = (v.rallyArrival?.startMs ?? (v.issuedAtMs + walkMinBetween(ORIGIN_ID, v.venueId) * 60_000)) - nowMs;
       const c = counts.get(v.venueId) ?? { all: 0, u3: 0, squads: new Set<string>() };
       c.all++;
       if (etaMs < 3 * 60_000) c.u3++;
@@ -1395,15 +1405,13 @@ export class RadarStore {
 
     if (req.squadId) {
       const r = this.claimRally(c, req, nowMs, source, idemKey);
-      return r.reason === 'STORE_UNAVAILABLE' ? r : remember(r);
+      // transient refusals are not replayed: a retry after consent / roster change must be re-checked
+      return r.reason === 'STORE_UNAVAILABLE' || r.reason === 'CONSENT_REQUIRED' ? r : remember(r);
     }
 
-    // one live Voucher per device per Campaign
-    for (const v of this.vouchers.values()) {
-      if (v.campaignId === c.campaignId && v.claimedByDeviceId === req.deviceId && v.status === 'claimed' && !v.squadId) {
-        return remember({ ok: true, voucher: v, reason: 'ALREADY_CLAIMED' });
-      }
-    }
+    // one live Voucher per device per Campaign, solo or Squad Rally
+    const held = this.liveHold(c, req.deviceId, nowMs);
+    if (held) return remember({ ok: true, voucher: held, reason: 'ALREADY_CLAIMED' });
 
     const open = this.eligibleAllocations();
     const eligible = open.filter((x) => this.hasHeadroom(x, 1, source));
@@ -1450,7 +1458,16 @@ export class RadarStore {
     }
     const members = squad.members.slice(0, SQUAD_MAX);
     const k = members.length;
-    const eligible = this.eligibleAllocations().sort((x, y) => {
+    // a real multi-member Squad claims only the bar every member agreed to, while that quote is live
+    const exact = !!req.requireConsent && k >= 2;
+    if (exact && (!req.venueId || !this.rallyConsent.ready(squad, c, req.venueId, nowMs))) {
+      return { ok: false, reason: 'CONSENT_REQUIRED' };
+    }
+    // nobody holds a solo pass and a Squad pass in the same Campaign (the demo conductor re-runs its own Squad)
+    if (source !== 'simulation' && members.some((m) => this.liveHold(c, m.memberId, nowMs))) {
+      return { ok: false, reason: 'MEMBER_HAS_PASS' };
+    }
+    const eligible = this.eligibleAllocations().filter((x) => !exact || x.venueId === req.venueId).sort((x, y) => {
       if (req.venueId) {
         if (x.venueId === req.venueId) return -1;
         if (y.venueId === req.venueId) return 1;
@@ -1462,12 +1479,18 @@ export class RadarStore {
     const seated = eligible.filter((x) => x.cap - committed(x) >= k);
     const a = seated.find((x) => this.hasHeadroom(x, k, source));
     if (!a) return { ok: false, reason: seated.length ? 'BUDGET_EXHAUSTED' : 'NOT_ENOUGH_SEATS' };
+    // Keep individual start zones private. A suggested meeting time does not extend QR validity.
+    const slowest = exact ? this.rallyConsent.view(squad, req.deviceId, c, nowMs).slowestWalkMin : null;
+    const startMs = nowMs + (slowest ?? 0) * 60_000;
+    const endMs = Math.min(startMs + 3 * 60_000, (Math.floor(nowMs / 1000) + VOUCHER_TTL_SEC) * 1000);
+    if (exact && (slowest == null || startMs >= endMs)) return { ok: false, reason: 'WALK_TOO_LONG' };
     const prev = { claimed: a.claimed, status: a.status, rally: squad.activeRally };
     a.claimed += k;
     if (committed(a) >= a.cap) a.status = 'exhausted';
     const rally = { squadId: squad.squadId, rallyId: `rally-${squad.squadId}-${nowMs.toString(36)}`, rallySize: k };
     const taken = new Set<string>();
     const vouchers = members.map((m) => this.buildVoucher(c, a, m.memberId, rally, nowMs, source, taken));
+    if (exact) for (const voucher of vouchers) voucher.rallyArrival = { startMs, endMs };
     // initiator's Voucher first
     vouchers.sort((x, y) => (x.claimedByDeviceId === req.deviceId ? -1 : y.claimedByDeviceId === req.deviceId ? 1 : 0));
     squad.activeRally = {
@@ -1493,7 +1516,33 @@ export class RadarStore {
       squad.activeRally = prev.rally;
       return { ok: false, reason: 'STORE_UNAVAILABLE' };
     }
+    this.rallyConsent.clear(squad.squadId);
     return result;
+  }
+
+  /** This fan's live (claimed, unexpired) Voucher in the Campaign, solo or Squad, if any */
+  private liveHold(c: VoucherCampaign, deviceId: string, nowMs: number): IssuedVoucher | undefined {
+    return this.vouchersForDevice(deviceId).find(
+      (v) => v.campaignId === c.campaignId && v.status === 'claimed' && v.expiresAtSec * 1000 > nowMs,
+    );
+  }
+
+  // ---------------- squad rally consent ----------------
+
+  private rallySquad(squadId: string): SquadGroup {
+    return this.squads.get(squadId) ?? ({ squadId, members: [] } as unknown as SquadGroup);
+  }
+
+  rallyView(fanId: string, squadId: string): RallyView {
+    return this.rallyConsent.view(this.rallySquad(squadId), fanId, this.activeCampaign, this.now());
+  }
+
+  rallyConfirm(fanId: string, squadId: string, params: { venueId: string; fromZoneId?: string; quoteId?: string }): RallyView {
+    return this.rallyConsent.confirm(this.rallySquad(squadId), fanId, this.activeCampaign, params, this.now());
+  }
+
+  rallyWithdraw(fanId: string, squadId: string): RallyView {
+    return this.rallyConsent.withdraw(this.rallySquad(squadId), fanId, this.activeCampaign, this.now());
   }
 
   // ---------------- redemption ----------------
@@ -1836,6 +1885,7 @@ export class RadarStore {
     if (squad.members.some((m) => m.memberId === deviceId)) return { ok: true, squad };
     if (squad.members.length >= SQUAD_MAX) return { ok: false, error: 'SQUAD_FULL' };
     squad.members.push(this.makeMember(deviceId, displayName, squad.members.length));
+    this.rallyConsent.clear(squad.squadId);
     this.db.upsertSquad(squad);
     return { ok: true, squad };
   }
@@ -1843,7 +1893,9 @@ export class RadarStore {
   leaveSquad(deviceId: string, squadId: string): { ok: boolean } {
     const squad = this.squads.get(squadId);
     if (!squad) return { ok: true };
+    const before = squad.members.length;
     squad.members = squad.members.filter((m) => m.memberId !== deviceId);
+    if (squad.members.length !== before) this.rallyConsent.clear(squadId);
     if (squad.members.length === 0) {
       this.squads.delete(squadId);
       this.db.deleteSquad(squadId);
@@ -2339,6 +2391,7 @@ export class RadarStore {
     this.observations.clear();
     this.observedHistory = [];
     for (const s of this.squads.values()) s.activeRally = undefined;
+    this.rallyConsent = new RallyConsent();
     this.db.transaction(() => {
       this.db.resetCampaignData();
       this.rewards.reset();
