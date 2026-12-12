@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { walkMetersBetween } from '../src/engine/nibiru-venues';
 import { SITE_ORIGIN, SITE_ROUTES, SITE_VENUE_GEO } from '../src/engine/site-geo.generated';
 import {
   applyNavFix,
@@ -40,13 +41,13 @@ describe('walk-nav (Start drum)', () => {
 
   it('progresses along the walkable route only on fixes, not on elapsed time', () => {
     const nav = start();
-    expect(nav.remainingM).toBeCloseTo(263); // the preview's metres
+    expect(nav.remainingM).toBeCloseTo(walkMetersBetween('bar-nord', 'sunset-bar')); // the preview's metres
     expect(navSignal(nav, 'pending', T0 + 60_000)).toBe('waiting');
 
     // Recorded walk east along the promenade (route vertices at z = 95/91).
     let n = applyNavFix(nav, gps(1.8, 95, T0 + 60_000), pathFor);
     const mid = n.remainingM;
-    expect(mid).toBeLessThan(263);
+    expect(mid).toBeLessThan(walkMetersBetween('bar-nord', 'sunset-bar'));
     expect(mid).toBeGreaterThan(100);
     n = applyNavFix(n, gps(76.3, 91, T0 + 120_000), pathFor);
     expect(n.remainingM).toBeLessThan(mid);
@@ -94,7 +95,7 @@ describe('walk-nav (Start drum)', () => {
   it('takes explicit zone updates (host push, manual pick) as fixes', () => {
     const n = applyNavFix(start(), { kind: 'zone', zoneId: 'water-center', atMs: T0 + 5_000 }, pathFor);
     expect(n.originZoneId).toBe('water-center');
-    expect(n.remainingM).toBeCloseTo(63);
+    expect(n.remainingM).toBeCloseTo(walkMetersBetween('water-center', 'sunset-bar'));
     const done = applyNavFix(n, { kind: 'zone', zoneId: 'sunset-bar', atMs: T0 + 9_000 }, pathFor);
     expect(done.status).toBe('arrived');
   });

@@ -5,7 +5,7 @@ import type { VenueLiveState } from '@/engine/types';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
 import { PLACE_ICON } from './MapPlaces2D';
 import { PLACE_KIND_LABEL, PLACE_KIND_LABEL_EN, estimatePlaceWait, type MapPlace } from './place-queues';
-import { placeRoute } from './map-route';
+import { accessNote, placeRoute } from './map-route';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './place-card.css';
 
@@ -82,7 +82,7 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
               <Navigation size={17} strokeWidth={2.2} aria-hidden="true" />
               {routed ? t.L('Traseu afișat pe hartă', 'Route shown on the map') : t.L(`Arată traseul · ${d}`, `Show route · ${d}`)}
             </button>
-            {routed && <p className="place-card-why">{t.L('Aleile spre acest loc nu sunt măsurate: linie dreaptă, distanță aproximativă.', 'Paths to this place are not measured: straight line, approximate distance.')}</p>}
+            {routed && accessNote(walk, t) && <p className="place-card-why">{accessNote(walk, t)}</p>}
           </>
         ))}
     </section>

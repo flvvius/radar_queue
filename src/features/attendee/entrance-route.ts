@@ -21,7 +21,8 @@ export type AccessBasis = 'verified' | 'official-gate' | 'official-facing' | 'es
 export interface AccessPoint {
   /** `${owner}:${side}`, stable across builds while the footprint is unchanged */
   id: string;
-  side: Side;
+  /** null for a point with no footprint (a festival-map marker) */
+  side: Side | null;
   /** site metres, a walkable cell centre just outside the footprint */
   x: number;
   z: number;

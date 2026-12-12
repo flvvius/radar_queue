@@ -1,13 +1,16 @@
 import type { FanText } from '@/lib/fan-prefs';
 import type { VenueNode } from '@/engine/types';
 import { walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
-import { siteToSvg, walkPath, type SiteModel } from '@/lib/site-model';
-import { walkFromSvg, type MapPlace } from './place-queues';
+import { SITE_SVG_FRAME, SITE_VENUE_ACCESS, SITE_WALK_ENDS } from '@/engine/site-geo.generated';
+import { getLoadedSiteModel, siteToSvg, walkPath, type SiteModel } from '@/lib/site-model';
+import { decodeWalkGrid, routeToAccess, snapOpen, toCell, type AccessBasis, type AccessPoint, type WalkGrid } from './entrance-route';
+import { placeAccess, walkFromSvg, type MapPlace } from './place-queues';
 
 /**
- * The walking route the fan map previews: to a measured venue (real alleys when known) or to the
- * exact place the fan tapped (a small stall has no measured path, so the line is straight and the
- * numbers say "~"). Never swaps the target for a nearby measured venue.
+ * The walking route the fan map previews: to a measured venue or to the exact place the fan tapped.
+ * Both follow the walkable paths and stop at a reachable approach outside the building (#9), never at
+ * its label, so the line, the metres and the minutes describe the same endpoint. Without the site
+ * model the line is straight and the numbers say "~". Never swaps the target for a nearby venue.
  */
 
 /** Closer than this the fan is already there: no line, the card says so. */
@@ -59,6 +62,8 @@ export interface RouteFrom {
 export interface RoutePreview {
   /** here: already there; measured: along the surveyed alleys; straight: no surveyed path, a straight estimate. */
   status: 'here' | 'measured' | 'straight';
+  /** How much is known about the entrance the route ends at; null when already there. */
+  endBasis: AccessBasis | null;
   /** SVG path, null when already there. */
   path: string | null;
   meters: number;
@@ -70,8 +75,9 @@ export interface RoutePreview {
   toY: number;
 }
 
-const straight = (from: RouteFrom, toX: number, toY: number, meters: number, mins: number): RoutePreview => ({
+const straight = (from: RouteFrom, toX: number, toY: number, meters: number, mins: number, endBasis: AccessBasis): RoutePreview => ({
   status: 'straight',
+  endBasis,
   path: `M ${from.svgX.toFixed(1)} ${from.svgY.toFixed(1)} L ${toX.toFixed(1)} ${toY.toFixed(1)}`,
   meters,
   mins,
@@ -81,29 +87,108 @@ const straight = (from: RouteFrom, toX: number, toY: number, meters: number, min
   toY,
 });
 
-const here = (toX: number, toY: number): RoutePreview => ({ status: 'here', path: null, meters: 0, mins: 0, pillX: toX, pillY: toY - 30, toX, toY });
+const here = (toX: number, toY: number): RoutePreview => ({ status: 'here', endBasis: null, path: null, meters: 0, mins: 0, pillX: toX, pillY: toY - 30, toX, toY });
 
-/** Route to the exact place: same distance and time as its card (walkFromSvg). */
-export function placeRoute(place: MapPlace, from: RouteFrom): RoutePreview {
-  const w = walkFromSvg(place, from);
-  if (w.meters < ALREADY_THERE_M) return here(place.svgX, place.svgY);
-  return straight(from, place.svgX, place.svgY, w.meters, w.mins);
+/** A route along site-metre points (already ending at the approach), drawn in SVG units. */
+function measured(real: number[], meters: number, mins: number, endBasis: AccessBasis): RoutePreview {
+  const pts: { x: number; y: number }[] = [];
+  for (let i = 0; i < real.length; i += 2) pts.push(siteToSvg(real[i], real[i + 1]));
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const mid = pts[Math.floor(pts.length / 2)];
+  const end = pts[pts.length - 1];
+  return { status: 'measured', endBasis, path, meters, mins, pillX: mid.x, pillY: mid.y - 14, toX: end.x, toY: end.y };
 }
 
-/** Route to a measured venue: same numbers as its sheet (walkMetersBetween), along the alleys when surveyed. */
+/** Attendee SVG units -> site metres (inverse of siteToSvg). */
+export function svgToSite(sx: number, sy: number): [number, number] {
+  const f = SITE_SVG_FRAME;
+  const u = (sx - f.ox) / f.scale + f.cu;
+  const v = (sy - f.oy) / f.scale + f.cv;
+  const c = Math.cos(f.rot);
+  const s = Math.sin(f.rot);
+  return [u * c + v * s, -u * s + v * c];
+}
+
+const grids = new WeakMap<SiteModel, WalkGrid>();
+function gridOf(site: SiteModel | null): WalkGrid | null {
+  if (!site?.walkGrid) return null;
+  let g = grids.get(site);
+  if (!g) {
+    g = decodeWalkGrid(site.walkGrid);
+    grids.set(site, g);
+  }
+  return g;
+}
+
+/** Where the fan leaves from: their zone venue's approaches (as venue routes do), else the dot. */
+function originCells(g: WalkGrid, from: RouteFrom): number[] {
+  const acc = from.zoneId ? SITE_VENUE_ACCESS[from.zoneId] : undefined;
+  if (acc) return acc.points.map((p) => toCell(g, p.x, p.z));
+  const [x, z] = svgToSite(from.svgX, from.svgY);
+  return [snapOpen(g, x, z)];
+}
+
+const placeCache = new Map<string, RoutePreview>();
+
+/**
+ * Route to the exact place: along the walkable paths to the nearest reachable side of its footprint
+ * (#9); the map line, its card and its summary all read this one result. Straight "~" estimate
+ * (walkFromSvg) only when the site model has not loaded.
+ */
+export function placeRoute(place: MapPlace, from: RouteFrom, site: SiteModel | null = getLoadedSiteModel()): RoutePreview {
+  const g = gridOf(site);
+  const key = `${place.id}|${from.zoneId ?? `${from.svgX.toFixed(1)},${from.svgY.toFixed(1)}`}|${g ? 1 : 0}`;
+  const hit = placeCache.get(key);
+  if (hit) return hit;
+  let out: RoutePreview;
+  const targets: AccessPoint[] = g && site ? placeAccess(site, g, place) : [];
+  const r = g ? routeToAccess(g, originCells(g, from), targets) : null;
+  if (r && r.path.length >= 4 && r.meters >= ALREADY_THERE_M) out = measured(r.path, r.meters, r.mins, r.end.basis);
+  else if (r) out = here(place.svgX, place.svgY);
+  else {
+    const w = walkFromSvg(place, from);
+    out = w.meters < ALREADY_THERE_M ? here(place.svgX, place.svgY) : straight(from, place.svgX, place.svgY, w.meters, w.mins, 'estimated');
+  }
+  if (placeCache.size > 300) placeCache.clear();
+  placeCache.set(key, out);
+  return out;
+}
+
+/** The approach a venue route ends at: the one its metres were measured to (SITE_WALK_ENDS). */
+function venueEnd(fromId: string, toId: string): AccessPoint | null {
+  const ends = SITE_WALK_ENDS[fromId < toId ? `${fromId}|${toId}` : `${toId}|${fromId}`];
+  const id = ends ? (fromId < toId ? ends[1] : ends[0]) : null;
+  return SITE_VENUE_ACCESS[toId]?.points.find((p) => p.id === id) ?? null;
+}
+
+/**
+ * Route to a measured venue: same numbers as its sheet (walkMetersBetween), along the alleys from the
+ * fan's zone to the venue approach those metres were measured to. Nothing is drawn into the building.
+ */
 export function venueRoute(site: SiteModel | null, venue: VenueNode, from: RouteFrom): RoutePreview {
   const fromId = from.zoneId ?? 'bar-nord';
   const meters = walkMetersBetween(fromId, venue.id);
   if (meters < ALREADY_THERE_M) return here(venue.svgX, venue.svgY);
   const mins = walkMinBetween(fromId, venue.id);
+  const end = venueEnd(fromId, venue.id);
+  const basis: AccessBasis = end?.basis ?? 'estimated';
   const real = site ? walkPath(site, fromId, venue.id) : null;
-  if (!real || real.length < 4) return straight(from, venue.svgX, venue.svgY, meters, mins);
-  const pts: { x: number; y: number }[] = [{ x: from.svgX, y: from.svgY }];
-  for (let i = 0; i < real.length; i += 2) pts.push(siteToSvg(real[i], real[i + 1]));
-  pts.push({ x: venue.svgX, y: venue.svgY });
-  const path = pts.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-  const mid = pts[Math.floor(pts.length / 2)];
-  return { status: 'measured', path, meters, mins, pillX: mid.x, pillY: mid.y - 14, toX: venue.svgX, toY: venue.svgY };
+  if (!real || real.length < 4) {
+    const to = end ? siteToSvg(end.x, end.z) : { x: venue.svgX, y: venue.svgY };
+    return straight(from, to.x, to.y, meters, mins, basis);
+  }
+  return measured(real, meters, mins, basis);
+}
+
+/** One plain line on how sure the route's endpoint is; null when nothing needs saying. */
+export function accessNote(r: RoutePreview, t?: FanText): string | null {
+  const L = (ro: string, en: string) => (t ? t.L(ro, en) : ro);
+  if (r.status === 'here') return null;
+  if (r.status === 'straight') return L('Alei nemăsurate: linie dreaptă, distanță aproximativă.', 'Paths not measured: straight line, approximate distance.');
+  if (r.endBasis === 'official-facing') return L('Intrarea din fața clădirii, după harta oficială; neverificată pe teren.', 'Front side per the official map; not checked on site.');
+  if (r.endBasis === 'official-gate') return L('Poartă oficială; latura de acces e estimată.', 'Official gate; the approach side is estimated.');
+  if (r.endBasis === 'estimated') return L('Intrare estimată: cea mai apropiată latură accesibilă.', 'Estimated entrance: nearest reachable side.');
+  return null;
 }
 
 /** Text for the route pill: "~" when the line is a straight estimate. */

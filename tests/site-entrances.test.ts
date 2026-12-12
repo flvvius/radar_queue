@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { SITE_VENUE_ACCESS, SITE_VENUE_GEO, SITE_WALK_ENDS, SITE_WALK_M } from '../src/engine/site-geo.generated';
 import { decodeWalkGrid, isOpen, routeToAccess, snapOpen, toCell, type Flat } from '../src/features/attendee/entrance-route';
 import { venueApproaches } from '../scripts/site-entrances';
+import { applyNavFix, atDestination, latLngToSite, startNav } from '../src/features/attendee/walk-nav';
+import { SITE_ORIGIN } from '../src/engine/site-geo.generated';
 
 const site = JSON.parse(readFileSync('public/site/nibiru-site.json', 'utf8'));
 const audit = JSON.parse(readFileSync('site-data/sources/entrances.json', 'utf8'));
@@ -100,5 +102,26 @@ describe('venue entrances (#9)', () => {
     expect(fallback).toMatchObject({ basis: 'estimated', fallback: true });
     expect(fallback.points.every((p) => p.side !== 'N')).toBe(true);
     expect(() => venueApproaches(grid, 'bar-nord', rings, undefined, () => false)).toThrow(/no reachable side/);
+  });
+
+  it('Start drum follows the line to the approach and arrives there, even at the 160 m Arena', () => {
+    const pathFor = (a: string, b: string) => {
+      const p = site.paths[a < b ? `${a}|${b}` : `${b}|${a}`] as Flat | undefined;
+      if (!p || a < b) return p ?? null;
+      const out: Flat = [];
+      for (let i = p.length - 2; i >= 0; i -= 2) out.push(p[i], p[i + 1]);
+      return out;
+    };
+    const nav = startNav({ fromZoneId: 'bar-nord', destId: 'nibiru-arena', pathFor, nowMs: 0 })!;
+    const end = nav.route[nav.route.length - 1];
+    const [, endId] = SITE_WALK_ENDS['bar-nord|nibiru-arena'];
+    expect(Math.hypot(end.x - point(endId).x, end.z - point(endId).z)).toBeLessThan(0.2);
+    const g = SITE_VENUE_GEO['nibiru-arena'];
+    expect(Math.hypot(end.x - g.x, end.z - g.z)).toBeGreaterThan(30); // no extra leg to the centroid
+    expect(atDestination('nibiru-arena', end)).toBe(true);
+    // A GPS fix at the approach: inverse of latLngToSite.
+    const k = latLngToSite(SITE_ORIGIN.lat + 0.001, SITE_ORIGIN.lng + 0.001);
+    const fix = { kind: 'gps' as const, lat: SITE_ORIGIN.lat + (end.z / k.z) * 0.001, lng: SITE_ORIGIN.lng + (end.x / k.x) * 0.001, accuracyM: 8, atMs: 1 };
+    expect(applyNavFix(nav, fix, pathFor).status).toBe('arrived');
   });
 });

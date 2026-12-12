@@ -2,6 +2,7 @@ import type { QueueSeverity, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, WALK_SPEED_M_PER_SEC } from '@/engine/nibiru-venues';
 import { SITE_SVG_FRAME } from '@/engine/site-geo.generated';
 import { siteToSvg, type Flat, type SiteModel } from '@/lib/site-model';
+import { approachPoints, cellCenter, snapOpen, type AccessPoint, type WalkGrid } from './entrance-route';
 
 /**
  * Every public place on the site for the fan map, with a rough wait for the ones without a sensor.
@@ -258,4 +259,29 @@ const M_PER_SVG = 1 / SITE_SVG_FRAME.scale;
 export function walkFromSvg(place: MapPlace, from: { svgX: number; svgY: number }): { meters: number; mins: number } {
   const meters = Math.round(Math.hypot(place.svgX - from.svgX, place.svgY - from.svgY) * M_PER_SVG * 1.3);
   return { meters, mins: Math.max(1, Math.round(meters / WALK_SPEED_M_PER_SEC / 60)) };
+}
+
+/** Official site gates on the Nibiru map: their location is official, the side used is not. */
+const OFFICIAL_GATES: ReadonlySet<string> = new Set(['nib-156', 'nib-008']);
+
+/**
+ * Where a route to a place may end (#9): a reachable side of its footprint, never its label. The side
+ * the official map turns the build to face when it has one, else every side with open ground. A
+ * festival-map marker has no footprint, so its nearest open cell, marked estimated.
+ */
+export function placeAccess(site: SiteModel, grid: WalkGrid, place: MapPlace): AccessPoint[] {
+  const b = site.buildings.find((q) => q.id === place.id);
+  if (b) {
+    const gate = OFFICIAL_GATES.has(b.id);
+    if (b.f && !gate) {
+      const front = approachPoints(grid, b.id, [b.r], [b.f], 'official-facing');
+      if (front.length) return front;
+    }
+    const all = approachPoints(grid, b.id, [b.r], 'all', gate ? 'official-gate' : 'estimated');
+    if (all.length) return all;
+  }
+  const k = snapOpen(grid, place.x, place.z, 30);
+  if (k < 0) return [];
+  const [x, z] = cellCenter(grid, k);
+  return [{ id: `${place.id}:pt`, side: null, x, z, basis: 'estimated' }];
 }
