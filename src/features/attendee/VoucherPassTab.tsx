@@ -486,7 +486,9 @@ export function VoucherPassTab({
                   style={{
                     marginTop: 'auto',
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    // Sized to content: equal thirds cut "7,5 RON" on 320 px phones.
+                    gridTemplateColumns: 'repeat(3, auto)',
+                    justifyContent: 'space-between',
                     gap: 12,
                   }}
                 >
@@ -624,12 +626,15 @@ export function VoucherPassTab({
                 <div
                   aria-hidden="true"
                   style={{
+                    // Over the faded QR, like a void stamp: next to the discount it
+                    // covered the "−10%" on narrow phones.
                     position: 'absolute',
-                    right: 20,
-                    top: BAND_H + 26,
-                    transform: 'rotate(-8deg)',
+                    left: '50%',
+                    top: NOTCH_Y + 26 + 100,
+                    transform: 'translate(-50%, -50%) rotate(-8deg)',
                     padding: '6px 14px',
                     borderRadius: 'var(--r-sm)',
+                    background: 'var(--paper)',
                     boxShadow: `inset 0 0 0 2.5px ${isExpired ? onPaper('--jam') : onPaper('--clear')}`,
                     color: isExpired ? onPaper('--jam') : onPaper('--clear'),
                     fontFamily: 'var(--display)',
