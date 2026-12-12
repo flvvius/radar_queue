@@ -696,13 +696,35 @@ export async function buildApp(
   // ---------------- static PWA ----------------
 
   if ((opts.serveStatic ?? true) && fs.existsSync(path.join(DIST, 'index.html'))) {
-    await app.register(fastifyStatic, { root: DIST, wildcard: false, maxAge: IS_PROD ? '1h' : 0 });
+    const noStoreFiles = new Set(['sw.js', 'registerSW.js', 'index.html', 'manifest.webmanifest']);
+    await app.register(fastifyStatic, {
+      root: DIST,
+      wildcard: false,
+      cacheControl: false,
+      setHeaders(res, filePath) {
+        const rel = path.relative(DIST, filePath).replace(/\\/g, '/');
+        if (noStoreFiles.has(rel)) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        } else if (rel.startsWith('assets/') || /^workbox-[^/]+\.js$/.test(rel)) {
+          res.setHeader('Cache-Control', IS_PROD ? 'public, max-age=31536000, immutable' : 'no-cache');
+        } else {
+          res.setHeader('Cache-Control', IS_PROD ? 'public, max-age=3600' : 'no-cache');
+        }
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api') || req.url.startsWith('/ws')) {
+      const pathname = req.url.split('?')[0];
+      if (
+        pathname.startsWith('/api') ||
+        pathname.startsWith('/ws') ||
+        pathname.startsWith('/assets/') ||
+        pathname.startsWith('/vision/') ||
+        /\.[a-z0-9]+$/i.test(pathname)
+      ) {
         reply.code(404).send({ ok: false, error: 'NOT_FOUND' });
         return;
       }
-      reply.header('cache-control', 'no-cache').sendFile('index.html');
+      reply.header('cache-control', 'no-cache, no-store, must-revalidate').sendFile('index.html');
     });
   }
 

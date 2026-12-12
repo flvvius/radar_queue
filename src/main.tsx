@@ -63,6 +63,13 @@ async function start(): Promise<void> {
       </SessionGate>
     </StrictMode>,
   );
+
+  if ('serviceWorker' in navigator) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      navigator.serviceWorker.getRegistration().then((reg) => reg?.update()).catch(() => {});
+    });
+  }
 }
 
 void start();

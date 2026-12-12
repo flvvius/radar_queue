@@ -143,3 +143,30 @@ describe('sessions adapter and social routes', () => {
     expect(mine.statusCode).toBe(200);
   });
 });
+
+describe('static PWA caching and 404 boundaries', () => {
+  it('never caches sw.js/index.html and returns 404 for missing hashed assets', async () => {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    if (!fs.existsSync(path.join(distDir, 'index.html'))) return;
+    const b = await buildApp({
+      serveStatic: true,
+      storeOptions: { dbPath: ':memory:', autoTick: false, crowdUptake: false },
+      env: { RADAR_SESSION_SECRET: 'test-secret' },
+    });
+    opened.push(b);
+
+    for (const url of ['/sw.js', '/registerSW.js', '/index.html', '/manifest.webmanifest']) {
+      const res = await b.app.inject({ method: 'GET', url });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-cache, no-store, must-revalidate');
+    }
+
+    const missingAsset = await b.app.inject({ method: 'GET', url: '/assets/index-STALEHASH.js' });
+    expect(missingAsset.statusCode).toBe(404);
+
+    const spaRoute = await b.app.inject({ method: 'GET', url: '/ops' });
+    expect(spaRoute.statusCode).toBe(200);
+    expect(spaRoute.headers['cache-control']).toBe('no-cache, no-store, must-revalidate');
+    expect(spaRoute.body).toContain('qr_sw_recover_at');
+  });
+});

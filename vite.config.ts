@@ -15,8 +15,11 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff2,json}'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/ws/, /^\/assets\//, /^\/vision\//],
         // Camera counter: the detector model and WASM are too big to precache;
         // cache them on first use so a prepared venue device keeps working offline.
         runtimeCaching: [

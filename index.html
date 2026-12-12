@@ -22,6 +22,53 @@
         d.setAttribute('data-brand', q === 'bp' || q === 'beach-please' ? 'beach-please' : q === 'glass' || q === 'base' ? 'base' : localStorage.getItem('qr_brand') === 'beach-please' ? 'beach-please' : 'base');
       } catch (e) {}
     </script>
+    <script>
+      // Self-heal if a stale/corrupted Service Worker breaks loading /assets/* (e.g. Safari after a rebuild).
+      // Runs before the entry module loads; never triggers offline and rate-limited to avoid reload loops.
+      (function () {
+        var KEY = 'qr_sw_recover_at';
+        var recovering = false;
+        function recover() {
+          if (recovering || navigator.onLine === false) return;
+          try {
+            var last = Number(sessionStorage.getItem(KEY) || 0);
+            if (Date.now() - last < 30000) return;
+            sessionStorage.setItem(KEY, String(Date.now()));
+          } catch (e) {}
+          recovering = true;
+          var tasks = [];
+          if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              }).catch(function () {})
+            );
+          }
+          if ('caches' in window && caches.keys) {
+            tasks.push(
+              caches.keys().then(function (keys) {
+                return Promise.all(
+                  keys
+                    .filter(function (k) { return k.indexOf('workbox-precache') === 0; })
+                    .map(function (k) { return caches.delete(k); })
+                );
+              }).catch(function () {})
+            );
+          }
+          Promise.all(tasks).finally(function () { location.reload(); });
+        }
+        window.addEventListener('error', function (ev) {
+          var t = ev && ev.target;
+          if (!t || t === window) return;
+          var url = (t.tagName === 'SCRIPT' && t.src) || (t.tagName === 'LINK' && t.href) || '';
+          if (url.indexOf('/assets/') !== -1) recover();
+        }, true);
+        window.addEventListener('vite:preloadError', function (ev) {
+          if (ev && ev.preventDefault) ev.preventDefault();
+          recover();
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
