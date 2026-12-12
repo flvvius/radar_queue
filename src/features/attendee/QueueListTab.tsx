@@ -619,7 +619,6 @@ export function QueueListTab({
         simClockLabel={simClockLabel}
         categoryPlans={categoryTripPlans}
         bestFeasible={bestCategoryFeasible}
-        fallbackAnyFeasible={allVenueTrips.bestFeasible}
         onSelectVenueOnMap={onSelectVenueOnMap}
         onPreviewRoute={onRouteOnMap}
         category={category}

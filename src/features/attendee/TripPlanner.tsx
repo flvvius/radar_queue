@@ -48,8 +48,6 @@ export interface TripPlannerProps {
   simClockLabel: string | null;
   categoryPlans: VenueTripPlan[];
   bestFeasible: VenueTripPlan | null;
-  /** Fastest feasible venue across all categories. Not offered as the action: another category does not meet the need. */
-  fallbackAnyFeasible: VenueTripPlan | null;
   onSelectVenueOnMap: (venueId: string) => void;
   /** Departure buttons ("Mergi acum la …", an alternative, the stage): route preview from the planner's start zone. */
   onPreviewRoute?: (venueId: string, fromZoneId: string) => void;
@@ -329,6 +327,17 @@ export function TripPlanner({
     return bestFeasible ?? categoryPlans[0] ?? null;
   }, [prefs.selectedVenueId, categoryPlans, bestFeasible]);
 
+  // "Go here instead" only offers a venue that sells the same thing (no bar for a food queue).
+  const sameKindAlt = useMemo(
+    () =>
+      activePlan
+        ? categoryPlans.find(
+            (p) => p.venue.id !== activePlan.venue.id && p.venue.kind === activePlan.venue.kind && p.recommendation !== 'skip',
+          ) ?? null
+        : null,
+    [activePlan, categoryPlans],
+  );
+
   const nextStage = VENUE_BY_ID[prefs.nextStageId] ?? STAGES[0];
   const targetClock =
     prefs.deadlineMode === 'clock' && prefs.deadlineClock
@@ -385,7 +394,7 @@ export function TripPlanner({
     () =>
       buildTripVerdict({
         activePlan,
-        bestFeasible,
+        bestFeasible: sameKindAlt,
         direct,
         stageId: nextStage?.id ?? prefs.nextStageId,
         stageName: nextStage?.shortName ?? t.L('scenă', 'the stage'),
@@ -393,7 +402,7 @@ export function TripPlanner({
         songDurationMin: prefs.songDurationMin,
         locale: t.locale,
       }),
-    [activePlan, bestFeasible, direct, nextStage, prefs.nextStageId, prefs.safetyBufferMin, prefs.songDurationMin, t],
+    [activePlan, sameKindAlt, direct, nextStage, prefs.nextStageId, prefs.safetyBufferMin, prefs.songDurationMin, t],
   );
   const cta = verdictCopy.cta;
   const backWord = direct.atStage ? t.L('înapoi', 'back') : t.L('la scenă', 'at the stage');

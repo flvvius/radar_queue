@@ -179,6 +179,22 @@ export const VENUE_BY_IDX: Record<number, VenueNode> = Object.fromEntries(
 
 export const TARGET_BAR_IDS = ['sunset-bar', 'beer-garden', 'motans-bar'] as const;
 
+/**
+ * A venue's category is its `kind` (bar = drinks, food = food, water, toilet).
+ * Redirection only moves fans between venues of the same category: someone
+ * queuing for fries is never sent to a beer bar.
+ */
+export function sameCategory(aId: string, bId: string): boolean {
+  const a = VENUE_BY_ID[aId];
+  const b = VENUE_BY_ID[bId];
+  return !!a && !!b && a.kind !== 'stage' && a.kind === b.kind;
+}
+
+/** Venues a Campaign from `originId` may target: Target-eligible and the origin's category. */
+export function redirectTargetIds(originId: string): string[] {
+  return NIBIRU_VENUES.filter((v) => v.targetEligible && v.id !== originId && sameCategory(originId, v.id)).map((v) => v.id);
+}
+
 export const STAGE_SCHEDULE = [
   {
     stageId: 'nibiru-arena',

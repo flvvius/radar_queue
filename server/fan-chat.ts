@@ -52,6 +52,7 @@ function systemPrompt(rows: VenueRow[], fromVenueId: string, locale: ChatLocale)
     sets,
     'Reguli: folosește doar cifrele din tabel, copiate exact; nu inventa locuri, prețuri sau orare.',
     'Când recomanzi, cântărește coada + drumul și scrie numele locului exact ca în tabel.',
+    'Ca alternativă propui doar un loc de același tip cu ce caută fanul (bar pentru băutură, mâncare pentru mâncare); nu trimite pe cineva care vrea mâncare la un bar sau invers.',
     'Pentru direcții dă zona și distanța; harta din aplicație arată traseul când fanul apasă pe nume.',
     'Un loc ÎNCHIS nu îl recomanzi. Pentru urgențe medicale sau de siguranță trimite fanul la cel mai apropiat steward sau la 112.',
     `Răspunde scurt (max 4 rânduri), prietenos, în ${locale === 'en' ? 'engleză' : 'română'}. Fără markdown.`,

@@ -131,6 +131,26 @@ describe('water-filling allocator', () => {
     expect(circuitBreakerTripped(9.5)).toBe(true);
   });
 
+  it('only sends fans to a vendor of the same category as the origin', () => {
+    const withCategory = TARGETS.map((t) => ({ ...t, category: VENUE_KIND[t.venueId] }));
+    // an idle, fast food stand must never absorb a drinks queue (and vice versa)
+    const idleFood = { venueId: 'food-court', waitMin: 0, serviceRatePerMin: 40, open: true, category: 'food' };
+    const drinks = waterFill({ excessFans: 200, targets: [...withCategory, idleFood], originCategory: 'bar' });
+    expect(drinks.totalCap).toBeGreaterThan(0);
+    for (const a of drinks.allocations) expect(VENUE_KIND[a.venueId]).toBe('bar');
+    const food = waterFill({ excessFans: 50, targets: [...withCategory, idleFood], originCategory: 'food' });
+    expect(food.allocations.map((a) => a.venueId)).toEqual(['food-court']);
+    // the live store plans the Origin's surplus onto same-category Target venues only
+    const store = new RadarStore({ dbPath: ':memory:', autoTick: false });
+    try {
+      const plan = store.planPreview(120)!;
+      expect(plan.allocations.length).toBeGreaterThan(0);
+      for (const a of plan.allocations) expect(VENUE_KIND[a.venueId]).toBe(VENUE_KIND[plan.originVenueId]);
+    } finally {
+      store.close();
+    }
+  });
+
   it('steps the discount up after 2 slow ticks and back down after 2 fast ones', () => {
     let s = createDiscountStepper();
     s = stepDiscount(s, 5, 10);

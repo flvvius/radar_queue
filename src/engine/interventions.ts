@@ -12,7 +12,7 @@
  */
 
 import type { RadarWorldState, VenueLiveState } from './types.js';
-import { counterMinOf, VENUE_BY_ID, walkMinBetween } from './nibiru-venues.js';
+import { counterMinOf, sameCategory, VENUE_BY_ID, walkMinBetween } from './nibiru-venues.js';
 
 export const INTERVENTION_HORIZON_MIN = 15;
 
@@ -271,7 +271,7 @@ export function evaluateInterventions(
   const originLive = state.venues[originId];
   const origin = buildSim(originId, originLive, a);
   const targets = Object.entries(state.venues)
-    .filter(([id, v]) => id !== originId && VENUE_BY_ID[id]?.kind === 'bar' && !serviceDown(v))
+    .filter(([id, v]) => id !== originId && sameCategory(originId, id) && !serviceDown(v))
     .map(([id, v]) => ({
       ...buildSim(id, v, a),
       walk: walkMinBetween(originId, id),

@@ -36,6 +36,7 @@ import {
   SPONSOR_SEEDS,
   STAGE_SCHEDULE,
   TARGET_BAR_IDS,
+  redirectTargetIds,
   VENUE_BY_ID,
   counterMinOf,
   walkMetersBetween,
@@ -1515,13 +1516,16 @@ export class RadarStore {
     const excess = totalFans ?? Math.min(SURGE_DEMO_CAP, this.originExcess());
     const plan = waterFill({
       excessFans: excess,
-      targets: TARGET_BAR_IDS.map((id) => {
+      // same category as the Origin only (drinks → drinks, food → food)
+      originCategory: VENUE_BY_ID[ORIGIN_ID]?.kind,
+      targets: redirectTargetIds(ORIGIN_ID).map((id) => {
         const v = this.venues.get(id)!;
         return {
           venueId: id,
           waitMin: v.live.effectiveWaitMin,
           serviceRatePerMin: v.node.serviceRatePerMin,
           open: this.targetIsOpen(id),
+          category: v.node.kind,
         };
       }),
       budgetEur: SURGE_DEMO_CAP * (econ.discountCap + econ.mediaFee),
@@ -1890,6 +1894,7 @@ export class RadarStore {
     const remaining = Math.max(0, c.totalCap - frozen - claimedOpen);
     const plan = waterFill({
       excessFans: remaining,
+      originCategory: VENUE_BY_ID[c.originVenueId]?.kind,
       targets: open.map((a) => {
         const v = this.venues.get(a.venueId)!;
         return {
@@ -1897,6 +1902,7 @@ export class RadarStore {
           waitMin: v.live.effectiveWaitMin,
           serviceRatePerMin: v.node.serviceRatePerMin,
           open: true,
+          category: v.node.kind,
         };
       }),
     });

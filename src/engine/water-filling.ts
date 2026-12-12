@@ -24,6 +24,8 @@ export interface WaterFillTarget {
   waitMin: number;
   serviceRatePerMin: number;
   open: boolean;
+  /** Venue category (VenueNode.kind); must equal `originCategory` when that is set */
+  category?: string;
   /** Optional per-bar hard limit (e.g. physical capacity) */
   maxSlots?: number;
 }
@@ -32,6 +34,8 @@ export interface WaterFillInput {
   /** Excess fans at the Origin bar we would like to move */
   excessFans: number;
   targets: WaterFillTarget[];
+  /** Origin venue category: only same-category targets get fans (food → food, drinks → drinks) */
+  originCategory?: string;
   /** Sponsor budget ceiling (EUR) and all-in cost per slot (discount cap + media fee) */
   budgetEur?: number;
   costPerSlotEur?: number;
@@ -68,6 +72,7 @@ export function waterFill(input: WaterFillInput): WaterFillResult {
   const maxShare = input.maxShare ?? MAX_SINGLE_TARGET_SHARE;
   const eligible = input.targets
     .filter((t) => t.open && t.serviceRatePerMin > 0 && t.waitMin < maxWait)
+    .filter((t) => input.originCategory === undefined || t.category === input.originCategory)
     .slice()
     .sort((a, b) => (a.venueId < b.venueId ? -1 : 1));
 
