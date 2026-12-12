@@ -313,6 +313,35 @@ export const FEATURES: Feature[] = [
     where: ['server/app.ts', 'server/store.ts', 'server/queue-observations.ts', 'src/engine/sensor-rig.ts'],
   },
   {
+    id: 'crowd-feed',
+    area: 'Ops',
+    title: 'Live crowd density',
+    what: 'Ops see where people are across the site, from phone pings and fixed cameras fused into one density map.',
+    status: 'partial',
+    have: [
+      'In the demo, simulated phone pings and 7 fixed cameras at real spots observe the same crowd the queue model runs (stage audiences, exit waves on the real paths, lines at each bar) and fuse into a 10 m density grid, marked simulated',
+      'The ops timeline shows people on site and phone pings per minute',
+    ],
+    missing: ['The density heatmap, camera cones and people dots drawn on the ops map'],
+    updated: '2026-12-12',
+    where: ['src/engine/crowd-feed.ts', 'server/store.ts'],
+  },
+  {
+    id: 'sim-timeline',
+    area: 'Ops',
+    title: 'Simulated timeline',
+    what: 'Ops run the demo night faster, pause it, or jump to the next set end or bar wave, and pick the festival-night or daytime-promenade scenario.',
+    status: 'done',
+    have: [
+      'Timeline bar at the bottom of /ops: clock, pause, 1× / 5× / 20× / 60×, set ends and bar waves on a track, skip to the next one',
+      'Skips replay the queue model step by step, so caps, ledger and budgets hold; forward only',
+      'Scenario switch: festival night (exit waves after each set) or daytime promenade (no concerts, quieter bars, busier food and water), with a one-line note of what changes',
+    ],
+    missing: [],
+    updated: '2026-12-12',
+    where: ['src/features/ops/TimelineBar.tsx', 'server/store.ts', 'server/app.ts'],
+  },
+  {
     id: 'copilot',
     area: 'Ops',
     title: 'Ops copilot',
@@ -461,6 +490,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['sim-timeline', 'crowd-feed'],
+    text: 'Ops can speed up, pause and skip the simulated night to the next set end or bar wave, pick a festival-night or daytime-promenade scenario, and the server now sends a simulated crowd density feed.',
+  },
   {
     date: '2026-12-12',
     features: ['live-waits'],
