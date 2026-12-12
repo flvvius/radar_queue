@@ -1,0 +1,301 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ForecastPoint, RadarWorldState, WhatIfBranchSummary } from '@/engine/types';
+import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
+import { useRadar } from '@/lib/radar-client';
+import { Estimat, fmtEur, fmtInt, fmtMin, fmtX } from './ops-format';
+
+/*
+ * T+15 forecast for the Origin bar + what-if controls.
+ * Series are told apart by dash pattern and end-of-line labels, never colour alone.
+ */
+
+type SeriesKey = 'observedMin' | 'noActionMin' | 'mapOnlyMin' | 'cappedVouchersMin';
+
+const SERIES: { key: SeriesKey; label: string; color: string; dash?: string; width: number }[] = [
+  { key: 'observedMin', label: 'Observat', color: 'var(--ink)', width: 2.5 },
+  { key: 'noActionMin', label: 'Fără acțiune', color: 'var(--jam)', dash: '7 5', width: 2 },
+  { key: 'mapOnlyMin', label: 'Doar hartă', color: 'var(--build)', dash: '12 4 2 4', width: 2 },
+  { key: 'cappedVouchersMin', label: 'Vouchere plafonate', color: 'var(--clear)', dash: '2 4', width: 2.5 },
+];
+
+const POLICY_ROWS: { key: keyof RadarWorldState['whatIfSummary']; label: string }[] = [
+  { key: 'NO_ACTION', label: 'Fără acțiune' },
+  { key: 'MAP_ONLY', label: 'Doar hartă' },
+  { key: 'CAPPED_VOUCHERS', label: 'Vouchere plafonate' },
+];
+
+const WALK_AWAY_MIN = 9;
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T | null>(null);
+  const [w, setW] = useState(600);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
+function ForecastChart({ points, originName }: { points: ForecastPoint[]; originName: string }) {
+  const [wrapRef, width] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+  const height = Math.round(Math.min(300, Math.max(200, width * 0.42)));
+  const pad = { l: 44, r: 150, t: 18, b: 34 };
+  const iw = Math.max(80, width - pad.l - pad.r);
+  const ih = height - pad.t - pad.b;
+
+  const sorted = useMemo(() => [...points].sort((a, b) => a.minuteOffset - b.minuteOffset), [points]);
+  const xMin = sorted[0]?.minuteOffset ?? -30;
+  const xMax = sorted[sorted.length - 1]?.minuteOffset ?? 20;
+  const yMaxRaw = Math.max(
+    WALK_AWAY_MIN + 3,
+    ...sorted.flatMap((p) => SERIES.map((s) => p[s.key] ?? 0)),
+  );
+  const yMax = Math.ceil(yMaxRaw / 5) * 5;
+  const x = (m: number) => pad.l + ((m - xMin) / Math.max(1, xMax - xMin)) * iw;
+  const y = (v: number) => pad.t + ih - (v / yMax) * ih;
+
+  const paths = SERIES.map((s) => {
+    const pts = sorted.filter((p) => p[s.key] !== null && p[s.key] !== undefined);
+    const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.minuteOffset).toFixed(1)} ${y(p[s.key] as number).toFixed(1)}`).join(' ');
+    const lastPt = pts[pts.length - 1];
+    return { s, d, last: lastPt ? { x: x(lastPt.minuteOffset), y: y(lastPt[s.key] as number), v: lastPt[s.key] as number } : null };
+  });
+
+  // End labels: spread vertically so they never collide (min 18 px apart).
+  const ends = paths
+    .filter((p) => p.last && p.s.key !== 'observedMin')
+    .map((p) => ({ ...p, ly: p.last!.y }))
+    .sort((a, b) => a.ly - b.ly);
+  for (let i = 1; i < ends.length; i++) {
+    if (ends[i].ly - ends[i - 1].ly < 18) ends[i].ly = ends[i - 1].ly + 18;
+  }
+
+  const ticks: number[] = [];
+  for (let v = 0; v <= yMax; v += yMax > 30 ? 10 : 5) ticks.push(v);
+  const xStep = xMax - xMin > 30 ? 10 : 5;
+  const xTicks = sorted.filter((p) => p.minuteOffset % xStep === 0);
+  const nowPoint = sorted.find((p) => p.minuteOffset === 0);
+  const hp = hover !== null ? sorted[hover] : null;
+
+  const onMove = (e: React.PointerEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const m = xMin + ((e.clientX - r.left) / r.width) * (xMax - xMin);
+    let best = 0;
+    for (let i = 1; i < sorted.length; i++) {
+      if (Math.abs(sorted[i].minuteOffset - m) < Math.abs(sorted[best].minuteOffset - m)) best = i;
+    }
+    setHover(best);
+  };
+
+  if (sorted.length < 2) {
+    return (
+      <div ref={wrapRef} className="relative">
+        <div className="ops-empty">Prognoza apare la primul snapshot de la server.</div>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <svg width={width} height={height} role="img" aria-label={`Coada la ${originName}: observat și prognoză T+15 pentru trei politici`}>
+        {ticks.map((v) => (
+          <g key={v}>
+            <line x1={pad.l} x2={pad.l + iw} y1={y(v)} y2={y(v)} stroke="var(--rule)" strokeWidth={1} />
+            <text x={pad.l - 8} y={y(v) + 5} textAnchor="end" className="ops-axis">
+              {v}
+            </text>
+          </g>
+        ))}
+        <text x={pad.l - 8} y={pad.t - 6} textAnchor="end" className="ops-axis">min</text>
+        {xTicks.map((p) => (
+          <text key={p.minuteOffset} x={x(p.minuteOffset)} y={height - 10} textAnchor="middle" className="ops-axis">
+            {p.label}
+          </text>
+        ))}
+
+        {/* 9-minute walk-away line */}
+        <line x1={pad.l} x2={pad.l + iw} y1={y(WALK_AWAY_MIN)} y2={y(WALK_AWAY_MIN)} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="1 4" strokeLinecap="round" />
+        <text x={x(Math.min(0, xMax)) - 10} y={y(WALK_AWAY_MIN) + 18} textAnchor="end" className="ops-axis">
+          9 min · 36% pleacă din coadă
+        </text>
+
+        {nowPoint && (
+          <g>
+            <line x1={x(0)} x2={x(0)} y1={pad.t - 4} y2={pad.t + ih} stroke="var(--rule-strong)" strokeWidth={1} />
+            <text x={x(0)} y={pad.t - 6} textAnchor="middle" className="ops-axis" style={{ fill: 'var(--ink)' }}>
+              acum
+            </text>
+          </g>
+        )}
+
+        {paths.map(({ s, d }) => (
+          <path key={s.key} d={d} fill="none" stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash} strokeLinecap="round" strokeLinejoin="round" />
+        ))}
+
+        {ends.map(({ s, last, ly }) => (
+          <g key={s.key}>
+            <line x1={last!.x + 4} x2={last!.x + 22} y1={ly} y2={ly} stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash ? '4 3' : undefined} />
+            <text x={last!.x + 28} y={ly + 5} className="ops-endlabel">
+              {s.label} <tspan className="ops-endval">{Math.round(last!.v)}</tspan>
+            </text>
+          </g>
+        ))}
+
+        {hp && (
+          <g pointerEvents="none">
+            <line x1={x(hp.minuteOffset)} x2={x(hp.minuteOffset)} y1={pad.t} y2={pad.t + ih} stroke="var(--muted)" strokeWidth={1} />
+            {SERIES.map((s) =>
+              hp[s.key] !== null && hp[s.key] !== undefined ? (
+                <circle key={s.key} cx={x(hp.minuteOffset)} cy={y(hp[s.key] as number)} r={4.5} fill={s.color} stroke="var(--bg)" strokeWidth={2} />
+              ) : null,
+            )}
+          </g>
+        )}
+        <rect
+          x={pad.l}
+          y={pad.t}
+          width={iw}
+          height={ih}
+          fill="transparent"
+          onPointerMove={onMove}
+          onPointerLeave={() => setHover(null)}
+        />
+      </svg>
+      {hp && (
+        <div
+          className="ops-tooltip"
+          style={{
+            left: Math.min(width - 210, Math.max(0, x(hp.minuteOffset) + 12)),
+            top: pad.t,
+          }}
+        >
+          <div className="ops-tooltip-h">{hp.label}</div>
+          {SERIES.map((s) =>
+            hp[s.key] !== null && hp[s.key] !== undefined ? (
+              <div key={s.key} className="ops-tooltip-row">
+                <svg width={18} height={8} aria-hidden="true">
+                  <line x1={0} x2={18} y1={4} y2={4} stroke={s.color} strokeWidth={2.5} strokeDasharray={s.dash ? '4 3' : undefined} />
+                </svg>
+                <span>{s.label}</span>
+                <b>{fmtMin(hp[s.key])}</b>
+              </div>
+            ) : null,
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ForecastWhatIfPanel() {
+  const { state, runWhatIf } = useRadar();
+  const [delay, setDelay] = useState(0);
+  const [temp, setTemp] = useState<number>(() => Math.round(state?.ambientTempC ?? 28));
+  const [broken, setBroken] = useState<string>('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  // Only call the API when the controls change (StrictMode-safe: compare, don't count mounts).
+  const lastSent = useRef(`${delay}|${temp}|${broken}`);
+
+  useEffect(() => {
+    const key = `${delay}|${temp}|${broken}`;
+    if (key === lastSent.current) return;
+    const id = window.setTimeout(() => {
+      lastSent.current = key;
+      setBusy(true);
+      setErr(null);
+      runWhatIf({ setDelayMin: delay, ambientTempC: temp, brokenVenueId: broken || null })
+        .catch(() => setErr('Simularea nu a răspuns. Valorile de mai jos sunt ultimele primite.'))
+        .finally(() => setBusy(false));
+    }, 280);
+    return () => window.clearTimeout(id);
+  }, [delay, temp, broken, runWhatIf]);
+
+  const originId = state?.proposedCampaign?.originVenueId ?? state?.activeCampaign?.originVenueId ?? 'bar-nord';
+  const originName = NIBIRU_VENUES.find((v) => v.id === originId)?.shortName ?? 'Bar Nord';
+  const summary = state?.whatIfSummary;
+  const bars = NIBIRU_VENUES.filter((v) => v.kind === 'bar' || v.kind === 'food');
+
+  return (
+    <div className="ops-panel-scroll">
+      <div className="ops-sec-head">
+        <h2 className="ops-h2">Coada la {originName}, T+15</h2>
+        <span className="ops-kicker">
+          prognoză <Estimat />
+        </span>
+      </div>
+
+      <ForecastChart points={state?.forecast ?? []} originName={originName} />
+
+      <div className="ops-controls" aria-busy={busy}>
+        <label className="ops-ctl">
+          <span className="ops-ctl-k">Întârziere set</span>
+          <input type="range" min={0} max={30} step={5} value={delay} onChange={(e) => setDelay(Number(e.target.value))} />
+          <span className="ops-ctl-v">+{delay} min</span>
+        </label>
+        <label className="ops-ctl">
+          <span className="ops-ctl-k">Temperatură</span>
+          <input type="range" min={24} max={38} step={1} value={temp} onChange={(e) => setTemp(Number(e.target.value))} />
+          <span className="ops-ctl-v">{temp}°C</span>
+        </label>
+        <label className="ops-ctl">
+          <span className="ops-ctl-k">Bar căzut</span>
+          <select value={broken} onChange={(e) => setBroken(e.target.value)} className="ops-select">
+            <option value="">niciunul</option>
+            {bars.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.shortName}
+              </option>
+            ))}
+          </select>
+          <span className="ops-ctl-v">{busy ? 'calculez…' : ''}</span>
+        </label>
+      </div>
+      {err && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {err}</p>}
+
+      <div className="ops-sec-head" style={{ marginTop: 14 }}>
+        <h3 className="ops-h3">Trei politici, aceeași seară</h3>
+        <Estimat />
+      </div>
+      <table className="ops-table">
+        <thead>
+          <tr>
+            <th>Politică</th>
+            <th className="num">Vârf {originName}</th>
+            <th className="num">Max la țintă</th>
+            <th className="num">Răscump.</th>
+            <th className="num">GMV net</th>
+            <th className="num">ROAS net</th>
+          </tr>
+        </thead>
+        <tbody>
+          {POLICY_ROWS.map(({ key, label }) => {
+            const b: WhatIfBranchSummary | undefined = summary?.[key];
+            return (
+              <tr key={key} className={key === 'CAPPED_VOUCHERS' ? 'is-pick' : undefined}>
+                <td>{label}</td>
+                <td className="num">{fmtMin(b?.originPeakWaitMin)}</td>
+                <td className="num">
+                  {fmtMin(b?.targetMaxWaitMin)}
+                  {b?.herdingOccurred && <span className="ops-flag"> ◆ turmă</span>}
+                </td>
+                <td className="num">{fmtInt(b?.redemptions)}</td>
+                <td className="num">{fmtEur(b?.netIncrementalGmvEur)}</td>
+                <td className="num">{fmtX(b?.netRoas)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="ops-note">
+        „Doar hartă” trimite pe toți la același bar, deci coada se mută („turmă”). Plafoanele pe 2+ baruri o împart.
+      </p>
+    </div>
+  );
+}
+
+export default ForecastWhatIfPanel;

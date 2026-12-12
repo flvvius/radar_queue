@@ -1,0 +1,242 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CopilotResponse, CopilotToolArtifact } from '@/engine/types';
+import { useRadar } from '@/lib/radar-client';
+
+/*
+ * Ops copilot: RO/EN questions, optional push-to-talk (Web Speech), answers as
+ * headline + up to 3 bullets + tool chips + latency, and one suggested action
+ * that only runs when a human presses "Aprob".
+ */
+
+type Locale = 'ro' | 'en';
+
+const QUICK: Record<Locale, string[]> = {
+  ro: [
+    'De ce se umple Bar Nord acum?',
+    'Ce se întâmplă dacă setul întârzie 10 minute?',
+    'Cât a adus Ursus în ultima oră?',
+    'Ce fac dacă pică POS-ul la Sunset Bar?',
+  ],
+  en: [
+    'Why is Bar Nord filling up now?',
+    'What if the set runs 10 minutes late?',
+    'What did Ursus get for its money in the last hour?',
+    'What do we do if Sunset Bar POS goes down?',
+  ],
+};
+
+const TOOL_LABEL: Record<CopilotToolArtifact['tool'], string> = {
+  get_live_venue_telemetry: 'telemetrie live',
+  inspect_anomalies: 'anomalii',
+  run_digital_twin_what_if: 'what-if twin',
+  compute_rebalance_plan: 'plan de împărțire',
+  get_sponsor_roi_report: 'ROI sponsori',
+  draft_attendee_copy: 'text pentru fani',
+};
+
+/* Minimal Web Speech typings (not in lib.dom). */
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+}
+type SpeechCtor = new () => SpeechRecognitionLike;
+
+function speechCtor(): SpeechCtor | null {
+  const w = window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+export function OpsCopilotDrawer() {
+  const { askCopilot, approveCampaign, runConductor, setStaffVenueStatus } = useRadar();
+  const [locale, setLocale] = useState<Locale>('ro');
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<CopilotResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const [actionState, setActionState] = useState<'idle' | 'running' | 'done' | 'failed'>('idle');
+  const recRef = useRef<SpeechRecognitionLike | null>(null);
+  const canSpeak = typeof window !== 'undefined' && speechCtor() !== null;
+
+  useEffect(() => () => recRef.current?.abort(), []);
+
+  const ask = useCallback(
+    async (q: string) => {
+      const text = q.trim();
+      if (!text || busy) return;
+      setQuery(text);
+      setBusy(true);
+      setError(null);
+      setActionState('idle');
+      const t0 = performance.now();
+      try {
+        const res = await askCopilot(text, locale);
+        if (!res || typeof res.headline !== 'string') throw new Error('bad response');
+        setAnswer({ ...res, latencyMs: res.latencyMs || Math.round(performance.now() - t0) });
+      } catch {
+        setError(locale === 'ro' ? 'Copilotul nu a răspuns. Încearcă din nou.' : 'The copilot did not answer. Try again.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [askCopilot, busy, locale],
+  );
+
+  const startTalk = () => {
+    const Ctor = speechCtor();
+    if (!Ctor || listening) return;
+    try {
+      const rec = new Ctor();
+      rec.lang = locale === 'ro' ? 'ro-RO' : 'en-US';
+      rec.interimResults = true;
+      rec.continuous = false;
+      let finalText = '';
+      rec.onresult = (e) => {
+        finalText = Array.from(e.results)
+          .map((r) => r[0]?.transcript ?? '')
+          .join(' ');
+        setQuery(finalText);
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => {
+        setListening(false);
+        if (finalText.trim()) void ask(finalText);
+      };
+      recRef.current = rec;
+      rec.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+    }
+  };
+  const stopTalk = () => {
+    try {
+      recRef.current?.stop();
+    } catch {
+      // already stopped
+    }
+  };
+
+  const runSuggested = async () => {
+    const a = answer?.suggestedAction;
+    if (!a) return;
+    setActionState('running');
+    try {
+      if (a.type === 'APPROVE_CAMPAIGN') await approveCampaign();
+      else if (a.type === 'TRIGGER_HEATWAVE') await runConductor('toggle_heatwave');
+      else if (a.type === 'PAUSE_BROKEN_BAR') await setStaffVenueStatus(a.venueId ?? 'sunset-bar', 'paused_pos');
+      else if (a.type === 'SWITCH_PROMENADE') await runConductor('set_mode', { mode: 'promenade' });
+      setActionState('done');
+    } catch {
+      setActionState('failed');
+    }
+  };
+
+  return (
+    <div className="ops-panel-scroll">
+      <div className="ops-sec-head">
+        <h2 className="ops-h2">Copilot Ops</h2>
+        <div className="ops-seg" role="group" aria-label="Limba">
+          {(['ro', 'en'] as const).map((l) => (
+            <button key={l} type="button" aria-pressed={locale === l} onClick={() => setLocale(l)}>
+              {l.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <form
+        className="ops-ask"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask(query);
+        }}
+      >
+        <input
+          className="ops-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={locale === 'ro' ? 'Întreabă despre cozi, sponsori, what-if…' : 'Ask about queues, sponsors, what-if…'}
+          aria-label="Întrebare pentru copilot"
+        />
+        {canSpeak && (
+          <button
+            type="button"
+            className={`qr-btn qr-btn-quiet ops-btn-sm ${listening ? 'is-live' : ''}`}
+            onPointerDown={startTalk}
+            onPointerUp={stopTalk}
+            onPointerLeave={() => listening && stopTalk()}
+            aria-pressed={listening}
+            title="Ține apăsat și vorbește"
+          >
+            {listening ? '● Ascult…' : 'Ține și vorbește'}
+          </button>
+        )}
+        <button type="submit" className="qr-btn qr-btn-primary ops-btn-sm" disabled={busy || !query.trim()}>
+          {busy ? '…' : locale === 'ro' ? 'Întreabă' : 'Ask'}
+        </button>
+      </form>
+
+      <div className="ops-quick">
+        {QUICK[locale].map((q) => (
+          <button key={q} type="button" className="ops-chip-btn" onClick={() => void ask(q)} disabled={busy}>
+            {q}
+          </button>
+        ))}
+      </div>
+
+      {error && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {error}</p>}
+      {busy && !answer && <p className="ops-note">Copilotul rulează uneltele…</p>}
+
+      {answer && (
+        <section className="ops-answer" aria-live="polite" style={{ opacity: busy ? 0.5 : 1 }}>
+          <div className="ops-kicker">{answer.query}</div>
+          <h3 className="ops-answer-h">{answer.headline}</h3>
+          <ul className="ops-bullets">
+            {answer.bullets.slice(0, 3).map((b) => (
+              <li key={b}>{b}</li>
+            ))}
+          </ul>
+          <div className="ops-chips">
+            {answer.artifacts.map((a, i) => (
+              <span key={`${a.tool}-${i}`} className="ops-chip" title={a.summary}>
+                {TOOL_LABEL[a.tool] ?? a.tool}
+              </span>
+            ))}
+            <span className="ops-chip ops-chip-quiet">{answer.latencyMs < 1 ? '<1' : Math.round(answer.latencyMs)} ms</span>
+            <span className="ops-chip ops-chip-quiet">
+              {answer.engineMode === 'llm_tools' ? 'LLM + unelte' : 'reguli deterministe'}
+            </span>
+          </div>
+
+          {answer.suggestedAction && (
+            <div className="ops-suggest">
+              <div>
+                <div className="ops-kicker">Acțiune propusă · cere aprobare umană</div>
+                <div className="ops-suggest-label">{answer.suggestedAction.label}</div>
+              </div>
+              <button
+                type="button"
+                className="qr-btn qr-btn-accent ops-btn-sm"
+                onClick={() => void runSuggested()}
+                disabled={actionState === 'running' || actionState === 'done'}
+              >
+                {actionState === 'done' ? '✓ Aprobat' : actionState === 'running' ? '…' : 'Aprob'}
+              </button>
+            </div>
+          )}
+          {actionState === 'failed' && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ Acțiunea nu a mers. Serverul nu a răspuns.</p>}
+        </section>
+      )}
+    </div>
+  );
+}
+
+export default OpsCopilotDrawer;
