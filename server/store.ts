@@ -1279,7 +1279,9 @@ export class RadarStore {
       const claimPace = this.claimTimesMs.length / (windowMs / 60_000);
       const used = c.allocations.reduce((s, a) => s + committed(a), 0);
       const remainingMin = Math.max(1, (c.expiresAtMs - nowMs) / 60_000);
-      const neededPace = Math.max(0, c.totalCap - used) / remainingMin;
+      // Once the Origin line has cleared nobody needs moving: never push a deeper discount then
+      const originWait = this.venues.get(c.originVenueId)?.live.effectiveWaitMin ?? 0;
+      const neededPace = originWait < 5 ? 0 : Math.max(0, c.totalCap - used) / remainingMin;
       if (neededPace > 0) {
         const next = stepDiscount(this.stepper, claimPace, neededPace);
         if (next.tier !== this.stepper.tier) {

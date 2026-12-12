@@ -409,13 +409,16 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         sseRef.current?.close();
         const es = new EventSource('/api/stream');
         sseRef.current = es;
+        // a feed torn down by cleanup must never touch the live connection's state
         es.onopen = () => {
+          if (closed) return;
           setConnected(true);
           setTransport('sse');
           void flushOutboxNow();
         };
         es.onmessage = (e) => handleMessage(e.data);
         es.onerror = () => {
+          if (closed) return;
           setConnected(false);
           setTransport('offline');
           es.close();
@@ -456,6 +459,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
 
         ws.onopen = () => {
           if (fallbackTimer) window.clearTimeout(fallbackTimer);
+          if (closed) return;
           setConnected(true);
           setTransport('ws');
           void flushOutboxNow();
@@ -467,9 +471,11 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         });
         ws.onclose = () => {
           if (fallbackTimer) window.clearTimeout(fallbackTimer);
+          // Cleanup closes this socket after the next effect has opened its own: its late close
+          // event would mark the new, working connection offline (approvals stay blocked).
+          if (closed) return;
           setConnected(false);
           setTransport('offline');
-          if (closed) return;
           // A socket that never opened means no WebSocket on this host (e.g. Vercel): use SSE now.
           if (!opened) connectSse();
           else reconnectTimer = window.setTimeout(connectWs, 2200);

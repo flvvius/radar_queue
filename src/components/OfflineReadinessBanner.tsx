@@ -185,7 +185,7 @@ export function OfflineReadinessBanner({
         : 'Offline · fără sincronizare'
       : status === 'ready'
         ? `Pregătit offline · ${ageText}`
-        : `Offline parțial · ${ageText}`;
+        : `Pregătire offline parțială · ${ageText}`;
 
   const offlineSurfaceNote =
     surface === 'fan'

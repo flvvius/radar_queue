@@ -463,7 +463,7 @@ export default function BridgeInspector() {
     setPush({
       id: Date.now(),
       title: 'Voucherul tău expiră în 4 min',
-      body: 'The Motans Karaoke Bar · 0 coadă acum · arată QR-ul la bar',
+      body: 'The Motans Karaoke Bar · fără coadă acum · arată QR-ul la bar',
       venueId: PUSH_VENUE,
     });
 
