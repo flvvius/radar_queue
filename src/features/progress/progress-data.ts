@@ -64,6 +64,7 @@ export const FEATURES: Feature[] = [
     what: 'Fans start a walk from the route preview and see metres and minutes left update as they move, with reroute, honest no-signal estimates and arrival.',
     status: 'done',
     have: [
+      'Route preview shows a compact unobstructed card above the sheet with destination, walking distance, ETA and Start drum, staying readable at any zoom even when the path midpoint is offscreen; dotted route paths keep constant screen-pixel dot size and spacing across pinch, pan, reset and max zoom',
       'Start drum on every route preview (map, chat and the planner\'s go button) opens a walk card with destination, metres left, ETA and Oprește',
       'Progress follows GPS (asked only on Start drum, kept on the phone) and host or manual zone updates along the real walkable path; time alone never counts as movement',
       'Reroutes after repeated off-route fixes; ignores vague fixes',
@@ -71,8 +72,8 @@ export const FEATURES: Feature[] = [
       'Ai ajuns stops tracking; picking another route mid-walk switches destination',
     ],
     missing: [],
-    updated: '2026-12-12',
-    where: ['src/features/attendee/walk-nav.ts', 'src/features/attendee/use-walk-nav.ts', 'src/features/attendee/WalkNavCard.tsx', 'tests/walk-nav.test.ts'],
+    updated: '2026-12-13',
+    where: ['src/features/attendee/map-route.ts', 'src/features/attendee/walk-nav.ts', 'src/features/attendee/use-walk-nav.ts', 'src/features/attendee/WalkNavCard.tsx', 'src/features/attendee/walk-nav.css', 'tests/map-route.test.ts', 'tests/walk-nav.test.ts'],
   },
   {
     id: 'voucher-claims',
@@ -780,6 +781,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['walk-navigation', 'live-waits'],
+    text: 'Map route dots and their outline now keep consistent screen-pixel size and spacing at every zoom, and destination, walking distance and ETA stay visible in a compact card above the sheet alongside Start drum.',
+  },
   {
     date: '2026-12-13',
     features: ['voucher-claims'],

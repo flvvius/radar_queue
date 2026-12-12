@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw, Users, WifiOff } from 'lucide-react';
+import { Navigation, RotateCcw, Users, WifiOff, X } from 'lucide-react';
 import type { CrowdFeed, VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
@@ -12,7 +12,7 @@ import { MapQueuePicker } from './MapQueuePicker';
 import { useQueueVisibility } from './queue-visibility';
 import { ClusterCard, PlaceCard } from './PlaceCard';
 import { buildMapPlaces, type MapPlace } from './place-queues';
-import { placeRoute, routeLabel, venueRoute } from './map-route';
+import { placeRoute, routeDotMetrics, routeLabel, venueRoute } from './map-route';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './map-summary.css';
 
@@ -517,6 +517,7 @@ export function NibiruMap2D({
 
   // Markers keep a readable on-screen size: grow a little when zoomed in, never shrink below ~85 %.
   const invScale = pinScaleFor(cam.k);
+  const routeDots = useMemo(() => routeDotMetrics(cam.k), [cam.k]);
 
   return (
     <div
@@ -691,50 +692,33 @@ export function NibiruMap2D({
           );
         })}
 
-        {/* Walking route: Apple Maps blue dots + distance/time pill */}
-        {routeMeta && (
-          <g style={{ pointerEvents: 'none' }}>
-            {routeMeta.path && (
-              <>
-                <path
-                  d={routeMeta.path}
-                  stroke="var(--raised)"
-                  strokeWidth="7"
-                  strokeDasharray="0.01 8"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <path
-                  d={routeMeta.path}
-                  stroke="var(--accent)"
-                  strokeWidth="4.5"
-                  strokeDasharray="0.01 8"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <circle cx={routeMeta.toX} cy={routeMeta.toY} r={4 * invScale} fill="var(--accent)" stroke="var(--raised)" strokeWidth={1.5 * invScale} />
-              </>
-            )}
-            <g transform={`translate(${routeMeta.pillX} ${routeMeta.pillY}) scale(${invScale})`}>
-              <rect
-                x="-42"
-                y="-11"
-                width="84"
-                height="22"
-                rx="11"
-                fill="var(--accent)"
-                filter="url(#qr-pin-shadow)"
-              />
-              <text
-                x="0"
-                y="3.6"
-                textAnchor="middle"
-                fill="var(--accent-ink)"
-                style={{ fontFamily: 'var(--sans)', fontSize: 10, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-              >
-                {routeLabel(routeMeta, t)}
-              </text>
-            </g>
+        {/* Walking route: scale-compensated dots with contrasting outline (#8) */}
+        {routeMeta?.path && (
+          <g style={{ pointerEvents: 'none' }} data-route-status={routeMeta.status}>
+            <path
+              d={routeMeta.path}
+              stroke="var(--bg)"
+              strokeWidth={routeDots.outlineWidth}
+              strokeDasharray={routeDots.dashArray}
+              strokeLinecap="round"
+              fill="none"
+            />
+            <path
+              d={routeMeta.path}
+              stroke="var(--accent-text)"
+              strokeWidth={routeDots.dotWidth}
+              strokeDasharray={routeDots.dashArray}
+              strokeLinecap="round"
+              fill="none"
+            />
+            <circle
+              cx={routeMeta.toX}
+              cy={routeMeta.toY}
+              r={routeDots.endRadius}
+              fill="var(--accent-text)"
+              stroke="var(--bg)"
+              strokeWidth={routeDots.endStrokeWidth}
+            />
           </g>
         )}
 
@@ -983,6 +967,31 @@ export function NibiruMap2D({
           onClose={() => setSelectedPlace(null)}
           style={{ bottom: `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)` }}
         />
+      )}
+
+      {/* Place-route summary once PlaceCard is closed; venue routes are summarised by WalkNavCard to avoid duplicates. */}
+      {routePlace && !routeTargetVenueId && routeMeta && !selectedPlace && !selectedCluster && (
+        <section
+          className="ms-summary"
+          aria-label={t.L(`Traseu spre ${routePlace.name}`, `Route to ${routePlace.name}`)}
+          style={{ bottom: `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)` }}
+        >
+          <Navigation size={18} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
+          <div className="ms-summary-main">
+            <div className="ms-summary-dest" title={routePlace.name}>
+              {t.L('Spre', 'To')} {routePlace.name}
+            </div>
+            <div className="ms-summary-meta num">{routeLabel(routeMeta, t)}</div>
+          </div>
+          <button
+            type="button"
+            className="qr-btn qr-btn-quiet ms-summary-clear"
+            onClick={() => setRoutePlace(null)}
+            aria-label={t.L('Șterge traseul', 'Clear route')}
+          >
+            <X size={17} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+        </section>
       )}
 
       {/* Which queues show their wait on the map: the fan picks, the count is always visible */}
