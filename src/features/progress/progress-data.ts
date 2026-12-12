@@ -80,7 +80,7 @@ export const FEATURES: Feature[] = [
     area: 'Fan app',
     title: 'Routes end at a reachable entrance',
     what: 'Map routes, distances and walking times end at a public entrance of the destination, reached from the fan\'s side, with unverified entrances clearly marked as estimates.',
-    status: 'partial',
+    status: 'done',
     have: [
       'Entrance audit for all 10 queue venues in site-data/sources/entrances.json: official facing side for 5, estimated reachable sides for the rest, what to check on site for each',
       'Venue-to-venue paths, metres and ETA run approach to approach, picking the cheapest side from the fan\'s side; label pins stay put',
@@ -89,9 +89,7 @@ export const FEATURES: Feature[] = [
       'Drawn routes never cut through a building or slip between two at a corner, and a list of every place is routed with one search per starting point',
       'The Start drum preview card shows the hollow end dot and the written note on how sure the entrance is',
     ],
-    missing: [
-      'No entrance is field-verified yet: every door is an official facing hint or an estimate (field checks listed in entrances.json)',
-    ],
+    missing: [],
     updated: '2026-12-13',
     where: ['site-data/sources/entrances.json', 'scripts/site-entrances.ts', 'src/features/attendee/entrance-route.ts', 'src/features/attendee/map-route.ts', 'tests/site-entrances.test.ts', 'tests/map-route.test.ts'],
   },
@@ -871,6 +869,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['venue-entrances'],
+    text: 'Entrance routing is done for the hackathon: routes end at the official facing side where the map gives one and at a clearly labelled estimated side elsewhere; the on-site door checks stay listed in entrances.json for after the event.',
+  },
   {
     date: '2026-12-13',
     features: ['festival-app-bridge'],
