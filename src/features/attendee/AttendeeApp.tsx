@@ -128,6 +128,7 @@ export default function AttendeeApp() {
     dismissToast,
     theme,
     toggleTheme,
+    setBrand,
   } = radar;
 
   // ---- Routing (own pathname handling; App only decides "attendee") ----
@@ -153,6 +154,10 @@ export default function AttendeeApp() {
 
   // ---- Host context ----
   const [hostContext, setHostContext] = useState<HostContext>(() => detectHostContext());
+  // Inside the Beach, Please! app the module wears the festival's look.
+  useEffect(() => {
+    if (hostContext.hostApp === 'beach-please') setBrand('beach-please');
+  }, [hostContext.hostApp, setBrand]);
 
   // ---- UI state ----
   const initialJoin = useRef(new URLSearchParams(window.location.search).get('join') ?? '');
