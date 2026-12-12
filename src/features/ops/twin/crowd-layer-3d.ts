@@ -41,6 +41,25 @@ export function placeLabels(labels: AnchoredLabel[], camera: THREE.Camera, w: nu
   }
 }
 
+/**
+ * Hides labels that would overlap one placed earlier. Pass them most important
+ * first (bars before places before cameras); call after this frame's positions are set.
+ */
+export function declutterLabels(els: HTMLElement[], pad = 3) {
+  const shown: DOMRect[] = [];
+  const rects = els.map((el) => (el.style.opacity === '0' ? null : el.getBoundingClientRect()));
+  els.forEach((el, i) => {
+    const r = rects[i];
+    if (!r || r.width === 0) return;
+    const hit = shown.some(
+      (o) => r.left < o.right + pad && r.right > o.left - pad && r.top < o.bottom + pad && r.bottom > o.top - pad,
+    );
+    // A class, toggled only on change: writing inline opacity here would restart its fade every frame.
+    el.classList.toggle('qrt-hide', hit);
+    if (!hit) shown.push(r);
+  });
+}
+
 /* ------------------------------------------------------------------- heatmap */
 
 export interface CrowdLayer3D {

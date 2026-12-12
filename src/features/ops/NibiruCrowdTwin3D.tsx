@@ -22,7 +22,7 @@ import {
   peakDensity,
   type CrowdLayer,
 } from './twin/crowd-feed';
-import { createCrowdLayer3D, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
+import { createCrowdLayer3D, declutterLabels, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
 import { sitePois, type SitePoi } from './twin/site-pois';
 
 /*
@@ -574,6 +574,11 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
       return { poi, el, at: new THREE.Vector3(poi.x, H(poi.x, poi.z) + poi.lift, poi.z), visible: true, maxDist: minor ? 560 : undefined };
     });
 
+    const venueRank = (k: string) => (k === 'bar' ? 0 : k === 'food' ? 1 : 2);
+    const rigLabelOrder = [...rigs].sort((a, b) => venueRank(a.node.kind) - venueRank(b.node.kind)).map((r) => r.label);
+    const poiRank = (k: string) => (k === 'gate' || k === 'medical' ? 0 : k === 'zone' || k === 'landmark' ? 2 : 1);
+    const poiLabelOrder = [...pois].sort((a, b) => poiRank(a.poi.kind) - poiRank(b.poi.kind)).map((p) => p.el);
+
     /* ---------- crowd heatmap + cameras (simulated feed) */
     const crowdLayer = createCrowdLayer3D(H, { geo, mat, tex: (t) => textures.push(t) }, labelLayer);
     scene.add(crowdLayer.group);
@@ -896,6 +901,13 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
           sl.el.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) translate(-50%, -100%)`;
           sl.el.style.opacity = show && proj.z < 1 ? '1' : '0';
         }
+        // Most important first: bars, then food/minor venues, stages, gates and first aid, other places, cameras.
+        declutterLabels([
+          ...rigLabelOrder,
+          ...stageLabels.map((sl) => sl.el),
+          ...poiLabelOrder,
+          ...crowdLayer.cameraLabels.map((c) => c.el),
+        ]);
 
         // particles
         const weights = peelWeights(s);
@@ -1324,6 +1336,7 @@ const LABEL_CSS = `
 .qrt-sub{font:500 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;color:var(--muted);margin-top:2px}
 .qrt-stage{background:transparent;box-shadow:none;padding:0;
   font:700 13px/1 var(--display);letter-spacing:-0.01em;color:var(--muted);text-shadow:0 0 6px var(--bg),0 0 2px var(--bg)}
+.qrt-hide{opacity:0!important}
 .qrt-label-minor{font-size:13px;opacity:.94}
 .qrt-hud{pointer-events:none;z-index:10}
 .qrt-hud-top{position:absolute;left:0;top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
