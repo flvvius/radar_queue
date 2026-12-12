@@ -116,7 +116,9 @@ function buildAlerts(state: RadarWorldState | null, isOnline: boolean): Alert[] 
           ? 'POS căzut'
           : vs.opStatus === 'paused_ice'
             ? 'fără gheață'
-            : 'pus pe pauză de Staff';
+            : vs.manualPause
+              ? `pus pe pauză de Staff ${vs.manualPause.durationMin} min (până la ${new Date(vs.manualPause.untilMs).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })})`
+              : 'pus pe pauză de Staff';
     out.push({
       id: `out-${v.id}`,
       glyph: '✕',

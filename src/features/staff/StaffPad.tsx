@@ -14,9 +14,7 @@ import {
   Delete,
   Keyboard,
   Lock,
-  Pause,
   Plane,
-  Play,
   QrCode,
   RefreshCw,
   Timer,
@@ -26,7 +24,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import type { IssuedVoucher, StaffOverrideBand, VenueOperationalStatus } from '@/engine/types';
+import type { IssuedVoucher, StaffOverrideBand } from '@/engine/types';
 import { verifyVoucherOffline } from '@/engine/crypto-voucher';
 import { effectiveExpiresAtSec } from '@/engine/arrival-pause';
 import type { OfflineVerifyResult } from '@/engine/crypto-voucher';
@@ -48,6 +46,8 @@ import { cachedSessionView } from '@/features/session/session-client';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { ArrivalsPanel } from './ArrivalsPanel';
 import { countRo, nounRo } from '@/lib/ro-plural';
+import { StaffPauseControl } from './StaffPauseControl';
+import { postStaffStatus } from './staff-status-api';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // StaffPad (/staff): bar staff redeem vouchers on a phone, one-handed, wet
@@ -67,7 +67,6 @@ const STAFF_BARS = [
 type StaffBarId = (typeof STAFF_BARS)[number]['id'];
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const PAUSE_MS = 10 * 60 * 1000;
 const FAIL_WINDOW_MS = 60_000;
 const MAX_FAILS = 3;
 const LOCK_MS = 15_000;
@@ -75,7 +74,6 @@ const SCAN_INTERVAL_MS = 140;
 const SAME_CODE_IGNORE_MS = 6_000;
 const LS_BAR = 'qr_staff_bar';
 const LS_META = 'qr_staff_redeem_meta';
-const LS_PAUSE = 'qr_staff_pause_until';
 
 type Method = 'qr' | 'cod';
 type RedeemMeta = Record<string, { method: Method; note?: 'respins' }>;
@@ -136,11 +134,6 @@ function fmtClock(ms: number): string {
 
 function fmtMs(ms: number): string {
   return `${ms < 10 ? ms.toFixed(1).replace('.', ',') : Math.round(ms)} ms`;
-}
-
-function fmtMinSec(ms: number): string {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function keyFingerprint(hex: string): string {
@@ -1140,117 +1133,36 @@ export default function StaffPad() {
     });
   }, [stopCamera]);
 
-  // ── Pause kill switch + queue bands (optimistic, survive no signal) ──────
+  // ── Queue bands (optimistic). The pause lives in StaffPauseControl (issue #44). ──
   const venue = state?.venues?.[bar];
-  const [pauseUntil, setPauseUntil] = useState<Record<string, number>>(() => readLs(LS_PAUSE, {}));
-  const [optimistic, setOptimistic] = useState<{ bar: string; paused?: boolean; band?: StaffOverrideBand; at: number } | null>(null);
+  const [optimistic, setOptimistic] = useState<{ bar: string; band: StaffOverrideBand; at: number } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const opt = optimistic && optimistic.bar === bar && now - optimistic.at < 10_000 ? optimistic : null;
-  const serverPaused = venue?.opStatus?.startsWith('paused') ?? false;
-  const isPaused = opt?.paused ?? serverPaused;
   const band: StaffOverrideBand = opt?.band ?? venue?.staffOverride ?? 'none';
-  const myPauseLeft = Math.max(0, (pauseUntil[bar] ?? 0) - now);
-
-  /** Sends the status and reports whether the server applied it; every failure stays on screen. */
-  const pushStatus = useCallback(
-    async (op: VenueOperationalStatus, override?: StaffOverrideBand): Promise<boolean> => {
-      let res: Response;
-      let j: { ok?: boolean; error?: string } | null = null;
-      try {
-        res = await fetch('/api/staff/status', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ venueId: bar, opStatus: op, staffOverride: override }),
-        });
-        j = await res.json().catch(() => null);
-      } catch {
-        setStatusMsg('Fără semnal: schimbarea NU a ajuns la Ops. Reîncearcă când revine semnalul.');
-        return false;
-      }
-      if (res.ok && j?.ok !== false) {
-        setStatusMsg(null);
-        return true;
-      }
-      const err = j?.error ?? `HTTP_${res.status}`;
-      setStatusMsg(
-        res.status === 401 || res.status === 403
-          ? 'Sesiunea de staff nu are acces la acest bar: schimbarea NU s-a aplicat. Autentifică-te din nou.'
-          : err === 'STORE_UNAVAILABLE'
-            ? 'Serverul nu a putut salva schimbarea. NU s-a aplicat; reîncearcă.'
-            : `Schimbarea NU s-a aplicat (${err}).`,
-      );
-      return false;
-    },
-    [bar],
-  );
-
-  const setPauseFor = useCallback((id: string, until: number | null) => {
-    setPauseUntil((prev) => {
-      const next = { ...prev };
-      if (until) next[id] = until;
-      else delete next[id];
-      writeLs(LS_PAUSE, next);
-      return next;
-    });
-  }, []);
-
-  const togglePause = useCallback(async () => {
-    const pausing = !isPaused;
-    // Reopening needs the server to hear it now; never reopen from an offline phone.
-    if (!pausing && offlineRef.current) {
-      setStatusMsg('Fără semnal: barul nu poate fi redeschis offline. Rămâne în pauză până revine semnalul.');
-      vibrate([120, 60, 120]);
-      return;
-    }
-    const prevUntil = pauseUntil[bar] ?? null;
-    setOptimistic({ bar, paused: pausing, band: opt?.band, at: Date.now() });
-    setPauseFor(bar, pausing ? Date.now() + PAUSE_MS : null);
-    vibrate([60]);
-    if (!(await pushStatus(pausing ? 'paused_manual' : 'open', band))) {
-      // show the server's truth, not the tap
-      setOptimistic(null);
-      setPauseFor(bar, prevUntil);
-    }
-  }, [isPaused, bar, opt, band, pauseUntil, setPauseFor, pushStatus]);
-
-  // Our timer belongs to our pause only: once the server shows the bar reopened (by Ops or
-  // another phone), forget it, so a newer pause set by someone else is never reopened by it.
-  const myPauseStartedAt = (pauseUntil[bar] ?? 0) - PAUSE_MS;
-  useEffect(() => {
-    if (!pauseUntil[bar] || !venue || opt) return;
-    if (!serverPaused && now - myPauseStartedAt > 15_000) setPauseFor(bar, null);
-  }, [now, pauseUntil, bar, venue, opt, serverPaused, myPauseStartedAt, setPauseFor]);
-
-  // The 10 minutes are a reminder only: the bar never reopens on its own. Reopening takes a
-  // fresh tap on "Reia serviciul" (online), so a timer can't undo an ice/POS/Ops pause.
-  const pauseExpired = isPaused && !!pauseUntil[bar] && myPauseLeft === 0;
 
   const pickBand = useCallback(
     async (b: StaffOverrideBand) => {
-      // Keep the current pause kind exactly; a band tap must never reopen the bar.
-      const op: VenueOperationalStatus | undefined =
-        opt?.paused !== undefined ? (opt.paused ? 'paused_manual' : 'open') : venue?.opStatus;
-      if (!op) {
+      if (!venue) {
         setStatusMsg('Starea barului nu e încă încărcată. Reîncearcă după sincronizare.');
         return;
       }
       const next: StaffOverrideBand = band === b ? 'none' : b;
-      setOptimistic({ bar, paused: isPaused, band: next, at: Date.now() });
+      setOptimistic({ bar, band: next, at: Date.now() });
       vibrate([30]);
-      if (!(await pushStatus(op, next))) setOptimistic(null);
+      // No opStatus: the server keeps the current status, so a band tap never reopens or pauses the bar.
+      const r = await postStaffStatus({ venueId: bar, staffOverride: next });
+      setStatusMsg(r.ok ? null : r.message);
+      if (!r.ok) setOptimistic(null);
     },
-    [band, bar, isPaused, opt, venue, pushStatus],
+    [band, bar, venue],
   );
 
   // Drop the optimistic override as soon as the server agrees.
   useEffect(() => {
     if (!optimistic || optimistic.bar !== bar || !venue) return;
-    const pausedOk = optimistic.paused === undefined || optimistic.paused === serverPaused;
-    const bandOk = optimistic.band === undefined || optimistic.band === venue.staffOverride;
-    if (pausedOk && bandOk) setOptimistic(null);
-  }, [optimistic, bar, venue, serverPaused]);
+    if (optimistic.band === venue.staffOverride) setOptimistic(null);
+  }, [optimistic, bar, venue]);
 
   // ── Pre-warm counter (#43): server estimate only, so the totals match the list ──
   const prewarm = useMemo(
@@ -1855,23 +1767,7 @@ export default function StaffPad() {
             <CloudOff size={15} style={{ flex: 'none' }} aria-hidden /> {statusMsg}
           </p>
         )}
-        <button
-          type="button"
-          className="sp-btn qr-btn sp-pause"
-          data-paused={isPaused ? '1' : '0'}
-          onClick={() => void togglePause()}
-          aria-pressed={isPaused}
-        >
-          {isPaused ? <Play size={22} fill="currentColor" aria-hidden /> : <Pause size={22} fill="currentColor" aria-hidden />}
-          {isPaused ? (
-            <span>
-              {pauseExpired ? 'Cele 10 min au trecut · Reia serviciul' : 'Pauză activă · Reia serviciul'}
-              {myPauseLeft > 0 && <span className="num"> ({fmtMinSec(myPauseLeft)})</span>}
-            </span>
-          ) : (
-            <span>Pauză 10 min (fără gheață / POS)</span>
-          )}
-        </button>
+        <StaffPauseControl bar={bar} venue={venue} now={now} offline={offline} />
       </div>
 
       {/* ── 4. Full-screen verdict ─────────────────────────────────────── */}

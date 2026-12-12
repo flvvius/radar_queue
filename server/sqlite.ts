@@ -34,6 +34,8 @@ export interface VenueStatusRow {
   opStatus: string;
   staffOverride: string | null;
   updatedAtMs: number;
+  pauseStartedAtMs?: number | null;
+  pauseUntilMs?: number | null;
 }
 
 export interface IdempotencyRow {
@@ -141,6 +143,12 @@ export class RadarDb {
     // databases written before the review column existed
     const cols = this.db.prepare('PRAGMA table_info(redemptions)').all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === 'review')) this.db.exec('ALTER TABLE redemptions ADD COLUMN review TEXT');
+    // staff pause deadline (issue #44)
+    const vcols = this.db.prepare('PRAGMA table_info(venue_status)').all() as Array<{ name: string }>;
+    if (!vcols.some((c) => c.name === 'pause_started_at_ms')) {
+      this.db.exec('ALTER TABLE venue_status ADD COLUMN pause_started_at_ms INTEGER');
+      this.db.exec('ALTER TABLE venue_status ADD COLUMN pause_until_ms INTEGER');
+    }
   }
 
   /** Run `fn` in one SQLite transaction (nested calls join the outer one). Throws after rollback. */
@@ -222,7 +230,7 @@ export class RadarDb {
       updatedAtMs: Number(r.updated_at_ms),
     }));
     const venueStatuses = (
-      this.db.prepare('SELECT venue_id, op_status, staff_override, updated_at_ms FROM venue_status').all() as Array<
+      this.db.prepare('SELECT venue_id, op_status, staff_override, updated_at_ms, pause_started_at_ms, pause_until_ms FROM venue_status').all() as Array<
         Record<string, unknown>
       >
     ).map((r) => ({
@@ -230,6 +238,8 @@ export class RadarDb {
       opStatus: String(r.op_status),
       staffOverride: r.staff_override == null ? null : String(r.staff_override),
       updatedAtMs: Number(r.updated_at_ms),
+      pauseStartedAtMs: r.pause_started_at_ms == null ? null : Number(r.pause_started_at_ms),
+      pauseUntilMs: r.pause_until_ms == null ? null : Number(r.pause_until_ms),
     }));
     const idempotency = (
       this.db
@@ -319,11 +329,13 @@ export class RadarDb {
   upsertVenueStatus(r: VenueStatusRow): void {
     this.db
       .prepare(
-        `INSERT INTO venue_status (venue_id, op_status, staff_override, updated_at_ms) VALUES (?, ?, ?, ?)
+        `INSERT INTO venue_status (venue_id, op_status, staff_override, updated_at_ms, pause_started_at_ms, pause_until_ms)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(venue_id) DO UPDATE SET op_status = excluded.op_status, staff_override = excluded.staff_override,
-           updated_at_ms = excluded.updated_at_ms`,
+           updated_at_ms = excluded.updated_at_ms, pause_started_at_ms = excluded.pause_started_at_ms,
+           pause_until_ms = excluded.pause_until_ms`,
       )
-      .run(r.venueId, r.opStatus, r.staffOverride, r.updatedAtMs);
+      .run(r.venueId, r.opStatus, r.staffOverride, r.updatedAtMs, r.pauseStartedAtMs ?? null, r.pauseUntilMs ?? null);
   }
 
   clearVenueStatuses(): void {

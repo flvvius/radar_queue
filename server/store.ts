@@ -30,6 +30,7 @@ import type {
   WhatIfBranchSummary,
   WhatIfParams,
 } from '../src/engine/types.js';
+import { choosePause, isValidPauseMin, type ManualPause } from '../src/engine/staff-pause.js';
 import {
   NIBIRU_VENUES,
   SPONSOR_SEEDS,
@@ -630,6 +631,14 @@ export class RadarStore {
       v.staffOverride = (row.staffOverride ?? 'none') as StaffOverrideBand;
       v.live.opStatus = v.opStatus;
       v.live.staffOverride = v.staffOverride;
+      v.live.manualPause =
+        v.opStatus === 'paused_manual' && row.pauseStartedAtMs != null && row.pauseUntilMs != null
+          ? {
+              startedAtMs: row.pauseStartedAtMs,
+              untilMs: row.pauseUntilMs,
+              durationMin: Math.round((row.pauseUntilMs - row.pauseStartedAtMs) / 60_000),
+            }
+          : null;
       if (v.opStatus !== 'open') v.live.severity = 'paused';
     }
     for (const s of h.squads) this.squads.set(s.squadId, s);
@@ -2736,15 +2745,45 @@ export class RadarStore {
 
   // ---------------- staff ----------------
 
-  setVenueStatus(venueId: string, opStatus: VenueOperationalStatus, staffOverride?: StaffOverrideBand): { ok: boolean; error?: string } {
+  /**
+   * Staff/Ops status change. `opStatus` undefined keeps the current one (a wait-band tap).
+   * `pause.minutes` sets or changes the staff pause length (paused_manual only). `ifOpStatus` /
+   * `ifPauseStartedAtMs` reject a change made from a stale view with PAUSE_CHANGED, so an old
+   * tap or timer never reopens or reshapes a newer pause, a POS fault, an ice pause or a close.
+   */
+  setVenueStatus(
+    venueId: string,
+    opStatusIn: VenueOperationalStatus | undefined,
+    staffOverride?: StaffOverrideBand,
+    pause?: { minutes?: number; ifOpStatus?: VenueOperationalStatus; ifPauseStartedAtMs?: number | null },
+  ): { ok: boolean; error?: string } {
     const v = this.venues.get(venueId);
     if (!v) return { ok: false, error: 'UNKNOWN_VENUE' };
     const nowMs = this.now();
+    const cur = v.opStatus === 'paused_manual' ? (v.live.manualPause ?? null) : null;
+    if (pause?.ifOpStatus !== undefined && pause.ifOpStatus !== v.opStatus) return { ok: false, error: 'PAUSE_CHANGED' };
+    if (pause?.ifPauseStartedAtMs !== undefined && pause.ifPauseStartedAtMs !== (cur?.startedAtMs ?? null)) {
+      return { ok: false, error: 'PAUSE_CHANGED' };
+    }
+    const opStatus = opStatusIn ?? v.opStatus;
+    if (pause?.minutes !== undefined && (opStatus !== 'paused_manual' || !isValidPauseMin(pause.minutes))) {
+      return { ok: false, error: 'INVALID_PAUSE_DURATION' };
+    }
+    const manualPause: ManualPause | null =
+      opStatus !== 'paused_manual' ? null : pause?.minutes !== undefined ? choosePause(cur, pause.minutes, nowMs) : cur;
     try {
-      this.db.upsertVenueStatus({ venueId, opStatus, staffOverride: staffOverride ?? v.staffOverride, updatedAtMs: nowMs });
+      this.db.upsertVenueStatus({
+        venueId,
+        opStatus,
+        staffOverride: staffOverride ?? v.staffOverride,
+        updatedAtMs: nowMs,
+        pauseStartedAtMs: manualPause?.startedAtMs ?? null,
+        pauseUntilMs: manualPause?.untilMs ?? null,
+      });
     } catch {
       return { ok: false, error: 'STORE_UNAVAILABLE' };
     }
+    v.live.manualPause = manualPause;
     v.opStatus = opStatus;
     v.health = applyStaffStatus(
       v.health,
