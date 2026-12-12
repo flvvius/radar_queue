@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RadarStore } from '../server/store';
 import { FlashActivations } from '../server/flash-activations';
-import { FLASH_KINDS, simReserveSlots } from '../src/engine/flash-activations';
+import { FLASH_KIND_IDS, FLASH_KINDS, simReserveSlots, suggestFlashActivation } from '../src/engine/flash-activations';
+import { NIBIRU_VENUES, VENUE_BY_ID } from '../src/engine/nibiru-venues';
 
 const T0 = 1_800_000_000_000;
 
@@ -72,8 +73,25 @@ describe('flash activations', () => {
 
   it('refuses a spot too far from the jam and a second live activation at the same spot', () => {
     const { flash } = setup();
-    expect(flash.deploy({ kind: 'dj', jamVenueId: 'bar-nord', spotVenueId: 'center-stage', durationMin: 10, slots: 10 }).error).toBe('BAD_VENUE');
-    expect(flash.deploy({ kind: 'dj', jamVenueId: 'bar-nord', spotVenueId: 'motans-bar', durationMin: 10, slots: 10 }).ok).toBe(true);
+    expect(flash.deploy({ kind: 'merch', jamVenueId: 'bar-nord', spotVenueId: 'center-stage', durationMin: 10, slots: 10 }).error).toBe('BAD_VENUE');
+    expect(flash.deploy({ kind: 'merch', jamVenueId: 'bar-nord', spotVenueId: 'motans-bar', durationMin: 10, slots: 10 }).ok).toBe(true);
     expect(flash.deploy({ kind: 'photo', jamVenueId: 'bar-nord', spotVenueId: 'motans-bar', durationMin: 10, slots: 10 }).error).toBe('SPOT_BUSY');
+  });
+
+  it('never offers the retired DJ pop-up and pairs each stock with a spot that can hand it out', () => {
+    const { flash } = setup();
+    expect(flash.deploy({ kind: 'dj', jamVenueId: 'bar-nord', spotVenueId: 'motans-bar', durationMin: 10, slots: 10 }).error).toBe('RETIRED_KIND');
+    expect(FLASH_KIND_IDS).not.toContain('dj');
+    expect(flash.deploy({ kind: 'sampling', jamVenueId: 'bar-nord', spotVenueId: 'wc-promenada', durationMin: 10, slots: 10 }).error).toBe('BAD_PAIRING');
+    // every bar and food stand jammed: the only quiet spots are water points and toilets
+    const venues = Object.fromEntries(
+      NIBIRU_VENUES.map((v) => {
+        const busy = v.kind === 'bar' || v.kind === 'food';
+        return [v.id, { effectiveWaitMin: v.id === 'bar-nord' ? 20 : busy ? 12 : 1, severity: busy ? 'jam' : 'clear', opStatus: 'open', queueLengthEst: 60 } as const];
+      }),
+    );
+    const s = suggestFlashActivation({ venues });
+    expect(s?.kind).toBe('water');
+    expect(VENUE_BY_ID[s!.spotVenueId]!.kind).toBe('water');
   });
 });

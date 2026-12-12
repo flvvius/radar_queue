@@ -562,7 +562,7 @@ export const FEATURES: Feature[] = [
     id: 'flash-activations',
     area: 'Ops',
     title: 'Flash activations near a jam',
-    what: 'Ops deploy a short sponsor activation (sampling, DJ pop-up, merch, photo booth, water and shade) at a quiet spot near a jam; nearby fans claim a slot with a signed pass, staff redeem it, ops watch slots, crowd moved and cost.',
+    what: 'Ops deploy a short sponsor activation with a real limited stock (sampling cans, merch, photo prints, chilled water) at a quiet spot near a jam; nearby fans claim one item with a signed pass, staff redeem it, ops watch stock, crowd moved and cost.',
     status: 'partial',
     have: [
       'Ops tab "Activări": copilot proposal (jam, quiet spot within 4 min, slots) to approve, manual deploy, live slots / redeemed / crowd moved / cost vs budget, end early',
@@ -573,6 +573,8 @@ export const FEATURES: Feature[] = [
       'Simulated crowd shifts toward a live activation, labelled as simulated',
       'Nearby fans get one in-app alert on any tab when an activation starts; the festival app gets a notify request for a push',
       'A fan who already holds a Voucher or another pass sees a note pointing to it instead of the claim button, and gets no alert',
+      'The DJ pop-up is retired: never suggested, refused by the server, hidden from fans; old activations and passes still read in reports',
+      'Each stock only goes to a spot that can hand it out (no sampling at toilets), and cards count it in its own unit (doze, tricouri, printuri, sticle)',
     ],
     missing: ['Fan card and ops tab not yet checked in a phone browser'],
     updated: '2026-12-13',
@@ -741,6 +743,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['flash-activations'],
+    text: 'Fans and ops no longer see the DJ pop-up with seat counts; flash offers show real stock in its own unit, and the water point reads „Stație de apă · Poarta 2”.',
+  },
   {
     date: '2026-12-13',
     features: ['fan-language-units'],

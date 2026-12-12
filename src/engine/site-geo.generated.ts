@@ -118,8 +118,8 @@ export const SITE_VENUE_GEO: Record<string, {
     "featureIds": [
       "nib-298"
     ],
-    "name": "Apă · Poarta 2",
-    "shortName": "Apă Poarta 2",
+    "name": "Stație de apă · Poarta 2",
+    "shortName": "Stație de apă · Poarta 2",
     "x": 94.9,
     "z": 213.6,
     "w": 15.8,
@@ -133,8 +133,8 @@ export const SITE_VENUE_GEO: Record<string, {
     "featureIds": [
       "nib-053"
     ],
-    "name": "Apă · LIDL",
-    "shortName": "Apă LIDL",
+    "name": "Stație de apă · LIDL",
+    "shortName": "Stație de apă · LIDL",
     "x": 210.3,
     "z": 22.5,
     "w": 37.7,
