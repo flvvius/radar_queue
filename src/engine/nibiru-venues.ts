@@ -1,18 +1,34 @@
 import type { VenueNode } from './types';
+import { SITE_VENUE_GEO, SITE_WALK_M } from './site-geo.generated';
+import { siteToSvgPoint } from './site-frame';
 
-export const NIBIRU_VENUES: VenueNode[] = [
+/*
+ * The ten queue venues, each pinned to a real feature on the official Nibiru map
+ * (nibiru.net/harta). Positions, footprints and walking distances come from the
+ * generated site model (scripts/build-site.ts); only the queue economics live here.
+ */
+
+type VenueSeed = Omit<VenueNode, 'name' | 'shortName' | 'zoneLabel' | 'x_m' | 'z_m' | 'svgX' | 'svgY' | 'footprint_m' | 'mapFeatureIds' | 'lat' | 'lng'>;
+
+/** Where each venue sits on the real site, in words fans recognise. */
+const ZONE_RO: Record<string, string> = {
+  'nibiru-arena': 'Scena Arena · Sud',
+  'center-stage': 'Lângă plajă · Est',
+  'bar-nord': 'Ieșirea din Arena',
+  'sunset-bar': 'Est · lângă Central Stage',
+  'beer-garden': 'Berăria · Nord-Vest',
+  'motans-bar': 'Centru · Red Bull',
+  'food-court': 'Food Corner · Centru',
+  'water-sud': 'Poarta Acces 2 · Hidratare Lidl',
+  'water-center': 'LIDL · Est · Hidratare',
+  'wc-promenada': 'Est · spre Central Stage',
+};
+
+const VENUE_SEEDS: VenueSeed[] = [
   {
     idx: 0,
     id: 'nibiru-arena',
-    name: 'Nibiru Arena',
-    shortName: 'Nibiru Arena',
-    zoneLabel: 'Scena Principală · Nord-Vest',
     kind: 'stage',
-    x_m: 100,
-    z_m: 135,
-    svgX: 82,
-    svgY: 164,
-    footprint_m: [88, 44],
     serviceRatePerMin: 0,
     capacityPersons: 18000,
     avgTicketEur: 0,
@@ -21,15 +37,7 @@ export const NIBIRU_VENUES: VenueNode[] = [
   {
     idx: 1,
     id: 'center-stage',
-    name: 'Center Stage',
-    shortName: 'Center Stage',
-    zoneLabel: 'Plajă · Est',
     kind: 'stage',
-    x_m: 268,
-    z_m: 128,
-    svgX: 224,
-    svgY: 152,
-    footprint_m: [52, 34],
     serviceRatePerMin: 0,
     capacityPersons: 7000,
     avgTicketEur: 0,
@@ -38,15 +46,7 @@ export const NIBIRU_VENUES: VenueNode[] = [
   {
     idx: 2,
     id: 'bar-nord',
-    name: 'Bar Nord · Arena',
-    shortName: 'Bar Nord',
-    zoneLabel: 'Nibiru Arena · 60 m',
     kind: 'bar',
-    x_m: 144,
-    z_m: 204,
-    svgX: 118,
-    svgY: 228,
-    footprint_m: [34, 18],
     serviceRatePerMin: 10.0,
     baselineLoad: 1.03,
     counterMin: 2,
@@ -58,15 +58,7 @@ export const NIBIRU_VENUES: VenueNode[] = [
   {
     idx: 3,
     id: 'sunset-bar',
-    name: 'Sunset Bar',
-    shortName: 'Sunset Bar',
-    zoneLabel: 'Plajă Sud · 170 m',
     kind: 'bar',
-    x_m: 292,
-    z_m: 312,
-    svgX: 240,
-    svgY: 326,
-    footprint_m: [38, 20],
     serviceRatePerMin: 15.0,
     baselineLoad: 0.7,
     counterMin: 2,
@@ -79,15 +71,7 @@ export const NIBIRU_VENUES: VenueNode[] = [
   {
     idx: 4,
     id: 'beer-garden',
-    name: 'Nibiru Beer Garden',
-    shortName: 'Beer Garden',
-    zoneLabel: 'Promenadă · 205 m',
     kind: 'bar',
-    x_m: 178,
-    z_m: 356,
-    svgX: 146,
-    svgY: 368,
-    footprint_m: [42, 22],
     serviceRatePerMin: 10.0,
     baselineLoad: 0.65,
     counterMin: 2,
@@ -100,15 +84,7 @@ export const NIBIRU_VENUES: VenueNode[] = [
   {
     idx: 5,
     id: 'motans-bar',
-    name: 'The Motans Karaoke Bar',
-    shortName: 'The Motans Bar',
-    zoneLabel: 'Promenadă Centru · 235 m',
     kind: 'bar',
-    x_m: 234,
-    z_m: 392,
-    svgX: 196,
-    svgY: 404,
-    footprint_m: [34, 20],
     serviceRatePerMin: 8.0,
     baselineLoad: 0.65,
     counterMin: 2,
@@ -121,15 +97,7 @@ export const NIBIRU_VENUES: VenueNode[] = [
   {
     idx: 6,
     id: 'food-court',
-    name: 'Food Court · KFC / Taco Bell',
-    shortName: 'Food Court',
-    zoneLabel: 'Promenadă Vest · 165 m',
     kind: 'food',
-    x_m: 86,
-    z_m: 334,
-    svgX: 72,
-    svgY: 344,
-    footprint_m: [54, 32],
     serviceRatePerMin: 12.0,
     baselineLoad: 0.9,
     counterMin: 2.5,
@@ -142,15 +110,7 @@ export const NIBIRU_VENUES: VenueNode[] = [
   {
     idx: 7,
     id: 'water-sud',
-    name: 'Apă Gratuită · Sud',
-    shortName: 'Apă Gratuită',
-    zoneLabel: 'Promenadă · Hidratare Lidl CSR',
     kind: 'water',
-    x_m: 244,
-    z_m: 208,
-    svgX: 202,
-    svgY: 222,
-    footprint_m: [22, 14],
     serviceRatePerMin: 30.0,
     capacityPersons: 220,
     avgTicketEur: 0,
@@ -160,15 +120,7 @@ export const NIBIRU_VENUES: VenueNode[] = [
   {
     idx: 8,
     id: 'water-center',
-    name: 'Apă Gratuită · Plajă',
-    shortName: 'Apă Plajă',
-    zoneLabel: 'Center Stage · 80 m',
     kind: 'water',
-    x_m: 282,
-    z_m: 228,
-    svgX: 242,
-    svgY: 246,
-    footprint_m: [18, 12],
     serviceRatePerMin: 24.0,
     capacityPersons: 180,
     avgTicketEur: 0,
@@ -178,15 +130,7 @@ export const NIBIRU_VENUES: VenueNode[] = [
   {
     idx: 9,
     id: 'wc-promenada',
-    name: 'Toalete · Promenadă',
-    shortName: 'Toalete',
-    zoneLabel: 'Promenadă Sud · 220 m',
     kind: 'toilet',
-    x_m: 152,
-    z_m: 438,
-    svgX: 126,
-    svgY: 444,
-    footprint_m: [30, 16],
     serviceRatePerMin: 20.0,
     capacityPersons: 240,
     avgTicketEur: 0,
@@ -201,6 +145,27 @@ export function counterMinOf(node: VenueNode | undefined): number {
   if (!node) return 0;
   return node.counterMin ?? COUNTER_MIN_BY_KIND[node.kind];
 }
+export const NIBIRU_VENUES: VenueNode[] = VENUE_SEEDS.map((seed) => {
+  const g = SITE_VENUE_GEO[seed.id];
+  if (!g) throw new Error(`venue ${seed.id} has no anchor in the site model`);
+  const svg = siteToSvgPoint(g.x, g.z);
+  const fromArenaBar = seed.id === 'bar-nord' ? SITE_WALK_M['bar-nord']?.['nibiru-arena'] : SITE_WALK_M['bar-nord']?.[seed.id];
+  const zone = ZONE_RO[seed.id] ?? '';
+  return {
+    ...seed,
+    name: g.name,
+    shortName: g.shortName,
+    zoneLabel: seed.kind === 'stage' || !fromArenaBar ? zone : `${zone} · ${fromArenaBar} m`,
+    x_m: g.x,
+    z_m: g.z,
+    svgX: Math.round(svg.x * 10) / 10,
+    svgY: Math.round(svg.y * 10) / 10,
+    footprint_m: [g.w, g.d],
+    mapFeatureIds: g.featureIds,
+    lat: g.lat,
+    lng: g.lng,
+  };
+});
 
 export const VENUE_BY_ID: Record<string, VenueNode> = Object.fromEntries(
   NIBIRU_VENUES.map((v) => [v.id, v]),
@@ -218,7 +183,7 @@ export const STAGE_SCHEDULE = [
     artist: 'Headliner · Nibiru Arena',
     endClock: '23:00',
     endOffsetMin: 5, // relative to 22:55 demo clock
-    // ~30% of an 18,000 Arena leaves at set end; Bar Nord (60 m from the exit) takes most of the bar rush
+    // ~30% of an 18,000 Arena leaves at set end; BAR 13 (about 40 m from the exit) takes most of the bar rush
     expectedExitCrowd: 5000,
     spilloverWeights: {
       'bar-nord': 0.64,
@@ -230,7 +195,7 @@ export const STAGE_SCHEDULE = [
   },
   {
     stageId: 'center-stage',
-    artist: 'DJ Set · Center Stage',
+    artist: 'DJ Set · Central Stage',
     endClock: '23:30',
     endOffsetMin: 35,
     expectedExitCrowd: 2400,
@@ -246,22 +211,15 @@ export const STAGE_SCHEDULE = [
 /** 1.25 m/s = 75 m/min: a festival stroll through a crowd (free walking is ~1.4 m/s) */
 export const WALK_SPEED_M_PER_SEC = 1.25;
 
-/** Euclidean + 1.15 pathway factor walking distance in meters */
+/** Walking metres between two venues along the real paths (precomputed on the official map). */
 export function walkMetersBetween(fromId: string, toId: string): number {
   if (fromId === toId) return 0;
+  const real = SITE_WALK_M[fromId]?.[toId];
+  if (real !== undefined) return real;
   const a = VENUE_BY_ID[fromId];
   const b = VENUE_BY_ID[toId];
   if (!a || !b) return 180;
-  // Exact curated distance for signature Bar Nord -> Sunset Bar route
-  if (
-    (fromId === 'bar-nord' && toId === 'sunset-bar') ||
-    (fromId === 'sunset-bar' && toId === 'bar-nord')
-  ) {
-    return 170;
-  }
-  const dx = a.x_m - b.x_m;
-  const dz = a.z_m - b.z_m;
-  return Math.round(Math.hypot(dx, dz) * 1.08);
+  return Math.round(Math.hypot(a.x_m - b.x_m, a.z_m - b.z_m) * 1.25);
 }
 
 /** Walking time in seconds between two venues (used for routing + impossible-travel guard) */
@@ -314,7 +272,7 @@ export const SPONSOR_SEEDS: SponsorSeed[] = [
       'sunset-bar': 1.12,
       'beer-garden': 0.85,
     },
-    guardrailNote: 'Boost 1.25x după 23:00 pe Promenadă · The Motans Bar',
+    guardrailNote: 'Boost 1.25x după 23:00 pe Promenadă · Red Bull Bar',
   },
   {
     sponsorId: 'kfc-tacobell',

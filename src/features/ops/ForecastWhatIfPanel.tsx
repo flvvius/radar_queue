@@ -241,7 +241,7 @@ export function ForecastWhatIfPanel() {
   }, [delay, temp, broken, runWhatIf]);
 
   const originId = state?.proposedCampaign?.originVenueId ?? state?.activeCampaign?.originVenueId ?? 'bar-nord';
-  const originName = NIBIRU_VENUES.find((v) => v.id === originId)?.shortName ?? 'Bar Nord';
+  const originName = NIBIRU_VENUES.find((v) => v.id === originId)?.shortName ?? 'BAR 13';
   const summary = state?.whatIfSummary;
   const bars = NIBIRU_VENUES.filter((v) => v.kind === 'bar' || v.kind === 'food');
 

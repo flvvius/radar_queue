@@ -743,7 +743,7 @@ export function SquadTab({
               <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {claiming
                   ? 'Se rezervă locurile…'
-                  : `Strânge grupul · ${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Sunset Bar'} · ${Math.min(8, squad.members.length)} locuri`}
+                  : `Strânge grupul · ${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Ursus Remix'} · ${Math.min(8, squad.members.length)} locuri`}
               </span>
             </button>
           </div>

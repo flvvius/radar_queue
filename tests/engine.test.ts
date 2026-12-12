@@ -11,7 +11,7 @@ import { runDigitalTwin } from '../src/engine/digital-twin';
 import { createEstimatorState, effectiveWait, stepEstimator } from '../src/engine/imm-ekf';
 import { parseIntent, runCopilotDeterministic, numbersAllowed } from '../src/engine/copilot-engine';
 import { RadarStore } from '../server/store';
-import { NIBIRU_VENUES } from '../src/engine/nibiru-venues';
+import { NIBIRU_VENUES, walkMetersBetween } from '../src/engine/nibiru-venues';
 
 const VENUE_KIND: Record<string, string> = Object.fromEntries(NIBIRU_VENUES.map((v) => [v.id, v.kind]));
 
@@ -396,7 +396,7 @@ describe('demo numbers (scripted surge, SIM_SPEED 6, 1 s ticks)', () => {
         expect(a.walkMeters).toBeLessThan(300);
         expect(a.tripWaitMin).toBeCloseTo(a.walkMin + a.expectedWaitAfterMin, 1);
       }
-      expect(c.allocations.find((a) => a.venueId === 'sunset-bar')?.walkMeters).toBe(170);
+      expect(c.allocations.find((a) => a.venueId === 'sunset-bar')?.walkMeters).toBe(walkMetersBetween('bar-nord', 'sunset-bar'));
     } finally {
       store.close();
     }
@@ -514,5 +514,33 @@ describe('Voucher lifecycle, Squad Rally and server-side signing', () => {
     const fs = await import('node:fs');
     const src = fs.readFileSync(new URL('../src/engine/crypto-voucher.ts', import.meta.url), 'utf8');
     expect(src).not.toMatch(/9d61b19d|hmac-secret|PRIVKEY/i);
+  });
+});
+describe('real site map', () => {
+  it('pins every venue to an official Nibiru feature inside the site', () => {
+    for (const v of NIBIRU_VENUES) {
+      expect(v.mapFeatureIds.length, v.id).toBeGreaterThan(0);
+      expect(v.lat, v.id).toBeGreaterThan(43.96);
+      expect(v.lat, v.id).toBeLessThan(43.97);
+      expect(v.lng, v.id).toBeGreaterThan(28.638);
+      expect(v.lng, v.id).toBeLessThan(28.65);
+      expect(v.svgX, v.id).toBeGreaterThan(0);
+      expect(v.svgX, v.id).toBeLessThan(344);
+      expect(v.svgY, v.id).toBeGreaterThan(0);
+      expect(v.svgY, v.id).toBeLessThan(560);
+    }
+  });
+
+  it('walks along real paths: symmetric and never shorter than a straight line', () => {
+    for (const a of NIBIRU_VENUES) {
+      for (const b of NIBIRU_VENUES) {
+        const m = walkMetersBetween(a.id, b.id);
+        expect(m).toBe(walkMetersBetween(b.id, a.id));
+        const straight = Math.hypot(a.x_m - b.x_m, a.z_m - b.z_m);
+        // access points snap to the nearest walkable cell, so allow a few metres
+        expect(m, `${a.id} -> ${b.id}`).toBeGreaterThanOrEqual(straight - 25);
+        expect(m, `${a.id} -> ${b.id}`).toBeLessThan(straight * 2.2 + 60);
+      }
+    }
   });
 });

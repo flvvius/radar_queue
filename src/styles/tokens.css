@@ -73,6 +73,18 @@
   --panel-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.70), 0 2px 8px -2px rgba(0, 0, 0, 0.40);
   --card-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6);
   --grain-opacity: 0;
+
+  /* Real site map (2D), Apple Maps dark-style neutrals */
+  --map-land: #1A1A1D;
+  --map-ground: #202024;
+  --map-grass: #1D2A21;
+  --map-paving: #2A2A2F;
+  --map-deck: #2B2722;
+  --map-block: #3A3A40;
+  --map-block-edge: #4A4A52;
+  --map-town: #232327;
+  --map-road: #2E2E34;
+  --map-stage: #3F2A45;
 }
 
 :root[data-theme="paper"] {
@@ -126,6 +138,18 @@
   --panel-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.20), 0 2px 8px -2px rgba(0, 0, 0, 0.08);
   --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -14px rgba(0, 0, 0, 0.14);
   --grain-opacity: 0;
+
+  /* Real site map (2D), Apple Maps light-style neutrals */
+  --map-land: #F2F1EE;
+  --map-ground: #EAE7E0;
+  --map-grass: #D3E8C6;
+  --map-paving: #FFFFFF;
+  --map-deck: #E6DCCB;
+  --map-block: #DCD9D3;
+  --map-block-edge: #C2BEB6;
+  --map-town: #E6E4DF;
+  --map-road: #FFFFFF;
+  --map-stage: #EBD3EE;
 }
 
 :root {

@@ -215,9 +215,9 @@ export function parseWhatIfParams(query: string, state: RadarWorldState): Omit<W
   const delay = /(\d{1,2})\s*(min|minute)/i.exec(query);
   const temp = /(\d{2})\s*(°|grade|deg|c\b)/i.exec(query);
   let broken: string | null = null;
-  if (/sunset/i.test(query)) broken = 'sunset-bar';
+  if (/sunset|ursus remix|remix/i.test(query)) broken = 'sunset-bar';
   else if (/beer|garden/i.test(query)) broken = 'beer-garden';
-  else if (/motans|karaoke/i.test(query)) broken = 'motans-bar';
+  else if (/motans|karaoke|red ?bull/i.test(query)) broken = 'motans-bar';
   if (broken && !/broken|stricat|defect|pos|outage|pic[aă]|down/i.test(query)) broken = null;
   return {
     setDelayMin: delay ? Math.min(30, Number(delay[1])) : 0,

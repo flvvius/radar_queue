@@ -10,7 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "start": "NODE_ENV=production NODE_OPTIONS='--experimental-sqlite --no-warnings' tsx server/index.ts",
     "test": "NODE_OPTIONS='--experimental-sqlite --no-warnings' vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "site:build": "tsx scripts/build-site.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
