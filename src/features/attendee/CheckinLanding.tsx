@@ -133,7 +133,7 @@ export function CheckinLanding({
 
   return (
     <div
-      className="no-scrollbar"
+      className="no-scrollbar qa-scroll"
       style={{
         position: 'absolute',
         inset: 0,

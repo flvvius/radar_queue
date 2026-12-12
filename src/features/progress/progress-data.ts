@@ -412,6 +412,11 @@ export const FEATURES: Feature[] = [
 export const LOG: LogEntry[] = [
   {
     date: '2026-12-12',
+    features: ["live-waits","one-more-song"],
+    text: "On a phone the fan app has no header bar, list screens let Safari shrink its address bar, and the trip planner and sponsor challenge open from one row each.",
+  },
+  {
+    date: '2026-12-12',
     features: ["private-data","protected-controls","offline-scanner","staff-pause","budget-safety","fan-offline"],
     text: "Fans keep their own passes offline and staff can see pending scans, conflicts and saved venue pauses.",
   },

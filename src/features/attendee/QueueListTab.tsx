@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { QrCode, WifiOff, RefreshCw } from 'lucide-react';
+import { ChevronRight, QrCode, WifiOff, RefreshCw } from 'lucide-react';
 import type { VenueKind, VenueLiveState, VoucherCampaign } from '@/engine/types';
 import {
   NIBIRU_VENUES,
@@ -96,6 +96,7 @@ export function QueueListTab({
   onFlushOutbox,
 }: QueueListTabProps) {
   const [tripPrefs, setTripPrefs] = useState<TripPlannerPrefs>(() => readTripPrefs());
+  const [showTrip, setShowTrip] = useState(false);
   const simClockLabel = useRadar().state?.simClockLabel ?? null;
 
   const updateTripPrefs = useCallback((patch: Partial<TripPlannerPrefs>) => {
@@ -205,6 +206,8 @@ export function QueueListTab({
       ? `Fără semnal · estimare din orar, date de acum ${age}`
       : `Fără semnal · date de acum ${age}`
     : `Live · actualizat acum ${age}`;
+  // Fresh live data needs no label; only stale, offline or unsent state earns a line.
+  const showFreshness = !isOnline || offlineAgeSec > 60 || pendingOutboxCount > 0;
 
   const nextStageEnd = STAGE_SCHEDULE[0];
 
@@ -216,7 +219,7 @@ export function QueueListTab({
 
   return (
     <div
-      className="no-scrollbar"
+      className="no-scrollbar qa-scroll"
       style={{
         position: 'absolute',
         inset: 0,
@@ -245,6 +248,7 @@ export function QueueListTab({
       </div>
 
       {/* Honest freshness line + offline outbox */}
+      {showFreshness && (
       <div
         className="num"
         style={{
@@ -287,6 +291,7 @@ export function QueueListTab({
           </button>
         )}
       </div>
+      )}
 
       {/* Category filter */}
       <div
@@ -371,8 +376,36 @@ export function QueueListTab({
         </div>
       )}
 
-      {/* One More Song + Don't Miss the Show trip planner */}
-      <div style={{ marginTop: 20 }}>
+      {/* One More Song + Don't Miss the Show trip planner: one row until the fan opens it */}
+      <div style={{ marginTop: 12 }}>
+      <button
+        type="button"
+        className="qr-btn"
+        aria-expanded={showTrip}
+        onClick={() => setShowTrip((v) => !v)}
+        style={{
+          width: '100%',
+          background: 'var(--raised)',
+          borderRadius: 'var(--r-md)',
+          minHeight: 48,
+          padding: '0 12px 0 16px',
+          justifyContent: 'space-between',
+          gap: 12,
+          color: 'var(--ink)',
+          fontSize: 15,
+          fontWeight: 600,
+        }}
+      >
+        <span>Nu rata setul · planifică o pauză</span>
+        <ChevronRight
+          size={17}
+          strokeWidth={2.4}
+          aria-hidden="true"
+          style={{ color: 'var(--muted)', transform: showTrip ? 'rotate(90deg)' : undefined, transition: 'transform 160ms ease' }}
+        />
+      </button>
+      {showTrip && (
+      <div style={{ marginTop: 8 }}>
       <TripPlanner
         prefs={tripPrefs}
         onUpdatePrefs={updateTripPrefs}
@@ -386,13 +419,16 @@ export function QueueListTab({
         onSelectVenueOnMap={onSelectVenueOnMap}
       />
       </div>
+      )}
+      </div>
 
 
       {/* Board: every other open point, shortest first */}
       {rest.length > 0 && (
         <Section title="Mai departe" trailing={<span className="num">{serviceVenues.length} puncte</span>}>
           {rest.map(({ v, st, walkM, alloc }) => {
-            const badge = tripRowBadge(allVenueTrips.byVenueId[v.id]);
+            // Trip tags only while the planner is open; the plain list stays name, distance, wait.
+            const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id]) : null;
             return (
             <QueueRow
               key={v.id}
@@ -429,7 +465,8 @@ export function QueueListTab({
           trailing={<span className="num">final set {nextStageEnd.endClock}</span>}
         >
           {avoidNext15.map(({ v, st, walkM }) => {
-            const badge = tripRowBadge(allVenueTrips.byVenueId[v.id]);
+            // Trip tags only while the planner is open; the plain list stays name, distance, wait.
+            const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id]) : null;
             return (
             <QueueRow
               key={v.id}

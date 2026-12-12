@@ -834,7 +834,7 @@ export function NibiruMap2D({
         })}
       </svg>
 
-      {/* Offline: honest estimate pill under the legend (HUD clears the floating header) */}
+      {/* Offline: honest estimate pill, top-left */}
       {!isOnline && (
         <div
           className="map-chip num"
@@ -842,7 +842,7 @@ export function NibiruMap2D({
           style={{
             position: 'absolute',
             left: 12,
-            top: 'calc(var(--head-h) + 40px)',
+            top: 'calc(var(--head-h) + 8px)',
             zIndex: 5,
             height: 30,
             padding: '0 12px',
@@ -862,7 +862,7 @@ export function NibiruMap2D({
         </div>
       )}
 
-      {/* Zoom reset: solid chip top-right, level with the legend */}
+      {/* Zoom reset: solid chip top-right, under the theme button */}
       {userCam && (
         <button
           type="button"
@@ -872,7 +872,7 @@ export function NibiruMap2D({
           style={{
             position: 'absolute',
             right: 12,
-            top: 'calc(var(--head-h) + 8px)',
+            top: 'calc(var(--head-h) + 56px)',
             height: 36,
             minHeight: 36,
             padding: '0 14px 0 12px',

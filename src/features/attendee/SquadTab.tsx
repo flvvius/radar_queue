@@ -486,7 +486,7 @@ export function SquadTab({
 
   return (
     <div
-      className="no-scrollbar"
+      className="no-scrollbar qa-scroll"
       style={{
         position: 'absolute',
         inset: 0,
@@ -496,13 +496,10 @@ export function SquadTab({
         padding: 'calc(var(--head-h) + 12px) 16px calc(var(--dock-h) + 16px)',
       }}
     >
-      <div style={{ padding: '4px 4px 0' }}>
+      <div style={{ paddingTop: 4 }}>
         <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
           Grupul tău
         </h1>
-        <div className="num" style={{ ...FOOTNOTE, marginTop: 4 }}>
-          Grup efemer · Legea 190/2018 · 16+
-        </div>
       </div>
 
       {/* HARD BLOCK: Under-16 Romania Law 190/2018 Art. 8 */}

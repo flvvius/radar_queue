@@ -25,7 +25,8 @@ export interface VoucherPassTabProps {
   onClaimQuickVoucher: (venueId?: string) => void;
   onOpenRouteOnMap: (venueId: string) => void;
   onWalletOpen: (venueId: string, shortCode: string) => void;
-  onBackToMap: () => void;
+  /** Kept for host callers; the tab bar already links back to the map. */
+  onBackToMap?: () => void;
 }
 
 /* Pass geometry. The notch (tokens.css --notch-y) sits on the tear line between stub and QR. */
@@ -175,9 +176,9 @@ export function VoucherPassTab({
   onClaimQuickVoucher,
   onOpenRouteOnMap,
   onWalletOpen,
-  onBackToMap,
 }: VoucherPassTabProps) {
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [showRewards, setShowRewards] = useState(false);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [walletOpenedAt, setWalletOpenedAt] = useState<number | null>(null);
 
@@ -248,7 +249,7 @@ export function VoucherPassTab({
 
   return (
     <div
-      className="no-scrollbar"
+      className="no-scrollbar qa-scroll"
       style={{
         position: 'absolute',
         inset: 0,
@@ -274,18 +275,18 @@ export function VoucherPassTab({
           <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
             Vouchere
           </h1>
-          <div className="num" style={{ fontSize: 15, color: 'var(--body)', marginTop: 6 }}>
-            {vouchers.length > 0
-              ? `${selectedIdx + 1} din ${vouchers.length} · arată-l la casă`
-              : 'Niciun bilet activ'}
-          </div>
+          {vouchers.length > 0 && (
+            <div className="num" style={{ fontSize: 15, color: 'var(--body)', marginTop: 6 }}>
+              {`${selectedIdx + 1} din ${vouchers.length} · arată-l la casă`}
+            </div>
+          )}
         </div>
       </div>
 
       {!currentVoucher ? (
         /* Empty state: what it is, what is on offer now, one action */
-        <div style={{ marginTop: 28, display: 'flex', flexDirection: 'column' }}>
-          <h2 style={{ margin: '0 0 8px', fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink)' }}>
+        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column' }}>
+          <h2 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink)' }}>
             {bestDiscount ? `Sari peste coadă, primești −${bestDiscount.pct}%.` : 'Sari peste coadă.'}
           </h2>
           <p
@@ -297,14 +298,14 @@ export function VoucherPassTab({
               maxWidth: 420,
             }}
           >
-            Când un bar de lângă scenă se aglomerează, sponsorii finanțează vouchere cu fereastră de 15 minute la barurile libere din apropiere. Biletul funcționează și fără semnal.
+            Când un bar e plin, primești reducere la un bar liber din apropiere. Biletul merge și fără semnal.
           </p>
 
           <div
             className="group"
             style={{
               alignSelf: 'stretch',
-              marginTop: 24,
+              marginTop: 16,
             }}
           >
             {bestAlloc ? (
@@ -338,7 +339,7 @@ export function VoucherPassTab({
                   textAlign: 'left',
                 }}
               >
-                Nicio campanie activă acum. Te anunțăm când un bar din apropiere are vouchere.
+                Nicio ofertă acum. Te anunțăm când apare una.
               </div>
             )}
           </div>
@@ -372,14 +373,6 @@ export function VoucherPassTab({
                       : `Revendică voucher · ${bestName}`}
                 </button>
               )}
-              <button
-                type="button"
-                className="qr-btn qr-btn-quiet"
-                onClick={onBackToMap}
-                style={{ height: 48, fontSize: 15 }}
-              >
-                Vezi harta live
-              </button>
             </div>
           )}
         </div>
@@ -741,7 +734,36 @@ export function VoucherPassTab({
           </div>
         </>
       )}
-      <FanRewards />
+      {/* Optional sponsor challenge: one row until the fan asks for it. */}
+      <div className="group" style={{ marginTop: 20 }}>
+        <button
+          type="button"
+          className="qr-btn"
+          aria-expanded={showRewards}
+          onClick={() => setShowRewards((v) => !v)}
+          style={{
+            width: '100%',
+            minHeight: 48,
+            padding: '0 12px 0 16px',
+            justifyContent: 'space-between',
+            gap: 12,
+            borderRadius: 0,
+            background: 'transparent',
+            color: 'var(--ink)',
+            fontSize: 15,
+            fontWeight: 600,
+          }}
+        >
+          <span>Provocare sponsor · bonusuri</span>
+          <ChevronRight
+            size={17}
+            strokeWidth={2.4}
+            aria-hidden="true"
+            style={{ color: 'var(--muted)', transform: showRewards ? 'rotate(90deg)' : undefined, transition: 'transform 160ms ease' }}
+          />
+        </button>
+      </div>
+      {showRewards && <FanRewards />}
     </div>
   );
 }

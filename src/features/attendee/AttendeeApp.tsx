@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
-  ChevronRight,
   Droplets,
   EyeOff,
   List,
@@ -89,6 +88,19 @@ function parseZonePath(pathname: string): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+const INSTALL_HINT_KEY = 'qr_install_hint_dismissed';
+
+/** iPhone/iPad Safari tab (not the Home Screen app): Safari's bars stay on screen there. */
+function isIosSafariTab(): boolean {
+  try {
+    const nav = navigator as Navigator & { standalone?: boolean };
+    if (nav.standalone !== false) return false; // undefined off iOS, true when installed
+    return !window.matchMedia('(display-mode: standalone)').matches;
+  } catch {
+    return false;
+  }
+}
+
 function formatAge(sec: number): string {
   if (sec < 90) return `${sec} s`;
   if (sec < 3600) return `${Math.round(sec / 60)} min`;
@@ -105,8 +117,8 @@ function nearestWaterId(fromZoneId: string | null): string {
 const LAYOUT_CSS = `
 .qa-root { position: fixed; inset: 0; display: flex; justify-content: center; overflow: hidden; background: var(--bg); }
 .qa-col {
-  --head-h: calc(env(safe-area-inset-top) + 57px);
-  --dock-h: calc(env(safe-area-inset-bottom) + 57px);
+  --head-h: calc(env(safe-area-inset-top) + 4px);
+  --dock-h: calc(env(safe-area-inset-bottom) + 50px);
   position: relative; width: 100%; max-width: 440px; height: 100%; overflow: hidden; color: var(--ink); background: var(--bg);
 }
 @media (min-width: 520px) {
@@ -115,44 +127,57 @@ const LAYOUT_CSS = `
 .qa-root[data-edge="1"] .qa-col { max-width: none; margin: 0; height: 100%; border-radius: 0; box-shadow: none; }
 .qa-main { position: absolute; inset: 0; overflow: hidden; }
 
-/* Docked header: solid page colour, 1px line under it. */
-.qa-top { position: absolute; z-index: 15; top: 0; left: 0; right: 0; display: flex; flex-direction: column; }
-.qa-head { flex-shrink: 0; display: flex; align-items: center; gap: 12px; height: calc(env(safe-area-inset-top) + 57px); padding: env(safe-area-inset-top) 8px 0 16px;
-  background: var(--bg); box-shadow: inset 0 -1px 0 var(--rule); }
-.qa-brand { flex: 1; min-width: 0; line-height: 1.2; }
-.qa-brand-name { font: 700 17px/1.2 var(--sans); letter-spacing: -0.02em; }
-.qa-brand-live { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--muted);
-  white-space: nowrap; overflow: hidden; }
-.qa-temp { display: flex; align-items: baseline; gap: 1px; padding: 0 4px; }
-.qa-icon-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; flex-shrink: 0; background: transparent; color: var(--ink); }
-.qa-icon-btn:active:not(:disabled) { background: var(--fill); }
+/* No app header: the content starts under the status bar. Only state that needs action floats on top. */
+.qa-top { position: absolute; z-index: 15; top: 0; left: 0; right: 0; display: flex; flex-direction: column; pointer-events: none; }
+.qa-top > * { pointer-events: auto; }
+.qa-hud { position: absolute; z-index: 15; top: calc(var(--head-h) + 4px); left: 12px; right: 12px; display: flex; align-items: center;
+  gap: 8px; pointer-events: none; }
+.qa-hud > * { pointer-events: auto; }
+.qa-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 44px; min-height: 44px; padding: 0 14px;
+  border-radius: var(--r-pill); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.qa-chip > span { overflow: hidden; text-overflow: ellipsis; }
+.qa-hint { height: auto; min-height: 44px; padding: 4px 4px 4px 14px; white-space: normal; line-height: 1.3; font-weight: 500; color: var(--body);
+  box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.qa-round { width: 44px; height: 44px; min-height: 44px; padding: 0; flex-shrink: 0; margin-left: auto; border-radius: 50%; }
+/* Status bar band so page content never scrolls under the clock. */
+.qa-statusbar { position: fixed; z-index: 14; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); pointer-events: none; }
 
-/* Heatwave strip: one solid row under the header. */
-.qa-heat { display: flex; align-items: center; gap: 10px; width: 100%; height: 48px; padding: 0 16px; border: 0; border-radius: 0;
-  background: var(--raised); box-shadow: inset 0 -1px 0 var(--rule); color: var(--ink); font: 600 14px/1.2 var(--sans);
-  text-align: left; cursor: pointer; }
-.qa-heat:active { background: var(--raised-2); }
-
-/* Docked tab bar: labels always shown, a 2px bar marks the selected tab. */
+/* Docked tab bar, iOS height (49pt): labels always shown, a 2px bar marks the selected tab. */
 .qa-dock { position: absolute; z-index: 16; left: 0; right: 0; bottom: 0; height: var(--dock-h);
   padding-bottom: env(safe-area-inset-bottom); background: var(--bg); box-shadow: inset 0 1px 0 var(--rule); }
-.qa-tabs { height: 56px; display: grid; grid-template-columns: repeat(4, 1fr); }
-.qa-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  border: 0; background: transparent; color: var(--muted); font: 600 12px/1 var(--sans); letter-spacing: 0;
+.qa-tabs { height: 50px; display: grid; grid-template-columns: repeat(4, 1fr); }
+.qa-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border: 0; background: transparent; color: var(--muted); font: 600 11px/1 var(--sans); letter-spacing: 0;
   cursor: pointer; transition: color 120ms ease; }
-.qa-tab::before { content: ""; position: absolute; top: 0; left: 50%; width: 32px; height: 2px; margin-left: -16px;
+.qa-tab::before { content: ""; position: absolute; top: 0; left: 50%; width: 28px; height: 2px; margin-left: -14px;
   border-radius: 0 0 2px 2px; background: transparent; transition: background-color 120ms ease; }
 .qa-tab[aria-selected="true"] { color: var(--ink); }
 .qa-tab[aria-selected="true"]::before { background: var(--ink); }
 .qa-tab:active { background: var(--fill-2); }
-.qa-tab-count { position: absolute; top: 6px; left: calc(50% + 7px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+.qa-tab-count { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px;
   display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 700 11px/1 var(--sans);
   font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg); }
 
-.qa-legend { position: absolute; z-index: 5; top: calc(var(--head-h) + 10px); left: 12px; height: 32px; padding: 0 10px;
-  display: flex; align-items: center; gap: 12px; border-radius: var(--r-sm); font-size: 12px; font-weight: 600; color: var(--body); pointer-events: none; }
 .qa-toast { position: absolute; top: calc(var(--head-h) + 8px); left: 8px; right: 8px; z-index: 20; display: flex; align-items: stretch;
   border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--rule-strong), var(--lift); }
+
+/*
+ * Phones: list screens scroll the page itself, not an inner box. Safari only shrinks its
+ * address bar and toolbar when the document scrolls, so this gives the screen back.
+ * The map stays a fixed full-screen canvas.
+ */
+@media (max-width: 519px) {
+  .qa-root[data-flow="doc"] { position: relative; inset: auto; display: block; min-height: 100%; overflow: visible; }
+  .qa-root[data-flow="doc"] .qa-col { height: auto; min-height: 100dvh; overflow: visible; }
+  .qa-root[data-flow="doc"] .qa-main { position: relative; inset: auto; overflow: visible; }
+  .qa-root[data-flow="doc"] .qa-scroll { position: relative !important; inset: auto !important; overflow: visible !important;
+    min-height: 100dvh; }
+  .qa-root[data-flow="doc"] .qa-top,
+  .qa-root[data-flow="doc"] .qa-hud,
+  .qa-root[data-flow="doc"] .qa-toast,
+  .qa-root[data-flow="doc"] .sa-toast-layer,
+  .qa-root[data-flow="doc"] .qa-dock { position: fixed; }
+}
 `;
 
 /** Attendee PWA: map, queues, voucher pass, squad, plus /z/:zoneId poster check-ins. */
@@ -646,6 +671,21 @@ export default function AttendeeApp() {
       : `Fără semnal · date de acum ${formatAge(offlineAgeSec)}`;
 
 
+  // List screens and check-in scroll the page (Safari then shrinks its bars); the map stays fixed.
+  const docFlow = Boolean(zonePath) || (Boolean(state) && tab !== 'map');
+  // The map can't scroll, so Safari keeps its bars there; only the Home Screen app is full screen.
+  const [installHint, setInstallHint] = useState(
+    () => !edgeToEdge && isIosSafariTab() && readLs(INSTALL_HINT_KEY) !== '1',
+  );
+  const dismissInstallHint = useCallback(() => {
+    setInstallHint(false);
+    writeLs(INSTALL_HINT_KEY, '1');
+  }, []);
+  const offlineChip = !isOnline && !zonePath && !edgeToEdge && (tab === 'vouchers' || tab === 'squad');
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab, zonePath]);
+
   // Deliberate QR check-in gate: show who location is shared with before CheckinLanding sends POST /api/checkins.
   const checkinVenue = zonePath ? (VENUE_BY_ID[zonePath] ?? null) : null;
   const checkinPosterId = params.get('p');
@@ -662,15 +702,15 @@ export default function AttendeeApp() {
     : [];
 
   return (
-    <div className="qa-root" data-edge={edgeToEdge ? '1' : '0'}>
+    <div className="qa-root" data-edge={edgeToEdge ? '1' : '0'} data-flow={docFlow ? 'doc' : 'fixed'}>
       <style>{LAYOUT_CSS}</style>
       <div
         className="qa-col"
         style={{
-          // Room the docked bars take at the top. Inside the festival app the native
-          // header replaces ours, so only the heatwave / offline strips sit there.
+          // No app header: content starts under the status bar. Inside the festival app an
+          // offline strip can still sit on top.
           ['--head-h' as string]: `calc(env(safe-area-inset-top) + ${
-            (edgeToEdge ? 0 : 57) + (heatFirst && !zonePath ? 48 : 0) + (edgeToEdge && !isOnline ? 40 : 0)
+            edgeToEdge ? (isOnline ? 0 : 40) : offlineChip ? 48 : 4
           }px)`,
         }}
       >
@@ -688,7 +728,7 @@ export default function AttendeeApp() {
               />
             ) : (
               <div
-                className="no-scrollbar"
+                className="no-scrollbar qa-scroll"
                 style={{
                   position: 'absolute',
                   inset: 0,
@@ -865,23 +905,9 @@ export default function AttendeeApp() {
                       const b = squadZoneBadges.find((x) => x.zoneId === zoneId);
                       if (b?.focusVenueId) selectVenue(b.focusVenueId);
                     }}
-                    topInsetPx={52}
+                    topInsetPx={44}
                     bottomInsetPx={sheetPx}
                   />
-                  <div
-                    className="qa-legend map-chip num"
-                    aria-label="Legendă: cerc 0–5 min, triunghi 6–14 min, romb 15+ min"
-                  >
-                    <span>
-                      <span style={{ color: 'var(--clear)' }}>●</span> 0–5
-                    </span>
-                    <span>
-                      <span style={{ color: 'var(--build)' }}>▲</span> 6–14
-                    </span>
-                    <span>
-                      <span style={{ color: 'var(--jam)' }}>◆</span> 15+ min
-                    </span>
-                  </div>
                   <VenueBottomSheet
                     selectedVenueId={selectedVenueId}
                     userZoneId={userZoneId}
@@ -985,7 +1011,7 @@ export default function AttendeeApp() {
           )}
         </main>
 
-        {/* Docked header: place, live status, temperature, theme */}
+        {/* Inside the festival app: offline strip only (the native header replaces ours) */}
         <div className="qa-top">
           {edgeToEdge && !isOnline && (
             <div
@@ -1007,64 +1033,61 @@ export default function AttendeeApp() {
               {liveLabel}
             </div>
           )}
-          {/* Inside the festival app the native header replaces this one. */}
-          {!edgeToEdge && (
-            <header className="qa-head">
-              <div className="qa-brand">
-                <div className="qa-brand-name">
-                  {hostContext.hostApp === 'beach-please' ? 'Beach, Please!' : 'Nibiru'}
+        </div>
+
+        {docFlow && <div className="qa-statusbar" aria-hidden="true" />}
+
+        {/* Floating controls: only what needs the fan's attention, never a standing header. */}
+        {state && !zonePath && !edgeToEdge && (tab === 'map' || offlineChip) && (
+          <div className="qa-hud" style={offlineChip ? { top: 'calc(env(safe-area-inset-top) + 6px)' } : undefined}>
+            {!isOnline ? (
+              offlineChip && (
+                <div role="status" className="qa-chip num" style={{ background: 'var(--build-bg)', color: 'var(--build)' }}>
+                  <WifiOff size={14} strokeWidth={2.4} style={{ flexShrink: 0 }} aria-hidden="true" />
+                  <span>{liveLabel}</span>
                 </div>
-                <div className="qa-brand-live num">
-                  {isOnline && state ? (
-                    <span className="live-dot" aria-hidden="true" style={{ width: 7, height: 7 }} />
-                  ) : (
-                    <WifiOff size={13} strokeWidth={2.4} style={{ color: 'var(--build)', flexShrink: 0 }} aria-hidden="true" />
-                  )}
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', color: isOnline || !state ? undefined : 'var(--build)' }}>
-                    {liveLabel}
-                  </span>
-                  {pendingOutboxCount > 0 && (
-                    <span style={{ color: 'var(--build)', flexShrink: 0 }}>· {pendingOutboxCount} în așteptare</span>
-                  )}
-                </div>
-              </div>
-              {state && (
-                <div
-                  className="qa-temp"
-                  aria-label={`${Math.round(state.ambientTempC)} grade`}
-                  style={{ color: heatFirst ? 'var(--jam)' : 'var(--ink)' }}
+              )
+            ) : tab === 'map' && !heatFirst && installHint ? (
+              <div className="qa-chip qa-hint surface-sheet" role="note">
+                <span>Ecran complet: ⋯ → Partajează → Adaugă pe ecranul principal</span>
+                <button
+                  type="button"
+                  className="qr-btn"
+                  onClick={dismissInstallHint}
+                  aria-label="Ascunde sfatul"
+                  style={{ width: 40, height: 40, minHeight: 40, padding: 0, flexShrink: 0, background: 'transparent', color: 'var(--muted)' }}
                 >
-                  <span className="figure" style={{ fontSize: 22 }}>
-                    {Math.round(state.ambientTempC)}
+                  <X size={15} />
+                </button>
+              </div>
+            ) : (
+              tab === 'map' &&
+              heatFirst && (
+                <button
+                  type="button"
+                  onClick={() => selectVenue(waterId)}
+                  className="qr-btn qr-btn-float qa-chip num"
+                  aria-label={`Caniculă ${Math.round(state.ambientTempC)} grade: apă gratuită la ${water.shortName}, ${waterWait} minute`}
+                >
+                  <Droplets size={15} style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" />
+                  <span>
+                    Apă gratuită · {waterWait} min · {walkMetersBetween(userZoneId ?? 'bar-nord', waterId)} m
                   </span>
-                  <span style={{ fontSize: 15, fontWeight: 600 }}>°C</span>
-                </div>
-              )}
+                </button>
+              )
+            )}
+            {tab === 'map' && (
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="qr-btn qa-icon-btn"
+                className="qr-btn qr-btn-float qa-round"
                 aria-label={theme === 'night' ? 'Temă de zi' : 'Temă de noapte'}
               >
-                {theme === 'night' ? <Sun size={20} strokeWidth={2} /> : <Moon size={20} strokeWidth={2} />}
+                {theme === 'night' ? <Sun size={18} strokeWidth={2} /> : <Moon size={18} strokeWidth={2} />}
               </button>
-            </header>
-          )}
-
-          {/* Heatwave: free water first */}
-          {heatFirst && !zonePath && (
-            <button type="button" onClick={() => selectVenue(waterId)} className="qa-heat">
-              <Droplets size={18} style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" />
-              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Caniculă · {water.shortName}
-              </span>
-              <span className="num" style={{ color: 'var(--body)', fontWeight: 500, flexShrink: 0 }}>
-                {waterWait} min · {walkMetersBetween(userZoneId ?? 'bar-nord', waterId)} m
-              </span>
-              <ChevronRight size={16} style={{ color: 'var(--muted)', flexShrink: 0 }} aria-hidden="true" />
-            </button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         {/* Voucher push / notices */}
         {toast && (
@@ -1133,7 +1156,7 @@ export default function AttendeeApp() {
                     setTab(id);
                   }}
                 >
-                  <Icon size={24} strokeWidth={on ? 2.25 : 1.75} aria-hidden="true" />
+                  <Icon size={22} strokeWidth={on ? 2.25 : 1.75} aria-hidden="true" />
                   {label}
                   {id === 'vouchers' && activeVoucherCount > 0 && (
                     <span className="qa-tab-count" aria-label={`${activeVoucherCount} active`}>

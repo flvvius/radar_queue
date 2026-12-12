@@ -110,6 +110,7 @@ export function VenueBottomSheet({
   // Start at the peek so the whole map is visible; a tap on a Venue opens the sheet.
   const [collapsed, setCollapsed] = useState(true);
   const [sentFriction, setSentFriction] = useState<Record<string, number>>({});
+  const [showFriction, setShowFriction] = useState(false);
   const [dragY, setDragY] = useState(0);
   const dragRef = useRef<{ startY: number; id: number } | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
@@ -317,7 +318,23 @@ export function VenueBottomSheet({
   const headSub = redirect
     ? `${redirect.origin.shortName} e ${redirect.fromSeverity === 'jam' ? 'plin' : 'aglomerat'} · ${redirect.walkM} m · ${redirect.walkMin} min de mers`
     : single
-      ? `${KIND_KICKER[single.venue.kind]} · ${single.venue.zoneLabel}`
+      ? [
+          KIND_KICKER[single.venue.kind],
+          // zoneLabel carries a distance from the stage; the fan's own walk is the one that counts.
+          single.venue.zoneLabel.split(' · ')[0],
+          single.walkM > 0 ? `${single.walkMin} min pe jos` : 'ești aici',
+          single.venue.kind === 'stage'
+            ? `${single.venue.capacityPersons.toLocaleString('ro-RO')} pers.`
+            : single.venue.kind === 'water'
+              ? 'gratuit'
+              : singleLive?.isOfflineEstimate
+                ? 'estimat orar'
+                : singleLive
+                  ? trendLabel(singleLive.severity, singleLive.waitVelocityPerMin)
+                  : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
       : 'Lângă tine · fără aglomerație';
 
   return (
@@ -434,9 +451,12 @@ export function VenueBottomSheet({
                 {headSub}
               </div>
             </div>
-            <RoundIconButton label="Restrânge panoul" onClick={() => setCollapsed(true)}>
-              <ChevronDown size={18} strokeWidth={2.4} />
-            </RoundIconButton>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {single && peekBadge}
+              <RoundIconButton label="Restrânge panoul" onClick={() => setCollapsed(true)}>
+                <ChevronDown size={18} strokeWidth={2.4} />
+              </RoundIconButton>
+            </div>
           </div>
 
           {/* Sponsor discount from the live Allocation */}
@@ -529,8 +549,8 @@ export function VenueBottomSheet({
                   primary
                   ink
                   icon={<Navigation size={19} strokeWidth={2.2} />}
-                  label={`Arată traseul · ${single.walkM} m`}
-                  ariaLabel={`Arată traseul (${single.walkM} m)`}
+                  label={single.walkM > 0 ? `Arată traseul · ${single.walkM} m` : 'Arată pe hartă'}
+                  ariaLabel={single.walkM > 0 ? `Arată traseul (${single.walkM} m)` : 'Arată pe hartă'}
                   onClick={() => onRouteOnly(single.venue.id)}
                 />
               ) : null}
@@ -544,11 +564,6 @@ export function VenueBottomSheet({
                 label="Coadă"
                 value={<WaitValue sev={redirect.toSeverity} min={redirect.toWait} />}
                 foot={redirect.target.shortName}
-              />
-              <StatTile
-                label="Pe jos"
-                value={<Figure n={redirect.walkMin} unit="min" />}
-                foot={`${redirect.walkM} m`}
               />
               <StatTile
                 label="Câștigi"
@@ -568,43 +583,6 @@ export function VenueBottomSheet({
                   </>
                 }
               />
-            </div>
-          ) : single ? (
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              {single.venue.kind !== 'stage' && (
-                <StatTile
-                  label="Coadă"
-                  value={
-                    singleLive ? (
-                      <WaitValue sev={singleLive.severity} min={displayWait(singleLive)} />
-                    ) : (
-                      <Figure n="—" />
-                    )
-                  }
-                  foot={
-                    !singleLive
-                      ? 'fără date'
-                      : singleLive.isOfflineEstimate
-                        ? 'estimat orar'
-                        : trendLabel(singleLive.severity, singleLive.waitVelocityPerMin)
-                  }
-                />
-              )}
-              <StatTile
-                label="Pe jos"
-                value={<Figure n={single.walkMin} unit="min" />}
-                foot={`${single.walkM} m de tine`}
-              />
-              {single.venue.kind === 'stage' && (
-                <StatTile
-                  label="Capacitate"
-                  value={<Figure n={single.venue.capacityPersons.toLocaleString('ro-RO')} />}
-                  foot="persoane"
-                />
-              )}
-              {single.venue.kind === 'water' && (
-                <StatTile label="Apă potabilă" value={<Figure n="Gratuit" small />} foot="Lidl CSR" />
-              )}
             </div>
           ) : decision.mode === 'calm' && decision.nearby.length > 0 ? (
             /* Calm: inset grouped list of the shortest queues nearby */
@@ -658,10 +636,27 @@ export function VenueBottomSheet({
 
           {/* 1-tap friction pulse */}
           {frictionVenue && frictionVenue.kind !== 'stage' && (
-            <div style={{ marginTop: 18 }}>
-              <div className="kicker" style={{ marginBottom: 8 }}>
-                Semnalează rapid · {frictionVenue.shortName}
-              </div>
+            <div style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                className="qr-btn"
+                aria-expanded={showFriction}
+                onClick={() => setShowFriction((v) => !v)}
+                style={{
+                  height: 36,
+                  minHeight: 36,
+                  padding: '0 2px',
+                  gap: 4,
+                  background: 'transparent',
+                  color: 'var(--muted)',
+                  fontSize: 14,
+                  fontWeight: 600,
+                }}
+              >
+                Semnalează o problemă la {frictionVenue.shortName}
+                {showFriction ? <ChevronUp size={15} strokeWidth={2.4} /> : <ChevronDown size={15} strokeWidth={2.4} />}
+              </button>
+              {showFriction && (
               <div
                 className="no-scrollbar"
                 style={{
@@ -697,6 +692,7 @@ export function VenueBottomSheet({
                   );
                 })}
               </div>
+              )}
             </div>
           )}
         </div>
@@ -817,7 +813,7 @@ function StatTile({ label, value, foot }: { label: string; value: React.ReactNod
       style={{
         flex: '1 1 0',
         minWidth: 0,
-        padding: '12px 12px 12px 14px',
+        padding: '10px 12px',
         borderRadius: TILE_R,
         background: 'var(--bg)',
       }}
@@ -828,7 +824,7 @@ function StatTile({ label, value, foot }: { label: string; value: React.ReactNod
         <div
           className="num"
           style={{
-            marginTop: 6,
+            marginTop: 4,
             fontSize: 13,
             fontWeight: 500,
             lineHeight: 1.3,
@@ -858,7 +854,7 @@ function Figure({
     <span
       className="figure"
       style={{
-        fontSize: small ? 22 : 30,
+        fontSize: small ? 20 : 26,
         lineHeight: 1,
         color,
         whiteSpace: 'nowrap',
