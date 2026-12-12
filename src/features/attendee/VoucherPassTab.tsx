@@ -293,7 +293,11 @@ export function VoucherPassTab({
         /* Empty state: what it is, what is on offer now, one action */
         <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column' }}>
           <h2 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink)' }}>
-            {bestDiscount ? `Sari peste coadă, primești −${bestDiscount.pct}%.` : 'Sari peste coadă.'}
+            {bestAlloc
+              ? bestDiscount
+                ? `Sari peste coadă, primești −${bestDiscount.pct}%.`
+                : 'Sari peste coadă.'
+              : 'Niciun voucher acum.'}
           </h2>
           <p
             style={{
@@ -304,7 +308,9 @@ export function VoucherPassTab({
               maxWidth: 420,
             }}
           >
-            Când un bar e plin, primești reducere la un bar liber din apropiere. Biletul merge și fără semnal.
+            {bestAlloc
+              ? 'Barurile mari sunt pline. Mergi la un bar liber din apropiere și primești reducere. Voucherul merge și fără semnal.'
+              : 'Voucherele apar doar când un bar se aglomerează: primești reducere ca să mergi la un bar liber din apropiere. Acum cozile sunt mici, deci nu e nevoie.'}
           </p>
 
           <div
@@ -345,7 +351,7 @@ export function VoucherPassTab({
                   textAlign: 'left',
                 }}
               >
-                Nicio ofertă acum. Te anunțăm când apare una.
+                Te anunțăm aici când apare unul.
               </div>
             )}
           </div>
@@ -766,7 +772,7 @@ export function VoucherPassTab({
             fontWeight: 600,
           }}
         >
-          <span>Provocare sponsor · bonusuri</span>
+          <span>Joc sponsor: 2 ștampile = €1 (de test)</span>
           <ChevronRight
             size={17}
             strokeWidth={2.4}

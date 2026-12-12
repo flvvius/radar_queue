@@ -470,7 +470,7 @@ export const FEATURES: Feature[] = [
     title: 'Sponsored challenges',
     what: 'Visit the refill station and the photo booth, get a €1 reward. Each station counts once.',
     status: 'done',
-    have: ['Enroll for a demo credit and collect two distinct station stamps', 'Refill and photo staff confirm the code once each for a single one-euro credit'],
+    have: ['Enroll for a demo credit and collect two distinct station stamps', 'Refill and photo staff confirm the code once each for a single one-euro credit', 'Vouchers tab explains the steps in plain words'],
     missing: [],
     updated: '2026-12-12',
     where: ['server/reward-fund.ts', 'src/features/rewards/Rewards.tsx'],
@@ -546,6 +546,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['challenges'],
+    text: 'The Vouchers tab says why there is no voucher (no bar is crowded) and explains the sponsor stamp game in plain steps.',
+  },
   {
     date: '2026-12-12',
     features: ['zone-finder', 'checkin-alerts', 'squad-rally'],

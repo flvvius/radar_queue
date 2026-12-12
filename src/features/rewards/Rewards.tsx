@@ -489,8 +489,8 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
             <Gift size={18} />
           </span>
           <div className="rw-title-wrap">
-            <h2 className="rw-title">Provocare sponsor &amp; bonusuri</h2>
-            <div className="rw-sub">Opțional · credite demonstrative</div>
+            <h2 className="rw-title">Strânge 2 ștampile</h2>
+            <div className="rw-sub">Opțional · credit de test, nu bani reali</div>
           </div>
         </div>
         <div className="rw-head-actions">
@@ -518,7 +518,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         <>
           <div className="rw-code-box">
             <div style={{ minWidth: 0 }}>
-              <div className="rw-code-label">Arată codul personalului de la stație</div>
+              <div className="rw-code-label">Codul tău · îl scanează personalul</div>
               <div className="rw-code-value font-code" aria-label={`Cod provocare ${challenge.code}`}>
                 {challenge.code}
               </div>
@@ -568,13 +568,13 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
             </p>
           ) : (
             <p className="rw-desc">
-              Obține ștampila de la refill și pe cea de la cabina foto pentru €1,00 credit demonstrativ.
+              Mergi la stația de refill și la cabina foto. Arată codul, personalul îl scanează. Cu ambele ștampile primești €1,00.
             </p>
           )}
         </>
       ) : (
         <p className="rw-desc">
-          Înscrie-te opțional în provocarea sponsorului: primești un cod pe care îl arăți la stația de refill și la cabina foto pentru €1,00 credit.
+          Primești un cod. Îl arăți la stația de refill și la cabina foto, personalul îl scanează. Cu ambele ștampile primești €1,00.
         </p>
       )}
 
@@ -610,21 +610,21 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         <div className="rw-bonus-line">
           <Users size={15} className="rw-bonus-ico" aria-hidden="true" />
           <span>
-            <strong>Bonus squad:</strong> €0,50 de persoană când toți membrii unui squad (3+) își validează voucherul după rezervarea bonusului.
+            <strong>Bonus grup:</strong> într-un grup de 3+ din tab-ul Grup, fiecare primește €0,50 când toți și-au folosit voucherul.
           </span>
         </div>
 
         <div className="rw-credits num" aria-label="Credite recompense">
           <div className="rw-credit-tile" data-tone={challengeCents > 0 ? 'clear' : undefined}>
-            <span className="rw-credit-label">Provocare</span>
+            <span className="rw-credit-label">Ștampile</span>
             <span className="rw-credit-val">{data ? formatEurCents(challengeCents) : '–'}</span>
           </div>
           <div className="rw-credit-tile" data-tone={bonusCents > 0 ? 'clear' : undefined}>
-            <span className="rw-credit-label">Bonus squad</span>
+            <span className="rw-credit-label">Bonus grup</span>
             <span className="rw-credit-val">{data ? formatEurCents(bonusCents) : '–'}</span>
           </div>
           <div className="rw-credit-tile" data-tone={pendingBonusCents > 0 ? 'build' : undefined}>
-            <span className="rw-credit-label">Rezervat</span>
+            <span className="rw-credit-label">Grup, în curs</span>
             <span className="rw-credit-val">{data ? formatEurCents(pendingBonusCents) : '–'}</span>
           </div>
         </div>
@@ -638,7 +638,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
       )}
 
       <p className="rw-foot">
-        Credite exclusiv demonstrative · nu reprezintă bani reali și nu se decontează bancar.
+        Demo: creditele nu sunt bani reali.
       </p>
     </section>
   );
