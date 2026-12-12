@@ -55,7 +55,8 @@ function ForecastChart({
   const [wrapRef, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const height = Math.round(Math.min(300, Math.max(200, width * 0.42)));
-  const pad = { l: 40, r: 150, t: 24, b: 32 };
+  // r: room for the longest end label ("Vouchere plafonate 12") so it never clips
+  const pad = { l: 40, r: 180, t: 24, b: 32 };
   const iw = Math.max(80, width - pad.l - pad.r);
   const ih = height - pad.t - pad.b;
 
