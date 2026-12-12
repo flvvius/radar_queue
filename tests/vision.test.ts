@@ -35,8 +35,8 @@ describe('vision count core', () => {
     const dets = [
       person(0.5, 0.7), // in
       person(0.5, 0.9), // head in zone, feet outside
-      person(0.4, 0.6, 0.49), // below threshold
-      person(0.4, 0.6, 0.5), // at threshold
+      person(0.4, 0.6, 0.34), // below threshold
+      person(0.4, 0.6, 0.35), // at threshold
       person(0.6, 0.6, 0.95, 'dog'),
     ];
     expect(countInZone(dets, zone)).toBe(2);

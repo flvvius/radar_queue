@@ -291,10 +291,14 @@ export const FEATURES: Feature[] = [
     have: [
       'Count people in a photo, clip or live camera frame on this device with local offline WASM/model',
       'Staff can draw a queue zone on /staff and submit confirmed camera or manual headcounts to update the forecast',
+      'One tap plays a bundled, labelled demo clip of a real queue through the same detector on /ops and /staff',
     ],
-    missing: ['Validate camera accuracy on a physical phone at the venue'],
+    missing: [
+      'Validate camera accuracy on a physical phone at the venue',
+      'Dense crowds are undercounted: about 5–8 found of ~20 on the demo queue clip, 3–7 of 40+ on the dense one',
+    ],
     updated: '2026-12-12',
-    where: ['src/features/vision/', 'src/engine/vision.ts', 'server/queue-observations.ts'],
+    where: ['src/features/vision/', 'src/engine/vision.ts', 'server/queue-observations.ts', 'public/vision/demo/'],
   },
   {
     id: 'live-feeds',
@@ -461,6 +465,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-12',
+    features: ['camera-counting'],
+    text: 'Ops and staff can demo camera counting with one tap on real, credited queue footage, clearly labelled as demo.',
+  },
   {
     date: '2026-12-12',
     features: ['live-feeds'],

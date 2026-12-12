@@ -35,7 +35,10 @@ export type QueueCountObservation = {
 
 /** Configurable prototype thresholds. */
 export const VISION_DEFAULTS = {
-  scoreThreshold: 0.5,
+  // 0.5 missed over half of clearly visible people on the bundled demo clips
+  // (EfficientDet-Lite0, 2026-12-12 trial); 0.35 roughly doubled recall with no
+  // false boxes seen in those frames. See public/vision/demo/CREDITS.md.
+  scoreThreshold: 0.35,
   medianWindow: 5,
   emitIntervalMs: 5_000,
   calibrationIntervalMs: 10_000,

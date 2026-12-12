@@ -491,3 +491,16 @@
     grid-template-columns: 1fr;
   }
 }
+
+.vis-demo-tag {
+  position: absolute;
+  top: 0.55em;
+  right: 0.55em;
+  padding: 0.22em 0.62em;
+  border-radius: var(--r-pill);
+  background: var(--build-bg);
+  color: var(--build);
+  font-size: 0.76em;
+  font-weight: 600;
+  pointer-events: none;
+}
