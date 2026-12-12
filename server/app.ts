@@ -495,6 +495,14 @@ export async function buildApp(
     return { ok: true, ...store.rewards.totals() };
   });
 
+  // #37: time-series + totals for /ops/analytics; counts and euros only, no fan, device or pass details
+  app.get('/api/ops/analytics', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    const q = (req.query ?? {}) as Record<string, unknown>;
+    return { ok: true, report: store.analytics.report({ range: str(q.range), venueId: str(q.venue), campaignId: str(q.campaign) }, Date.now()) };
+  });
+
   app.get('/api/ops/reports', async (req, reply) => {
     const g = grantsOf(req);
     if (!isOps(g)) return deny(reply, g);

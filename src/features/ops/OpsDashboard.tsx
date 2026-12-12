@@ -850,6 +850,9 @@ export default function OpsDashboard() {
               compact
             />
           </div>
+          <a className="ops-analytics-link" href="/ops/analytics">
+            Analiză în timp: cozi, vouchere, costuri <ArrowRight size={14} aria-hidden="true" />
+          </a>
           <nav
             className="seg ops-tabs"
             role="tablist"
@@ -1025,6 +1028,8 @@ const OPS_CSS = `
 .ops-qr svg{width:clamp(52px,4.2vw,84px)!important;height:auto!important;border-radius:var(--r-sm)!important}
 
 /* ---- KPI tiles (Fitness-style summary) */
+.ops-analytics-link{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--body);text-decoration:none}
+.ops-analytics-link:hover{color:var(--ink)}
 .ops-kpis{grid-column:1;grid-row:2;align-self:start;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ops-gutter);min-width:0}
 .ops-kpi{border-radius:var(--r-xl);padding:.85em 1.15em .7em;min-width:0;display:flex;flex-direction:column}
 .ops-kpi-label{display:flex;align-items:center;gap:.42em;font-weight:650;font-size:.92em;white-space:nowrap;min-width:0;color:var(--muted)}

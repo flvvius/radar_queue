@@ -307,6 +307,24 @@ export const FEATURES: Feature[] = [
     where: ['src/features/ops/twin/crowd-feed.ts', 'src/features/ops/twin/crowd-layer-3d.ts', 'src/features/ops/NibiruCrowdTwin3D.tsx'],
   },
   {
+    id: 'ops-analytics',
+    area: 'Ops',
+    title: 'Ops analytics page',
+    what: 'Operators open /ops/analytics to see queue waits, crowd density, voucher claims and redemptions, spend and modeled sales at risk over time, filtered by range, venue and campaign.',
+    status: 'partial',
+    have: [
+      'Deep link from /ops (same operator login) with a way back; filters stay in the address',
+      'Charts, totals and an exact-value table from one report: 1 h, 6 h, 24 h or 7 days, per venue and per campaign',
+      'Observed, simulated, modeled and forecast series are marked apart; missing intervals show as gaps, not zero',
+      'History is kept on the server for 8 days, so a reload or a restart keeps the story',
+      'Redemptions count once per voucher at scan time; scans under review and staff tests stay out',
+      'Longest-queue eligibility and sales at risk use the same #36 rules as the live header',
+    ],
+    missing: ['Density and most queue waits are simulated until real sensor and camera feeds connect'],
+    updated: '2026-12-12',
+    where: ['src/features/ops/analytics/OpsAnalyticsPage.tsx', 'server/ops-analytics.ts'],
+  },
+  {
     id: 'campaign-approval',
     area: 'Ops',
     title: 'Campaign approval',
@@ -708,6 +726,11 @@ export const LOG: LogEntry[] = [
     date: '2026-12-12',
     features: ['decision-review'],
     text: 'Operators open /ops/review, pick a festival day and see each approved campaign next to the waits, uptake, spend and forecast error that followed, with flags and a suggested adjustment.',
+  },
+  {
+    date: '2026-12-12',
+    features: ['ops-analytics'],
+    text: 'Operators open /ops/analytics for waits, density, vouchers, spend and sales at risk over up to 7 days, filtered by venue and campaign, kept across reloads.',
   },
   {
     date: '2026-12-12',

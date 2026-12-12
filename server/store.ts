@@ -112,6 +112,7 @@ import { DecisionLog } from './decision-log.js';
 import type { CopilotContext, CopilotPlanPreview } from '../src/engine/copilot-engine.js';
 import { RadarDb, type CheckinRow } from './sqlite.js';
 import { LedgerConflict, PlanLedger, effectPrefix } from './ledger.js';
+import { OpsAnalytics } from './ops-analytics.js';
 import {
   SponsorLedger,
   holdCents,
@@ -434,6 +435,8 @@ export class RadarStore {
   readonly db: RadarDb;
   /** Plan-schema slots, budgets and ledger effects, written inside the claim / redeem transactions */
   readonly plan: PlanLedger;
+  /** Durable per-minute aggregates for /ops/analytics (#37) */
+  readonly analytics: OpsAnalytics;
   /** Bumps when the approvable plan changes (proposal, pause, approval, reset); approvals may name it */
   private planRevision = 1;
   readonly rewards: Rewards;
@@ -534,6 +537,7 @@ export class RadarStore {
     this.receipts = new ScanReceipts(this.db);
     this.plan = new PlanLedger(this.db.db);
     this.plan.rebuildBalances();
+    this.analytics = new OpsAnalytics(this.db.db);
     this.rewards = new Rewards(this.db);
     this.reports = new CampaignReports(this.db);
     this.decisions = new DecisionLog(this.db, (id) => VENUE_BY_ID[id]?.name ?? id);
@@ -990,6 +994,7 @@ export class RadarStore {
           nowMs,
           Object.values(s.venues).map((v) => ({ venueId: v.id, waitMin: v.effectiveWaitMin, queueLen: v.queueLengthEst })),
         );
+        this.analytics.sample(s, nowMs);
       } catch {
         // persistence is best-effort for snapshots
       }
