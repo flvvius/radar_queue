@@ -8,10 +8,10 @@ ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
-RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
+RUN corepack enable && corepack prepare pnpm@10.6.1 --activate
 
-COPY package.json pnpm-lock.yaml* ./
-RUN if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install; fi
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY tsconfig.json vite.config.ts index.html ./
 COPY public ./public
@@ -45,4 +45,5 @@ EXPOSE 3001
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3001/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["sh", "-c", "NODE_ENV=production NODE_OPTIONS='--experimental-sqlite --no-warnings' ./node_modules/.bin/tsx server/index.ts"]
+# Same as `pnpm start` (NODE_ENV + NODE_OPTIONS come from ENV above); exec form so SIGINT reaches Node.
+CMD ["./node_modules/.bin/tsx", "server/index.ts"]
