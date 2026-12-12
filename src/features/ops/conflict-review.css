@@ -1,0 +1,259 @@
+/* Scoped to ConflictReviewPanel (.crv). Flat Board UI — opaque surfaces, 1px rules, tabular figures. */
+
+.crv {
+  margin-top: 22px;
+}
+
+.crv .crv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75em;
+  flex-wrap: wrap;
+  margin: 0.15em 0.2em 0.65em;
+}
+
+.crv .crv-head-left {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.crv .crv-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  height: 1.75em;
+  padding: 0 0.65em;
+  border-radius: var(--r-xs, 6px);
+  font-size: 0.78em;
+  font-weight: 650;
+  white-space: nowrap;
+  background: var(--build-bg);
+  color: var(--build);
+  font-variant-numeric: tabular-nums;
+}
+
+.crv .crv-count.is-clear {
+  background: var(--clear-bg);
+  color: var(--clear);
+}
+
+.crv .crv-btn {
+  min-height: 32px;
+  height: 2.25em;
+  padding: 0 0.85em;
+  font-size: 0.86em;
+  gap: 0.4em;
+  white-space: nowrap;
+}
+
+.crv .crv-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6em;
+  padding: 0.7em 0.9em;
+  margin-bottom: 0.75em;
+  border-radius: var(--r-md, 14px);
+  background: var(--jam-bg);
+  color: var(--jam);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jam) 40%, var(--rule));
+  font-size: 0.88em;
+}
+
+.crv .crv-empty-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  padding: 0.85em 1em;
+  border-radius: var(--r-md, 14px);
+  background: var(--ops-card, var(--raised));
+  box-shadow: inset 0 0 0 1px var(--rule);
+  color: var(--body);
+  font-size: 0.9em;
+}
+
+.crv .crv-empty-icon {
+  flex: none;
+  color: var(--clear);
+}
+
+.crv .crv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65em;
+}
+
+.crv .crv-card {
+  background: var(--ops-card, var(--raised));
+  box-shadow: inset 0 0 0 1px var(--rule);
+  border-radius: var(--r-md, 14px);
+  padding: 0.85em 1em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65em;
+}
+
+.crv .crv-card.is-pending {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--build) 50%, var(--rule));
+}
+
+.crv .crv-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65em;
+  flex-wrap: wrap;
+}
+
+.crv .crv-ident {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55em;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.crv .crv-shortcode {
+  font-family: var(--code);
+  font-weight: 700;
+  font-size: 0.98em;
+  letter-spacing: 0.02em;
+  padding: 0.15em 0.5em;
+  border-radius: var(--r-xs, 6px);
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.crv .crv-venue {
+  font-size: 0.88em;
+  font-weight: 600;
+  color: var(--body);
+}
+
+.crv .crv-venue-id {
+  font-family: var(--code);
+  font-size: 0.82em;
+  color: var(--muted);
+}
+
+.crv .crv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  height: 1.75em;
+  padding: 0 0.65em;
+  border-radius: var(--r-xs, 6px);
+  font-size: 0.78em;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.crv .crv-pill.is-pending {
+  background: var(--build-bg);
+  color: var(--build);
+}
+
+.crv .crv-pill.is-resolved {
+  background: var(--clear-bg);
+  color: var(--clear);
+}
+
+/* Original vs Conflicting scanner comparison */
+.crv .crv-scanners {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55em;
+}
+
+.crv .crv-scan-box {
+  padding: 0.55em 0.75em;
+  border-radius: var(--r-sm, 10px);
+  background: var(--fill-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
+  min-width: 0;
+}
+
+.crv .crv-scan-box.is-conflict {
+  background: var(--jam-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jam) 30%, var(--rule));
+}
+
+.crv .crv-scan-role {
+  font-size: 0.76em;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.crv .crv-scan-box.is-conflict .crv-scan-role {
+  color: var(--jam);
+}
+
+.crv .crv-scan-id {
+  margin-top: 0.18em;
+  font-family: var(--code);
+  font-size: 0.86em;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crv .crv-scan-time {
+  margin-top: 0.15em;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8em;
+  color: var(--muted);
+}
+
+.crv .crv-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  flex-wrap: wrap;
+  padding-top: 0.55em;
+  box-shadow: inset 0 1px 0 var(--rule);
+}
+
+.crv .crv-btn-void {
+  background: var(--jam-bg);
+  color: var(--jam);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jam) 35%, transparent);
+}
+
+.crv .crv-btn-void:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--jam-bg) 80%, var(--jam) 20%);
+}
+
+.crv .crv-resolution {
+  padding-top: 0.5em;
+  box-shadow: inset 0 1px 0 var(--rule);
+  font-size: 0.83em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.crv .crv-resolution b {
+  color: var(--body);
+  font-weight: 650;
+}
+
+.crv .crv-spin {
+  animation: crvSpin 0.8s linear infinite;
+}
+
+@keyframes crvSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 560px) {
+  .crv .crv-scanners {
+    grid-template-columns: 1fr;
+  }
+}

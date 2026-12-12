@@ -1,5 +1,7 @@
 import { RewardsSummary } from '@/features/rewards/Rewards';
 import { ReportArchive } from './ReportArchive';
+import { IncrementalityPanel } from './IncrementalityPanel';
+import { ConflictReviewPanel } from './ConflictReviewPanel';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileText, Printer, RefreshCw } from 'lucide-react';
@@ -295,6 +297,12 @@ export function SponsorRoiPanel() {
 
           <SponsorTable p={p} ops />
           <RewardsSummary />
+          <IncrementalityPanel
+            campaignId={state?.activeCampaign?.campaignId ?? state?.proposedCampaign?.campaignId ?? 'active'}
+            demoMode={typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname)}
+            refreshTick={state?.tick}
+          />
+          <ConflictReviewPanel refreshTick={state?.tick} />
           <ReportArchive />
 
           {p.sections.map((s) => (

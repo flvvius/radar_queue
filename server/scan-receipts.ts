@@ -18,6 +18,22 @@ import { createHash } from 'node:crypto';
 import type { RadarDb } from './sqlite.js';
 
 export type ScanReceiptVerdict = 'duplicate' | 'conflict' | 'legacy';
+export type ScanConflictResolution = 'keep_original' | 'void_duplicate';
+
+export interface ScanConflictItem {
+  id: string;
+  voucherId: string;
+  shortCode: string;
+  venueId: string;
+  originalScannerId: string;
+  originalScannedAtMs: number;
+  conflictingScannerId: string;
+  conflictingScannedAtMs: number;
+  eventId: string;
+  status: 'pending_review' | 'resolved';
+  resolution: ScanConflictResolution | null;
+  resolvedAtMs: number | null;
+}
 
 export interface ScanReceiptInput {
   /** Authenticated session principal (g.fanId). Never the body's scannerId. */
@@ -75,6 +91,21 @@ export class ScanReceipts {
         venue_id TEXT NOT NULL,
         recorded_at_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS scan_conflicts (
+        id TEXT PRIMARY KEY,
+        voucher_id TEXT NOT NULL,
+        short_code TEXT NOT NULL,
+        venue_id TEXT NOT NULL,
+        original_scanner_id TEXT NOT NULL,
+        original_scanned_at_ms INTEGER NOT NULL,
+        conflicting_scanner_id TEXT NOT NULL,
+        conflicting_scanned_at_ms INTEGER NOT NULL,
+        event_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending_review',
+        resolution TEXT,
+        resolved_at_ms INTEGER,
+        created_at_ms INTEGER NOT NULL
+      );
     `);
   }
 
@@ -122,8 +153,91 @@ export class ScanReceipts {
     return true;
   }
 
+  /** Record a detected conflict across scanners for ops review before payout. */
+  recordConflict(
+    input: ScanReceiptInput & { shortCode: string },
+    nowMs: number,
+  ): ScanConflictItem | null {
+    const ev = evidenceOf(input);
+    if (!ev) return null;
+    const orig = this.radar.db
+      .prepare('SELECT principal_hash, redeemed_at_ms FROM scan_receipts WHERE voucher_id = ?')
+      .get(ev.voucherId) as { principal_hash: string; redeemed_at_ms: number } | undefined;
+    const id = `cf-${ev.voucherId.slice(0, 8)}-${ev.eventId.slice(0, 16)}`;
+    const originalScannerId = orig ? `sc-${orig.principal_hash.slice(0, 8)}` : 'sc-unknown';
+    const originalScannedAtMs = orig ? Number(orig.redeemed_at_ms) : nowMs;
+    const conflictingScannerId = `sc-${ev.principalHash.slice(0, 8)}`;
+    this.radar.db
+      .prepare(
+        `INSERT OR IGNORE INTO scan_conflicts
+         (id, voucher_id, short_code, venue_id, original_scanner_id, original_scanned_at_ms,
+          conflicting_scanner_id, conflicting_scanned_at_ms, event_id, status, resolution, resolved_at_ms, created_at_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', NULL, NULL, ?)`,
+      )
+      .run(
+        id,
+        ev.voucherId,
+        input.shortCode || ev.voucherId.slice(0, 6).toUpperCase(),
+        ev.venueId,
+        originalScannerId,
+        originalScannedAtMs,
+        conflictingScannerId,
+        ev.redeemedAtMs,
+        ev.eventId,
+        nowMs,
+      );
+    return {
+      id,
+      voucherId: ev.voucherId,
+      shortCode: input.shortCode || ev.voucherId.slice(0, 6).toUpperCase(),
+      venueId: ev.venueId,
+      originalScannerId,
+      originalScannedAtMs,
+      conflictingScannerId,
+      conflictingScannedAtMs: ev.redeemedAtMs,
+      eventId: ev.eventId,
+      status: 'pending_review',
+      resolution: null,
+      resolvedAtMs: null,
+    };
+  }
+
+  /** List recorded scanner conflicts for ops review (redacted scanner tags only). */
+  listConflicts(): ScanConflictItem[] {
+    const rows = this.radar.db
+      .prepare(
+        `SELECT id, voucher_id, short_code, venue_id, original_scanner_id, original_scanned_at_ms,
+                conflicting_scanner_id, conflicting_scanned_at_ms, event_id, status, resolution, resolved_at_ms
+         FROM scan_conflicts ORDER BY created_at_ms DESC LIMIT 100`,
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      voucherId: String(r.voucher_id),
+      shortCode: String(r.short_code),
+      venueId: String(r.venue_id),
+      originalScannerId: String(r.original_scanner_id),
+      originalScannedAtMs: Number(r.original_scanned_at_ms),
+      conflictingScannerId: String(r.conflicting_scanner_id),
+      conflictingScannedAtMs: Number(r.conflicting_scanned_at_ms),
+      eventId: String(r.event_id),
+      status: r.status === 'resolved' ? 'resolved' : 'pending_review',
+      resolution:
+        r.resolution === 'keep_original' || r.resolution === 'void_duplicate' ? r.resolution : null,
+      resolvedAtMs: r.resolved_at_ms == null ? null : Number(r.resolved_at_ms),
+    }));
+  }
+
+  /** Mark a conflict reviewed/resolved by an operator. */
+  resolveConflict(id: string, resolution: ScanConflictResolution, nowMs: number): boolean {
+    const info = this.radar.db
+      .prepare(`UPDATE scan_conflicts SET status = 'resolved', resolution = ?, resolved_at_ms = ? WHERE id = ?`)
+      .run(resolution, nowMs, id);
+    return Number(info.changes) > 0;
+  }
+
   /** Demo / Campaign reset: call next to RadarDb.resetCampaignData(). */
   reset(): void {
-    this.radar.db.exec('DELETE FROM scan_receipts');
+    this.radar.db.exec('DELETE FROM scan_receipts; DELETE FROM scan_conflicts');
   }
 }

@@ -1,0 +1,343 @@
+/* Scoped to IncrementalityPanel (.inc). Flat Board UI — opaque surfaces, 1px rules, tabular figures. */
+
+.inc {
+  margin-top: 22px;
+}
+
+.inc .inc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75em;
+  flex-wrap: wrap;
+  margin: 0.15em 0.2em 0.65em;
+}
+
+.inc .inc-head-left {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.inc .inc-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  flex-wrap: wrap;
+}
+
+.inc .inc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  height: 1.75em;
+  padding: 0 0.65em;
+  border-radius: var(--r-xs, 6px);
+  font-size: 0.78em;
+  font-weight: 650;
+  white-space: nowrap;
+  background: var(--fill);
+  color: var(--body);
+}
+
+.inc .inc-badge.is-sim {
+  background: var(--build-bg);
+  color: var(--build);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--build) 35%, transparent);
+}
+
+.inc .inc-badge.is-sufficient {
+  background: var(--clear-bg);
+  color: var(--clear);
+}
+
+.inc .inc-badge.is-insufficient {
+  background: var(--build-bg);
+  color: var(--build);
+}
+
+.inc .inc-btn {
+  min-height: 32px;
+  height: 2.25em;
+  padding: 0 0.85em;
+  font-size: 0.86em;
+  gap: 0.4em;
+  white-space: nowrap;
+}
+
+.inc .inc-btn-demo {
+  background: var(--build-bg);
+  color: var(--build);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--build) 35%, transparent);
+}
+
+.inc .inc-btn-demo:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--build-bg) 80%, var(--build) 20%);
+}
+
+.inc .inc-meta {
+  margin: 0 0.2em 0.75em;
+  font-size: 0.84em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.inc .inc-code {
+  font-family: var(--code);
+  font-size: 0.94em;
+  color: var(--body);
+}
+
+/* Banners */
+.inc .inc-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65em;
+  padding: 0.75em 0.95em;
+  margin-bottom: 0.8em;
+  border-radius: var(--r-md, 14px);
+  background: var(--build-bg);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--build) 40%, var(--rule));
+}
+
+.inc .inc-banner.is-error {
+  background: var(--jam-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jam) 40%, var(--rule));
+}
+
+.inc .inc-banner-icon {
+  flex: none;
+  margin-top: 0.1em;
+  color: var(--build);
+}
+
+.inc .inc-banner.is-error .inc-banner-icon {
+  color: var(--jam);
+}
+
+.inc .inc-banner-title {
+  font-weight: 700;
+  font-size: 0.92em;
+  color: var(--build);
+}
+
+.inc .inc-banner.is-error .inc-banner-title {
+  color: var(--jam);
+}
+
+.inc .inc-banner-text {
+  margin: 0.15em 0 0;
+  font-size: 0.86em;
+  color: var(--body);
+  line-height: 1.4;
+}
+
+/* Side-by-side A/B arm cards */
+.inc .inc-arms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65em;
+  margin-bottom: 0.75em;
+}
+
+.inc .inc-arm {
+  background: var(--ops-card, var(--raised));
+  box-shadow: inset 0 0 0 1px var(--rule);
+  border-radius: var(--r-md, 14px);
+  padding: 0.85em 1em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45em;
+  min-width: 0;
+}
+
+.inc .inc-arm.is-treatment {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--rule));
+}
+
+.inc .inc-arm-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5em;
+}
+
+.inc .inc-arm-title {
+  font-weight: 700;
+  font-size: 0.92em;
+  color: var(--ink);
+}
+
+.inc .inc-arm-sub {
+  font-size: 0.8em;
+  color: var(--muted);
+}
+
+.inc .inc-arm-rate {
+  font-family: var(--display);
+  font-stretch: var(--display-stretch, 82%);
+  font-weight: 800;
+  font-size: clamp(24px, 1.9vw, 34px);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  margin-top: 0.1em;
+}
+
+.inc .inc-arm.is-treatment .inc-arm-rate {
+  color: var(--accent-text);
+}
+
+.inc .inc-arm-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em 1em;
+  padding-top: 0.5em;
+  box-shadow: inset 0 1px 0 var(--rule);
+  font-size: 0.84em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.inc .inc-arm-stats b {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+/* Incrementality readout strip */
+.inc .inc-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65em;
+  margin-bottom: 0.75em;
+}
+
+.inc .inc-kpi {
+  background: var(--ops-card, var(--raised));
+  box-shadow: inset 0 0 0 1px var(--rule);
+  border-radius: var(--r-md, 14px);
+  padding: 0.7em 0.9em;
+  min-width: 0;
+}
+
+.inc .inc-kpi-label {
+  font-size: 0.78em;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.inc .inc-kpi-val {
+  margin-top: 0.25em;
+  font-family: var(--display);
+  font-stretch: var(--display-stretch, 82%);
+  font-weight: 800;
+  font-size: clamp(20px, 1.45vw, 26px);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.inc .inc-kpi-val.is-positive {
+  color: var(--clear);
+}
+
+.inc .inc-kpi-val.is-muted {
+  color: var(--muted);
+}
+
+.inc .inc-kpi-sub {
+  margin-top: 0.2em;
+  font-size: 0.78em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Separated bottom metric rows */
+.inc .inc-metrics {
+  background: var(--ops-card, var(--raised));
+  box-shadow: inset 0 0 0 1px var(--rule);
+  border-radius: var(--r-md, 14px);
+  overflow: hidden;
+}
+
+.inc .inc-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 0.68em 1em;
+  font-size: 0.9em;
+}
+
+.inc .inc-metric-row + .inc-metric-row {
+  box-shadow: inset 0 1px 0 var(--rule);
+}
+
+.inc .inc-metric-label {
+  color: var(--body);
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.inc .inc-metric-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 1.55em;
+  padding: 0 0.5em;
+  border-radius: var(--r-xs, 6px);
+  font-size: 0.76em;
+  font-weight: 600;
+  background: var(--fill);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.inc .inc-metric-val {
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  text-align: right;
+}
+
+.inc .inc-metric-val.is-unmeasured {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.inc .inc-empty {
+  background: var(--ops-card, var(--raised));
+  box-shadow: inset 0 0 0 1px var(--rule);
+  border-radius: var(--r-md, 14px);
+  padding: 1.1em 1em;
+  color: var(--muted);
+  font-size: 0.9em;
+  text-align: center;
+}
+
+.inc .inc-spin {
+  animation: incSpin 0.8s linear infinite;
+}
+
+@keyframes incSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 560px) {
+  .inc .inc-arms,
+  .inc .inc-summary {
+    grid-template-columns: 1fr;
+  }
+}

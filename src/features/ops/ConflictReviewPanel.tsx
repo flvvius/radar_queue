@@ -1,0 +1,260 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Check, RefreshCw, ShieldCheck, TriangleAlert, X } from 'lucide-react';
+import { VENUE_BY_ID } from '@/engine/nibiru-venues';
+import { fmtInt } from './ops-format';
+import './conflict-review.css';
+
+export interface ConflictReviewPanelProps {
+  refreshTick?: number;
+}
+
+interface ScanConflictItem {
+  id: string;
+  voucherId: string;
+  shortCode: string;
+  venueId: string;
+  originalScannerId: string;
+  originalScannedAtMs: number;
+  conflictingScannerId: string;
+  conflictingScannedAtMs: number;
+  eventId: string;
+  status: 'pending_review' | 'resolved';
+  resolution?: 'keep_original' | 'void_duplicate' | null;
+  resolvedAtMs?: number | null;
+}
+
+type ConflictResolution = 'keep_original' | 'void_duplicate';
+
+function formatTimestamp(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—';
+  return new Date(ms).toLocaleString('ro-RO', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function unwrapConflicts(payload: unknown): ScanConflictItem[] | null {
+  if (Array.isArray(payload)) return payload as ScanConflictItem[];
+  if (!payload || typeof payload !== 'object') return null;
+  const obj = payload as Record<string, unknown>;
+  if (Array.isArray(obj.conflicts)) return obj.conflicts as ScanConflictItem[];
+  if (Array.isArray(obj.items)) return obj.items as ScanConflictItem[];
+  return null;
+}
+
+function resolutionLabel(res: ScanConflictItem['resolution']): string {
+  if (res === 'keep_original') return 'Prima scanare confirmată';
+  if (res === 'void_duplicate') return 'Dublură anulată';
+  return 'Rezolvat';
+}
+
+export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
+  const [conflicts, setConflicts] = useState<ScanConflictItem[] | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadConflicts = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/ops/scan-conflicts', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = (await res.json().catch(() => null)) as
+        | (Record<string, unknown> & { ok?: boolean; error?: string })
+        | ScanConflictItem[]
+        | null;
+      if (!res.ok || (data && !Array.isArray(data) && data.ok === false)) {
+        const msg =
+          data && !Array.isArray(data) && typeof data.error === 'string' && data.error
+            ? data.error
+            : `HTTP ${res.status}`;
+        throw new Error(msg);
+      }
+      const list = unwrapConflicts(data);
+      if (!list) {
+        throw new Error('Răspuns invalid pentru conflictele de scanare.');
+      }
+      setConflicts(list);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Nu am putut încărca conflictele de scanare.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadConflicts();
+  }, [loadConflicts, refreshTick]);
+
+  const handleResolve = async (item: ScanConflictItem, resolution: ConflictResolution) => {
+    if (resolvingId) return;
+    setResolvingId(item.id);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/ops/scan-conflicts/${encodeURIComponent(item.id)}/resolve`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ resolution }),
+        },
+      );
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!res.ok || data?.ok === false) {
+        throw new Error(
+          typeof data?.error === 'string' && data.error
+            ? data.error
+            : `HTTP ${res.status}`,
+        );
+      }
+      await loadConflicts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nu am putut salva rezoluția conflictului.');
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
+  const pendingCount = conflicts
+    ? conflicts.filter((c) => c.status === 'pending_review').length
+    : 0;
+
+  return (
+    <section className="crv" aria-label="Revizuire conflicte de scanare">
+      <div className="crv-head">
+        <div className="crv-head-left">
+          <h3 className="ops-h3 text-display">Conflicte de scanare</h3>
+          {conflicts !== null && (
+            <span className={`crv-count ${pendingCount === 0 ? 'is-clear' : ''}`}>
+              {pendingCount === 0
+                ? '● 0 de revizuit'
+                : `▲ ${fmtInt(pendingCount)} de revizuit`}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="qr-btn qr-btn-quiet crv-btn"
+          disabled={loading || resolvingId !== null}
+          onClick={() => void loadConflicts()}
+          aria-label="Reîncarcă lista de conflicte"
+        >
+          <RefreshCw
+            size="1em"
+            strokeWidth={2.2}
+            className={loading ? 'crv-spin' : undefined}
+            aria-hidden="true"
+          />
+          Reîncarcă
+        </button>
+      </div>
+
+      {error && (
+        <div className="crv-error" role="alert">
+          <TriangleAlert size={16} strokeWidth={2.2} aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {conflicts === null && loading ? (
+        <div className="crv-empty-row">Se verifică conflictele de scanare…</div>
+      ) : !conflicts || conflicts.length === 0 ? (
+        <div className="crv-empty-row" role="status">
+          <ShieldCheck size={18} strokeWidth={2.2} className="crv-empty-icon" aria-hidden="true" />
+          <span>
+            Niciun conflict de scanare în așteptare — bugetul sponsorului este protejat.
+          </span>
+        </div>
+      ) : (
+        <div className="crv-list">
+          {conflicts.map((item) => {
+            const isPending = item.status === 'pending_review';
+            const isBusy = resolvingId === item.id;
+            const venueName = VENUE_BY_ID[item.venueId]?.shortName;
+
+            return (
+              <article
+                key={item.id}
+                className={`crv-card ${isPending ? 'is-pending' : ''}`}
+              >
+                <div className="crv-card-top">
+                  <div className="crv-ident">
+                    <span className="crv-shortcode">{item.shortCode}</span>
+                    {venueName && <span className="crv-venue">{venueName}</span>}
+                    <span className="crv-venue-id">{item.venueId}</span>
+                  </div>
+
+                  <span className={`crv-pill ${isPending ? 'is-pending' : 'is-resolved'}`}>
+                    {isPending ? '▲ De revizuit' : '● Rezolvat'}
+                  </span>
+                </div>
+
+                <div className="crv-scanners">
+                  <div className="crv-scan-box">
+                    <div className="crv-scan-role">Scanare originală</div>
+                    <div className="crv-scan-id" title={item.originalScannerId}>
+                      {item.originalScannerId}
+                    </div>
+                    <div className="crv-scan-time">
+                      {formatTimestamp(item.originalScannedAtMs)}
+                    </div>
+                  </div>
+
+                  <div className="crv-scan-box is-conflict">
+                    <div className="crv-scan-role">Scanare în conflict</div>
+                    <div className="crv-scan-id" title={item.conflictingScannerId}>
+                      {item.conflictingScannerId}
+                    </div>
+                    <div className="crv-scan-time">
+                      {formatTimestamp(item.conflictingScannedAtMs)}
+                    </div>
+                  </div>
+                </div>
+
+                {isPending ? (
+                  <div className="crv-actions">
+                    <button
+                      type="button"
+                      className="qr-btn qr-btn-primary crv-btn"
+                      disabled={resolvingId !== null}
+                      onClick={() => void handleResolve(item, 'keep_original')}
+                    >
+                      <Check size="1em" strokeWidth={2.4} aria-hidden="true" />
+                      {isBusy ? 'Se salvează…' : 'Confirmă prima scanare'}
+                    </button>
+                    <button
+                      type="button"
+                      className="qr-btn crv-btn crv-btn-void"
+                      disabled={resolvingId !== null}
+                      onClick={() => void handleResolve(item, 'void_duplicate')}
+                    >
+                      <X size="1em" strokeWidth={2.4} aria-hidden="true" />
+                      Anulează dublura
+                    </button>
+                  </div>
+                ) : (
+                  <div className="crv-resolution">
+                    Decizie: <b>{resolutionLabel(item.resolution)}</b>
+                    {item.resolvedAtMs ? ` · ${formatTimestamp(item.resolvedAtMs)}` : ''}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default ConflictReviewPanel;
