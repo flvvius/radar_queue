@@ -311,7 +311,7 @@ export function VenueBottomSheet({
             : single.venue.kind === 'water'
               ? 'gratuit'
               : singleLive?.isOfflineEstimate
-                ? 'estimat orar'
+                ? 'fără semnal'
                 : singleLive
                   ? trendLabel(singleLive.severity, singleLive.waitVelocityPerMin)
                   : null,

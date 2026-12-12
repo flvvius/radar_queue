@@ -200,16 +200,9 @@ export function QueueListTab({
     return { shortest: short, avoidNext15: avoid };
   }, [serviceVenues, live, fromId, activeCampaign]);
 
-  const anyOfflineEstimate = useMemo(
-    () => Object.values(live).some((v) => v.isOfflineEstimate),
-    [live],
-  );
-
   const age = formatAge(offlineAgeSec);
   const freshnessText = !isOnline
-    ? anyOfflineEstimate
-      ? `Fără semnal · estimare din orar, date de acum ${age}`
-      : `Fără semnal · date de acum ${age}`
+    ? `Fără semnal · date de acum ${age}`
     : `Live · actualizat acum ${age}`;
   // Fresh live data needs no label; only stale, offline or unsent state earns a line.
   const showFreshness = !isOnline || offlineAgeSec > 60 || pendingOutboxCount > 0;
@@ -556,7 +549,7 @@ function BigWait({ st }: { st: VenueLiveState | undefined }) {
         <span aria-hidden="true" style={{ fontSize: 11, marginRight: 5 }}>
           {severityGlyph(sev)}
         </span>
-        {st.isOfflineEstimate ? 'estimat din orar' : waitTrend(sev, st.waitVelocityPerMin)}
+        {st.isOfflineEstimate ? 'fără semnal' : waitTrend(sev, st.waitVelocityPerMin)}
       </div>
     </div>
   );
@@ -660,7 +653,7 @@ function QueueRow({
             <span aria-hidden="true" style={{ fontSize: 10, marginRight: 4 }}>
               {severityGlyph(sev)}
             </span>
-            {st.isOfflineEstimate ? 'estimat' : waitTrend(sev, st.waitVelocityPerMin)}
+            {st.isOfflineEstimate ? 'fără semnal' : waitTrend(sev, st.waitVelocityPerMin)}
           </>
         )}
       </span>

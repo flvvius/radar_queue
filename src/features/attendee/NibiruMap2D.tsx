@@ -936,7 +936,7 @@ export function NibiruMap2D({
           }}
         >
           <WifiOff size={13} strokeWidth={2.4} />
-          Estimare din orar · acum{' '}
+          Fără semnal · acum{' '}
           {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
         </div>
       )}
@@ -960,10 +960,6 @@ export function NibiruMap2D({
           live={live}
           from={userLocation}
           onClose={() => setSelectedPlace(null)}
-          onOpenVenue={(id) => {
-            setSelectedPlace(null);
-            onSelectVenue(id);
-          }}
           style={{ bottom: `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)` }}
         />
       )}

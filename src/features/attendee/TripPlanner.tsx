@@ -683,7 +683,7 @@ export function TripPlanner({
                   </span>
                   <span>{verdictCopy.title}</span>
                 </div>
-                {activePlan.isOfflineEstimate && <span className="tp-wz-meta num">estimat orar</span>}
+                {activePlan.isOfflineEstimate && <span className="tp-wz-meta num">fără semnal</span>}
               </div>
               <p className="tp-verdict-sub num">{verdictCopy.sub}</p>
             </div>

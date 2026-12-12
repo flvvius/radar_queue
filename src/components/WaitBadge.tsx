@@ -96,7 +96,7 @@ export function WaitBadge({
       </div>
       {!compact && (
         <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--body)', lineHeight: 1 }}>
-          {isOfflineEstimate ? 'estimat orar' : trend}
+          {isOfflineEstimate ? 'fără semnal' : trend}
         </div>
       )}
     </div>

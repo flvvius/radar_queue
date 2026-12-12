@@ -204,7 +204,7 @@ export function groupWait(members: MapPlace[], estimates: Map<string, PlaceEstim
   return out;
 }
 
-const waitText = (e: PlaceEstimate | null | undefined) => (!e ? '–' : e.waitMin === 0 ? 'liber' : `~${e.waitMin} min`);
+const waitText = (e: PlaceEstimate | null | undefined) => (!e ? '–' : e.waitMin === 0 ? 'liber' : `${e.waitMin} min`);
 
 function MapPlaces2DImpl({
   site,
@@ -417,7 +417,7 @@ function MapPlaces2DImpl({
           const Icon = PLACE_ICON[single.kind];
           leadW = 13;
           lead = <Icon width={iconS} height={iconS} x={0} y={0} color="var(--ink)" strokeWidth={2.4} aria-hidden="true" />;
-          a11y = `${single.name}, ${est ? (est.waitMin === 0 ? 'fără coadă' : `estimare ${est.waitMin} minute`) : 'fără date'}`;
+          a11y = `${single.name}, ${est ? (est.waitMin === 0 ? 'fără coadă' : `${est.waitMin} minute`) : 'fără date'}`;
         } else {
           const g = groupWait(q.members, estimates);
           label = !g ? '–' : g.min === g.max ? `~${g.max} min` : `${g.min}–${g.max} min`;
@@ -438,7 +438,7 @@ function MapPlaces2DImpl({
               </text>
             </>
           );
-          a11y = `${q.members.length} locuri, ${g ? `estimare ${label}` : 'fără date'}`;
+          a11y = `${q.members.length} locuri, ${g ? label : 'fără date'}`;
         }
         const glyph = severityGlyph(sev);
         const textPx = 9 + 3 + textW(label, WAIT_PX);

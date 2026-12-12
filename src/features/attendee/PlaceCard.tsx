@@ -1,7 +1,6 @@
 import type React from 'react';
 import { X } from 'lucide-react';
 import type { VenueLiveState } from '@/engine/types';
-import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
 import { PLACE_ICON } from './MapPlaces2D';
 import { PLACE_KIND_LABEL, estimatePlaceWait, walkFromSvg, type MapPlace } from './place-queues';
@@ -12,17 +11,14 @@ export interface PlaceCardProps {
   live: Record<string, VenueLiveState>;
   from: { svgX: number; svgY: number };
   onClose: () => void;
-  /** Open the measured venue the estimate leans on. */
-  onOpenVenue: (venueId: string) => void;
   style?: React.CSSProperties;
 }
 
-/** Short card for a tapped place: name, rough wait, how far, and the measured venue nearby. */
-export function PlaceCard({ place, live, from, onClose, onOpenVenue, style }: PlaceCardProps) {
+/** Short card for a tapped place: name, wait and how far. */
+export function PlaceCard({ place, live, from, onClose, style }: PlaceCardProps) {
   const Icon = PLACE_ICON[place.kind];
   const est = estimatePlaceWait(place, live);
   const walk = walkFromSvg(place, from);
-  const basis = est ? VENUE_BY_ID[est.basis.venueId] : undefined;
   return (
     <section className="place-card" role="dialog" aria-label={place.name} style={style}>
       <div className="place-card-head">
@@ -40,26 +36,14 @@ export function PlaceCard({ place, live, from, onClose, onOpenVenue, style }: Pl
         </button>
       </div>
       {est ? (
-        <>
-          <div className="place-card-wait">
-            <span className="figure" style={{ color: severityColor(est.severity), fontSize: 30 }}>
-              <span aria-hidden="true" style={{ fontSize: 16, marginRight: 6, verticalAlign: 'middle' }}>
-                {severityGlyph(est.severity)}
-              </span>
-              {est.waitMin === 0 ? 'Fără coadă' : `~${est.waitMin} min`}
+        <div className="place-card-wait">
+          <span className="figure" style={{ color: severityColor(est.severity), fontSize: 30 }}>
+            <span aria-hidden="true" style={{ fontSize: 16, marginRight: 6, verticalAlign: 'middle' }}>
+              {severityGlyph(est.severity)}
             </span>
-            <span className="place-card-tag">Estimare</span>
-          </div>
-          <p className="place-card-why">
-            Fără senzor aici. Estimat după coada măsurată la {basis?.shortName ?? 'locul cel mai apropiat'} ({est.basis.waitMin} min,
-            la {est.basis.distM} m).
-          </p>
-          {basis && (
-            <button type="button" className="qr-btn qr-btn-primary place-card-cta" onClick={() => onOpenVenue(basis.id)}>
-              Vezi {basis.shortName} · coadă măsurată
-            </button>
-          )}
-        </>
+            {est.waitMin === 0 ? 'Fără coadă' : `${est.waitMin} min`}
+          </span>
+        </div>
       ) : (
         <p className="place-card-why">{place.kind === 'medical' || place.kind === 'info' || place.kind === 'police' ? 'Fără coadă.' : 'Nu avem încă date despre coada din zonă.'}</p>
       )}
@@ -84,7 +68,7 @@ export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCar
     <section className="place-card" role="dialog" aria-label={`${places.length} locuri`} style={style}>
       <div className="place-card-head">
         <div className="place-card-meta">
-          <span className="kicker">Estimare · cea mai scurtă coadă sus</span>
+          <span className="kicker">Cea mai scurtă coadă sus</span>
           <h2 className="place-card-name">{places.length} locuri aici</h2>
         </div>
         <button type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label="Închide">
@@ -102,7 +86,7 @@ export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCar
                 </span>
                 <span className="place-card-row-name">{p.name}</span>
                 <span className="num place-card-row-wait" style={{ color: est ? severityColor(est.severity) : 'var(--body)' }}>
-                  {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? 'liber' : `~${est.waitMin} min`}` : '–'}
+                  {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? 'liber' : `${est.waitMin} min`}` : '–'}
                 </span>
               </button>
             </li>

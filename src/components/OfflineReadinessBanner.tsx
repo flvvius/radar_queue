@@ -205,7 +205,9 @@ export function OfflineReadinessBanner({
           ? { text: 'Indisponibil', tone: 'warn' }
           : { text: 'Neînregistrat', tone: 'warn' };
 
-  const localDataRow: { text: string; tone: CheckTone } = estimatedFromSchedule
+  // Fans just see that data is saved; staff also see it comes from the schedule.
+  const fromSchedule = estimatedFromSchedule && surface !== 'fan';
+  const localDataRow: { text: string; tone: CheckTone } = fromSchedule
     ? { text: 'Estimat din program', tone: 'warn' }
     : effectiveLastSyncMs !== null
       ? { text: 'Salvat local', tone: 'ok' }
@@ -240,7 +242,7 @@ export function OfflineReadinessBanner({
           };
 
   const ageRow: { text: string; tone: CheckTone } = {
-    text: estimatedFromSchedule ? `${ageText} · estimat` : ageText,
+    text: fromSchedule ? `${ageText} · estimat` : ageText,
     tone: dataAgeSec === null ? 'bad' : offline || dataAgeSec > 180 ? 'warn' : 'ok',
   };
 
@@ -276,7 +278,7 @@ export function OfflineReadinessBanner({
           <span className="orb-summary num">{summaryText}</span>
         </span>
         <span className="orb-tags">
-          {estimatedFromSchedule && (
+          {fromSchedule && (
             <span className="orb-tag orb-tag--warn">Estimat din program</span>
           )}
           {effectivePending > 0 && (

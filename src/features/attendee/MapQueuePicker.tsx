@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ChevronDown, ChevronRight, Eye, EyeOff, Search, X } from 'lucide-react';
 import type { VenueKind, VenueLiveState } from '@/engine/types';
 import { QUEUE_VENUES, type QueueVisibility } from './queue-visibility';
-import { estimatePlaceWait, hasQueue, type MapPlace, type PlaceKind } from './place-queues';
+import { PLACE_KIND_LABEL, estimatePlaceWait, hasQueue, type MapPlace, type PlaceKind } from './place-queues';
 import './map-queue-picker.css';
 
 /**
@@ -76,7 +76,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
         ...QUEUE_VENUES.filter((v) => g.venueKinds.includes(v.kind)).map((v) => ({
           id: v.id,
           name: v.name,
-          meta: `${v.zoneLabel} · măsurat`,
+          meta: v.zoneLabel,
           wait: liveWait(live[v.id]),
           measured: true,
         })),
@@ -84,7 +84,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
           .filter((p) => g.placeKinds.includes(p.kind))
           .map((p) => {
             const est = estimatePlaceWait(p, live);
-            return { id: p.id, name: p.name, meta: 'estimare', wait: est ? `~${est.waitMin} min` : '–', measured: false };
+            return { id: p.id, name: p.name, meta: PLACE_KIND_LABEL[p.kind], wait: est ? `${est.waitMin} min` : '–', measured: false };
           })
           .sort((a, b) => a.name.localeCompare(b.name, 'ro')),
       ];
@@ -151,7 +151,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
             <div>
               <div className="mqp-title">Cozi pe hartă</div>
               <div className="mqp-sub num">
-                {shown} din {total} afișate · {isOnline ? 'live' : 'estimare din orar'}
+                {shown} din {total} afișate · {isOnline ? 'live' : 'fără semnal'}
               </div>
             </div>
             <button type="button" className="mqp-close" aria-label="Închide" onClick={() => setOpen(false)}>
@@ -165,7 +165,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
           </label>
 
           <p className="mqp-note">
-            „Măsurat”: senzori și staff. Restul: estimare după cozile din jur. Ascunse rămân pe hartă fără timp.
+            Ascunse rămân pe hartă fără timp.
           </p>
 
           <div className="mqp-list">
