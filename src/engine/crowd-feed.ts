@@ -19,10 +19,11 @@
  * Camera heading: compass degrees, 0 = north (-z), 90 = east (+x).
  */
 
-import type { CrowdCamera, CrowdFeed, OperatingMode } from './types.js';
+import type { CrowdCamera, CrowdFeed, CrowdPing, OperatingMode } from './types.js';
 import { SITE_ROUTES, SITE_VENUE_GEO } from './site-geo.generated.js';
-import { STAGE_SCHEDULE, WALK_SPEED_M_PER_SEC, walkMinBetween } from './nibiru-venues.js';
+import { STAGE_SCHEDULE, WALK_SPEED_M_PER_SEC, walkMetersBetween, walkMinBetween } from './nibiru-venues.js';
 import { stageOutflowPrior } from './imm-ekf.js';
+import { VENUE_APPROACH, createWalkways, lateralOf, placeOnPath, polylineOf, strollPartners, type Walkways, type WalkwaySite } from './site-walkways.js';
 
 export type Flat = number[];
 
@@ -38,6 +39,10 @@ export const CROWD_CELL_M = 10;
 export const PHONE_SHARE = 0.3;
 export const PHONE_PING_EVERY_SEC = 30;
 export const MAX_PINGS = 600;
+/** Voucher holders drawn one dot each while walking to their Target bar (the rest still count) */
+export const MAX_REDIRECT_DOTS = 200;
+/** Most of the ping budget walking flows may take */
+const MOVER_SHARE = 0.4;
 
 /** Stage audience while the set is on (people in front of the stage) */
 const AUDIENCE: Record<string, number> = { 'nibiru-arena': 12_000, 'center-stage': 3_200 };
@@ -68,38 +73,10 @@ function gridBounds(): { x0: number; z0: number; cols: number; rows: number } {
 
 const HUB = 'bar-nord';
 
-function reversed(l: Flat): Flat {
-  const out: Flat = [];
-  for (let i = l.length - 2; i >= 0; i -= 2) out.push(l[i], l[i + 1]);
-  return out;
-}
-
 /** Walking line a -> b: the real path when known, else via the bar-nord hub routes, else straight. */
 export function makePathOf(paths?: Record<string, Flat> | null): (a: string, b: string) => Flat {
-  const cache = new Map<string, Flat>();
-  const hubRoute = (id: string): Flat | null => {
-    if (id === HUB) return [];
-    if (id === 'nibiru-arena') return reversed(SITE_ROUTES.arenaToOrigin ?? []);
-    return SITE_ROUTES[id] ?? null;
-  };
-  return (a, b) => {
-    const key = `${a}|${b}`;
-    const hit = cache.get(key);
-    if (hit) return hit;
-    let line: Flat | null = paths?.[key] ?? (paths?.[`${b}|${a}`] ? reversed(paths[`${b}|${a}`]) : null);
-    if (!line) {
-      const ra = hubRoute(a);
-      const rb = hubRoute(b);
-      if (ra && rb) line = [...reversed(ra), ...rb];
-    }
-    if (!line || line.length < 4) {
-      const ga = SITE_VENUE_GEO[a];
-      const gb = SITE_VENUE_GEO[b];
-      line = ga && gb ? [ga.x, ga.z, gb.x, gb.z] : [0, 0, 0, 0];
-    }
-    cache.set(key, line);
-    return line;
-  };
+  const ways = createWalkways({ paths });
+  return (a, b) => ways.route(a, b);
 }
 
 function lineLength(l: Flat): number {
@@ -131,6 +108,8 @@ interface Component {
     | { k: 'rect'; cx: number; cz: number; w: number; d: number; rot: number }
     | { k: 'disc'; cx: number; cz: number; r: number }
     | { k: 'line'; l: Flat; len: number; width: number };
+  /** Walkway key `a>b` (site-walkways.ts) for a moving flow, so the twin can glide its dots */
+  route?: string;
 }
 
 export interface CrowdVenueInput {
@@ -147,14 +126,34 @@ export interface CrowdWorldInput {
   /** Minutes since the Arena set ended; null = sets still on */
   minutesSinceSetEnd: number | null;
   venues: CrowdVenueInput[];
+  /** Sim clock (s), to place the Voucher holders walking right now */
+  simSec?: number;
+  /** Fans who claimed a Voucher and are walking to its Target bar (anonymous: no device, no voucher) */
+  redirects?: CrowdRedirect[];
+}
+
+export interface CrowdRedirect {
+  id: number;
+  fromId: string;
+  toId: string;
+  departSimSec: number;
+  arriveSimSec: number;
 }
 
 /** People per m² a packed festival line reaches */
 const LINE_DENSITY = 2.2;
 const STAGE_IDS = new Set(STAGE_SCHEDULE.map((st) => st.stageId));
 
-export function crowdComponents(w: CrowdWorldInput, pathOf: (a: string, b: string) => Flat): Component[] {
+/** Share of baseline arrivals that walk in from the site gates (the rest stroll between venues) */
+const GATE_SHARE: Record<OperatingMode, number> = { surge: 0.35, promenade: 0.25 };
+
+export function crowdComponents(w: CrowdWorldInput, ways: Walkways): Component[] {
+  const pathOf = ways.route;
   const out: Component[] = [];
+  const flow = (key: string, a: string, b: string, people: number, width: number) => {
+    const l = pathOf(a, b);
+    out.push({ key, people, route: `${a}>${b}`, shape: { k: 'line', l, len: lineLength(l), width } });
+  };
   const since = w.minutesSinceSetEnd;
   const festival = w.mode === 'surge';
 
@@ -178,8 +177,7 @@ export function crowdComponents(w: CrowdWorldInput, pathOf: (a: string, b: strin
       const onPath = stageOutflowPrior(m, st.expectedExitCrowd, wgt, walkMin) * walkMin;
       barShareSum += wgt * 0.22;
       if (onPath < 0.5) continue;
-      const l = pathOf(st.stageId, vid);
-      out.push({ key: `exit:${st.stageId}>${vid}`, people: onPath, shape: { k: 'line', l, len: lineLength(l), width: 6 } });
+      flow(`exit:${st.stageId}>${vid}`, st.stageId, vid, onPath, 6);
     }
     // the rest of the exit crowd fans out toward the other venues for ~4 min
     const rest = st.expectedExitCrowd * (1 - barShareSum) * Math.max(0, exitCdf(m) - exitCdf(m - 4));
@@ -187,28 +185,52 @@ export function crowdComponents(w: CrowdWorldInput, pathOf: (a: string, b: strin
     for (const v of dests) {
       const share = rest / Math.max(1, dests.length);
       if (share < 0.5) continue;
-      const l = pathOf(st.stageId, v.id);
-      out.push({ key: `disp:${st.stageId}>${v.id}`, people: share, shape: { k: 'line', l, len: lineLength(l), width: 8 } });
+      flow(`disp:${st.stageId}>${v.id}`, st.stageId, v.id, share, 8);
     }
   }
 
-  // lines at each venue: a packed blob in front of the counter
+  // lines at each venue: a packed blob at its exterior approach (where the walkways end), not inside the building
   for (const v of w.venues) {
     if (v.kind === 'stage' || v.queueLen < 0.5) continue;
-    const g = SITE_VENUE_GEO[v.id];
-    if (!g) continue;
+    const at = VENUE_APPROACH[v.id];
+    if (!at) continue;
     const r = Math.sqrt(v.queueLen / LINE_DENSITY / Math.PI) + 1.5;
-    out.push({ key: `q:${v.id}`, people: v.queueLen, shape: { k: 'disc', cx: g.x, cz: g.z, r } });
+    out.push({ key: `q:${v.id}`, people: v.queueLen, shape: { k: 'disc', cx: at[0], cz: at[1], r } });
   }
 
-  // background flows: baseline arrivals walk in from the hub routes (people on path = rate × walk time)
-  for (const v of w.venues) {
-    if (v.kind === 'stage' || v.id === HUB || v.baselinePerMin <= 0) continue;
-    const l = pathOf(HUB, v.id);
-    const len = lineLength(l);
-    const onPath = v.baselinePerMin * (len / WALK_SPEED_M_PER_SEC / 60) * (festival ? 1 : 2.2);
-    if (onPath < 0.5) continue;
-    out.push({ key: `flow:${v.id}`, people: onPath, shape: { k: 'line', l, len, width: festival ? 6 : 10 } });
+  // background flows on the real walkways (people on path = rate × walk time):
+  // gate inflows to the venues nearest each open gate, and strolling between neighbouring venues
+  const spotsAll = w.venues.filter((v) => v.kind !== 'stage' && v.baselinePerMin > 0);
+  const ids = spotsAll.map((v) => v.id);
+  const boost = festival ? 1 : 2.2;
+  const gates = ways.gates(w.mode);
+  const gateShare = gates.length ? GATE_SHARE[w.mode] : 0;
+  const width = festival ? 6 : 10;
+  const onPathOf = (rate: number, a: string, b: string) => rate * (lineLength(pathOf(a, b)) / WALK_SPEED_M_PER_SEC / 60);
+  for (const v of spotsAll) {
+    const partners = strollPartners(v.id, ids, walkMetersBetween);
+    const rate = v.baselinePerMin * boost * (1 - gateShare);
+    for (const p of partners) {
+      const onPath = onPathOf(rate / partners.length, p, v.id);
+      if (onPath >= 0.5) flow(`flow:${p}>${v.id}`, p, v.id, onPath, width);
+    }
+  }
+  if (gateShare > 0 && spotsAll.length) {
+    const perGate = (spotsAll.reduce((s, v) => s + v.baselinePerMin, 0) * boost * gateShare) / gates.length;
+    for (const g of gates) {
+      const at = pathOf(g, ids[0]);
+      const gx = at[0], gz = at[1];
+      const near = [...spotsAll]
+        .sort((a, b) => {
+          const ga = SITE_VENUE_GEO[a.id], gb = SITE_VENUE_GEO[b.id];
+          return (ga ? Math.hypot(ga.x - gx, ga.z - gz) : 1e9) - (gb ? Math.hypot(gb.x - gx, gb.z - gz) : 1e9) || (a.id < b.id ? -1 : 1);
+        })
+        .slice(0, 3);
+      for (const v of near) {
+        const onPath = onPathOf(perGate / near.length, g, v.id);
+        if (onPath >= 0.5) flow(`gate:${g}>${v.id}`, g, v.id, onPath, width);
+      }
+    }
   }
 
   // ambient: people hanging around venues (promenade: strolling along the beach-side venues)
@@ -363,30 +385,39 @@ function poisson(rand: () => number, lambda: number): number {
 
 // ------------------------------------------------------------------ feed state
 
-interface PingAgent { u: number; v: number }
+interface PingAgent { id: number; u: number; v: number }
 
 export interface CrowdFeedState {
   grid: Grid;
   pathOf: (a: string, b: string) => Flat;
+  ways: Walkways;
+  /** Next stable id for a moving ping (deterministic, no RNG) */
+  nextId: number;
   cams: CameraDef[];
   cover: Array<Map<number, number>>;
   /** Ping agents per component key; positions persist so dots move smoothly */
   agents: Map<string, PingAgent[]>;
 }
 
-export function createCrowdFeed(paths?: Record<string, Flat> | null): CrowdFeedState {
+/** `site`: the parsed nibiru-site.json (paths, walkGrid, gates); null in unit tests = hub/straight fallback. */
+export function createCrowdFeed(site?: WalkwaySite | null): CrowdFeedState {
   const b = gridBounds();
   const grid: Grid = { x0: b.x0, z0: b.z0, cols: b.cols, rows: b.rows, cellM: CROWD_CELL_M };
-  const pathOf = makePathOf(paths);
+  const ways = createWalkways(site);
+  const pathOf = ways.route;
   const cams = defaultCameras(pathOf);
-  return { grid, pathOf, cams, cover: coverage(grid, cams), agents: new Map() };
+  return { grid, pathOf, ways, nextId: 1, cams, cover: coverage(grid, cams), agents: new Map() };
 }
 
-function agentPos(c: Component, a: PingAgent): [number, number] {
+const at = { x: 0, z: 0 };
+function agentPos(c: Component, a: PingAgent, ways: Walkways): [number, number] {
   const s = c.shape;
   if (s.k === 'line') {
-    const [x, z] = pointAt(s.l, a.u, s.len);
-    return [x + a.v * s.width * 0.5, z + a.v * s.width * 0.5 * 0.6];
+    // the same side step the twin uses (lateralOf), so its glide starts where this dot is
+    const ends = c.route?.split('>');
+    const p = ends ? ways.poly(ends[0], ends[1]) : polylineOf(s.l);
+    placeOnPath(p, a.u * p.length, lateralOf(a.id), at);
+    return [at.x, at.z];
   }
   if (s.k === 'disc') {
     const r = s.r * Math.sqrt(a.u);
@@ -400,6 +431,7 @@ function agentPos(c: Component, a: PingAgent): [number, number] {
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const r1 = (x: number) => Math.round(x * 10) / 10;
+const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 /**
  * Advance the feed by `dtSec` sim seconds and observe the crowd.
@@ -409,7 +441,10 @@ export function stepCrowdFeed(st: CrowdFeedState, world: CrowdWorldInput, dtSec:
   const { grid } = st;
   const n = grid.cols * grid.rows;
   const cellArea = grid.cellM * grid.cellM;
-  const comps = crowdComponents(world, st.pathOf);
+  const comps = crowdComponents(world, st.ways);
+  // Voucher holders walking origin -> Target bar right now, placed by their real departure/arrival times
+  const sim = world.simSec ?? 0;
+  const redirects = (world.redirects ?? []).filter((r) => r.arriveSimSec > sim);
 
   // true people per cell
   const truth = new Float64Array(n);
@@ -420,6 +455,17 @@ export function stepCrowdFeed(st: CrowdFeedState, world: CrowdWorldInput, dtSec:
     rasterise(grid, truth, c);
     if (!c.key.startsWith('aud:')) rasterise(grid, lineTruth, c);
     peopleTotal += c.people;
+  }
+  const redirectDots: Array<{ r: CrowdRedirect; u: number; x: number; z: number }> = [];
+  for (const r of redirects) {
+    const span = Math.max(1, r.arriveSimSec - r.departSimSec);
+    const u = Math.max(0, Math.min(1, (sim - r.departSimSec) / span));
+    const p = st.ways.poly(r.fromId, r.toId);
+    placeOnPath(p, u * p.length, lateralOf(r.id), at);
+    addPeople(grid, truth, at.x, at.z, 1);
+    addPeople(grid, lineTruth, at.x, at.z, 1);
+    peopleTotal += 1;
+    if (redirectDots.length < MAX_REDIRECT_DOTS) redirectDots.push({ r, u, x: at.x, z: at.z });
   }
 
   // phones: Poisson draw of sharing phones per cell, scaled back to people/m²
@@ -473,33 +519,64 @@ export function stepCrowdFeed(st: CrowdFeedState, world: CrowdWorldInput, dtSec:
     phone[i] = r2(phone[i]);
   }
 
+  // Every redirect dot is a real Voucher holder (green on the twin); they come first and are never sampled away.
+  const routes: string[] = [];
+  const routeIdx = new Map<string, number>();
+  const routeOf = (key: string) => {
+    let i = routeIdx.get(key);
+    if (i === undefined) {
+      i = routes.length;
+      routes.push(key);
+      routeIdx.set(key, i);
+    }
+    return i;
+  };
+  const pings: CrowdPing[] = [];
+  for (const d of redirectDots) {
+    pings.push({
+      x_m: r1(d.x), z_m: r1(d.z), id: d.r.id, r: routeOf(`${d.r.fromId}>${d.r.toId}`), u: r3(d.u), g: 1,
+      t: Math.round(Math.max(1, d.r.arriveSimSec - d.r.departSimSec)),
+    });
+  }
+
   // ping agents: a capped, persistent sample of sharing phones per component
   const phonesTotal = peopleTotal * PHONE_SHARE;
-  const scale = Math.min(1, MAX_PINGS / Math.max(1, phonesTotal));
+  // People walking a flow get up to MOVER_SHARE of the dots, so a quiet night still shows who moves
+  // (each moving dot then stands for fewer people than a dot in a line or an audience).
+  const room = MAX_PINGS - pings.length;
+  const moverPhones = comps.reduce((s, c) => s + (c.shape.k === 'line' ? c.people * PHONE_SHARE : 0), 0);
+  const moveRoom = Math.min(room * MOVER_SHARE, moverPhones);
+  const moveScale = moverPhones > 0 ? moveRoom / moverPhones : 0;
+  const scale = Math.min(1, (room - moveRoom) / Math.max(1, phonesTotal - moverPhones));
   const live = new Set<string>();
-  const pings: CrowdFeed['pings'] = [];
   for (const c of comps) {
     live.add(c.key);
-    const want = Math.round(c.people * PHONE_SHARE * scale);
-    let list = st.agents.get(c.key) ?? [];
+    const want = Math.round(c.people * PHONE_SHARE * (c.shape.k === 'line' ? moveScale : scale));
+    const had = st.agents.get(c.key);
+    let list = had ?? [];
+    let spawnU = 1;
     if (c.shape.k === 'line') {
       // walkers advance along the path; the ones that arrived leave the sample
       const du = (WALK_SPEED_M_PER_SEC * dtSec) / Math.max(1, c.shape.len);
-      list = list.map((a) => ({ u: a.u + du, v: a.v })).filter((a) => a.u <= 1);
+      list = list.map((a) => ({ id: a.id, u: a.u + du, v: a.v })).filter((a) => a.u <= 1);
+      // an existing flow is fed at its start, so new dots walk in instead of appearing mid-path
+      if (had) spawnU = Math.min(1, du);
     } else {
       // people in a line or audience shuffle a little
       list = list.map((a) => ({
+        id: a.id,
         u: Math.min(1, Math.max(0, a.u + 0.02 * gauss(rand))),
         v: Math.min(1, Math.max(-1, a.v + 0.02 * gauss(rand))),
       }));
     }
     while (list.length > want) list.pop();
-    while (list.length < want) list.push({ u: rand(), v: rand() * 2 - 1 });
+    while (list.length < want) list.push({ id: st.nextId++, u: rand() * spawnU, v: rand() * 2 - 1 });
     st.agents.set(c.key, list);
+    const ri = c.route ? routeOf(c.route) : -1;
     for (const a of list) {
       if (pings.length >= MAX_PINGS) break;
-      const [x, z] = agentPos(c, a);
-      pings.push({ x_m: r1(x), z_m: r1(z) });
+      const [x, z] = agentPos(c, a, st.ways);
+      pings.push(ri >= 0 ? { x_m: r1(x), z_m: r1(z), id: a.id, r: ri, u: r3(a.u) } : { x_m: r1(x), z_m: r1(z) });
     }
   }
   for (const k of [...st.agents.keys()]) if (!live.has(k)) st.agents.delete(k);
@@ -516,6 +593,7 @@ export function stepCrowdFeed(st: CrowdFeedState, world: CrowdWorldInput, dtSec:
     fused,
     cameras,
     pings,
+    routes,
     phonePingsPerMin: Math.round((phonesTotal * 60) / PHONE_PING_EVERY_SEC),
     peopleTotal: Math.round(peopleTotal),
   };

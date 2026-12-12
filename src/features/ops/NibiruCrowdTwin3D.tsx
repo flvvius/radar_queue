@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { QueueSeverity, RadarWorldState, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
-import { SITE_ROUTES, SITE_SVG_FRAME, SITE_VENUE_GEO } from '@/engine/site-geo.generated';
+import { SITE_SVG_FRAME, SITE_VENUE_GEO } from '@/engine/site-geo.generated';
 import { loadSiteModel, getLoadedSiteModel, type SiteModel } from '@/lib/site-model';
 import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
 import { applySceneTheme, buildSiteScene, type HeightFn } from './twin/site-scene';
@@ -25,7 +25,9 @@ import {
 } from './twin/crowd-feed';
 import { createCrowdLayer3D, declutterLabels, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
 import { sitePois, type SitePoi } from './twin/site-pois';
-import { buildRoutes, createWalkers, type Walkers, crowdSpeedShare, densityAt, frameSeconds, placeOnPath, simRate, stepWalkers } from './twin/walkers';
+import { crowdSpeedShare, densityAt, frameSeconds, simRate } from './twin/walkers';
+import { ParticleField } from './twin/particles';
+import { createWalkways } from '@/engine/site-walkways';
 import { countRo } from '@/lib/ro-plural';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, fitCam, panBy, viewBoxFor, wheelFactor, zoomAt, type Cam2D } from './twin/camera-2d';
 import './twin/map-controls.css';
@@ -214,21 +216,6 @@ function waitText(vs: VenueLiveState | null | undefined): string {
   return `${Math.round(vs.effectiveWaitMin)} min`;
 }
 
-/** Live Campaign shares per Target bar (remaining Cap), skipping stopped bars. */
-function peelWeights(state: RadarWorldState | null): { id: string; w: number }[] {
-  const camp = state?.activeCampaign;
-  if (!camp || camp.status !== 'active') return [];
-  const out: { id: string; w: number }[] = [];
-  for (const a of camp.allocations) {
-    if (!SITE_ROUTES[a.venueId] || !(TARGET_IDS as readonly string[]).includes(a.venueId)) continue;
-    if (a.status !== 'active') continue;
-    if (isStopped(state?.venues[a.venueId])) continue;
-    const left = Math.max(0, a.cap - a.claimed - a.redeemed);
-    out.push({ id: a.venueId, w: Math.max(left, a.cap * 0.15) });
-  }
-  return out;
-}
-
 function prefersReducedMotion(): boolean {
   try {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -310,10 +297,12 @@ interface SceneProps {
   preset: number;
   crowd: CrowdFeed;
   layer: CrowdLayer;
+  /** Moving dots, owned by the parent so 2D and 3D share them */
+  field: ParticleField;
   onFallback: (reason: TwinFallbackReason) => void;
 }
 
-function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFallback }: SceneProps) {
+function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field, onFallback }: SceneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
   const safeRef = useRef<HTMLDivElement | null>(null);
@@ -331,6 +320,8 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
   crowdRef.current = crowd;
   const layerRef = useRef(layer);
   layerRef.current = layer;
+  const fieldRef = useRef(field);
+  fieldRef.current = field;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -548,19 +539,15 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
     let appliedCrowd: CrowdFeed | null = null;
     let appliedLayer: CrowdLayer | null = null;
 
-    /* ---------- flow particles along the real paths */
-    const { routes, legALength } = buildRoutes(TARGET_IDS);
-    // [0, AMBIENT): people from the phone pings; [AMBIENT, N): flow along the real paths.
-    const AMBIENT = 600;
-    const N = AMBIENT + 580;
-    const pingCur = new Float32Array(AMBIENT * 2);
+    /* ---------- people dots: still pings from the feed + moving flows (ParticleField) */
+    // [0, STILL): people standing (lines, audiences, ambient); [STILL, N): people walking a walkway.
+    const STILL = 600;
+    const N = STILL + 600;
+    const pingCur = new Float32Array(STILL * 2);
     let pingCount = 0;
     const pos = new Float32Array(N * 3);
     const col = new Float32Array(N * 3);
     const size = new Float32Array(N);
-    // Route walkers in simulated time (twin/walkers.ts); walker k draws as point AMBIENT + k.
-    const walkers = createWalkers(N - AMBIENT, routes[0].line.length, Math.random);
-    const respawned = new Uint8Array(N - AMBIENT);
     const pGeo = geo(new THREE.BufferGeometry());
     pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     pGeo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
@@ -572,27 +559,15 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
     points.renderOrder = 5;
     scene.add(points);
 
-    const pickRoute = (weights: { id: string; w: number }[]): number => {
-      // 45 % of the post-set crowd keeps heading to BAR 13 even with a Campaign.
-      if (weights.length === 0 || Math.random() < 0.45) return 0;
-      const total = weights.reduce((s, x) => s + x.w, 0);
-      let r = Math.random() * total;
-      for (const x of weights) {
-        r -= x.w;
-        if (r <= 0) return routes.findIndex((rt) => rt.id === x.id);
-      }
-      return routes.findIndex((rt) => rt.id === weights[weights.length - 1].id);
-    };
-
-    let weightSig = '';
-    // Each feed is a fresh sample of phone positions: ping i is not the same person as
-    // ping i before, so dots snap to the new sample instead of gliding across the site.
+    // Standing people: each feed is a fresh sample, so these snap to it (they barely move).
     const setPings = (feed: CrowdFeed) => {
-      const n = Math.min(AMBIENT, feed.pings.length);
-      for (let i = 0; i < n; i++) {
-        const p = feed.pings[i];
-        pingCur[i * 2] = p.x_m;
-        pingCur[i * 2 + 1] = p.z_m;
+      let n = 0;
+      for (const p of feed.pings) {
+        if (n >= STILL) break;
+        if (p.r !== undefined) continue;
+        pingCur[n * 2] = p.x_m;
+        pingCur[n * 2 + 1] = p.z_m;
+        n++;
       }
       pingCount = n;
     };
@@ -864,19 +839,9 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
         ], [document.querySelector('.qrt-crowd'), document.querySelector('.qrt-legend-panel:not([hidden])'), document.querySelector('.qrt-legend-btn')]);
 
         // particles
-        const weights = peelWeights(s);
-        const wSig = weights.map((x) => x.id).join(',');
-        if (wSig !== weightSig) {
-          // Campaign changed: fans still on the Arena -> BAR 13 leg choose again now.
-          weightSig = wSig;
-          for (let k = 0; k < walkers.n; k++) {
-            if (walkers.dir[k] > 0 && (walkers.route[k] === 0 || walkers.dist[k] < legALength)) walkers.route[k] = pickRoute(weights);
-          }
-        }
-        const stoppedRoute = routes.map((rt) => rt.id !== 'bar-nord' && (isStopped(s?.venues[rt.id]) || !weights.some((x) => x.id === rt.id)));
         crowdColor.set(sev.people);
         peelColor.set(sev.peel);
-        for (let i = 0; i < AMBIENT; i++) {
+        for (let i = 0; i < STILL; i++) {
           if (i >= pingCount) {
             size[i] = 0;
             continue;
@@ -891,31 +856,26 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, onFall
           col[i * 3 + 2] = crowdColor.b;
           size[i] = 1.9;
         }
+        // Moving people: one dot per simulated walker, gliding in sim time between server feeds.
+        const fld = fieldRef.current;
         const feedNow = crowdRef.current;
-        stepWalkers(walkers, reduced ? 0 : walkSec * simRate(s), {
-          routes,
-          legALength,
-          stoppedRoute,
-          pickRoute: () => pickRoute(weights),
-          slowAt: (x, z) => crowdSpeedShare(densityAt(feedNow, x, z)),
-          rand: Math.random,
-        }, respawned);
-        for (let k = 0; k < walkers.n; k++) {
-          const i = AMBIENT + k;
-          const ri = walkers.route[k];
-          placeOnPath(routes[ri].line, walkers.dist[k], walkers.lateral[k], tmp);
-          const x = tmp.x;
-          const z = tmp.z;
-          pos[i * 3] = x;
-          pos[i * 3 + 1] = H(x, z) + 1.1;
-          pos[i * 3 + 2] = z;
-          const peeling = ri !== 0 && walkers.dist[k] > legALength * 0.85;
-          const c = peeling ? peelColor : crowdColor;
+        fld.sync(feedNow);
+        fld.step(reduced ? 0 : walkSec * simRate(s), (x, z) => crowdSpeedShare(densityAt(feedNow, x, z)));
+        for (let k = 0; k < N - STILL; k++) {
+          const i = STILL + k;
+          const p = fld.list[k];
+          if (!p || !p.on) {
+            size[i] = 0;
+            continue;
+          }
+          pos[i * 3] = p.x;
+          pos[i * 3 + 1] = H(p.x, p.z) + 1.1;
+          pos[i * 3 + 2] = p.z;
+          const c = p.green ? peelColor : crowdColor;
           col[i * 3] = c.r;
           col[i * 3 + 1] = c.g;
           col[i * 3 + 2] = c.b;
-          // A walker who just arrived and restarted at the Arena skips one frame (no streak).
-          size[i] = respawned[k] ? 0 : peeling ? 2.8 : 2.1;
+          size[i] = p.green ? 2.8 : 2.1;
         }
         pGeo.attributes.position.needsUpdate = true;
         pGeo.attributes.aColor.needsUpdate = true;
@@ -1123,6 +1083,8 @@ interface Svg2DProps {
   site: SiteModel | null;
   crowd: CrowdFeed;
   layer: CrowdLayer;
+  /** Moving dots, owned by the parent so 2D and 3D share them */
+  field: ParticleField;
   /** Pan/zoom camera (#28), owned by the parent so live data and view switches keep it. */
   cam: Cam2D;
   onCam: (c: Cam2D) => void;
@@ -1130,7 +1092,7 @@ interface Svg2DProps {
 
 const PAN_STEP_PX = 80;
 
-function TwinSvg2D({ state, palette, site, crowd, layer, cam, onCam }: Svg2DProps) {
+function TwinSvg2D({ state, palette, site, crowd, layer, field, cam, onCam }: Svg2DProps) {
   const pois = useMemo(() => (site ? sitePois(site) : []), [site]);
 
   /* ---- camera: drag, wheel/trackpad, pinch, double-click and keys; all on this box only */
@@ -1239,74 +1201,32 @@ function TwinSvg2D({ state, palette, site, crowd, layer, cam, onCam }: Svg2DProp
   const [, setTick] = useState(0);
   const c = palette;
   const sev = palette;
-  const { routes, legALength } = useMemo(() => buildRoutes(TARGET_IDS), []);
-  const weights = peelWeights(state);
   const camp = state?.activeCampaign?.status === 'active' ? state.activeCampaign : null;
   const festivalOn = state?.mode === 'surge';
 
-  // Same walkers as 3D: simulated time, real path distances, no catch-up after a hidden tab.
-  const live = useRef({ state, crowd, weights });
-  live.current = { state, crowd, weights };
-  const walk = useRef<{ w: Walkers; last: number; respawned: Uint8Array; rand: () => number } | null>(null);
-  if (!walk.current) {
-    let seed = 0x2d0191;
-    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-    walk.current = { w: createWalkers(140, routes[0].line.length, rand), last: 0, respawned: new Uint8Array(140), rand };
-  }
-  const pick2D = (ws: { id: string; w: number }[], rand: () => number): number => {
-    if (ws.length === 0 || rand() < 0.45) return 0;
-    const total = ws.reduce((sum, x) => sum + x.w, 0);
-    let r = rand() * total;
-    for (const x of ws) {
-      r -= x.w;
-      if (r <= 0) return Math.max(0, routes.findIndex((rt) => rt.id === x.id));
-    }
-    return Math.max(0, routes.findIndex((rt) => rt.id === ws[ws.length - 1].id));
-  };
-  const weightSig = useRef('');
+  // Same moving dots as 3D (ParticleField in the parent): simulated time, no catch-up after a hidden tab.
+  const live = useRef({ state, crowd, field });
+  live.current = { state, crowd, field };
   useEffect(() => {
     if (prefersReducedMotion()) return;
-    const W = walk.current!;
-    W.last = performance.now();
+    let last = performance.now();
     // ~12 fps while visible; a hidden projector tab neither re-renders nor accumulates time.
     const id = window.setInterval(() => {
       const now = performance.now();
-      const gap = now - W.last;
-      W.last = now;
+      const gap = now - last;
+      last = now;
       if (document.hidden) return;
-      const { state: st, crowd: feed, weights: ws } = live.current;
-      const sig = ws.map((x) => x.id).join(',');
-      if (sig !== weightSig.current) {
-        weightSig.current = sig;
-        for (let k = 0; k < W.w.n; k++) {
-          if (W.w.dir[k] > 0 && (W.w.route[k] === 0 || W.w.dist[k] < legALength)) W.w.route[k] = pick2D(ws, W.rand);
-        }
-      }
-      const stoppedRoute = routes.map((rt) => rt.id !== 'bar-nord' && (isStopped(st?.venues[rt.id]) || !ws.some((x) => x.id === rt.id)));
-      stepWalkers(W.w, frameSeconds(gap) * simRate(st), {
-        routes,
-        legALength,
-        stoppedRoute,
-        pickRoute: () => pick2D(ws, W.rand),
-        slowAt: (x, z) => crowdSpeedShare(densityAt(feed, x, z)),
-        rand: W.rand,
-      }, W.respawned);
+      const { state: st, crowd: feed, field: f } = live.current;
+      f.sync(feed);
+      f.step(frameSeconds(gap) * simRate(st), (x, z) => crowdSpeedShare(densityAt(feed, x, z)));
       setTick((n) => n + 1);
     }, 85);
     return () => window.clearInterval(id);
-    // routes/legALength are memoised once; pick2D reads only its arguments and routes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const dots: { x: number; z: number; peel: boolean }[] = [];
-  const tmp = { x: 0, z: 0 };
-  const W = walk.current;
-  for (let k = 0; k < W.w.n; k++) {
-    if (W.respawned[k]) continue;
-    const ri = W.w.route[k];
-    placeOnPath(routes[ri].line, W.w.dist[k], W.w.lateral[k], tmp);
-    dots.push({ x: tmp.x, z: tmp.z, peel: ri !== 0 && W.w.dist[k] > legALength * 0.85 });
-  }
+  field.sync(crowd);
+  const stillPings = useMemo(() => crowd.pings.filter((p) => p.r === undefined), [crowd]);
+  const dots = field.list.filter((p) => p.on);
 
   const rallies = Object.values(state?.squads ?? {}).filter((q) => q.activeRally);
 
@@ -1338,9 +1258,9 @@ function TwinSvg2D({ state, palette, site, crowd, layer, cam, onCam }: Svg2DProp
         {site && <SiteBackdrop2D site={site} festival={festivalOn} />}
         <HeatImage2D feed={crowd} layer={layer} sig={heatSig} />
         {layer !== 'phone' && layer !== 'off' && <Cameras2D cameras={crowd.cameras} ink={c.edge} />}
-        <Pings2D pings={crowd.pings} fill={c.people} edge={c.peopleEdge} mk={mk} />
-        {dots.map((d, i) => (
-          <circle key={i} cx={d.x} cy={d.z} r={(d.peel ? 3.2 : 2.5) * mk} fill={d.peel ? c.peel : c.people} stroke={c.peopleEdge} strokeWidth={mk} />
+        <Pings2D pings={stillPings} fill={c.people} edge={c.peopleEdge} mk={mk} />
+        {dots.map((d) => (
+          <circle key={d.key} cx={d.x} cy={d.z} r={(d.green ? 3.2 : 2.5) * mk} fill={d.green ? c.peel : c.people} stroke={c.peopleEdge} strokeWidth={mk} />
         ))}
         {NIBIRU_VENUES.map((v) => {
           if (v.kind === 'stage') return null;
@@ -1754,6 +1674,12 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
     return r.feed;
   }, [state]);
   const [site, setSite] = useState<SiteModel | null>(() => getLoadedSiteModel());
+  // Moving dots live here, above both views: 2D and 3D draw the same ones and a toggle keeps them.
+  const fieldRef = useRef<ParticleField | null>(null);
+  if (!fieldRef.current) fieldRef.current = new ParticleField();
+  const field = fieldRef.current;
+  const ways = useMemo(() => (site ? createWalkways(site) : null), [site]);
+  field.setWalkways(ways);
   const fallbackRef = useRef(onFallback);
   fallbackRef.current = onFallback;
   useEffect(() => {
@@ -1782,7 +1708,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
       {view === '3d' ? (
         site ? (
           <SceneBoundary onError={() => onFallback('webgl_error')}>
-            <TwinScene3D site={site} state={state} theme={theme} palette={palette} preset={preset} crowd={crowd} layer={layer} onFallback={onFallback} />
+            <TwinScene3D site={site} state={state} theme={theme} palette={palette} preset={preset} crowd={crowd} layer={layer} field={field} onFallback={onFallback} />
           </SceneBoundary>
         ) : (
           <div className="qrt-safe">
@@ -1791,7 +1717,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
         )
       ) : (
         <div className="qrt-safe">
-          <TwinSvg2D state={state} palette={palette} site={site} crowd={crowd} layer={layer} cam={cam2d} onCam={setCam2d} />
+          <TwinSvg2D state={state} palette={palette} site={site} crowd={crowd} layer={layer} field={field} cam={cam2d} onCam={setCam2d} />
         </div>
       )}
 

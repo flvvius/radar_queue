@@ -334,12 +334,14 @@ export const FEATURES: Feature[] = [
       'See gates, first aid, WC, help desk, rides and zones labelled on the real site map',
       'People show as outlined dots that stand out from roads in Noapte and Zi',
       'Walkers keep to the real paths at a 75 m/min pace in simulated time, slow down in dense crowds, follow 1×–60×, pause and skips, and never leap after a hidden tab (2D and 3D)',
+      'Every moving dot is a simulated flow from the server (stage exit waves, gate inflows, strolling between venues), so calm and promenade are quiet and the post-set wave builds on the exit walkways; 2D and 3D show the same dots and a toggle keeps them in place',
+      'Green dots are only fans who actually claimed a Voucher, walking the real walkway from the Campaign origin to their Target bar and arriving when the queue model adds them to that line',
       'In 2D, zoom in, zoom out and fit the site with buttons, wheel or trackpad, drag and pinch, or the keyboard (arrows, + / −, 0); zoom follows the pointer, the site stays reachable, labels keep their size and the framing survives live updates and a 3D round trip',
       'Fold the icon legend away with a Legendă button (2D and 3D) and reopen it; it lists queue states, rings, people, cameras, group arcs, gates, first aid, WC and help desk in full and remembers the choice',
     ],
-    missing: ['Individual animated walkers remain illustrative'],
+    missing: ['Each dot stands for a sample of the simulated crowd, not a tracked person'],
     updated: '2026-12-13',
-    where: ['src/features/ops/NibiruCrowdTwin3D.tsx', 'src/features/ops/twin/site-pois.ts', 'src/features/ops/twin/walkers.ts', 'src/features/ops/twin/camera-2d.ts', 'src/features/ops/twin/map-controls.css'],
+    where: ['src/features/ops/NibiruCrowdTwin3D.tsx', 'src/features/ops/twin/particles.ts', 'src/engine/site-walkways.ts', 'src/features/ops/twin/site-pois.ts', 'src/features/ops/twin/walkers.ts', 'src/features/ops/twin/camera-2d.ts', 'src/features/ops/twin/map-controls.css'],
   },
   {
     id: 'ops-compact-layout',
@@ -554,11 +556,12 @@ export const FEATURES: Feature[] = [
     status: 'done',
     have: [
       'In the demo, simulated phone pings and 7 fixed cameras at real spots observe the same crowd the queue model runs (stage audiences, exit waves on the real paths, lines at each bar) and fuse into a 10 m density grid, marked simulated',
+      'Flows walk the real site walkways: gate inflows (Poarta Acces 1/2, festival entrances on festival night) and strolling between neighbouring venues instead of one hub, Voucher holders walking to their Target bar, lines at each venue\'s exterior approach',
       'The ops timeline shows people on site and phone pings per minute; the twin draws the grid as a heatmap (see ops-crowd-heatmap)',
     ],
     missing: [],
-    updated: '2026-12-12',
-    where: ['src/engine/crowd-feed.ts', 'server/store.ts'],
+    updated: '2026-12-13',
+    where: ['src/engine/crowd-feed.ts', 'src/engine/site-walkways.ts', 'server/store.ts'],
   },
   {
     id: 'sim-timeline',
@@ -869,6 +872,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['twin-3d', 'crowd-feed'],
+    text: 'On the /ops twin every moving dot now walks a real simulated flow on the site walkways, and green dots are only fans who claimed a Voucher, the same in 2D and 3D.',
+  },
   {
     date: '2026-12-13',
     features: ['fan-language-units'],

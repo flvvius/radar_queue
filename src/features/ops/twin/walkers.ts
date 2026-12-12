@@ -8,24 +8,17 @@
  * debugger) advances nothing, so nobody leaps to catch up.
  *
  * Presentation only: nothing here feeds counts, demand or the queue model.
+ *
+ * The /ops twin now draws its moving dots from the server feed (particles.ts); the
+ * fixed-route walkers below stay for the time helpers and their tests.
  */
 import type { CrowdFeed, RadarWorldState } from '@/engine/types';
 import { WALK_SPEED_M_PER_SEC } from '@/engine/nibiru-venues';
 import { SITE_ROUTES } from '@/engine/site-geo.generated';
 
-export interface Polyline {
-  pts: { x: number; z: number }[];
-  cum: number[];
-  length: number;
-}
+import { MAX_LATERAL_M, makePolyline, placeOnPath, type Polyline } from '@/engine/site-walkways';
 
-export function makePolyline(pts: { x: number; z: number }[]): Polyline {
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) {
-    cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
-  }
-  return { pts, cum, length: cum[cum.length - 1] || 1 };
-}
+export { MAX_LATERAL_M, makePolyline, placeOnPath, type Polyline };
 
 /** Segment index i (pts[i-1] -> pts[i]) holding distance d. */
 function segAt(p: Polyline, d: number): number {
@@ -41,33 +34,6 @@ export function samplePolyline(p: Polyline, d: number, out: { x: number; z: numb
   const f = (dd - p.cum[i - 1]) / seg;
   out.x = p.pts[i - 1].x + (p.pts[i].x - p.pts[i - 1].x) * f;
   out.z = p.pts[i - 1].z + (p.pts[i].z - p.pts[i - 1].z) * f;
-}
-
-/** Widest side step from the path centre line, metres (site paths are ~3-5 m wide). */
-export const MAX_LATERAL_M = 1.4;
-/** Side steps shrink to 0 this close to a corner, so nobody cuts across a footprint. */
-const CORNER_TAPER_M = 6;
-
-/**
- * Point at distance d, stepped `lateral` metres sideways, perpendicular to the current
- * segment. The step tapers to 0 near every vertex, so turning a corner never jumps and
- * never leaves the path.
- */
-export function placeOnPath(p: Polyline, d: number, lateral: number, out: { x: number; z: number }): void {
-  const dd = Math.max(0, Math.min(p.length, d));
-  const i = segAt(p, dd);
-  const a = p.pts[i - 1];
-  const b = p.pts[i];
-  const seg = p.cum[i] - p.cum[i - 1] || 1;
-  const f = (dd - p.cum[i - 1]) / seg;
-  out.x = a.x + (b.x - a.x) * f;
-  out.z = a.z + (b.z - a.z) * f;
-  const lat = Math.max(-MAX_LATERAL_M, Math.min(MAX_LATERAL_M, lateral));
-  if (lat === 0) return;
-  const toCorner = Math.min(dd - p.cum[i - 1], p.cum[i] - dd);
-  const k = Math.min(1, toCorner / CORNER_TAPER_M) * lat;
-  out.x += (-(b.z - a.z) / seg) * k;
-  out.z += ((b.x - a.x) / seg) * k;
 }
 
 const flatPts = (f: number[]) => {

@@ -328,9 +328,19 @@ export interface CrowdFeed {
   fused: number[];
   cameras: CrowdCamera[];
   /** Latest sample of phone positions, capped (~600), for drawing people dots */
-  pings: { x_m: number; z_m: number }[];
+  pings: CrowdPing[];
+  /** Walkway keys `a>b` (src/engine/site-walkways.ts) that moving pings point at by index */
+  routes?: string[];
   phonePingsPerMin: number; peopleTotal: number;
 }
+
+/**
+ * One people dot. A moving dot also carries a stable id, its walkway (index into
+ * CrowdFeed.routes) and progress u 0..1 so the twin can glide it between feeds.
+ * g = 1: a fan walking a Voucher redirect, t = that walk's total sim seconds.
+ * Anonymous by design: never a device, Voucher or pass id.
+ */
+export interface CrowdPing { x_m: number; z_m: number; id?: number; r?: number; u?: number; g?: 1; t?: number }
 
 /** Simulated timeline state for the ops fast-forward bar */
 export interface SimTimeline { speed: number; paused: boolean; simMinute: number; clockLabel: string; marks: { label: string; atSimMin: number }[] }

@@ -88,6 +88,7 @@ import {
 import { buildArrivalList, isIncoming, type ArrivalList } from '../src/engine/arrival-estimates.js';
 import { ForecastAccuracyTracker } from '../src/engine/forecast-accuracy.js';
 import { createCrowdFeed, exitPeakMin, stepCrowdFeed, type CrowdFeedState } from '../src/engine/crowd-feed.js';
+import type { WalkwaySite } from '../src/engine/site-walkways.js';
 import { longestQueue, ratioOrNull, salesAtRiskEurPerHr } from '../src/engine/ops-kpis.js';
 import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -162,12 +163,12 @@ const CROWD_EVERY_TICKS = 2;
 const MAX_SKIP_MIN = 180;
 export const SIM_SPEEDS = [1, 5, 20, 60] as const;
 
-/** Real walking lines between venues from the built site model; null when the file is absent */
-function loadSitePaths(): Record<string, number[]> | null {
+/** Real walkways from the built site model (venue paths, walk grid, gates); null when the file is absent */
+function loadSiteWalkways(): WalkwaySite | null {
   for (const p of ['public/site/nibiru-site.json', 'dist/site/nibiru-site.json']) {
     try {
-      const m = JSON.parse(readFileSync(resolvePath(process.cwd(), p), 'utf8')) as { paths?: Record<string, number[]> };
-      if (m.paths) return m.paths;
+      const m = JSON.parse(readFileSync(resolvePath(process.cwd(), p), 'utf8')) as WalkwaySite;
+      if (m.paths) return { paths: m.paths, walkGrid: m.walkGrid, buildings: m.buildings, festival: m.festival };
     } catch {
       // try the next location; the feed falls back to the hub routes
     }
@@ -306,8 +307,12 @@ interface ModelledRedeem {
 const CROWD_UPTAKE_PER_MIN = (0.6 * 0.35) / 1.5;
 const CROWD_REDEEM_SHARE = 0.85;
 
+/** A fan walking to a Target bar. Anonymous: the crowd feed draws it as a redirect dot. */
 interface Walker {
+  id: number;
+  fromVenueId: string;
   venueId: string;
+  departSimSec: number;
   arriveSimSec: number;
 }
 
@@ -479,6 +484,7 @@ export class RadarStore {
   private lastAlertRo: string | null = null;
   private venues = new Map<string, VenueSim>();
   private walkers: Walker[] = [];
+  private nextWalkerId = 1;
   private modelledRedeems: ModelledRedeem[] = [];
   /** Fans who left a line with a Voucher since the last tick (known exactly: the Claim) */
   private departures = new Map<string, number>();
@@ -555,7 +561,7 @@ export class RadarStore {
     }
     this.crowdRand = mulberry32((opts.seed ?? 7) ^ 0xc70d);
     if (opts.crowdFeed ?? process.env.SIM_CROWD_FEED !== '0') {
-      this.crowdFeedState = createCrowdFeed(loadSitePaths());
+      this.crowdFeedState = createCrowdFeed(loadSiteWalkways());
       this.refreshCrowdFeed(0);
     }
     this.whatIfSummary = this.emptyWhatIf();
@@ -855,8 +861,12 @@ export class RadarStore {
     from.trueQueue -= moved;
     this.departures.set(fromId, (this.departures.get(fromId) ?? 0) + moved);
     const joiners = Math.round(moved * joinShare);
-    for (let i = 0; i < joiners; i++) this.walkers.push({ venueId: toId, arriveSimSec: this.simSec + walkSecBetween(fromId, toId) });
+    for (let i = 0; i < joiners; i++) this.addWalker(fromId, toId);
     return moved;
+  }
+
+  private addWalker(fromId: string, toId: string): void {
+    this.walkers.push({ id: this.nextWalkerId++, fromVenueId: fromId, venueId: toId, departSimSec: this.simSec, arriveSimSec: this.simSec + walkSecBetween(fromId, toId) });
   }
 
   // ---------------- venues ----------------
@@ -1148,6 +1158,8 @@ export class RadarStore {
           queueLen: v.trueQueue,
           baselinePerMin: v.node.kind === 'stage' ? 0 : this.baselineDemand(v),
         })),
+        simSec: this.simSec,
+        redirects: this.walkers.map((w) => ({ id: w.id, fromId: w.fromVenueId, toId: w.venueId, departSimSec: w.departSimSec, arriveSimSec: w.arriveSimSec })),
       },
       dtSimSec,
       this.crowdRand,
@@ -1992,7 +2004,8 @@ export class RadarStore {
       }
     }
     const c = this.activeCampaign;
-    const origin = this.venues.get(ORIGIN_ID);
+    const originId = c && this.venues.has(c.originVenueId) ? c.originVenueId : ORIGIN_ID;
+    const origin = this.venues.get(originId);
     if (!this.crowdUptake || !c || c.status !== 'active' || !origin) return;
     if (origin.live.effectiveWaitMin < 5) return;
     const used = c.allocations.reduce((s, a) => s + committed(a), 0);
@@ -2011,7 +2024,7 @@ export class RadarStore {
       this.modelledRedeems.push({
         voucherId: r.voucher.voucherId,
         venueId: r.voucher.venueId,
-        dueSimSec: this.simSec + walkSecBetween(ORIGIN_ID, r.voucher.venueId) + (lineMin + counterMinOf(target?.node)) * 60,
+        dueSimSec: this.simSec + walkSecBetween(originId, r.voucher.venueId) + (lineMin + counterMinOf(target?.node)) * 60,
         offline: this.rand() < 0.25,
       });
     }
@@ -2133,13 +2146,14 @@ export class RadarStore {
     this.byShortCode.set(v.shortCode, v.voucherId);
     this.indexDevice(v);
     this.ledger.set(this.heldEntry(v));
-    // the fan leaves the Origin queue and walks to the Target bar
-    const origin = this.venues.get(ORIGIN_ID);
+    // the fan leaves the Campaign's Origin queue and walks to the Target bar
+    const fromId = this.campaignOf(v)?.originVenueId ?? ORIGIN_ID;
+    const origin = this.venues.get(fromId);
     if (origin && origin.trueQueue >= 1) {
       origin.trueQueue -= 1;
-      this.departures.set(ORIGIN_ID, (this.departures.get(ORIGIN_ID) ?? 0) + 1);
+      this.departures.set(fromId, (this.departures.get(fromId) ?? 0) + 1);
     }
-    this.walkers.push({ venueId: v.venueId, arriveSimSec: this.simSec + walkSecBetween(ORIGIN_ID, v.venueId) });
+    this.addWalker(this.venues.has(fromId) ? fromId : ORIGIN_ID, v.venueId);
     this.claimTimesMs.push(nowMs);
   }
 
