@@ -417,6 +417,8 @@ export function QueueListTab({
         bestFeasible={bestCategoryFeasible}
         fallbackAnyFeasible={allVenueTrips.bestFeasible}
         onSelectVenueOnMap={onSelectVenueOnMap}
+        category={category}
+        onCategoryChange={onCategoryChange}
       />
       </div>
       )}
