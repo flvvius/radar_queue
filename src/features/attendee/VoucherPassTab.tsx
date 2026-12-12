@@ -289,7 +289,7 @@ export function VoucherPassTab({
           </h1>
           {vouchers.length > 0 && (
             <div className="num" style={{ fontSize: 15, color: 'var(--body)', marginTop: 6 }}>
-              {`${selectedIdx + 1} din ${vouchers.length} · arată-l la casă`}
+              {`${selectedIdx + 1} din ${vouchers.length} · ${isLive ? 'arată-l la casă' : isExpired ? 'expirat' : 'folosit'}`}
             </div>
           )}
         </div>

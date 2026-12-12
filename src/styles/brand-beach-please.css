@@ -156,10 +156,10 @@
   letter-spacing: 0.04em;
   font-size: 12px;
 }
-:root[data-brand="beach-please"] .qa-tab[aria-selected="true"] {
+:root[data-brand="beach-please"] .qa-tab[aria-current="page"] {
   color: var(--ink);
 }
-:root[data-brand="beach-please"] .qa-tab[aria-selected="true"]::before {
+:root[data-brand="beach-please"] .qa-tab[aria-current="page"]::before {
   background: var(--accent);
 }
 :root[data-brand="beach-please"] .qa-tab-count {

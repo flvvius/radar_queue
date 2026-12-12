@@ -153,8 +153,8 @@ const LAYOUT_CSS = `
   cursor: pointer; transition: color 120ms ease; }
 .qa-tab::before { content: ""; position: absolute; top: 0; left: 50%; width: 28px; height: 2px; margin-left: -14px;
   border-radius: 0 0 2px 2px; background: transparent; transition: background-color 120ms ease; }
-.qa-tab[aria-selected="true"] { color: var(--ink); }
-.qa-tab[aria-selected="true"]::before { background: var(--ink); }
+.qa-tab[aria-current="page"] { color: var(--ink); }
+.qa-tab[aria-current="page"]::before { background: var(--ink); }
 .qa-tab:active { background: var(--fill-2); }
 .qa-tab-count { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px;
   display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 700 12px/1 var(--sans);
@@ -1269,15 +1269,15 @@ export default function AttendeeApp() {
 
         {/* Docked tab bar */}
         <nav className="qa-dock" aria-label="Secțiuni">
-          <div className="qa-tabs" role="tablist">
+          {/* Page navigation, not an ARIA tablist (that promises arrow-key focus): aria-current marks the page. */}
+          <div className="qa-tabs">
             {TABS.map(({ id, label, Icon }) => {
               const on = !zonePath && tab === id;
               return (
                 <button
                   key={id}
                   type="button"
-                  role="tab"
-                  aria-selected={on}
+                  aria-current={on ? 'page' : undefined}
                   className="qa-tab"
                   onClick={() => {
                     if (zonePath) {

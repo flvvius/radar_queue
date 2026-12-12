@@ -293,7 +293,7 @@ export function QueueListTab({
 
       {/* Category filter */}
       <div
-        role="tablist"
+        role="group"
         aria-label="Filtrează după categorie"
         className="no-scrollbar"
         style={{
@@ -310,8 +310,7 @@ export function QueueListTab({
             <button
               key={cat.id}
               type="button"
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               onClick={() => onCategoryChange(cat.id)}
               className="chip qr-btn"
               style={{ flex: 'none', minHeight: 40, height: 40, padding: '0 16px', fontSize: 15 }}
