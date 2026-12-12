@@ -18,6 +18,7 @@
 import { randomBytes } from 'node:crypto';
 import type { SquadGroup, VoucherCampaign } from '../src/engine/types.js';
 import { VENUE_BY_ID, walkSecBetween } from '../src/engine/nibiru-venues.js';
+import { destinationOpen } from '../src/engine/rally-destinations.js';
 
 export const RALLY_QUOTE_TTL_MS = 3 * 60_000;
 export const RALLY_DEFAULT_START = 'bar-nord';
@@ -298,7 +299,8 @@ export class RallyConsent {
     if (squad.members.length < 2) return fail('SOLO');
     if (!campaignLive(campaign, nowMs)) return fail('NO_ACTIVE_CAMPAIGN');
     const venueId = String(params.venueId || '');
-    if (!campaign.allocations.some((a) => a.venueId === venueId)) return fail('UNKNOWN_VENUE');
+    // same rule as the fan's picker: an active offer with places left (#22)
+    if (!campaign.allocations.some((a) => a.venueId === venueId && destinationOpen(a))) return fail('UNKNOWN_VENUE');
     const fromZoneId =
       params.fromZoneId && VENUE_BY_ID[params.fromZoneId] ? params.fromZoneId : RALLY_DEFAULT_START;
 

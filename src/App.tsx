@@ -13,6 +13,7 @@ const pages = import.meta.glob<PageModule>([
   './features/ops/DecisionReviewPage.tsx',
   './features/ops/analytics/OpsAnalyticsPage.tsx',
   './features/staff/StaffPad.tsx',
+  './features/staff/StaffStatsPage.tsx',
   './features/bridge/BridgeInspector.tsx',
   './features/progress/ProgressPage.tsx',
 ]);
@@ -29,6 +30,7 @@ const OpsDashboard = lazyPage('./features/ops/OpsDashboard.tsx', '/ops');
 const DecisionReviewPage = lazyPage('./features/ops/DecisionReviewPage.tsx', '/ops/review');
 const OpsAnalyticsPage = lazyPage('./features/ops/analytics/OpsAnalyticsPage.tsx', '/ops/analytics');
 const StaffPad = lazyPage('./features/staff/StaffPad.tsx', '/staff');
+const StaffStatsPage = lazyPage('./features/staff/StaffStatsPage.tsx', '/staff/stats');
 const BridgeInspector = lazyPage('./features/bridge/BridgeInspector.tsx', '/bridge');
 const ProgressPage = lazyPage('./features/progress/ProgressPage.tsx', '/progress');
 
@@ -57,12 +59,12 @@ function NotBuilt({ label }: { label: string }) {
   );
 }
 
-type Route = 'attendee' | 'ops' | 'ops-review' | 'ops-analytics' | 'staff' | 'bridge' | 'progress';
+type Route = 'attendee' | 'ops' | 'ops-review' | 'ops-analytics' | 'staff' | 'staff-stats' | 'bridge' | 'progress';
 
 function routeFor(pathname: string): Route {
   const [first = '', second = ''] = pathname.split('/').filter(Boolean);
   if (first === 'ops') return second === 'review' ? 'ops-review' : second === 'analytics' ? 'ops-analytics' : 'ops';
-  if (first === 'staff') return 'staff';
+  if (first === 'staff') return second === 'stats' ? 'staff-stats' : 'staff';
   if (first === 'bridge') return 'bridge';
   if (first === 'progress') return 'progress';
   // "/" and "/z/:zoneId" (poster check-ins) both belong to the fan app.
@@ -162,6 +164,7 @@ export function App() {
           {route === 'ops-review' && <DecisionReviewPage />}
           {route === 'ops-analytics' && <OpsAnalyticsPage />}
           {route === 'staff' && <StaffPad />}
+          {route === 'staff-stats' && <StaffStatsPage />}
           {route === 'bridge' && <BridgeInspector />}
           {route === 'attendee' && <AttendeeApp />}
         </Suspense>

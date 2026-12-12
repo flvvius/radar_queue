@@ -18,6 +18,7 @@
 import crypto from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { IssuedVoucher, RadarWorldState, SquadGroup } from '../src/engine/types.js';
+import type { ArrivalList } from '../src/engine/arrival-estimates.js';
 
 export const SESSION_COOKIE = 'qr_session';
 const MAX_AGE_SEC = 30 * 24 * 3600;
@@ -227,6 +228,24 @@ export function canStaffVenue(g: Grants | null, venueId: string): boolean {
   if (!g) return false;
   if (g.demo || g.ops) return true;
   return g.venues.includes('*') || (!!venueId && g.venues.includes(venueId));
+}
+
+/**
+ * Estimated arrivals list (#43): only that bar's staff (or ops / a demo run).
+ * The list itself carries timing only; this re-strips it so nothing else leaks.
+ */
+export function staffArrivalsView(g: Grants | null, list: ArrivalList): ArrivalList | null {
+  if (!list.venueId || !canStaffVenue(g, list.venueId)) return null;
+  return {
+    venueId: list.venueId,
+    computedAtMs: list.computedAtMs,
+    summary: { ...list.summary },
+    arrivals: list.arrivals.map((r) => ({
+      key: r.key, basis: r.basis, etaStartMs: r.etaStartMs, etaEndMs: r.etaEndMs, bucket: r.bucket,
+      claimedAtMs: r.claimedAtMs, simulated: r.simulated,
+      ...(r.group ? { group: { label: r.group.label, size: r.group.size } } : {}),
+    })),
+  };
 }
 
 export const hasStaff = (g: Grants | null): boolean => !!g && (g.demo || g.venues.length > 0);

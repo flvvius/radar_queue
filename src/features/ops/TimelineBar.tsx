@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play, SkipForward } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
+import { DemoTape } from '@/components/DemoTape';
 import './TimelineBar.css';
 
 /** Operator speeds: sim seconds per real second */
@@ -59,7 +60,7 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
         <span className="tl-speed num">{sim.paused ? 'pauză' : `${sim.speed}×`}</span>
       </div>
 
-      <div className="tl-controls">
+      <DemoTape inline label="simulator" className="tl-controls">
         <button
           type="button"
           className="tl-icon"
@@ -77,7 +78,7 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
             </button>
           ))}
         </div>
-      </div>
+      </DemoTape>
 
       <button
         type="button"
@@ -110,24 +111,26 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
           {sim.marks.length === 0 && <span className="tl-empty">Fără concerte în acest scenariu · niciun val programat</span>}
         </div>
 
-        <button
-          type="button"
-          className="qr-btn tl-skip"
-          disabled={off || !view.next}
-          onClick={() => view.next && run(skipSim(view.next.atSimMin))}
-          title={view.next ? `Sari la ${fmtClock(view.base + view.next.atSimMin)}` : undefined}
-        >
-          <SkipForward size={15} aria-hidden="true" />
-          <span className="tl-skip-text">
-            {view.next ? (
-              <>
-                <span className="num">{fmtClock(view.base + view.next.atSimMin)}</span> {view.next.label}
-              </>
-            ) : (
-              'Niciun marcaj înainte'
-            )}
-          </span>
-        </button>
+        <DemoTape inline label="salt" className="tl-skip-tape">
+          <button
+            type="button"
+            className="qr-btn tl-skip"
+            disabled={off || !view.next}
+            onClick={() => view.next && run(skipSim(view.next.atSimMin))}
+            title={view.next ? `Sari la ${fmtClock(view.base + view.next.atSimMin)}` : undefined}
+          >
+            <SkipForward size={15} aria-hidden="true" />
+            <span className="tl-skip-text">
+              {view.next ? (
+                <>
+                  <span className="num">{fmtClock(view.base + view.next.atSimMin)}</span> {view.next.label}
+                </>
+              ) : (
+                'Niciun marcaj înainte'
+              )}
+            </span>
+          </button>
+        </DemoTape>
 
         <div className="tl-feed" title="Pinguri de telefon și camere fixe simulate, fuzionate într-o grilă de densitate">
           {err ? (
