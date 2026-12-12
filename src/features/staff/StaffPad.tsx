@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { StationRewards } from '@/features/rewards/Rewards';
+import { DemoTape } from '@/components/DemoTape';
 import {
   Ban,
   Camera,
@@ -174,11 +175,6 @@ function isRedeemed(v: IssuedVoucher): boolean {
   const legacy = (v as { state?: string }).state;
   return v.status ? v.status === 'redeemed' : Boolean(legacy?.startsWith('redeemed'));
 }
-function isClaimedLive(v: IssuedVoucher, nowMs: number): boolean {
-  const legacy = (v as { state?: string }).state;
-  const claimed = v.status ? v.status === 'claimed' : legacy === 'active';
-  return claimed && v.expiresAtSec * 1000 > nowMs;
-}
 
 // ── Demo tokens: signed on the server (the signing key never ships to the browser) ──
 interface DemoToken {
@@ -340,6 +336,8 @@ const SCOPED_CSS = `
 .sp-cta { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 2; height: 60px; font-size: 17px; }
 
 /* Demo */
+.sp-tape { margin-top: 22px; padding: 16px 8px 8px; border-radius: var(--r-lg); }
+.sp-tape > .group { margin: 0; }
 .sp-demo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sp-demo > button { height: 56px; padding: 0 18px; justify-content: flex-start; font-size: 15px; text-align: left; }
 
@@ -867,23 +865,20 @@ export default function StaffPad() {
   );
 
   const demoValid = useCallback(async () => {
-    const usedLocally = new Set(ledger.map((r) => r.voucherId));
-    const live = state?.vouchers.find(
-      (v) => v.venueId === bar && isClaimedLive(v, Date.now()) && !usedLocally.has(v.voucherId),
-    );
-    const demo = live ? null : await takeDemo(bar);
-    const token = live?.qrPayload ?? demo?.valid.qrPayload;
+    // Only the server's staff-demo vouchers: a test tap must never spend a fan's live pass.
+    const demo = await takeDemo(bar);
+    const token = demo?.valid.qrPayload;
     if (!token) {
       setDemoHint('Niciun voucher de test acum. Conectează-te o dată ca să descarci altele.');
       return;
     }
-    const code = live?.shortCode ?? demo?.valid.shortCode;
+    const code = demo?.valid.shortCode;
     const verdict = await redeemToken(token, 'qr');
     if (verdict === 'ok') {
       lastValidRef.current = token;
       setDemoHint(code ? `Ultimul voucher: ${code}. Rescanează-l offline ca să vezi respingerea.` : null);
     }
-  }, [ledger, state, bar, takeDemo, redeemToken]);
+  }, [bar, takeDemo, redeemToken]);
 
   const demoTampered = useCallback(async () => {
     const demo = demoCacheRef.current.get(bar) ?? (await loadDemo(bar));
@@ -1324,23 +1319,28 @@ export default function StaffPad() {
             })}
           </div>
 
+          <DemoTape label="simulare" className="sp-tape">
+            <div className="group">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={airplane}
+                className="sp-btn sp-row"
+                onClick={() => setAirplane(!airplane)}
+              >
+                <span className="sp-tile" aria-hidden>
+                  <Plane size={19} />
+                </span>
+                <span className="sp-row-text">
+                  <span className="sp-row-title">Mod avion</span>
+                  <span className="sp-row-sub">{airplane ? 'Pornit · deconectare simulată' : 'Simulează pierderea semnalului'}</span>
+                </span>
+                <span className="sp-switch" data-on={airplane ? '1' : '0'} aria-hidden />
+              </button>
+            </div>
+          </DemoTape>
+
           <div className="group" style={{ marginTop: 12 }}>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={airplane}
-              className="sp-btn sp-row"
-              onClick={() => setAirplane(!airplane)}
-            >
-              <span className="sp-tile" aria-hidden>
-                <Plane size={19} />
-              </span>
-              <span className="sp-row-text">
-                <span className="sp-row-title">Mod avion</span>
-                <span className="sp-row-sub">{airplane ? 'Pornit · demo' : 'Oprit'}</span>
-              </span>
-              <span className="sp-switch" data-on={airplane ? '1' : '0'} aria-hidden />
-            </button>
             <button
               type="button"
               className="sp-btn sp-row"
@@ -1502,9 +1502,9 @@ export default function StaffPad() {
           <StationRewards />
           {/* Demo panel (hidden when the server offers no demo tokens) */}
           {demoAvail !== false && (
-          <div style={{ marginTop: 22 }}>
-            <p className="kicker" style={{ margin: '0 4px 8px' }}>
-              Demo · testează fără telefon de client
+          <DemoTape label="scanări test" className="sp-tape">
+            <p className="sp-foot" style={{ margin: '0 4px 10px' }}>
+              Vouchere de test semnate de server. Nu folosesc voucherele fanilor.
             </p>
             <div className="sp-demo">
               <DemoBtn icon={<CircleCheck size={20} color="var(--clear)" aria-hidden />} label="Voucher valid" onClick={() => void demoValid()} />
@@ -1513,7 +1513,7 @@ export default function StaffPad() {
               <DemoBtn icon={<Ban size={20} color="var(--jam)" aria-hidden />} label="Rescanează offline" onClick={() => void demoReplay()} />
             </div>
             {demoHint && <p className="sp-foot">{demoHint}</p>}
-          </div>
+          </DemoTape>
           )}
         </section>
 
@@ -1782,7 +1782,7 @@ export default function StaffPad() {
 // ── Pieces ──────────────────────────────────────────────────────────────────
 
 function ConnBadge({ offline, airplane, netOnline }: { offline: boolean; airplane: boolean; netOnline: boolean }) {
-  const label = airplane ? 'Mod avion' : !netOnline ? 'Fără rețea' : offline ? 'Server offline' : 'Online';
+  const label = airplane ? 'Mod avion · demo' : !netOnline ? 'Fără rețea' : offline ? 'Server offline' : 'Online';
   return (
     <span role="status" className="sp-conn map-chip" style={{ color: offline ? 'var(--build)' : 'var(--clear)' }}>
       <span className="sp-dot" aria-hidden />
