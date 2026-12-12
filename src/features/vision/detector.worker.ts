@@ -10,7 +10,8 @@ export type WorkerIn =
       modelUrl: string;
       wasm: { loader: string; binary: string; moduleLoader: string; moduleBinary: string };
     }
-  | { type: 'frame'; bitmap: ImageBitmap; t: number };
+  | { type: 'frame'; bitmap: ImageBitmap; t: number }
+  | { type: 'close' };
 
 export type WorkerOut =
   | { type: 'ready' }
@@ -25,6 +26,14 @@ const ctx = self as unknown as {
 };
 let detector: ObjectDetector | null = null;
 let lastTs = 0;
+let initGen = 0;
+
+function closeDetector() {
+  initGen += 1;
+  detector?.close();
+  detector = null;
+  lastTs = 0;
+}
 
 // Vite serves workers as ES modules in dev and as classic IIFE in build.
 // MediaPipe needs the matching WASM loader flavor.
@@ -37,37 +46,55 @@ function isModuleWorker(): boolean {
   }
 }
 
-async function init(msg: Extract<WorkerIn, { type: 'init' }>) {
+async function init(msg: Extract<WorkerIn, { type: 'init' }>, gen: number): Promise<boolean> {
   const mod = isModuleWorker();
   const fileset = {
     wasmLoaderPath: mod ? msg.wasm.moduleLoader : msg.wasm.loader,
     wasmBinaryPath: mod ? msg.wasm.moduleBinary : msg.wasm.binary,
   };
-  detector = await ObjectDetector.createFromOptions(fileset, {
+  const created = await ObjectDetector.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: msg.modelUrl, delegate: 'CPU' },
     runningMode: 'VIDEO',
     scoreThreshold: 0.3, // final 0.5 filter happens in count-core so it stays configurable
     categoryAllowlist: ['person'],
     maxResults: 50,
   });
+  if (gen !== initGen) {
+    created.close();
+    return false;
+  }
+  detector = created;
+  return true;
 }
 
 ctx.onmessage = async (ev: MessageEvent<WorkerIn>) => {
   const msg = ev.data;
+  if (msg.type === 'close') {
+    closeDetector();
+    return;
+  }
   if (msg.type === 'init') {
+    closeDetector();
+    const gen = initGen;
     try {
-      await init(msg);
-      ctx.postMessage({ type: 'ready' } satisfies WorkerOut);
+      const active = await init(msg, gen);
+      if (active) ctx.postMessage({ type: 'ready' } satisfies WorkerOut);
     } catch (err) {
-      ctx.postMessage({ type: 'error', message: err instanceof Error ? err.message : String(err) } satisfies WorkerOut);
+      if (gen === initGen) {
+        ctx.postMessage({ type: 'error', message: err instanceof Error ? err.message : String(err) } satisfies WorkerOut);
+      }
     }
     return;
   }
   const { bitmap } = msg;
   try {
-    if (!detector) throw new Error('Detector not ready');
+    if (!detector) throw new Error('Detectorul nu este pregătit');
     const w = bitmap.width;
     const h = bitmap.height;
+    if (!w || !h) {
+      ctx.postMessage({ type: 'result', t: msg.t, detections: [], inferenceMs: 0 } satisfies WorkerOut);
+      return;
+    }
     const ts = Math.max(msg.t, lastTs + 1); // VIDEO mode needs increasing timestamps
     lastTs = ts;
     const started = performance.now();

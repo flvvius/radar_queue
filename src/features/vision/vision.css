@@ -40,6 +40,7 @@
   border-radius: var(--r-pill);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .vc-badge.is-ok { background: var(--clear-bg); color: var(--clear); }
 .vc-badge.is-weak { background: var(--build-bg); color: var(--build); }
@@ -70,6 +71,8 @@
   inset: 0;
   display: grid;
   place-items: center;
+  padding: 12px;
+  text-align: center;
   font-size: 13px;
   color: var(--muted);
   pointer-events: none;
@@ -94,6 +97,9 @@
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .vc-btn.is-on,
 .vc-btn.is-primary { background: var(--accent); color: var(--accent-ink); }
@@ -124,6 +130,6 @@
 .vc-stats dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .vc-stats .vc-num { font-size: 24px; }
 
-@media (max-width: 420px) {
+@media (max-width: 480px) {
   .vc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

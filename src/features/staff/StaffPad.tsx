@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { StationRewards } from '@/features/rewards/Rewards';
 import {
@@ -6,6 +6,8 @@ import {
   Camera,
   CameraOff,
   Check,
+  ChevronDown,
+  ChevronUp,
   CircleCheck,
   CircleX,
   CloudOff,
@@ -49,6 +51,8 @@ import { cachedSessionView } from '@/features/session/session-client';
 // phone (Ed25519 + local single-use ledger); the server only hears about it
 // later through the outbox.
 // ─────────────────────────────────────────────────────────────────────────────
+
+const StaffCounter = lazy(() => import('@/features/vision/StaffCounter'));
 
 const STAFF_BARS = [
   { id: 'sunset-bar', label: 'Sunset Bar' },
@@ -472,6 +476,12 @@ export default function StaffPad() {
   });
   const bar = barOptions.some((b) => b.id === savedBar) ? savedBar : (barOptions[0]?.id ?? 'sunset-bar');
   useEffect(() => writeLs(LS_BAR, bar), [bar]);
+  const isBarStation = VENUE_BY_ID[bar]?.kind === 'bar';
+  const [counterOpen, setCounterOpen] = useState(false);
+  // Close and unmount the queue counter when switching bars so camera tracks and worker release immediately.
+  useEffect(() => {
+    setCounterOpen(false);
+  }, [bar]);
 
   const [airplane, setAirplaneState] = useState(false);
   const [netOnline, setNetOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
@@ -963,6 +973,7 @@ export default function StaffPad() {
 
   const startCamera = useCallback(async () => {
     setCamError(null);
+    setCounterOpen(false);
     if (!navigator.mediaDevices?.getUserMedia) {
       setCamError('Camera nu merge aici (trebuie HTTPS). Folosește codul de mai jos.');
       return;
@@ -1084,6 +1095,14 @@ export default function StaffPad() {
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
+  }, [stopCamera]);
+
+  const toggleCounter = useCallback(() => {
+    setCounterOpen((open) => {
+      const next = !open;
+      if (next && streamRef.current) stopCamera();
+      return next;
+    });
   }, [stopCamera]);
 
   // ── Pause kill switch + queue bands (optimistic, survive no signal) ──────
@@ -1669,6 +1688,64 @@ export default function StaffPad() {
             )}
           </div>
         </section>
+
+        {/* ── 6. Optional station queue counter (bar stations only, lazy-loaded) ── */}
+        {isBarStation && (
+          <section className="sp-section" aria-labelledby="sp-counter">
+            <h2 id="sp-counter" className="sp-h2">
+              <span className="sp-h2-main">Numărător coadă</span>
+              <span className="sp-h2-sub">Opțional · local pe telefon</span>
+            </h2>
+            <div className="group">
+              <button
+                type="button"
+                className="sp-btn sp-row"
+                aria-expanded={counterOpen}
+                aria-controls="sp-counter-panel"
+                onClick={toggleCounter}
+              >
+                <span
+                  className="sp-tile"
+                  style={{
+                    background: counterOpen ? 'var(--clear)' : 'var(--fill)',
+                    color: counterOpen ? 'var(--accent-ink)' : 'var(--ink)',
+                  }}
+                  aria-hidden
+                >
+                  <Camera size={19} />
+                </span>
+                <span className="sp-row-text">
+                  <span className="sp-row-title">{counterOpen ? 'Închide numărătorul' : `Deschide pentru ${barName}`}</span>
+                  <span className="sp-row-sub">
+                    {counterOpen ? 'Închiderea eliberează imediat camera' : 'Cameră locală sau fallback manual · trimitere doar cu aprobare'}
+                  </span>
+                </span>
+                {counterOpen ? <ChevronUp size={20} color="var(--muted)" aria-hidden /> : <ChevronDown size={20} color="var(--muted)" aria-hidden />}
+              </button>
+            </div>
+            {counterOpen && (
+              <div id="sp-counter-panel">
+                <Suspense
+                  fallback={
+                    <div className="group" style={{ marginTop: 10, padding: '16px', fontSize: 14, color: 'var(--muted)' }}>
+                      Se încarcă numărătorul local…
+                    </div>
+                  }
+                >
+                  <StaffCounter
+                    key={bar}
+                    venueId={bar}
+                    venueName={barName}
+                    sourceId={`staff-${radar.deviceId || 'pad'}-${bar}`.slice(0, 128)}
+                    offline={offline}
+                    airplane={airplane}
+                    onClose={() => setCounterOpen(false)}
+                  />
+                </Suspense>
+              </div>
+            )}
+          </section>
+        )}
 
         {/* ── 7. Recent redemptions ─────────────────────────────────────── */}
         <section className="sp-section" aria-labelledby="sp-recent">
