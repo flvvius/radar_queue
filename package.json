@@ -3,13 +3,15 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.6.1",
+  "engines": { "node": ">=22.13.0" },
   "scripts": {
     "dev": "concurrently -k -n server,web -c magenta,cyan \"pnpm dev:server\" \"pnpm dev:web\"",
-    "dev:server": "NODE_OPTIONS='--experimental-sqlite --no-warnings' tsx watch server/index.ts",
+    "dev:server": "node --no-warnings --watch --import tsx server/index.ts",
     "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
-    "start": "NODE_ENV=production NODE_OPTIONS='--experimental-sqlite --no-warnings' tsx server/index.ts",
-    "test": "NODE_OPTIONS='--experimental-sqlite --no-warnings' vitest run",
+    "start": "node --no-warnings --import tsx server/index.ts --production",
+    "test": "node --no-warnings node_modules/vitest/vitest.mjs run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
