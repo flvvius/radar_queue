@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Check, Navigation, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useSiteModel } from '@/lib/use-site-model';
@@ -17,6 +17,8 @@ export interface WalkNavCardProps {
   onSetZone: (zoneId: string) => void;
   /** Dismiss the active venue route preview and its map line without starting GPS tracking. */
   onClearRoute?: () => void;
+  /** True while a started walk is tracking (Start drum); false when it stops, arrives or the card unmounts. */
+  onWalkingChange?: (walking: boolean) => void;
 }
 
 /**
@@ -30,10 +32,16 @@ export function WalkNavCard({
   bottomInsetPx,
   onSetZone,
   onClearRoute,
+  onWalkingChange,
 }: WalkNavCardProps) {
   const t = useFanPrefs();
   const site = useSiteModel();
   const { nav, geo, nowMs, start, stop, zoneFix } = useWalkNav({ routeTargetVenueId, userZoneId });
+  const walking = nav?.status === 'walking';
+  useEffect(() => {
+    onWalkingChange?.(walking);
+  }, [walking, onWalkingChange]);
+  useEffect(() => () => onWalkingChange?.(false), [onWalkingChange]);
   const bottom = `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)`;
   const target = routeTargetVenueId ? VENUE_BY_ID[routeTargetVenueId] : null;
   const preview = useMemo(

@@ -1,5 +1,5 @@
 import { claimReason } from './RallyApproval';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   Droplets,
@@ -120,17 +120,6 @@ function isIosSafariTab(): boolean {
     return false;
   }
 }
-
-/**
- * A started walk (Start drum) lives in WalkNavCard, and its card is the only sign of it here.
- * Browsing never ends a walk; it only drops a route preview nobody started.
- */
-function walkInProgress(): boolean {
-  return typeof document !== 'undefined' && document.querySelector('.wn-card:not(.wn-preview)') !== null;
-}
-/** Drop the route preview unless a walk is running (or it already points at `keepId`). */
-const dropPreview = (keepId: string | null) => (cur: string | null) =>
-  cur && cur !== keepId && !walkInProgress() ? null : cur;
 
 function nearestWaterId(fromZoneId: string | null): string {
   const from = fromZoneId ?? 'bar-nord';
@@ -442,6 +431,18 @@ export default function AttendeeApp() {
     return true;
   }, [heldPass, showNotice]);
 
+  // A started walk (Start drum) is reported by WalkNavCard. Browsing never ends it; it only drops a
+  // route preview nobody started. Reset when the walk stops, arrives or the card unmounts.
+  const walkingRef = useRef(false);
+  const onWalkingChange = useCallback((walking: boolean) => {
+    walkingRef.current = walking;
+  }, []);
+  /** Drop the route preview unless a walk is running (or it already points at `keepId`). */
+  const dropPreview = useCallback(
+    (keepId: string | null) => (cur: string | null) => (cur && cur !== keepId && !walkingRef.current ? null : cur),
+    [],
+  );
+
   const selectVenue = useCallback(
     (venueId: string) => {
       const v = VENUE_BY_ID[venueId];
@@ -462,7 +463,7 @@ export default function AttendeeApp() {
         },
       });
     },
-    [live],
+    [live, dropPreview],
   );
 
   const selectPlace = useCallback((placeId: string) => {
@@ -471,7 +472,7 @@ export default function AttendeeApp() {
     setSelectedVenueId(null);
     setFocusPlaceId(placeId);
     setTab('map');
-  }, []);
+  }, [dropPreview]);
   const clearFocusPlace = useCallback(() => setFocusPlaceId(null), []);
 
   // Route preview (sheet, redirect, chat, vouchers, planner). `fromZoneId` is the planner's start zone,
@@ -502,7 +503,7 @@ export default function AttendeeApp() {
         },
       });
     },
-    [userZoneId, selectVenue],
+    [userZoneId, selectVenue, dropPreview],
   );
   const clearRoute = useCallback(() => setRouteTargetVenueId(null), []);
 
@@ -1181,8 +1182,8 @@ export default function AttendeeApp() {
                     isOnline={isOnline}
                     bottomInsetPx={sheetPx}
                     onSetZone={setZone}
-                    // WalkNavCard's optional clear affordance (#8, Neon's branch); typed loosely until that prop lands.
-                    {...({ onClearRoute: clearRoute } as unknown as Partial<ComponentProps<typeof WalkNavCard>>)}
+                    onClearRoute={clearRoute}
+                    onWalkingChange={onWalkingChange}
                   />
                 </>
               )}
