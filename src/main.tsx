@@ -8,8 +8,14 @@ import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/700.css';
 import '@fontsource/ibm-plex-mono/500.css';
+// Beach, Please! brand layer: Anton (display, closest OFL match to their "gravity") + Geist (body).
+import '@fontsource/anton/400.css';
+import '@fontsource/geist-sans/400.css';
+import '@fontsource/geist-sans/600.css';
+import '@fontsource/geist-sans/800.css';
 
 import './styles/tokens.css';
+import './styles/brand-beach-please.css';
 import { App } from './App';
 
 const root = document.getElementById('root');

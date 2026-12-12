@@ -39,6 +39,9 @@ export interface RadarContextValue {
   dismissToast: () => void;
   theme: 'night' | 'paper';
   toggleTheme: () => void;
+  /** Visual direction: Apple glass (default) or the Beach, Please! festival look. */
+  brand: Brand;
+  setBrand: (brand: Brand) => void;
 
   // Attendee & Squad actions
   claimVoucher: (venueId?: string) => Promise<ClaimVoucherResult>;
@@ -102,6 +105,19 @@ function getOrCreateDeviceId(): string {
   }
 }
 
+export type Brand = 'glass' | 'beach-please';
+
+function initialBrand(): Brand {
+  try {
+    const q = new URLSearchParams(window.location.search).get('brand');
+    if (q === 'bp' || q === 'beach-please') return 'beach-please';
+    if (q === 'glass') return 'glass';
+    return localStorage.getItem('qr_brand') === 'beach-please' ? 'beach-please' : 'glass';
+  } catch {
+    return 'glass';
+  }
+}
+
 export function RadarProvider({ children }: { children: React.ReactNode }) {
   const [rawState, setRawState] = useState<RadarWorldState | null>(null);
   const [connected, setConnected] = useState(false);
@@ -121,6 +137,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
+  const [brand, setBrand] = useState<Brand>(initialBrand);
+
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
   const wsRef = useRef<WebSocket | null>(null);
   const sseRef = useRef<EventSource | null>(null);
@@ -136,6 +154,27 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-brand', brand);
+    try {
+      localStorage.setItem('qr_brand', brand);
+    } catch {
+      // ignore
+    }
+  }, [brand]);
+
+  // Shift+B flips the visual direction (demo aid), never while typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== 'b') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      setBrand((b) => (b === 'glass' ? 'beach-please' : 'glass'));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const toggleTheme = useCallback(() => {
     setTheme((t) => (t === 'night' ? 'paper' : 'night'));
@@ -557,6 +596,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     dismissToast,
     theme,
     toggleTheme,
+    brand,
+    setBrand,
     claimVoucher,
     claimSquadRally,
     createSquad,

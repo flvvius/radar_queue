@@ -29,6 +29,8 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@fontsource/anton": "^5.3.1",
+    "@fontsource/geist-sans": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.2.5",
     "@fontsource/inter": "^5.2.5",
     "@tailwindcss/vite": "^4.0.9",
