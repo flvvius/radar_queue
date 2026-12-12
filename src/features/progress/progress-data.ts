@@ -155,13 +155,13 @@ export const FEATURES: Feature[] = [
       'Map, Queues, venue sheet, place cards, live walk card, alerts and tab names follow the language at once',
       'Distances show in metres or miles (feet for short walks, never "0 mi") on the map, lists, vouchers, squad and walk card',
       'The chat language switch changes the whole app',
+      'A fifth bottom tab, Setări, holds the day/night theme, language and distance switches; the map no longer has a floating theme button',
     ],
     missing: [
-      'Setări tab with the language and unit controls (#25, built separately)',
       'Vouchers, Squad, trip planner, flash offer card and offline banner texts are still Romanian in English mode',
     ],
-    updated: '2026-12-12',
-    where: ['src/lib/fan-prefs.ts', 'tests/fan-prefs.test.ts'],
+    updated: '2026-12-13',
+    where: ['src/lib/fan-prefs.ts', 'src/features/attendee/SettingsTab.tsx', 'tests/fan-prefs.test.ts'],
   },
   {
     id: 'fan-chat',
@@ -741,6 +741,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['fan-language-units'],
+    text: 'Fans open the new Setări tab to switch theme, language and distance units in one place; each choice applies at once and survives a reload.',
+  },
   {
     date: '2026-12-13',
     features: ['staff-arrivals'],

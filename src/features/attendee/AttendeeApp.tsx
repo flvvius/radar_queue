@@ -8,9 +8,8 @@ import {
   Map as MapIcon,
   MapPin,
   MessageCircle,
-  Moon,
+  Settings,
   ShieldCheck,
-  Sun,
   Ticket,
   Users,
   WifiOff,
@@ -38,6 +37,7 @@ import { FlashActivationCard } from './FlashActivationCard';
 import { useFlashAlert } from './use-flash-alert';
 import { ACTIVE_PASS_RO, activePassOf, isActivePass } from '@/engine/active-pass';
 import { SquadTab } from './SquadTab';
+import { SettingsTab } from './SettingsTab';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { CheckinLanding } from './CheckinLanding';
 import {
@@ -51,13 +51,14 @@ import { fanText, getFanPrefs, useFanPrefs } from '@/lib/fan-prefs';
 /** Text for event handlers: reads the language at the moment the alert shows. */
 const tr = (ro: string, en: string) => fanText(getFanPrefs()).L(ro, en);
 
-type Tab = 'map' | 'queues' | 'vouchers' | 'squad';
+type Tab = 'map' | 'queues' | 'vouchers' | 'squad' | 'settings';
 
 const TABS: Array<{ id: Tab; label: string; en: string; Icon: typeof MapIcon }> = [
   { id: 'map', label: 'Hartă', en: 'Map', Icon: MapIcon },
   { id: 'queues', label: 'Cozi', en: 'Queues', Icon: List },
   { id: 'vouchers', label: 'Vouchere', en: 'Vouchers', Icon: Ticket },
   { id: 'squad', label: 'Grup', en: 'Squad', Icon: Users },
+  { id: 'settings', label: 'Setări', en: 'Settings', Icon: Settings },
 ];
 
 const SQUAD_KEY = 'qr_my_squad_id';
@@ -152,7 +153,7 @@ const LAYOUT_CSS = `
 /* Docked tab bar, iOS height (49pt): labels always shown, a 2px bar marks the selected tab. */
 .qa-dock { position: absolute; z-index: 16; left: 0; right: 0; bottom: 0; height: var(--dock-h);
   padding-bottom: env(safe-area-inset-bottom); background: var(--bg); box-shadow: inset 0 1px 0 var(--rule); }
-.qa-tabs { height: 50px; display: grid; grid-template-columns: repeat(4, 1fr); }
+.qa-tabs { height: 50px; display: grid; grid-template-columns: repeat(5, 1fr); }
 .qa-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   border: 0; background: transparent; color: var(--muted); font: 600 12px/1 var(--sans); letter-spacing: 0;
   cursor: pointer; transition: color 120ms ease; }
@@ -259,7 +260,7 @@ export default function AttendeeApp() {
     const t = p.get('tab');
     if (p.get('join')) return 'squad';
     if (t === 'trip') return 'queues';
-    return t === 'queues' || t === 'vouchers' || t === 'squad' ? t : 'map';
+    return t === 'queues' || t === 'vouchers' || t === 'squad' || t === 'settings' ? t : 'map';
   });
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   /** A map-only vendor the Cozi tab asked the map to open. */
@@ -1126,6 +1127,7 @@ export default function AttendeeApp() {
                 />
                 </>
               )}
+              {tab === 'settings' && <SettingsTab theme={theme} onToggleTheme={toggleTheme} />}
               {tab === 'squad' && (
                 <>
                   <SquadTab
@@ -1289,17 +1291,6 @@ export default function AttendeeApp() {
                 aria-label={t.L('Întreabă unde e coadă mică sau cum ajungi', 'Ask where the queue is short or how to get there')}
               >
                 <MessageCircle size={18} strokeWidth={2} />
-              </button>
-            )}
-            {tab === 'map' && (
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="qr-btn qr-btn-float qa-round"
-                style={{ marginLeft: 0 }}
-                aria-label={theme === 'night' ? 'Temă de zi' : 'Temă de noapte'}
-              >
-                {theme === 'night' ? <Sun size={18} strokeWidth={2} /> : <Moon size={18} strokeWidth={2} />}
               </button>
             )}
           </div>
