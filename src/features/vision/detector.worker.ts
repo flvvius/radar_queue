@@ -3,6 +3,23 @@
 // person boxes go back to the page for local counting and overlay.
 import { ObjectDetector } from '@mediapipe/tasks-vision';
 import type { Detection } from './count-core';
+import { isAllowedLocalWorkerFetch } from './fixed-queue';
+
+// @mediapipe/tasks-vision has no documented opt-out for its internal POST to
+// https://odml.pa.googleapis.com/v1/log. Keep this dedicated worker offline
+// except same-origin GET reads of its bundled model/WASM assets.
+function installLocalWorkerFetchGuard() {
+  const nativeFetch = globalThis.fetch;
+  const workerOrigin = globalThis.location?.origin;
+  if (typeof nativeFetch !== 'function' || !workerOrigin || workerOrigin === 'null') return;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!isAllowedLocalWorkerFetch(input, init, workerOrigin)) {
+      return Promise.reject(new TypeError('Blocked non-local request in vision detector worker'));
+    }
+    return nativeFetch.call(globalThis, input, init);
+  };
+}
+installLocalWorkerFetchGuard();
 
 export type WorkerIn =
   | {

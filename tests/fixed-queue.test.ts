@@ -13,6 +13,7 @@ import {
   classifyDetectionsInZone,
   clonePolygon,
   formatClipTime,
+  isAllowedLocalWorkerFetch,
   polygonsEqual,
   validateFixedQueuePolygon,
 } from '../src/features/vision/fixed-queue';
@@ -202,5 +203,22 @@ describe('fixed-camera demo clip (#49)', () => {
     copy[0].x = 0.25;
     expect(polygonsEqual(copy, FIXED_QUEUE_ZONE)).toBe(false);
     expect(FIXED_QUEUE_ZONE[0].x).toBe(0.18);
+  });
+
+  it('allows only same-origin GET asset reads in the local vision worker and blocks outbound analytics', () => {
+    const origin = 'http://localhost:5173';
+    // Bundled same-origin GET reads are allowed
+    expect(isAllowedLocalWorkerFetch('/vision/efficientdet_lite0.tflite', undefined, origin)).toBe(true);
+    expect(isAllowedLocalWorkerFetch(`${origin}/assets/vision_wasm_internal.wasm`, { method: 'GET' }, origin)).toBe(true);
+    expect(isAllowedLocalWorkerFetch(new URL('/vision/efficientdet_lite0.tflite', origin), undefined, origin)).toBe(true);
+
+    // MediaPipe internal analytics POST and other cross-origin requests are blocked
+    expect(isAllowedLocalWorkerFetch('https://odml.pa.googleapis.com/v1/log', { method: 'POST' }, origin)).toBe(false);
+    expect(isAllowedLocalWorkerFetch('https://odml.pa.googleapis.com/v1/log', undefined, origin)).toBe(false);
+    expect(isAllowedLocalWorkerFetch('https://storage.googleapis.com/mediapipe-models/model.tflite', { method: 'GET' }, origin)).toBe(false);
+
+    // Same-origin non-GET requests are also blocked inside the local detector worker
+    expect(isAllowedLocalWorkerFetch('/api/v1/observations/batch', { method: 'POST' }, origin)).toBe(false);
+    expect(isAllowedLocalWorkerFetch('/vision/efficientdet_lite0.tflite', undefined, 'null')).toBe(false);
   });
 });
