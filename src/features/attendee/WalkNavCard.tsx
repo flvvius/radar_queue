@@ -2,12 +2,22 @@ import { useMemo } from 'react';
 import { Check, Navigation, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useSiteModel } from '@/lib/use-site-model';
-import { routeLabel, venueRoute } from './map-route';
+import { accessNote, routeLabel, venueRoute } from './map-route';
 import { userLocationFor } from './user-location';
 import { useWalkNav } from './use-walk-nav';
 import { etaMin, navSignal } from './walk-nav';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './walk-nav.css';
+
+export interface WalkNavCardProps {
+  routeTargetVenueId: string | null;
+  userZoneId: string | null;
+  isOnline: boolean;
+  bottomInsetPx: number;
+  onSetZone: (zoneId: string) => void;
+  /** Dismiss the active venue route preview and its map line without starting GPS tracking. */
+  onClearRoute?: () => void;
+}
 
 /**
  * "Start drum" on the current route preview, then the active walk: destination, remaining
@@ -19,13 +29,8 @@ export function WalkNavCard({
   isOnline,
   bottomInsetPx,
   onSetZone,
-}: {
-  routeTargetVenueId: string | null;
-  userZoneId: string | null;
-  isOnline: boolean;
-  bottomInsetPx: number;
-  onSetZone: (zoneId: string) => void;
-}) {
+  onClearRoute,
+}: WalkNavCardProps) {
   const t = useFanPrefs();
   const site = useSiteModel();
   const { nav, geo, nowMs, start, stop, zoneFix } = useWalkNav({ routeTargetVenueId, userZoneId });
@@ -35,28 +40,51 @@ export function WalkNavCard({
     () => (target ? venueRoute(site, target, userLocationFor(userZoneId)) : null),
     [site, target, userZoneId],
   );
+  const previewNote = useMemo(() => (preview ? accessNote(preview, t) : null), [preview, t]);
 
   if (!nav) {
     if (!target || !preview) return null;
+    const canStart = preview.status !== 'here';
+    const clearLabel = t.L('Șterge traseul', 'Clear route');
     return (
       <section
         className="wn-card wn-preview"
         style={{ bottom }}
         aria-label={t.L(`Traseu spre ${target.name}`, `Route to ${target.name}`)}
       >
-        <div className="wn-head wn-preview-head">
-          <Navigation size={18} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
+        <div className="wn-head wn-preview-head" data-has-start={canStart ? '1' : '0'}>
           <div className="wn-main">
-            <div className="wn-dest" title={target.name}>
-              {t.L('Spre', 'To')} {target.shortName}
+            <div className="wn-dest-row" title={target.name}>
+              <Navigation size={13} strokeWidth={2.4} aria-hidden="true" className="wn-dest-icon" />
+              <span className="wn-dest">
+                {t.L('Spre', 'To')} {target.shortName}
+              </span>
             </div>
             <div className="wn-preview-meta num">{routeLabel(preview, t)}</div>
           </div>
-          <button type="button" className="qr-btn qr-btn-primary wn-start-btn" onClick={start}>
-            <Navigation size={15} strokeWidth={2.3} aria-hidden="true" />
-            {t.L('Start drum', 'Start walk')}
-          </button>
+          {(canStart || onClearRoute) && (
+            <div className="wn-preview-actions" data-has-start={canStart ? '1' : '0'}>
+              {canStart && (
+                <button type="button" className="qr-btn qr-btn-primary wn-start-btn" onClick={start}>
+                  <Navigation size={15} strokeWidth={2.3} aria-hidden="true" />
+                  {t.L('Start drum', 'Start walk')}
+                </button>
+              )}
+              {onClearRoute && (
+                <button
+                  type="button"
+                  className="qr-btn qr-btn-quiet wn-clear-btn"
+                  onClick={onClearRoute}
+                  aria-label={clearLabel}
+                  title={clearLabel}
+                >
+                  <X size={17} strokeWidth={2.4} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
+        {previewNote && <p className="wn-preview-note">{previewNote}</p>}
       </section>
     );
   }

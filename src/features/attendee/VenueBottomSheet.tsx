@@ -385,8 +385,8 @@ export function VenueBottomSheet({
         // `translate` composes with the entry animation's `transform`, so the drag stays visible.
         translate: dragY ? `0 ${dragY}px` : undefined,
         transition: dragRef.current ? 'none' : 'translate 260ms var(--ease-drawer)',
-        // Leave a strip of map visible above the sheet; the rest scrolls inside it.
-        maxHeight: 'min(62%, calc(100% - var(--head-h) - var(--dock-h) - 24px))',
+        // Leave room above the expanded sheet for the map and route preview, even on short screens.
+        maxHeight: 'min(56%, calc(100% - var(--head-h) - var(--dock-h) - 120px))',
         overflowY: 'auto',
         overscrollBehavior: 'contain',
       }}

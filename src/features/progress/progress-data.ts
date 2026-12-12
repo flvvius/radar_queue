@@ -64,7 +64,7 @@ export const FEATURES: Feature[] = [
     what: 'Fans start a walk from the route preview and see metres and minutes left update as they move, with reroute, honest no-signal estimates and arrival.',
     status: 'done',
     have: [
-      'Route preview shows a compact unobstructed card above the sheet with destination, walking distance, ETA and Start drum, staying readable at any zoom even when the path midpoint is offscreen; dotted route paths keep constant screen-pixel dot size and spacing across pinch, pan, reset and max zoom',
+      'Route preview shows a compact unobstructed card above the sheet with destination, full walking distance, ETA, entrance certainty note, optional clear button (dismisses route without starting GPS) and Start drum (omitted when already there), staying readable at 320/360 px and short screens with an expanded sheet; dotted route paths keep constant screen-pixel dot size and spacing across pinch, pan, reset and max zoom',
       'Start drum on every route preview (map, chat and the planner\'s go button) opens a walk card with destination, metres left, ETA and Oprește',
       'Progress follows GPS (asked only on Start drum, kept on the phone) and host or manual zone updates along the real walkable path; time alone never counts as movement',
       'Reroutes after repeated off-route fixes; ignores vague fixes',
@@ -870,6 +870,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['walk-navigation'],
+    text: 'The venue route preview now shows the entrance certainty note, hides Start drum when already there, supports a visible clear button to dismiss the route without starting GPS, and fits cleanly at 320/360 px and short screens.',
+  },
   {
     date: '2026-12-13',
     features: ['festival-app-bridge', 'dont-miss-show'],
