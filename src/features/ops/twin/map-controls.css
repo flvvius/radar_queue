@@ -1,4 +1,9 @@
-/* Ops twin HUD: 2D pan/zoom (#28), legend toggle (#29), density card (#30). Scoped to .qrt-*. */
+/* Ops twin HUD: 2D pan/zoom (#28), legend toggle (#29), density card (#30). Scoped to .qrt-*.
+   Button rules carry .qrt-hud (and .ops-root where the dashboard styles .seg) so the dashboard's
+   `.ops-root button{font:inherit}` and `.ops-root .seg>button` never resize them. */
+
+/* Width of the right-hand density/legend column; grows with enlarged text, never past half the map. */
+.ops-root{--qrt-side-w:max(300px,27em)}
 
 /* ---- 2D map surface: drag to pan, wheel/pinch to zoom, keys when focused */
 .qrt-map2d{touch-action:none;cursor:grab;outline:none;user-select:none;-webkit-user-select:none}
@@ -12,24 +17,24 @@
 .qrt-hud .qrt-presets .seg>button{font:600 13px/1 var(--sans);height:32px;padding:0 13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 .qrt-zoom{pointer-events:auto;flex:none;display:flex;align-items:center;gap:2px;height:40px;padding:4px;border-radius:var(--r-pill)}
-.qrt-zoom button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;border:0;border-radius:var(--r-pill);
+.qrt-hud .qrt-zoom button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;border:0;border-radius:var(--r-pill);
   background:transparent;color:var(--ink);font:600 13px/1 var(--sans);cursor:pointer;white-space:nowrap}
-.qrt-zoom-btn{width:34px}
-.qrt-zoom-fit{padding:0 12px}
-.qrt-zoom button:hover:not(:disabled){background:var(--fill)}
-.qrt-zoom button:active:not(:disabled){transform:scale(.96)}
-.qrt-zoom button:disabled{opacity:.4;cursor:not-allowed}
+.qrt-hud .qrt-zoom-btn{width:34px}
+.qrt-hud .qrt-zoom-fit{padding:0 12px}
+.qrt-hud .qrt-zoom button:hover:not(:disabled){background:var(--fill)}
+.qrt-hud .qrt-zoom button:active:not(:disabled){transform:scale(.96)}
+.qrt-hud .qrt-zoom button:disabled{opacity:.4;cursor:not-allowed}
 .qrt-zoom-k{min-width:3.2em;text-align:center;font:600 12.5px/1 var(--sans);font-variant-numeric:tabular-nums;color:var(--body)}
 
-.qrt-legend-btn{pointer-events:auto;flex:none;display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 14px;border:0;border-radius:var(--r-pill);
+.qrt-hud .qrt-legend-btn{pointer-events:auto;flex:none;display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 14px;border:0;border-radius:var(--r-pill);
   font:600 13px/1 var(--sans);color:var(--ink);cursor:pointer;white-space:nowrap}
-.qrt-legend-btn[aria-expanded="true"]{box-shadow:inset 0 0 0 1.5px var(--ink)}
-.qrt-legend-btn:active{transform:scale(.97)}
+.qrt-hud .qrt-legend-btn[aria-expanded="true"]{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.qrt-hud .qrt-legend-btn:active{transform:scale(.97)}
 
 .qrt-hud button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 
 /* ---- right column above the bottom row: density card, then the legend near its toggle */
-.qrt-side{position:absolute;right:0;top:44px;bottom:48px;width:min(340px,100%);display:flex;flex-direction:column;justify-content:flex-end;
+.qrt-side{position:absolute;right:0;top:44px;bottom:48px;width:min(var(--qrt-side-w,340px),52%);display:flex;flex-direction:column;justify-content:flex-end;
   align-items:stretch;gap:8px;pointer-events:none;min-height:0}
 .qrt-side>*{pointer-events:auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;flex:0 1 auto}
 .qrt-side>[hidden]{display:none}
@@ -54,18 +59,25 @@
 /* ---- density card */
 .qrt-crowd{border-radius:var(--r-md);padding:10px 12px;display:grid;gap:8px;color:var(--body)}
 .qrt-crowd-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
-.qrt-crowd-toggle{margin:-3px auto -3px -5px;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 6px 0 4px;border:0;border-radius:var(--r-xs);
+.qrt-hud .qrt-crowd-toggle{margin:-3px auto -3px -5px;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 6px 0 4px;border:0;border-radius:var(--r-xs);
   background:transparent;color:var(--muted);cursor:pointer}
-.qrt-crowd-toggle:hover{background:var(--fill)}
+.qrt-hud .qrt-crowd-toggle:hover{background:var(--fill)}
 .qrt-crowd-title{font:700 13px/1.2 var(--sans);color:var(--ink)}
 .qrt-crowd.is-folded{align-self:flex-end;max-width:100%}
 .qrt-crowd-layer{font-weight:700;color:var(--ink)}
-.qrt-crowd-body{display:grid;gap:8px}
+.qrt-crowd-body{display:grid;gap:8px;container-type:inline-size}
 .qrt-crowd-body[hidden]{display:none}
 .qrt-sim{flex:none;font:700 11.5px/1 var(--sans);padding:4px 7px;border-radius:var(--r-xs);box-shadow:inset 0 0 0 1px var(--rule-strong);color:var(--body);white-space:nowrap}
-.qrt-hud .qrt-crowd-seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:2px;background:var(--fill);padding:2px;border-radius:var(--r-sm)}
-.qrt-hud .qrt-crowd-seg>button{font:600 12.5px/1 var(--sans);height:30px;padding:0 6px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.qrt-hud .qrt-crowd-seg>button[aria-pressed="true"]{box-shadow:inset 0 0 0 1.5px var(--ink);font-weight:700}
+/* Layer switch: one row of four when the card is wide enough for the current text size,
+   otherwise an intentional 2 × 2. Sizes follow the dashboard text size (em). */
+.ops-root .qrt-hud .qrt-crowd-seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;background:var(--fill);padding:2px;border-radius:var(--r-sm);
+  font:600 .92em/1 var(--sans)}
+@container (min-width:24em){
+  .ops-root .qrt-hud .qrt-crowd-seg{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.ops-root .qrt-hud .qrt-crowd-seg>button{font:inherit;height:2.4em;padding:0 .45em;min-width:0;display:flex;align-items:center;justify-content:center;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ops-root .qrt-hud .qrt-crowd-seg>button[aria-pressed="true"]{box-shadow:inset 0 0 0 1.5px var(--ink);font-weight:700}
 
 .qrt-ramp{display:grid;gap:3px}
 .qrt-ramp-unit{display:flex;justify-content:space-between;font:600 11.5px/1.2 var(--sans);color:var(--muted)}
@@ -84,7 +96,7 @@
 .qrt-band-tag.is-3{box-shadow:inset 0 0 0 2px var(--jam);text-transform:uppercase;letter-spacing:.02em}
 
 .qrt-bands{margin:4px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;font:500 12px/1.25 var(--sans)}
-.qrt-bands li{display:flex;align-items:center;gap:6px;min-width:0}
+.qrt-bands li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0}
 .qrt-band-sw{flex:none;width:16px;height:10px;border-radius:2px;box-shadow:inset 0 0 0 1px var(--rule)}
 .qrt-band-name{color:var(--ink);font-weight:600}
 .qrt-band-range{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -103,12 +115,19 @@
   .qrt-crowd{padding:8px 10px}
   .qrt-legend-panel{padding:8px 10px;gap:6px 12px}
 }
-/* Narrow map column: a slimmer side stack; entries wrap inside their group, never truncate. */
+/* Narrow map column: tighter gaps; entries wrap inside their group, never truncate. */
 @media (max-width:1180px){
-  .qrt-side{width:min(300px,100%)}
   .qrt-legend-panel{gap:6px 10px}
-  .qrt-zoom-fit{padding:0 10px}
+  .qrt-hud .qrt-zoom-fit{padding:0 10px}
 }
 @media (max-width:560px){
-  .qrt-zoom-fit{font-size:0;gap:0;width:34px;padding:0}
+  .qrt-hud .qrt-zoom-fit{font-size:0;gap:0;width:34px;padding:0}
+}
+
+/* Alert capsules (dashboard chrome, drawn above the twin) keep clear of the density/legend
+   column: same width formula, measured against the same map column. Long warnings wrap
+   instead of running under the cards. Desktop only; at <=900px the chrome stacks. */
+@media (min-width:901px){
+  .ops-root .ops-ribbon{padding-right:calc(min(var(--qrt-side-w,340px),52%) + 12px);box-sizing:border-box}
+  .ops-root .ops-ribbon-text{white-space:normal;overflow-wrap:anywhere}
 }
