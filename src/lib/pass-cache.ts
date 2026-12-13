@@ -11,6 +11,7 @@
  */
 import type { IssuedVoucher, RadarWorldState } from '@/engine/types';
 import { openOfflineDb } from './outbox-db';
+import { effectiveExpiresAtSec } from '@/engine/arrival-pause';
 
 const SNAPSHOT_KEY = 'scoped_snapshot';
 const LEGACY_SNAPSHOT_KEY = 'last_snapshot';
@@ -51,7 +52,8 @@ export function currentSessionOwner(fallbackDeviceId: string): { fanId: string; 
 export function activeOwnPasses(vouchers: IssuedVoucher[] | undefined, fanId: string, nowMs = Date.now()): IssuedVoucher[] {
   if (!fanId || !Array.isArray(vouchers)) return [];
   return vouchers.filter(
-    (v) => v && v.claimedByDeviceId === fanId && v.status === 'claimed' && !!v.qrPayload && v.expiresAtSec * 1000 > nowMs,
+    // the paused deadline, as the pass tab shows it: a pass waited at the counter is not dropped early
+    (v) => v && v.claimedByDeviceId === fanId && v.status === 'claimed' && !!v.qrPayload && effectiveExpiresAtSec(v, nowMs) * 1000 > nowMs,
   );
 }
 

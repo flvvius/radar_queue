@@ -97,6 +97,19 @@ export function postToHost(msg: HostBridgeOutbound): boolean {
   return false;
 }
 
+const AGE_BANDS: readonly HostAgeBand[] = ['16+', '16-17', 'under16', 'unknown'];
+const HOST_APPS: readonly HostContext['hostApp'][] = ['nibiru', 'beach-please', 'browser'];
+
+/** Only known fields with valid values; how the app runs (mode) never comes from a message. */
+function cleanHostContext(a: Record<string, unknown>): Partial<HostContext> {
+  const out: Partial<HostContext> = {};
+  if (AGE_BANDS.includes(a.ageBand as HostAgeBand)) out.ageBand = a.ageBand as HostAgeBand;
+  if (HOST_APPS.includes(a.hostApp as HostContext['hostApp'])) out.hostApp = a.hostApp as HostContext['hostApp'];
+  if (typeof a.walletBalanceRon === 'number' && Number.isFinite(a.walletBalanceRon)) out.walletBalanceRon = a.walletBalanceRon;
+  if (typeof a.injectedZoneId === 'string') out.injectedZoneId = a.injectedZoneId;
+  return out;
+}
+
 export function registerNibiruHostHooks(handlers: {
   onSelectFeature: (featureId: string) => void;
   onClearSelection: () => void;
@@ -121,6 +134,10 @@ export function registerNibiruHostHooks(handlers: {
       args?: Record<string, unknown>;
     };
     if (!data || !data.__qrBridgeInbound) return;
+    // Only the page itself (a native host's injectJavaScript) or the same-site /bridge frame around it:
+    // another site that frames or opened the app must not change the age band, location or screen.
+    if (evt.origin !== window.location.origin) return;
+    if (evt.source !== window && evt.source !== window.parent) return;
     if (data.fn === '__nibiruSelectFeature' && typeof data.args?.featureId === 'string') {
       window.__nibiruSelectFeature?.(data.args.featureId);
     } else if (data.fn === '__nibiruClearSelection') {
@@ -131,7 +148,7 @@ export function registerNibiruHostHooks(handlers: {
         accuracyM: typeof data.args.accuracyM === 'number' ? data.args.accuracyM : 8,
       });
     } else if (data.fn === 'setHostContext' && data.args) {
-      handlers.onHostContextUpdate?.(data.args as Partial<HostContext>);
+      handlers.onHostContextUpdate?.(cleanHostContext(data.args));
     } else if (data.fn === 'nativePushTap' && typeof data.args?.venueId === 'string') {
       handlers.onNativePushTap?.(data.args.venueId);
     }
