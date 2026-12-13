@@ -21,6 +21,7 @@ import {
 import type { BridgeWireEntry, HostBridgeOutbound, HostContext } from '@/lib/host-bridge';
 import { STAGE_SCHEDULE, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
+import { countRo } from '@/lib/ro-plural';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // /bridge — Host App Bridge Inspector
@@ -1439,7 +1440,7 @@ function NativeScreen({
             <div key={s.stageId} style={NATIVE_ROW}>
               <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>{s.artist}</div>
               <div className="num" style={sub}>
-                se termină la {s.endClock} · ~{s.expectedExitCrowd} fani ies
+                se termină la {s.endClock} · ~{countRo(s.expectedExitCrowd, 'fan', 'fani')} ies
               </div>
             </div>
           ))}
@@ -1460,7 +1461,7 @@ function NativeScreen({
           <div style={NATIVE_ROW}>
             <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>Vouchere Queue Radar</div>
             <div className="num" style={sub}>
-              {vouchers} salvate în această sesiune (prin <span className="font-code">qr:voucher-claimed</span>)
+              {countRo(vouchers, 'voucher salvat', 'vouchere salvate')} în această sesiune (prin <span className="font-code">qr:voucher-claimed</span>)
             </div>
           </div>
         </div>

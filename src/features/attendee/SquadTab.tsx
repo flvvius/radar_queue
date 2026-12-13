@@ -269,10 +269,16 @@ export function SquadTab({
   useFocusIfLost(titleRef, [activeSquadId]);
   const [alertsMuted, setAlertsMuted] = useSquadAlertsMuted(activeSquadId);
 
+  // A new (or no) squad starts clean: no alert or «pinged» mark carried over from the last one.
+  const activeSquadIdRef = useRef(activeSquadId);
+  activeSquadIdRef.current = activeSquadId;
   useEffect(() => {
     setLocallyStoppedAtMs(null);
     setStopError(null);
     setStopNotice(null);
+    setFriendsError(null);
+    setLeaveError(null);
+    setPingSentMap({});
   }, [activeSquadId]);
 
   const me = useMemo(
@@ -285,6 +291,8 @@ export function SquadTab({
     if (locallyStoppedAtMs === null || !me) return;
     if (me.checkedInAtMs === 0 || me.checkedInAtMs > locallyStoppedAtMs) {
       setLocallyStoppedAtMs(null);
+      // visible again after a newer check-in: «Gata, prietenii nu te mai văd» is no longer true
+      if (me.checkedInAtMs > locallyStoppedAtMs) setStopNotice(null);
     }
   }, [me, locallyStoppedAtMs]);
 
@@ -449,6 +457,7 @@ export function SquadTab({
 
   const handleStopSharing = async () => {
     if (!activeSquad || stoppingSharing) return;
+    const squadId = activeSquad.squadId;
     setStopError(null);
     setStopNotice(null);
     setStoppingSharing(true);
@@ -471,9 +480,11 @@ export function SquadTab({
           throw new Error(data.error || 'STOP_SHARING_FAILED');
         }
       }
+      if (activeSquadIdRef.current !== squadId) return; // switched squad meanwhile: not about this one
       setLocallyStoppedAtMs(effectiveNowMs);
       setStopNotice(t.L('Gata, prietenii nu te mai văd.', 'Done, your friends can’t see you now.'));
     } catch {
+      if (activeSquadIdRef.current !== squadId) return;
       setStopError(t.L('Nu am putut opri partajarea. Verifică conexiunea și încearcă din nou.', 'Could not stop sharing. Check your connection and try again.'));
     } finally {
       setStoppingSharing(false);
@@ -548,6 +559,12 @@ export function SquadTab({
           Math.ceil((CHECKIN_MAX_AGE_MS - Math.max(0, effectiveNowMs - me.checkedInAtMs)) / 60_000),
         )
       : 0;
+  // «Ascunde-mă» / «Arată-le…» swap each other, the ping banner's «Confirmă» closes it, and
+  // «Adaugă 3 prieteni demo» goes once friends join: keep focus on what changed, not on the page.
+  const privacyRef = useRef<HTMLDivElement>(null);
+  const membersRef = useRef<HTMLDivElement>(null);
+  useFocusIfLost(privacyRef, [mySharingActive, recentSquadPings.length]);
+  useFocusIfLost(membersRef, [activeSquad?.members.length ?? 0]);
   const activeMembers = memberBuckets.active;
   const unknownMembers = memberBuckets.unknown;
   const pingLabel = (name: string) => t.L(`Întreabă-l pe ${name} unde e`, `Ask ${name} where they are`);
@@ -912,7 +929,7 @@ export function SquadTab({
                   {mySharingActive ? <MapPin size={17} /> : <EyeOff size={17} />}
                 </span>
                 <div className="sa-privacy-text">
-                  <div className="sa-privacy-title">
+                  <div className="sa-privacy-title" ref={privacyRef} tabIndex={-1} style={{ outline: 'none' }}>
                     {mySharingActive && me
                       ? t.L(
                           `Prietenii te văd în ${zoneName(me.lastZoneId, me.lastZoneName, t)}`,
@@ -1095,7 +1112,7 @@ export function SquadTab({
 
           {/* Members: zone of the last check-in within 30 min, otherwise unknown */}
           <SectionHeader title={t.L('Membri', 'Members')} detail={t.L(`${activeSquad.members.length} din 8`, `${activeSquad.members.length} of 8`)} />
-          <div className="group">
+          <div className="group" ref={membersRef} tabIndex={-1} style={{ outline: 'none' }}>
             {activeMembers.map(({ m, secAgo }) => {
               const isFaded = secAgo >= 900;
               const isMe = m.memberId === deviceId;

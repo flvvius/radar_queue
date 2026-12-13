@@ -7,6 +7,7 @@ import { PLACE_ICON } from './MapPlaces2D';
 import { PLACE_KIND_LABEL, PLACE_KIND_LABEL_EN, estimatePlaceWait, placeName, type MapPlace } from './place-queues';
 import { accessNote, placeRoute } from './map-route';
 import { useFanPrefs } from '@/lib/fan-prefs';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import './place-card.css';
 
 export interface PlaceCardProps {
@@ -44,7 +45,11 @@ export const PlaceCard = memo(function PlaceCard({ place, live, from, routed = f
   const there = walk.status === 'here';
   const t = useFanPrefs();
   const kind = (t.locale === 'en' ? PLACE_KIND_LABEL_EN : PLACE_KIND_LABEL)[place.kind];
-  const d = t.dist(walk.meters);
+  // "~" when the map can only draw a straight guess, as on the route pill (routeLabel).
+  const d = `${walk.status === 'straight' ? '~' : ''}${t.dist(walk.meters)}`;
+  // Opening the card (or «Arată traseul», which swaps itself for a note) must not drop focus to the page.
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useFocusIfLost(closeRef, [place.id, routed]);
   return (
     <section className="place-card" role="dialog" aria-label={placeName(place.name, t)} style={style}>
       <div className="place-card-head">
@@ -58,7 +63,7 @@ export const PlaceCard = memo(function PlaceCard({ place, live, from, routed = f
           </span>
           <h2 className="place-card-name">{placeName(place.name, t)}</h2>
         </div>
-        <button type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label={t.L('Închide', 'Close')}>
+        <button ref={closeRef} type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label={t.L('Închide', 'Close')}>
           <X size={18} strokeWidth={2.4} />
         </button>
       </div>
