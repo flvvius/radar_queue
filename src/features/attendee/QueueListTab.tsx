@@ -633,7 +633,7 @@ export function QueueListTab({
 
       {/* Board: every other open point, shortest first */}
       {rest.length > 0 && (
-        <Section title={t.L('Alte cozi', 'Other queues')} trailing={<span className="num">{t.count(rest.length, ['punct', 'puncte'], ['spot', 'spots'])}</span>}>
+        <Section title={t.L('Alte cozi', 'Other queues')} trailing={<span className="num">{t.count(rest.length, ['punct', 'puncte'], ['place', 'places'])}</span>}>
           {rest.map(({ v, st, walkM, alloc }) => {
             // Trip tags only while the planner is open; the plain list stays name, distance, wait.
             const badge = showTrip ? tripRowBadge(allVenueTrips.byVenueId[v.id], t) : null;
@@ -714,7 +714,7 @@ export function QueueListTab({
       {placeRows.length > 0 && (
         <Section
           title={filter === 'all' ? t.L('Alte cozi · estimate', 'Other queues · estimated') : t.L('Estimate · fără senzor', 'Estimated · no sensor')}
-          trailing={<span className="num">{t.count(placeRows.length, ['loc', 'locuri'], ['place', 'places'])}</span>}
+          trailing={<span className="num">{t.count(placeRows.length, ['punct', 'puncte'], ['place', 'places'])}</span>}
         >
           {shownPlaces.map((r) => (
             <PlaceRow
