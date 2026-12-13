@@ -82,7 +82,12 @@ export function useArrivalCheck(voucherId: string | null, live: boolean): {
           .then((r) => {
             if (cancelled) return;
             if (!r.ok) {
-              if (r.error !== 'RATE_LIMITED') setStatus('off');
+              // The server won't take this pass any more (used, expired): stop the GPS watch too,
+              // not just show the start button while it keeps running.
+              if (r.error !== 'RATE_LIMITED') {
+                setStatus('off');
+                setOn(false);
+              }
               return;
             }
             if (r.arrivalPause) setPause(r.arrivalPause);
