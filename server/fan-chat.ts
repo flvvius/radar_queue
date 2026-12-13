@@ -25,6 +25,7 @@ import {
   type VenueRow,
 } from '../src/engine/fan-chat-rules.js';
 import { guidePromptBlock } from '../src/engine/festival-guide.js';
+import { placeLabel, zoneText } from '../src/engine/place-label.js';
 
 const MODEL = 'claude-haiku-5-5';
 const BASE_URL = process.env.OPENCCODE_BASE_URL || 'https://opencode.ai/zen';
@@ -38,9 +39,11 @@ export { detectKind, rulesAnswer, venueTable, venuesMentioned };
 export type { VenueRow };
 
 function systemPrompt(rows: VenueRow[], fromVenueId: string, locale: ChatLocale): string {
-  const fromName = VENUE_BY_ID[fromVenueId]?.name ?? VENUE_BY_ID[DEFAULT_FROM]!.name;
+  // English answers copy names from this table, so it carries the English labels (Water station, Toilets)
+  const loc = locale === 'en' ? 'en' : 'ro';
+  const fromName = placeLabel(VENUE_BY_ID[fromVenueId]?.name ?? VENUE_BY_ID[DEFAULT_FROM]!.name, loc);
   const table = rows
-    .map((r) => `${r.name} | ${KIND_RO[r.kind]} | ${r.zone} | ${r.open ? 'deschis' : 'ÎNCHIS'} | ${r.kind === 'stage' ? '-' : `${r.waitMin} min`} | ${r.walkM} m | ${r.walkMin} min`)
+    .map((r) => `${placeLabel(r.name, loc)} | ${KIND_RO[r.kind]} | ${zoneText(r.zone, loc)} | ${r.open ? 'deschis' : 'ÎNCHIS'} | ${r.kind === 'stage' ? '-' : `${r.waitMin} min`} | ${r.walkM} m | ${r.walkMin} min`)
     .join('\n');
   const sets = STAGE_SCHEDULE.map((s) => `${VENUE_BY_ID[s.stageId]?.name}: ${s.artist}, se termină la ${s.endClock}`).join('\n');
   return [

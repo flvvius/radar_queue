@@ -14,6 +14,14 @@ const venues: Record<string, VenueLiveState> = {
 };
 
 describe('fan chat', () => {
+  it('keeps «help me» alone for emergencies, and «heat» out of food', () => {
+    const rows = venueTable({ venues }, 'bar-nord');
+    expect(rulesAnswer(rows, 'help me', 'bar-nord', 'en').reply).toMatch(/112/);
+    const toilet = rulesAnswer(rows, 'Can you help me find the nearest toilet?', 'bar-nord', 'en');
+    expect(toilet.reply).not.toMatch(/112/);
+    expect(rulesAnswer(rows, 'The heat is killing me', 'bar-nord', 'en').reply).toMatch(/for water/);
+  });
+
   it('recommends the open bar with the lowest wait + walk, never a closed one', () => {
     const r = rulesAnswer(venueTable({ venues }, 'bar-nord'), 'unde e cel mai liber bar?', 'bar-nord');
     expect(r.venueIds).not.toContain('beer-garden');

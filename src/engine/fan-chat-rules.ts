@@ -51,7 +51,8 @@ export function venueTable(state: { venues: Record<string, VenueLiveState> }, fr
       id: v.id,
       name: v.name,
       kind: v.kind,
-      zone: v.zoneLabel.split(' · ').slice(0, 2).join(' · '),
+      // the area only: a trailing «· 45 m» is measured from BAR 13, not from the fan
+      zone: v.zoneLabel.split(' · ').filter((p) => !/^\d+ m$/.test(p)).slice(0, 2).join(' · '),
       open: isOpen(st),
       waitMin: v.kind === 'stage' ? 0 : waitOf(st),
       walkM,
@@ -64,7 +65,8 @@ const KIND_WORDS: Array<[VenueKind, RegExp]> = [
   ['toilet', /toalet|wc\b|baie|bathroom|toilet|restroom|pipi/i],
   // \b treats „ă” as a non-letter, so „apă” needs a Unicode-aware edge
   ['water', /(?<!\p{L})ap[aă](?!\p{L})|water|hidrat|s[eă]te|thirst/iu],
-  ['food', /m[aâ]ncare|food|burger|pizza|foame|hungry|eat|m[aă]nc/i],
+  // «eat» as a word: not inside heat, seat, great, weather
+  ['food', /m[aâ]ncare|food|burger|pizza|foame|hungry|(?<!\p{L})eat(?:ing)?(?!\p{L})|m[aă]nc/iu],
   ['bar', /\bbar|bere|beer|drink|b[aă]utur|cocktail|ursus/i],
   ['stage', /scen|stage|concert|cânt|cant|dj|headliner|arena/i],
 ];
@@ -91,7 +93,11 @@ export function rulesAnswer(
 ): { reply: string; venueIds: string[] } {
   const en = locale === 'en';
   // Safety first, same rule as the model's prompt: never answer an emergency with a queue list
-  if (/prim ajutor|first aid|medic|ambulan|urgen|emergenc|r[aă]nit|injur|le[șş]in|faint|\b112\b|help me|ajutor!/i.test(question)) {
+  // «help me» alone is an emergency; «help me find a toilet» is a place question
+  if (
+    /prim ajutor|first aid|medic|ambulan|urgen|emergenc|r[aă]nit|injur|le[șş]in|faint|\b112\b/i.test(question) ||
+    (/help me|ajutor!/i.test(question) && !detectKind(question))
+  ) {
     return {
       reply: en
         ? 'For a medical or safety emergency call 112, or go to the nearest steward: any staff member can take you to first aid (marked + on the map).'
@@ -102,11 +108,18 @@ export function rulesAnswer(
   const kind = detectKind(question) ?? (isHeat(question) ? 'water' : null);
   // Names in the answer's language (Water station, Toilets); matching below still uses the Romanian ones.
   const nm = (s: string) => placeLabel(s, en ? 'en' : 'ro');
-  const fromName = nm(VENUE_BY_ID[fromVenueId]?.shortName ?? VENUE_BY_ID[DEFAULT_FROM]!.shortName);
+  let fromName = nm(VENUE_BY_ID[fromVenueId]?.shortName ?? VENUE_BY_ID[DEFAULT_FROM]!.shortName);
   // A named venue wins over a category ("cum ajung la Sunset Bar?")
   const q = question.toLowerCase();
   const named = rows.find((r) => q.includes(r.name.toLowerCase()) || q.includes((VENUE_BY_ID[r.id]?.shortName ?? '\0').toLowerCase()));
-  if (named) {
+  // «nearest bar to Central Stage»: a type asked next to a place lists that type, measured from the place
+  if (named && kind && named.kind !== kind) {
+    fromName = nm(VENUE_BY_ID[named.id]?.shortName ?? named.name);
+    rows = rows.map((r) => {
+      const walkM = walkMetersBetween(named.id, r.id);
+      return { ...r, walkM, walkMin: Math.max(walkM > 0 ? 1 : 0, Math.round(walkM / M_PER_MIN)) };
+    });
+  } else if (named) {
     const state = named.open
       ? named.kind === 'stage'
         ? en ? 'open' : 'deschis'
@@ -125,7 +138,8 @@ export function rulesAnswer(
     };
   }
   // General festival questions (gates, entry, payment, bags, transport) answer from the guide
-  const guide = guideAnswer(question, locale);
+  // …but never over a place the fan asked for («a glass of water» is not the bag rules)
+  const guide = kind ? null : guideAnswer(question, locale);
   if (guide) return { reply: guide, venueIds: [] };
   const pool = rows.filter((r) => r.open && (kind ? r.kind === kind : r.kind !== 'stage'));
   if (!pool.length) {
@@ -159,7 +173,9 @@ export function venuesMentioned(text: string): string[] {
   const t = text.toLowerCase();
   const hits: Array<[number, string]> = [];
   for (const v of NIBIRU_VENUES) {
-    const at = [v.name, v.shortName].map((n) => t.indexOf(n.toLowerCase())).filter((i) => i >= 0);
+    // English answers name «Water station · LIDL», not «Stație de apă · LIDL»
+    const names = [v.name, v.shortName, placeLabel(v.name, 'en'), placeLabel(v.shortName, 'en')];
+    const at = names.map((n) => t.indexOf(n.toLowerCase())).filter((i) => i >= 0);
     if (at.length) hits.push([Math.min(...at), v.id]);
   }
   return hits.sort((a, b) => a[0] - b[0]).map((h) => h[1]).slice(0, 3);
