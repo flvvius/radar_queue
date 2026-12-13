@@ -474,8 +474,8 @@ button,
   color: var(--ink);
   font: 500 16px var(--sans);
   outline: none;
+  /* no box-shadow transition: it repaints every frame and isn't composited (#79) */
   box-shadow: inset 0 0 0 1px transparent;
-  transition: box-shadow 120ms ease;
 }
 .field:focus {
   box-shadow: inset 0 0 0 2px var(--accent-text);
@@ -518,6 +518,9 @@ button,
     radial-gradient(circle at 100% var(--notch-y), transparent 12px, #000 12.5px) right / 51% 100% no-repeat;
   -webkit-mask: var(--notch);
   mask: var(--notch);
+  /* own compositing layer: the 1 s countdown repaint reuses the rasterised notch mask
+     instead of re-masking the ticket every second on mobile WebKit (#79) */
+  will-change: transform;
 }
 
 .paper-ticket-perf {

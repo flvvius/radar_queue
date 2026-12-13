@@ -288,6 +288,7 @@ export function SquadActivity({
     typeof document === 'undefined' ? true : document.visibilityState !== 'hidden',
   );
   const lastTrackedSquadIdRef = useRef<string | null>(null);
+  const lastIdlePruneRef = useRef(0);
 
   // Track foreground visibility so auto-dismiss pauses while backgrounded.
   useEffect(() => {
@@ -310,9 +311,13 @@ export function SquadActivity({
     if (!squad || !isMember || isExpired) {
       const prevId = squad?.squadId ?? lastTrackedSquadIdRef.current;
       if (prevId) clearSquadLocalState(prevId);
-      pruneStaleTrackers(null, nowMs);
+      // Most fans have no squad: scan storage once a minute, not on every 1 s server tick (#79).
+      if (prevId || nowMs - lastIdlePruneRef.current >= 60_000) {
+        lastIdlePruneRef.current = nowMs;
+        pruneStaleTrackers(null, nowMs);
+      }
       lastTrackedSquadIdRef.current = null;
-      setQueue([]);
+      setQueue((q) => (q.length ? [] : q));
       return;
     }
 

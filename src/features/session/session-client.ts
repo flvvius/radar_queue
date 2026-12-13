@@ -4,6 +4,7 @@
  * HttpOnly session cookie. Same-origin fetch / WebSocket / EventSource then carry
  * the cookie without any change to the shared client.
  */
+import { SESSION_VIEW_EVENT } from '@/lib/pass-cache';
 
 export interface SessionView {
   fanId: string;
@@ -104,6 +105,12 @@ async function syncDevice(session: SessionView): Promise<boolean> {
     localStorage.setItem(VIEW_KEY, JSON.stringify(session));
   } catch {
     // private mode: the cookie still identifies the fan
+  }
+  // radar-client re-reads the session owner on this event instead of polling storage every second
+  try {
+    window.dispatchEvent(new Event(SESSION_VIEW_EVENT));
+  } catch {
+    // non-browser
   }
   await putKv('device_id', session.fanId);
   return changed;

@@ -119,6 +119,9 @@ function openDbFresh(): Promise<IDBDatabase> {
   });
 }
 
+/** The same cached, versioned connection for pass-cache (#79): no unversioned second open. */
+export const openOfflineDb = (): Promise<IDBDatabase> => openDb();
+
 /** Resolves only when the transaction has committed (IndexedDB `complete`). */
 function txDone(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {

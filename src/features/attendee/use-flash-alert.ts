@@ -6,6 +6,7 @@ import { FLASH_KINDS, isRetiredFlashKind, type FlashKind } from '@/engine/flash-
 import { countEn, useFanPrefs } from '@/lib/fan-prefs';
 import { placeLabel } from '@/engine/place-label';
 import { FLASH_KIND_EN, flashPerk } from './flash-text';
+import { subscribeFlash } from './flash-feed';
 
 /*
  * Tells a nearby fan once when a flash activation starts: an in-app notice on any tab, plus a
@@ -62,7 +63,8 @@ export function useFlashAlert(opts: {
   onAlert: (title: string, body: string, venueId: string) => void;
 }): IssuedVoucher | null {
   const { zoneId, isOnline, onAlert } = opts;
-  const seenRef = useRef<Set<string>>(readSeen());
+  const seenRef = useRef<Set<string> | null>(null);
+  if (!seenRef.current) seenRef.current = readSeen();
   const alertRef = useRef(onAlert);
   alertRef.current = onAlert;
   const heldRef = useRef(opts.hasActivePass);
@@ -76,17 +78,17 @@ export function useFlashAlert(opts: {
   useEffect(() => {
     if (!isOnline) return;
     let alive = true;
-    const check = async () => {
+    const check = (reply: unknown) => {
       try {
-        const res = await fetch('/api/flash');
-        const d = (await res.json()) as { ok: boolean; serverTimeMs?: number; activations?: FlashStart[]; activePass?: IssuedVoucher | null };
+        const d = reply as { ok: boolean; serverTimeMs?: number; activations?: FlashStart[]; activePass?: IssuedVoucher | null };
+        const seen = seenRef.current!;
         if (!alive || !d.ok) return;
         setActivePass(d.activePass ?? null);
         if (d.activePass || heldRef.current) return;
-        const fresh = newNearbyFlashes(d.activations ?? [], zoneId, seenRef.current, d.serverTimeMs ?? Date.now());
-        for (const a of fresh) seenRef.current.add(a.id);
+        const fresh = newNearbyFlashes(d.activations ?? [], zoneId, seen, d.serverTimeMs ?? Date.now());
+        for (const a of fresh) seen.add(a.id);
         if (!fresh.length) return;
-        writeSeen(seenRef.current);
+        writeSeen(seen);
         const a = fresh[0]!;
         const t = tRef.current;
         const en = a.kind ? FLASH_KIND_EN[a.kind] : undefined;
@@ -103,14 +105,14 @@ export function useFlashAlert(opts: {
           // no vibration support
         }
       } catch {
-        // offline or server busy: try again next tick
+        // malformed reply: try again next tick
       }
     };
-    void check();
-    const t = setInterval(() => void check(), POLL_MS);
+    // shared /api/flash feed; keeps polling in the background so the festival app can push the alert
+    const unsubscribe = subscribeFlash(POLL_MS, check, { background: true });
     return () => {
       alive = false;
-      clearInterval(t);
+      unsubscribe();
     };
   }, [isOnline, zoneId]);
   return activePass;

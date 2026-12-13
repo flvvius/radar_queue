@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Footprints } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
 import type { IssuedVoucher } from '@/engine/types';
@@ -11,6 +11,7 @@ import { useFanPrefs } from '@/lib/fan-prefs';
 import { timeoutSignal } from '@/lib/timeout-signal';
 import { FLASH_KIND_EN, flashClaimError, flashPerk, flashTitle } from './flash-text';
 import { placeName } from './place-queues';
+import { refreshFlash, subscribeFlash } from './flash-feed';
 
 /*
  * Fan card for a live flash activation near the fan's zone. Before the claim: offer clock, slots left, walk time and
@@ -82,48 +83,60 @@ export function FlashActivationCard({
   const [announce, setAnnounce] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  const storedRef = useRef(storedPasses);
+  storedRef.current = storedPasses;
+  // storage is written here, never inside a React state updater (updaters may run twice)
   const merge = useCallback((incoming: IssuedVoucher[]) => {
     if (!incoming.length) return;
-    setPasses((prev) => {
-      const byId = new Map(prev.map((p) => [p.voucherId, p]));
-      for (const p of incoming) byId.set(p.voucherId, p);
-      const next = [...byId.values()].sort((a, b) => b.issuedAtMs - a.issuedAtMs);
-      writePasses(next);
-      return next;
-    });
+    const byId = new Map(storedRef.current.map((p) => [p.voucherId, p]));
+    for (const p of incoming) byId.set(p.voucherId, p);
+    const next = [...byId.values()].sort((a, b) => b.issuedAtMs - a.issuedAtMs);
+    storedRef.current = next;
+    writePasses(next);
+    setPasses(next);
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const res = await fetch('/api/flash');
-      const d = (await res.json()) as { ok: boolean; serverTimeMs?: number; activations?: FlashPublic[]; passes?: IssuedVoucher[] };
+  const onReply = useCallback(
+    (reply: unknown) => {
+      const d = reply as { ok: boolean; serverTimeMs?: number; activations?: FlashPublic[]; passes?: IssuedVoucher[] };
       if (!d.ok) return;
       setItems(d.activations ?? []);
       if (d.serverTimeMs) setSkew(d.serverTimeMs - Date.now());
       merge(d.passes ?? []);
-    } catch {
-      // offline: keep the last list and the stored passes
-    }
-  }, [merge]);
+    },
+    [merge],
+  );
+  const refresh = useCallback(() => refreshFlash(), []);
 
+  // Screen-only data: the shared /api/flash feed skips polls while the phone is locked or the
+  // app is in the background, and catches up the moment it is visible again.
   useEffect(() => {
-    if (isOnline) void refresh();
-    // Screen-only data: skip polls while the phone is locked or the app is in the background,
-    // and catch up the moment it is visible again.
-    const poll = setInterval(() => {
-      if (isOnline && document.visibilityState !== 'hidden') void refresh();
-    }, 5000);
-    const c = setInterval(() => setNow(Date.now()), 1000);
-    const onVisible = () => {
-      if (isOnline && document.visibilityState === 'visible') void refresh();
+    if (!isOnline) return;
+    return subscribeFlash(5000, onReply);
+  }, [isOnline, onReply]);
+
+  // The 1 s offer/pass clock runs only while something is on screen to count down.
+  const hasClock = items.length > 0 || storedPasses.some((p) => p.status === 'claimed');
+  useEffect(() => {
+    if (!hasClock) return;
+    let c: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (c || document.visibilityState === 'hidden') return;
+      setNow(Date.now());
+      c = setInterval(() => setNow(Date.now()), 1000);
     };
-    document.addEventListener('visibilitychange', onVisible);
+    const stop = () => {
+      if (c) clearInterval(c);
+      c = null;
+    };
+    const onVis = () => (document.visibilityState === 'hidden' ? stop() : start());
+    start();
+    document.addEventListener('visibilitychange', onVis);
     return () => {
-      clearInterval(poll);
-      clearInterval(c);
-      document.removeEventListener('visibilitychange', onVisible);
+      stop();
+      document.removeEventListener('visibilitychange', onVis);
     };
-  }, [isOnline, refresh]);
+  }, [hasClock]);
 
   const claim = async (id: string) => {
     setBusy(id);

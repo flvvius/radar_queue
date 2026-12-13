@@ -10,8 +10,8 @@
  *    passes drop out); entries held by another device ID are never stored or returned.
  */
 import type { IssuedVoucher, RadarWorldState } from '@/engine/types';
+import { openOfflineDb } from './outbox-db';
 
-const DB_NAME = 'queue_radar_offline_v1';
 const SNAPSHOT_KEY = 'scoped_snapshot';
 const LEGACY_SNAPSHOT_KEY = 'last_snapshot';
 const LS_SNAPSHOT_KEY = 'qr_scoped_snapshot';
@@ -23,6 +23,9 @@ interface SessionViewLike {
   venues?: string[];
   demo?: boolean;
 }
+
+/** Fired on window when session-client stores a new session view (same tab; other tabs get `storage`). */
+export const SESSION_VIEW_EVENT = 'qr:session-view';
 
 /** Fan ID + grants this browser's cookie was last bound to (written by session-client before any reload). */
 export function currentSessionOwner(fallbackDeviceId: string): { fanId: string; ownerKey: string; bound: boolean } {
@@ -52,44 +55,8 @@ export function activeOwnPasses(vouchers: IssuedVoucher[] | undefined, fanId: st
   );
 }
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB unavailable'));
-      return;
-    }
-    // No version: open whatever outbox-db created (creating the same stores if it is the first open).
-    const req = indexedDB.open(DB_NAME);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('redeemed_vids')) db.createObjectStore('redeemed_vids', { keyPath: 'voucherId' });
-      if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' });
-    };
-    req.onsuccess = () => {
-      const d = req.result;
-      // let outbox-db (or a newer tab) upgrade the schema; reopen lazily afterwards
-      d.onversionchange = () => {
-        d.close();
-        dbPromise = null;
-      };
-      resolve(d);
-    };
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error('IndexedDB blocked'));
-  });
-}
-
-let dbPromise: Promise<IDBDatabase> | null = null;
-function db(): Promise<IDBDatabase> {
-  if (!dbPromise) {
-    dbPromise = openDb().catch((e) => {
-      dbPromise = null;
-      throw e;
-    });
-  }
-  return dbPromise;
-}
+// The same versioned, shared connection outbox-db uses (#79): no unversioned second open.
+const db = openOfflineDb;
 
 function done(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {

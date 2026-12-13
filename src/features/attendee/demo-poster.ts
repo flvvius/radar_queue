@@ -3,6 +3,7 @@
  * Only demo sessions may ask (GET /api/demo/poster-link); everyone else never sees the button.
  */
 import { cachedSessionView } from '@/features/session/session-client';
+import { timeoutSignal } from '@/lib/timeout-signal';
 
 const CANDIDATES = (zoneId: string) => [`/api/demo/poster-link?zoneId=${encodeURIComponent(zoneId)}`];
 
@@ -23,7 +24,7 @@ export async function fetchDemoPosterPath(zoneId: string): Promise<string | null
   let networkError = false;
   for (const url of CANDIDATES(zoneId)) {
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: timeoutSignal(6_000) }); // a stalled link must not hang the button
       if (!res.ok) {
         if (res.status >= 500) networkError = true;
         continue;

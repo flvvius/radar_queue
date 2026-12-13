@@ -504,9 +504,26 @@ export function VoucherPassTab({
   const [nowSec, setNowSec] = useState(() => Math.floor((Date.now() + clockSkewMs) / 1000));
   const [walletOpenedAt, setWalletOpenedAt] = useState<number | null>(null);
 
+  // 1 s pass clock, paused while the page is hidden (caught up the moment it is visible again).
   useEffect(() => {
-    const id = window.setInterval(() => setNowSec(Math.floor((Date.now() + skewRef.current) / 1000)), 1000);
-    return () => window.clearInterval(id);
+    const tick = () => setNowSec(Math.floor((Date.now() + skewRef.current) / 1000));
+    let id: number | null = null;
+    const start = () => {
+      if (id !== null || document.visibilityState === 'hidden') return;
+      tick();
+      id = window.setInterval(tick, 1000);
+    };
+    const stop = () => {
+      if (id !== null) window.clearInterval(id);
+      id = null;
+    };
+    const onVis = () => (document.visibilityState === 'hidden' ? stop() : start());
+    start();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, []);
 
   const listedVoucher = vouchers[selectedIdx] ?? null;

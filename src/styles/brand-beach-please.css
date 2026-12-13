@@ -97,7 +97,8 @@
 }
 
 /* Anton has one weight: never let the browser fake-bold it. */
-:root[data-brand="beach-please"] * {
+/* Inherited property: set once on the root, not on every node with `*` (#79). */
+:root[data-brand="beach-please"] {
   font-synthesis-weight: none;
 }
 

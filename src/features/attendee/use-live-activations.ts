@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { subscribeFlash } from './flash-feed';
 
 /** A live flash activation as /api/flash shows it to fans (time-limited, limited slots). */
 export interface LiveActivation {
@@ -22,32 +23,24 @@ export function useLiveActivations(isOnline: boolean): { items: LiveActivation[]
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    let alive = true;
-    const refresh = async () => {
-      // Screen-only data: a locked phone or a background tab doesn't spend battery or data on it.
-      if (!isOnline || document.visibilityState === 'hidden') return;
-      try {
-        const res = await fetch('/api/flash');
-        const d = (await res.json()) as { ok: boolean; serverTimeMs?: number; activations?: LiveActivation[] };
-        if (!alive || !d.ok) return;
-        setItems(d.activations ?? []);
-        if (d.serverTimeMs) setSkew(d.serverTimeMs - Date.now());
-      } catch {
-        // offline or server down: keep the last list
-      }
+    // Screen-only data: the shared feed skips polls while the phone is locked or the tab hidden.
+    if (!isOnline) return;
+    const onReply = (reply: unknown) => {
+      const d = reply as { ok: boolean; serverTimeMs?: number; activations?: LiveActivation[] };
+      if (!d.ok) return;
+      setItems(d.activations ?? []);
+      if (d.serverTimeMs) setSkew(d.serverTimeMs - Date.now());
     };
     const onVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      setNow(Date.now());
-      void refresh();
+      if (document.visibilityState === 'visible') setNow(Date.now());
     };
-    void refresh();
-    const t = setInterval(() => void refresh(), 10_000);
-    const c = setInterval(() => setNow(Date.now()), 15_000);
+    const unsubscribe = subscribeFlash(10_000, onReply);
+    const c = setInterval(() => {
+      if (document.visibilityState !== 'hidden') setNow(Date.now());
+    }, 15_000);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      alive = false;
-      clearInterval(t);
+      unsubscribe();
       clearInterval(c);
       document.removeEventListener('visibilitychange', onVisible);
     };

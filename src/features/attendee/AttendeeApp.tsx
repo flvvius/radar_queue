@@ -242,10 +242,12 @@ export default function AttendeeApp() {
     simFrozenRef.current = { since: simSince, state: radarState };
   const simFrozen = simFrozenRef.current?.state ?? null;
   const simAgeSec = simBad ? Math.max(0, Math.floor((Date.now() - simSince) / 1000)) : 0;
+  // The projection moves in 15 s steps (#79): rebuilt every 15 s, not on every 1 s snapshot.
+  const simForecastAgeSec = Math.floor(simAgeSec / 15) * 15;
+  const liveState = simBad ? null : radarState;
   const state = useMemo(
-    () => (simBad && simFrozen ? applyOfflineFallbackToSnapshot(simFrozen, simAgeSec) : radarState),
-    // radarState also ticks the simulated age forward on every poll
-    [simBad, simFrozen, radarState, simAgeSec],
+    () => (simBad && simFrozen ? applyOfflineFallbackToSnapshot(simFrozen, simForecastAgeSec) : liveState),
+    [simBad, simFrozen, liveState, simForecastAgeSec],
   );
   const isOnline = radarOnline && !simBad;
   const offlineAgeSec = simBad ? Math.max(radarOfflineAgeSec, simAgeSec) : radarOfflineAgeSec;
@@ -689,10 +691,16 @@ export default function AttendeeApp() {
     setCoziFilters(v.filters);
   }, []);
   const coziScrollRef = useRef<{ win: number; box: number } | null>(null);
+  const demoPosterBusyRef = useRef(false);
   const openDemoPoster = useCallback(async () => {
+    // a double tap while the poster is being fetched opens it once
+    if (demoPosterBusyRef.current) return;
+    demoPosterBusyRef.current = true;
     const zone = selectedVenueId && VENUE_BY_ID[selectedVenueId]?.kind !== 'stage' ? selectedVenueId : 'bar-nord';
     const from = tab;
-    const path = await fetchDemoPosterPath(zone);
+    const path = await fetchDemoPosterPath(zone).finally(() => {
+      demoPosterBusyRef.current = false;
+    });
     if (path) {
       coziScrollRef.current = {
         win: window.scrollY,

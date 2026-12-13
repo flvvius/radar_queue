@@ -135,15 +135,19 @@ export function OfflineReadinessBanner({
     };
   }, []);
 
+  const hasLastSync = lastSyncMs != null;
   // Probe IndexedDB readiness signals (snapshot cache, verifier key, outbox queue).
   useEffect(() => {
     let cancelled = false;
 
     const probeCache = async () => {
       try {
-        // the copy radar-client keeps for this session (pass-cache); 'last_snapshot' is legacy and deleted on sync
-        const snap = await loadScopedSnapshot(currentSessionOwner('').ownerKey);
-        if (!cancelled && snap.savedAtMs) setIdbSnapshotMs(snap.savedAtMs);
+        // the copy radar-client keeps for this session (pass-cache); 'last_snapshot' is legacy and deleted on sync.
+        // The caller's lastSyncMs already says it: don't deserialize the whole cached view for nothing (#79).
+        if (!hasLastSync) {
+          const snap = await loadScopedSnapshot(currentSessionOwner('').ownerKey);
+          if (!cancelled && snap.savedAtMs) setIdbSnapshotMs(snap.savedAtMs);
+        }
       } catch {
         // IndexedDB unavailable in SSR/tests
       }
@@ -176,7 +180,7 @@ export function OfflineReadinessBanner({
       cancelled = true;
       window.removeEventListener(OUTBOX_CHANGED_EVENT, onOutboxChanged);
     };
-  }, [surface, keysReady, pendingCount]);
+  }, [surface, keysReady, pendingCount, hasLastSync]);
 
   const effectiveLastSyncMs = lastSyncMs ?? idbSnapshotMs;
   const dataAgeSec =

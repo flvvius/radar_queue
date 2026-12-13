@@ -25,6 +25,7 @@ import {
   loadScopedSnapshot,
   replaceFanPasses,
   saveScopedSnapshot,
+  SESSION_VIEW_EVENT,
 } from '@/lib/pass-cache';
 import { deliverOutboxItem, outboxHeld } from '@/lib/scanner-sync';
 
@@ -46,6 +47,14 @@ function opsErrorMessage(status: number, code?: string): string {
   if (c) return `Serverul a refuzat acțiunea (${c}).`;
   return status >= 400 ? `Serverul a refuzat acțiunea (HTTP ${status}).` : 'Serverul a refuzat acțiunea.';
 }
+
+/** The offline copy of the view is written at most this often (plus when the page is hidden). */
+const SNAPSHOT_SAVE_MS = 15_000;
+/** Check-ins, friction pulses and claims give up this fast while the realtime feed is down (grace window). */
+const DEGRADED_POST_MS = 3_500;
+const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+/** Identity of a pass list for change detection (same passes, same states: no new render or IDB write). */
+const passesSig = (list: IssuedVoucher[]) => list.map((v) => `${v.voucherId}:${v.status}:${v.expiresAtSec}`).join('|');
 
 const randomKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -244,6 +253,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     }
     prevOwnerKeyRef.current = owner.ownerKey;
     passesAuthoritativeRef.current = false;
+    passesSigRef.current = null;
+    hiddenViewRef.current = null;
     liveViewRef.current = false;
     loadScopedSnapshot(owner.ownerKey).then(({ state, savedAtMs }) => {
       if (cancelled || !state) return;
@@ -263,20 +274,20 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     listOutboxActions().then((items) => setPendingOutboxCount(items.length));
   }, []);
 
-  // 1s clock for freshness & countdown displays; also notices a session bind / login / logout.
+  // A session bind / login / logout: session-client fires SESSION_VIEW_EVENT, other tabs `storage`.
   useEffect(() => {
     const checkOwner = () => {
       const next = currentSessionOwner(fallbackDeviceId);
       setOwner((prev) => (prev.ownerKey === next.ownerKey ? prev : next));
     };
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-      checkOwner();
-    }, 1000);
-    window.addEventListener('storage', checkOwner);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === 'qr_session_view') checkOwner();
+    };
+    window.addEventListener(SESSION_VIEW_EVENT, checkOwner);
+    window.addEventListener('storage', onStorage);
     return () => {
-      window.clearInterval(id);
-      window.removeEventListener('storage', checkOwner);
+      window.removeEventListener(SESSION_VIEW_EVENT, checkOwner);
+      window.removeEventListener('storage', onStorage);
     };
   }, [fallbackDeviceId]);
 
@@ -285,22 +296,78 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
    * Views from a previous identity are dropped. For a bound fan session the view is authoritative
    * for that fan's passes (the server sends all of them), so it replaces the offline pass store.
    */
+  // Offline copy of the view: written at most every SNAPSHOT_SAVE_MS (and when the page hides),
+  // not on every 1 s broadcast (#79). The newest view always lands within that window.
+  const pendingSaveRef = useRef<{ ownerKey: string; state: RadarWorldState } | null>(null);
+  const lastSaveRef = useRef({ ownerKey: '', at: 0 });
+  const saveTimerRef = useRef<number | null>(null);
+  const flushSnapshotSave = useCallback(() => {
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const p = pendingSaveRef.current;
+    if (!p) return;
+    pendingSaveRef.current = null;
+    lastSaveRef.current = { ownerKey: p.ownerKey, at: Date.now() };
+    void saveScopedSnapshot(p.ownerKey, p.state);
+  }, []);
+  const passesSigRef = useRef<string | null>(null);
+  /** A view received while the page was hidden: painted when it is visible again. */
+  const hiddenViewRef = useRef<{ next: RadarWorldState; atMs: number; ownerKey: string } | null>(null);
+
+  const commitView = useCallback((next: RadarWorldState, atMs: number) => {
+    // the crowd grid only rides on some broadcasts: keep the last one until a fresh grid arrives
+    setRawState((prev) => (next.crowd || !prev?.crowd ? next : { ...next, crowd: prev.crowd }));
+    setLastSyncMs(atMs);
+  }, []);
+
   const applyServerSnapshot = useCallback((next: RadarWorldState, viaOwnerKey: string) => {
     const cur = ownerRef.current;
     if (viaOwnerKey !== cur.ownerKey) return;
-    // the crowd grid only rides on some broadcasts: keep the last one until a fresh grid arrives
-    setRawState((prev) => (next.crowd || !prev?.crowd ? next : { ...next, crowd: prev.crowd }));
-    setLastSyncMs(Date.now());
     liveViewRef.current = true;
     const { crowd: _crowd, ...persisted } = next;
-    void saveScopedSnapshot(cur.ownerKey, persisted);
+    pendingSaveRef.current = { ownerKey: cur.ownerKey, state: persisted };
+    const sinceSave = Date.now() - lastSaveRef.current.at;
+    if (lastSaveRef.current.ownerKey !== cur.ownerKey || sinceSave >= SNAPSHOT_SAVE_MS) flushSnapshotSave();
+    else if (saveTimerRef.current === null) {
+      saveTimerRef.current = window.setTimeout(flushSnapshotSave, SNAPSHOT_SAVE_MS - sinceSave);
+    }
     if (cur.bound) {
       passesAuthoritativeRef.current = true;
       const own = activeOwnPasses(next.vouchers, cur.fanId);
-      setCachedPasses(own);
-      void replaceFanPasses(cur.fanId, own);
+      const sig = `${cur.fanId}#${passesSig(own)}`;
+      if (sig !== passesSigRef.current) {
+        passesSigRef.current = sig;
+        setCachedPasses(own);
+        void replaceFanPasses(cur.fanId, own);
+      }
     }
-  }, []);
+    // A hidden tab doesn't re-render the app every second; the latest view paints on return.
+    if (isHidden()) {
+      hiddenViewRef.current = { next, atMs: Date.now(), ownerKey: cur.ownerKey };
+      return;
+    }
+    hiddenViewRef.current = null;
+    commitView(next, Date.now());
+  }, [commitView, flushSnapshotSave]);
+
+  useEffect(() => {
+    const onVis = () => {
+      if (isHidden()) {
+        flushSnapshotSave();
+        return;
+      }
+      const h = hiddenViewRef.current;
+      hiddenViewRef.current = null;
+      if (h && h.ownerKey === ownerRef.current.ownerKey) commitView(h.next, h.atMs);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', flushSnapshotSave);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', flushSnapshotSave);
+      flushSnapshotSave();
+    };
+  }, [commitView, flushSnapshotSave]);
 
   const refreshPendingCount = useCallback(async () => {
     try {
@@ -395,6 +462,30 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     const connOwnerKey = ownerKey;
     let reconnectTimer: number | null = null;
     let fallbackTimer: number | null = null;
+    // Reconnect with exponential backoff (2.5 s → 30 s); offline or hidden, wait for `online` /
+    // visible instead of retrying forever (#79).
+    let attempt = 0;
+    let parked = false;
+    const scheduleReconnect = () => {
+      if (closed) return;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      if ((typeof navigator !== 'undefined' && navigator.onLine === false) || isHidden()) {
+        parked = true;
+        return;
+      }
+      const delay = Math.min(30_000, 2500 * 2 ** attempt) * (0.8 + Math.random() * 0.4);
+      attempt++;
+      reconnectTimer = window.setTimeout(() => void connectWs(), delay);
+    };
+    const resume = () => {
+      if (closed || !parked || isHidden() || navigator.onLine === false) return;
+      parked = false;
+      attempt = 0;
+      void connectWs();
+    };
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
 
     const handleMessage = (raw: string) => {
       try {
@@ -429,6 +520,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         // a feed torn down by cleanup must never touch the live connection's state
         es.onopen = () => {
           if (closed) return;
+          attempt = 0;
           setConnected(true);
           setTransport('sse');
           void flushOutboxNow();
@@ -439,19 +531,18 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
           setConnected(false);
           setTransport('offline');
           es.close();
-          if (!closed) {
-            reconnectTimer = window.setTimeout(connectWs, 2500);
-          }
+          scheduleReconnect();
         };
       } catch {
         setTransport('offline');
+        scheduleReconnect();
       }
     };
 
     const connectWs = async () => {
       if (closed) return;
-      // Initial HTTP hydrate for instant first render
-      fetch('/api/state')
+      // HTTP hydrate for an instant first render; backoff retries skip it (the feed brings the view)
+      if (attempt === 0) fetch('/api/state')
         .then((r) => (r.ok ? r.json() : null))
         .then((data: RadarWorldState | null) => {
           if (data && !closed) applyServerSnapshot(data, connOwnerKey);
@@ -477,6 +568,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         ws.onopen = () => {
           if (fallbackTimer) window.clearTimeout(fallbackTimer);
           if (closed) return;
+          attempt = 0;
           setConnected(true);
           setTransport('ws');
           void flushOutboxNow();
@@ -495,7 +587,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
           setTransport('offline');
           // A socket that never opened means no WebSocket on this host (e.g. Vercel): use SSE now.
           if (!opened) connectSse();
-          else reconnectTimer = window.setTimeout(connectWs, 2200);
+          else scheduleReconnect();
         };
         ws.onerror = () => {
           // handled by onclose / fallbackTimer
@@ -505,9 +597,11 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    connectWs();
+    void connectWs();
     return () => {
       closed = true;
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (fallbackTimer) window.clearTimeout(fallbackTimer);
       wsRef.current?.close();
@@ -515,7 +609,32 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     };
   }, [applyServerSnapshot, flushOutboxNow, ownerKey]);
 
-  const offlineAgeSec = Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000));
+  // The clock only ticks while the feed is down and the page visible: a live feed is fresh by
+  // definition, and its 1 s snapshots already re-render. No second render per second (#79).
+  useEffect(() => {
+    if (connected) return;
+    let id: number | null = null;
+    const start = () => {
+      if (id !== null || isHidden()) return;
+      setNowMs(Date.now());
+      id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    };
+    const stop = () => {
+      if (id !== null) window.clearInterval(id);
+      id = null;
+    };
+    const onVis = () => (isHidden() ? stop() : start());
+    start();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [connected]);
+  const connectedRef = useRef(connected);
+  connectedRef.current = connected;
+
+  const offlineAgeSec = connected ? 0 : Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000));
   // the 10 s grace covers a reconnect; before any view arrived, only a live connection counts
   const isOnline = browserOnline && (connected || (!!rawState && offlineAgeSec < 10)) && !rawState?.simulatedOffline;
 
@@ -531,16 +650,18 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   }, [isOnline, hasPendingOutbox, flushOutboxNow]);
 
   // Apply client-side offline timetable projection if disconnected > 180s or simulated offline
+  // The projection moves in 15 s steps, so it is rebuilt every 15 s offline, not every second (#79).
+  const forecastAgeSec = Math.floor(offlineAgeSec / 15) * 15;
   const effectiveState = useMemo(() => {
     if (!rawState) return null;
-    if (!isOnline && (offlineAgeSec > 180 || rawState.simulatedOffline)) {
+    if (!isOnline && (forecastAgeSec > 180 || rawState.simulatedOffline)) {
       // simulated offline shows ~4 sim minutes ahead at any speed (240 wall s × 60× was 4 sim hours)
       const speed = rawState.simSpeed && rawState.simSpeed > 0 ? rawState.simSpeed : 1;
-      const simAge = rawState.simulatedOffline ? Math.max(offlineAgeSec, 240 / speed) : offlineAgeSec;
+      const simAge = rawState.simulatedOffline ? Math.max(forecastAgeSec, 240 / speed) : forecastAgeSec;
       return applyOfflineFallbackToSnapshot(rawState, simAge);
     }
     return rawState;
-  }, [rawState, isOnline, offlineAgeSec]);
+  }, [rawState, isOnline, forecastAgeSec]);
 
   // Own passes from the view, plus stored active passes the view lacks (cold offline, trimmed or stale snapshot).
   const myVouchers = useMemo(() => {
@@ -557,10 +678,10 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
    * Applies any returned view (as the identity that sent it).
    */
   const postRaw = useCallback(
-    async <T,>(url: string, body: unknown): Promise<{ status: number; data: (T & ServerReply) | null }> => {
+    async <T,>(url: string, body: unknown, timeoutMs = 12_000): Promise<{ status: number; data: (T & ServerReply) | null }> => {
       const sentAs = ownerRef.current.ownerKey;
       const ctrl = new AbortController();
-      const timer = window.setTimeout(() => ctrl.abort(), 12_000);
+      const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
       let res: Response;
       let data: (T & ServerReply) | null = null;
       try {
@@ -586,8 +707,8 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
   );
 
   const postJson = useCallback(
-    async <T,>(url: string, body: unknown): Promise<T> => {
-      const { status, data } = await postRaw<T>(url, body);
+    async <T,>(url: string, body: unknown, timeoutMs?: number): Promise<T> => {
+      const { status, data } = await postRaw<T>(url, body, timeoutMs);
       if (!data || typeof data !== 'object') throw new Error(`HTTP ${status}`);
       return data;
     },
@@ -616,25 +737,38 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
    * the server gives a final answer, so a later claim is a new request.
    */
   const claimKeysRef = useRef(new Map<string, string>());
+  /** A double tap joins the claim already in flight for the same slot instead of sending a second one. */
+  const claimsInFlightRef = useRef(new Map<string, Promise<ClaimVoucherResult>>());
   const postClaim = useCallback(
     async (scope: string, body: Record<string, unknown>): Promise<ClaimVoucherResult> => {
       if (!isOnline) throw new Error('OFFLINE');
       const fanId = ownerRef.current.fanId;
       const campaignId = rawStateRef.current?.activeCampaign?.campaignId ?? 'none';
       const slot = `${fanId}|${campaignId}|${scope}`;
+      const running = claimsInFlightRef.current.get(slot);
+      if (running) return running;
       let key = claimKeysRef.current.get(slot);
       if (!key) {
         key = `${scope.startsWith('s:') ? 'rally' : 'claim'}-${randomKey()}`;
         claimKeysRef.current.set(slot, key);
       }
-      const { status, data } = await postRaw<ClaimVoucherResult>('/api/vouchers/claim', {
-        ...body,
-        deviceId: fanId,
-        idempotencyKey: key,
-      });
-      if (!data || typeof data !== 'object' || status === 429 || status >= 500) throw new Error(`HTTP ${status}`);
-      claimKeysRef.current.delete(slot);
-      return data;
+      const run = (async () => {
+        // feed down (grace window): fail fast so the fan sees «retry» instead of a 12 s hang
+        const { status, data } = await postRaw<ClaimVoucherResult>(
+          '/api/vouchers/claim',
+          { ...body, deviceId: fanId, idempotencyKey: key },
+          connectedRef.current ? 12_000 : DEGRADED_POST_MS,
+        );
+        if (!data || typeof data !== 'object' || status === 429 || status >= 500) throw new Error(`HTTP ${status}`);
+        claimKeysRef.current.delete(slot);
+        return data;
+      })();
+      claimsInFlightRef.current.set(slot, run);
+      try {
+        return await run;
+      } finally {
+        claimsInFlightRef.current.delete(slot);
+      }
     },
     [isOnline, postRaw],
   );
@@ -697,7 +831,12 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, queuedOffline: true };
       }
       try {
-        const { status, data } = await postRaw<{ ok: boolean; error?: string }>('/api/checkins', payload);
+        // feed down (grace window): queue after a short wait instead of a 12 s hang
+        const { status, data } = await postRaw<{ ok: boolean; error?: string }>(
+          '/api/checkins',
+          payload,
+          connectedRef.current ? 12_000 : DEGRADED_POST_MS,
+        );
         // Busy or failing server: keep the check-in and retry later, like offline.
         if (data && typeof data === 'object' && status !== 429 && status < 500) return data;
         throw new Error(`HTTP ${status}`);
@@ -729,7 +868,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       try {
-        await postJson('/api/friction', payload);
+        await postJson('/api/friction', payload, connectedRef.current ? 12_000 : DEGRADED_POST_MS);
       } catch {
         await enqueueOutboxAction('friction', payload);
         const rem = await listOutboxActions();
@@ -854,7 +993,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
 
   const dismissToast = useCallback(() => setActiveToast(null), []);
 
-  const value: RadarContextValue = {
+  const value = useMemo<RadarContextValue>(() => ({
     state: effectiveState,
     connected,
     transport,
@@ -887,7 +1026,12 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     skipSim,
     askCopilot,
     flushOutboxNow,
-  };
+  }), [
+    effectiveState, connected, transport, isOnline, offlineAgeSec, pendingOutboxCount, deviceId, myVouchers,
+    activeToast, dismissToast, theme, toggleTheme, brand, claimVoucher, claimSquadRally, createSquad, joinSquad,
+    leaveSquad, sendCheckin, pingSquadMember, sendFrictionPulse, syncStaffRedemption, setStaffVenueStatus,
+    approveCampaign, approveReviewedOffer, runConductor, runWhatIf, setSimSpeed, skipSim, askCopilot, flushOutboxNow,
+  ]);
 
   return <RadarContext.Provider value={value}>{children}</RadarContext.Provider>;
 }

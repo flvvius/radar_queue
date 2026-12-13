@@ -210,6 +210,7 @@ export const FEATURES: Feature[] = [
       'Estimate waits from the last festival clock and scheduled set times',
       'Show offline readiness checklist and live data age across fan, staff and ops screens',
       'Fans find the offline readiness check in Settings, with a plain note on what Ready and Partly mean',
+      'A returning fan sees the cached app at once on slow Wi-Fi; check-ins queue in about 3 s when the live feed drops',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -935,6 +936,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['fan-offline'],
+    text: 'A returning fan sees the app at once on slow festival Wi-Fi instead of waiting up to 5 s, a check-in queues in about 3 s when the live feed drops, and phones re-render and poll far less.',
+  },
   {
     date: '2026-12-13',
     features: ['social-hub'],
