@@ -1,5 +1,6 @@
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { FanRewards } from '@/features/rewards/Rewards';
+import { DemoTape } from '@/components/DemoTape';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
@@ -36,7 +37,8 @@ export interface VoucherPassTabProps {
   claiming: boolean;
   onClaimQuickVoucher: (venueId?: string) => void;
   onOpenRouteOnMap: (venueId: string) => void;
-  onWalletOpen: (venueId: string, shortCode: string) => void;
+  /** False when the host app couldn't open the wallet (a notice says why). */
+  onWalletOpen: (venueId: string, shortCode: string) => boolean;
   /** Kept for host callers; the tab bar already links back to the map. */
   onBackToMap?: () => void;
 }
@@ -132,7 +134,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
           {funderLineRo(voucher.sponsorName, t.locale)}
         </div>
         {/* full white: at 85% it fell to 3.9:1 on the blue header */}
-        <div style={{ fontSize: 13, fontWeight: 500, marginTop: 1 }}>
+        <div style={{ fontSize: 13, fontWeight: 500, marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           Voucher · {venueName}
         </div>
       </div>
@@ -275,11 +277,7 @@ function PassCard({
                 ? t.L('La orice produs', 'On any item')
                 : t.L('La orice băutură', 'On any drink')}
           </strong>
-          {isLive
-            ? t.L('. Arată ecranul la casă sau spune codul.', '. Show this screen at the till or say the code.')
-            : isExpired
-              ? t.L('. Voucherul a expirat.', '. The voucher has expired.')
-              : t.L('. Voucherul a fost folosit.', '. The voucher has been used.')}
+          .
         </div>
 
         <div
@@ -361,12 +359,11 @@ function PassCard({
             maxWidth: 280,
           }}
         >
-          {isLive
-            ? t.L(
-                'Merge și fără internet. Casierul scanează QR-ul sau tastează codul la casă.',
-                'Works without internet too. The cashier scans the QR or types the code at the till.',
-              )
-            : t.L('Nu mai poate fi folosit la casă.', 'It can no longer be used at the till.')}
+          {isLive &&
+            t.L(
+              'Merge și fără internet. Casierul scanează QR-ul sau tastează codul la casă.',
+              'Works without internet too. The cashier scans the QR or types the code at the till.',
+            )}
         </div>
 
         {/* Live-Activity style countdown: a capsule that drains as time runs out */}
@@ -424,7 +421,7 @@ function PassCard({
                   : t.L('Expiră în', 'Expires in')
                 : isExpired
                   ? t.L('Expirat', 'Expired')
-                  : t.L('Folosit la bar', 'Used at the bar')}
+                  : t.L('Folosit', 'Used')}
             </span>
             <span
               className="num"
@@ -539,8 +536,8 @@ export function VoucherPassTab({
 
   const handleWalletTap = () => {
     if (!currentVoucher) return;
-    onWalletOpen(currentVoucher.venueId, currentVoucher.shortCode);
-    setWalletOpenedAt(Date.now());
+    // Only claim «Opened» when the host actually took the request.
+    setWalletOpenedAt(onWalletOpen(currentVoucher.venueId, currentVoucher.shortCode) ? Date.now() : null);
   };
 
 
@@ -559,7 +556,6 @@ export function VoucherPassTab({
   // Bar vouchers are 18+: a younger fan gets the age note, not an offer they can't claim.
   const minor = hostContext.ageBand === 'under16' || hostContext.ageBand === '16-17';
 
-  const venueWait = displayWait(venueInfo?.st);
   // After a swipe the new pass is already in place: no entrance slide.
   const swipedRef = useRef(false);
   const pick = (i: number) => {
@@ -615,7 +611,7 @@ export function VoucherPassTab({
           </h1>
           {vouchers.length > 0 && (
             <div className="num" style={{ fontSize: 15, color: 'var(--body)', marginTop: 6 }}>
-              {`${selectedIdx + 1} ${t.L('din', 'of')} ${vouchers.length} · ${isLive ? t.L('arată-l la casă', 'show it at the till') : isExpired ? t.L('expirat', 'expired') : t.L('folosit', 'used')}`}
+              {`${selectedIdx + 1} ${t.L('din', 'of')} ${vouchers.length} · ${isLive ? t.L('activ', 'active') : isExpired ? t.L('expirat', 'expired') : t.L('folosit', 'used')}`}
             </div>
           )}
         </div>
@@ -709,15 +705,15 @@ export function VoucherPassTab({
               }}
             >
               {t.L(
-                'Profil sub 16 ani: voucherele pentru baruri sunt dezactivate. Consultă harta pentru punctele de Apă Gratuită.',
-                'Under-16 profile: bar vouchers are turned off. Check the map for Free Water points.',
+                'Profil sub 16 ani. Pe hartă găsești punctele de Apă Gratuită.',
+                'Under-16 profile. The map shows the Free Water points.',
               )}
             </p>
           ) : hostContext.ageBand === '16-17' ? (
             <p style={{ margin: '16px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
               {t.L(
-                'Profil 16–17 ani: voucherele la bar cer 18+ (se servește alcool). Harta îți arată traseul și Apă Gratuită.',
-                'Age 16–17 profile: bar vouchers need 18+ (alcohol is served). The map shows your route and Free Water.',
+                'Profil 16–17 ani: la bar se servește alcool. Harta îți arată traseul și Apă Gratuită.',
+                'Age 16–17 profile: bars serve alcohol. The map shows your route and Free Water.',
               )}
             </p>
           ) : (
@@ -728,14 +724,16 @@ export function VoucherPassTab({
                   className="qr-btn qr-btn-accent"
                   disabled={claiming || !isOnline}
                   onClick={() => onClaimQuickVoucher(bestAlloc.venueId)}
-                  style={{ height: 54, fontSize: isOnline ? 17 : 15, padding: '0 20px' }}
+                  style={{ minHeight: 54, fontSize: isOnline ? 17 : 15, padding: '0 20px' }}
                 >
-                  {isOnline ? <Ticket size={18} /> : <WifiOff size={17} />}
-                  {!isOnline
-                    ? t.L('Conectează-te ca să revendici', 'Go online to claim')
-                    : claiming
-                      ? t.L('Se revendică…', 'Claiming…')
-                      : `${t.L('Revendică voucher', 'Claim voucher')} · ${bestName}`}
+                  {isOnline ? <Ticket size={18} style={{ flexShrink: 0 }} /> : <WifiOff size={17} style={{ flexShrink: 0 }} />}
+                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {!isOnline
+                      ? t.L('Conectează-te ca să revendici', 'Go online to claim')
+                      : claiming
+                        ? t.L('Se revendică…', 'Claiming…')
+                        : `${t.L('Revendică voucher', 'Claim voucher')} · ${bestName}`}
+                  </span>
                 </button>
               )}
             </div>
@@ -831,53 +829,8 @@ export function VoucherPassTab({
             </button>
           )}
 
-          {/* Inset-grouped details */}
+          {/* Inset-grouped details (the route is the button above: no second row for it) */}
           <div className="group" style={{ marginTop: 16 }}>
-            {venueInfo && (
-              <button
-                type="button"
-                onClick={() => onOpenRouteOnMap(currentVoucher.venueId)}
-                style={{
-                  width: '100%',
-                  minHeight: 60,
-                  padding: '10px 16px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  background: 'transparent',
-                  border: 0,
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  color: 'inherit',
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 'var(--r-xs)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    color: queueMark(venueWait).color,
-                    flexShrink: 0,
-                    fontSize: 14,
-                  }}
-                >
-                  {queueMark(venueWait).glyph}
-                </span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span className="num" style={{ display: 'block', fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
-                    {venueInfo.node?.shortName ?? currentVoucher.venueName} · {t.L('coadă', 'queue')} {venueWait} min
-                  </span>
-                  <span className="num" style={{ display: 'block', fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                    {t.dist(venueInfo.walkM)} · {venueInfo.walkMin} min {t.L('pe jos · deschide pe hartă', 'walk · open on map')}
-                  </span>
-                </span>
-                <ChevronRight size={18} style={{ color: 'var(--muted)', flexShrink: 0 }} />
-              </button>
-            )}
-
             {/* BT Pay instant top-up (calls postToHost qr:wallet-open) */}
             <div
               style={{
@@ -934,8 +887,12 @@ export function VoucherPassTab({
           </div>
         </>
       )}
-      {/* Optional sponsor challenge: one row until the fan asks for it. */}
-      <div className="group" style={{ marginTop: 20 }}>
+      {/* Optional sponsor challenge: one row until the fan asks for it. Demo credit, so taped;
+          hidden for minors (its squad bonus needs a 3+ squad redeeming 18+ bar vouchers). */}
+      {!minor && (
+      <div style={{ marginTop: 20 }}>
+      <DemoTape>
+      <div className="group">
         <button
           type="button"
           className="qr-btn"
@@ -954,7 +911,7 @@ export function VoucherPassTab({
             fontWeight: 600,
           }}
         >
-          <span>{t.L('Joc sponsor: 2 ștampile = €1 (de test)', 'Sponsor game: 2 stamps = €1 (test)')}</span>
+          <span>{t.L('Joc sponsor · €1 credit de test', 'Sponsor game · €1 test credit')}</span>
           <ChevronRight
             size={17}
             strokeWidth={2.4}
@@ -964,6 +921,9 @@ export function VoucherPassTab({
         </button>
       </div>
       {showRewards && <FanRewards isOnline={isOnline} />}
+      </DemoTape>
+      </div>
+      )}
     </div>
   );
 }

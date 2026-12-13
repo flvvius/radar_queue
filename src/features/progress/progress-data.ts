@@ -853,7 +853,7 @@ export const FEATURES: Feature[] = [
     status: 'done',
     have: ['Enroll for a demo credit and collect two distinct station stamps', 'Refill and photo staff confirm the code once each for a single one-euro credit', 'Vouchers tab explains the steps in plain words'],
     missing: [],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
     where: ['server/reward-fund.ts', 'src/features/rewards/Rewards.tsx'],
   },
   {
@@ -928,6 +928,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['voucher-claims', 'voucher-arrival-pause', 'challenges'],
+    text: 'The voucher screen has one route button, says «Opened» only when the wallet really opened, tells used food passes apart from bar ones, and keeps the demo sponsor game taped and hidden from minors with no promise of a QR scan.',
+  },
   {
     date: '2026-12-13',
     features: ['voucher-claims', 'flash-activations'],

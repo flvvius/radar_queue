@@ -42,7 +42,7 @@ import { FanChat } from './FanChat';
 import { VoucherPassTab } from './VoucherPassTab';
 import { FlashActivationCard } from './FlashActivationCard';
 import { useFlashAlert } from './use-flash-alert';
-import { ACTIVE_PASS_RO, activePassOf, isActivePass } from '@/engine/active-pass';
+import { activePassOf, isActivePass } from '@/engine/active-pass';
 import { SquadTab } from './SquadTab';
 import { SocialPanel, SocialSwitch, type SocialSection } from './SocialPanel';
 import { recordNotification, useNotificationHistory } from './notification-history';
@@ -464,7 +464,8 @@ export default function AttendeeApp() {
     showNotice(
       tr('Ai deja un voucher activ', 'You already have an active voucher'),
       tr(
-        `${heldPass.venueName} · cod ${heldPass.shortCode}. ${ACTIVE_PASS_RO}`,
+        // the title already says it: the body names the pass and what to do
+        `${heldPass.venueName} · cod ${heldPass.shortCode}. Folosește-l sau lasă-l să expire, apoi poți lua altul.`,
         `${heldPass.venueName} · code ${heldPass.shortCode}. Use it or let it expire, then you can take another.`,
       ),
       heldPass.venueId,
@@ -660,6 +661,7 @@ export default function AttendeeApp() {
         payload: { provider: 'btpay', reason: 'topup', venueId, shortCode },
       });
       if (!sent) showNotice('BT Pay', tr('Alimentarea se deschide din aplicația Nibiru.', 'Top-up opens in the Nibiru app.'));
+      return sent;
     },
     [showNotice],
   );
