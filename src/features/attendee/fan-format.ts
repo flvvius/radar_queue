@@ -17,6 +17,12 @@ export function formatRon(n: number): string {
   return Number.isInteger(r) ? String(r) : r.toFixed(1).replace('.', ',');
 }
 
+/** A RON amount in the fan's language: «7,5» in Romanian, «7.5» in English. */
+export function ronFor(amount: string | number, locale: string): string {
+  const s = typeof amount === 'number' ? formatRon(amount) : amount;
+  return locale === 'en' ? s.replace(',', '.') : s;
+}
+
 /** Discount % and RON cap of an Allocation, read from the snapshot. */
 export function allocationDiscount(
   alloc: CampaignAllocation | undefined | null,

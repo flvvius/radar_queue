@@ -23,7 +23,7 @@ import {
   severityGlyph as sevGlyph,
   waitTrend as trendLabel,
 } from '@/components/WaitBadge';
-import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
+import { allocationDiscount, claimableAllocations, displayWait, ronFor } from './fan-format';
 import { estimateRedirect, type RedirectEstimate } from '@/engine/redirect-estimate';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { ROW_SEP_W, RowSep } from './RowSep';
@@ -730,7 +730,7 @@ export function VenueBottomSheet({
                 {discountLabel}
               </span>
               <span className="num" style={{ lineHeight: 1.35, minWidth: 0 }}>
-                {t.L('plafonat la', 'capped at')} {realDiscount.capRon} RON · {funderLineRo(redirect.alloc?.sponsorName, t.locale)}
+                {t.L('plafonat la', 'capped at')} {ronFor(realDiscount.capRon, t.locale)} RON · {funderLineRo(redirect.alloc?.sponsorName, t.locale)}
                 {slotsLeft !== null ? ` · ${t.count(slotsLeft, ['loc', 'locuri'], ['spot left', 'spots left'])}` : ''}
               </span>
             </div>

@@ -13,6 +13,7 @@ import {
   allocationDiscount,
   claimableAllocations,
   displayWait,
+  ronFor,
   voucherDiscount,
   voucherPhase,
   voucherRedeemedVia,
@@ -533,7 +534,7 @@ export function VoucherPassTab({
                     gap: 12,
                   }}
                 >
-                  <PassField label={t.L('Plafon', 'Cap')} value={`${capRon ?? "—"} RON`} />
+                  <PassField label={t.L('Plafon', 'Cap')} value={`${capRon ? ronFor(capRon, t.locale) : "—"} RON`} />
                   <PassField label={t.L('Coadă acum', 'Queue now')} value={`${venueWait} min`} />
                   <PassField label={t.L('Pe jos', 'Walk')} value={`${venueInfo?.walkMin ?? 1} min`} />
                 </div>
@@ -799,8 +800,8 @@ export function VoucherPassTab({
                 <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
                   {hostContext.walletBalanceRon !== undefined
                     ? t.L(
-                        `Sold brățară: ${hostContext.walletBalanceRon} RON · fără coadă`,
-                        `Wristband balance: ${hostContext.walletBalanceRon} RON · no queue`,
+                        `Sold brățară: ${ronFor(hostContext.walletBalanceRon, 'ro')} RON · fără coadă`,
+                        `Wristband balance: ${ronFor(hostContext.walletBalanceRon, 'en')} RON · no queue`,
                       )
                     : t.L('Alimentează brățara înainte să ajungi la bar', 'Top up your wristband before you reach the bar')}
                 </div>
