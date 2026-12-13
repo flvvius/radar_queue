@@ -1250,17 +1250,20 @@ export default function AttendeeApp() {
                     onSelectVenue={selectVenue}
                     onPreviewRoute={setPreviewVenueId}
                   />
-                  <WalkNavCard
-                    routeTargetVenueId={routeTargetVenueId}
-                    userZoneId={userZoneId}
-                    isOnline={isOnline}
-                    bottomInsetPx={sheetPx}
-                    onSetZone={setZone}
-                    onClearRoute={clearRoute}
-                    onWalkingChange={onWalkingChange}
-                  />
                 </>
               )}
+              {/* Mounted on every tab, shown on the map: a started walk keeps its GPS and progress while the fan browses. */}
+              <div style={{ display: tab === 'map' ? 'contents' : 'none' }}>
+                <WalkNavCard
+                  routeTargetVenueId={routeTargetVenueId}
+                  userZoneId={userZoneId}
+                  isOnline={isOnline}
+                  bottomInsetPx={sheetPx}
+                  onSetZone={setZone}
+                  onClearRoute={clearRoute}
+                  onWalkingChange={onWalkingChange}
+                />
+              </div>
               {tab === 'queues' && (
                 <>
                   <QueueListTab
