@@ -303,11 +303,16 @@ export function RallyApproval({
       if (v?.ok && v.state === 'ready') await issue(v);
     } catch (err) {
       setSendFailed(true);
+      // A 12 s timeout may have reached the server: don't promise "nothing was sent", re-read instead.
+      const slow = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       setNotice(
-        err instanceof Error && err.message === 'SERVER'
-          ? t.L('Serverul nu răspunde. Nimic nu a fost trimis, încearcă din nou.', 'The server is not answering. Nothing was sent, try again.')
-          : t.L('Fără conexiune. Nimic nu a fost trimis.', 'No connection. Nothing was sent.'),
+        slow
+          ? t.L('Serverul răspunde greu. Verificăm ce a ajuns; încearcă din nou dacă nu apare.', 'The server is slow. Checking what arrived; try again if it doesn’t show.')
+          : err instanceof Error && err.message === 'SERVER'
+            ? t.L('Serverul nu răspunde. Nimic nu a fost trimis, încearcă din nou.', 'The server is not answering. Nothing was sent, try again.')
+            : t.L('Fără conexiune. Nimic nu a fost trimis.', 'No connection. Nothing was sent.'),
       );
+      if (slow) void refresh();
     } finally {
       sendingRef.current = false;
       setBusy(false);
