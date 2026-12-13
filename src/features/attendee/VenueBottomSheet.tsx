@@ -127,7 +127,6 @@ export function VenueBottomSheet({
   const KIND_KICKER = t.locale === 'en' ? KIND_KICKER_EN : KIND_KICKER_RO;
   // Start at the peek so the whole map is visible; a tap on a Venue opens the sheet.
   const [collapsed, setCollapsed] = useState(true);
-  const [dragY, setDragY] = useState(0);
   const dragRef = useRef<{ startY: number; id: number } | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
 
@@ -175,27 +174,44 @@ export function VenueBottomSheet({
     return () => ro.disconnect();
   }, [onHeightChange]);
 
-  // Two snap points: expanded and peek. Drag the grabber; release past 40 px flips the snap.
-  const onGrabDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  // Two snap points: expanded and peek. Drag the grabber (or the whole peek bar); release past 40 px
+  // flips the snap. The drag moves the sheet through its style, without re-rendering it per pixel.
+  const onGrabDown = (e: React.PointerEvent<HTMLElement>) => {
+    const target = e.target as Element;
+    const onGrabber = Boolean(grabberRef.current?.contains(target));
+    if (!onGrabber && (!collapsed || target.closest('button, a, input, select, textarea, [role="button"]'))) return;
     dragRef.current = { startY: e.clientY, id: e.pointerId };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const el = sheetRef.current;
+    if (el) el.style.transition = 'none';
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // pointer already gone
+    }
   };
-  const onGrabMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const onGrabMove = (e: React.PointerEvent<HTMLElement>) => {
     const d = dragRef.current;
     if (!d || d.id !== e.pointerId) return;
     const dy = e.clientY - d.startY;
     // Rubber-band against the direction the sheet cannot go
-    setDragY(collapsed ? Math.min(0, dy) * 0.5 : Math.max(0, dy));
+    const y = collapsed ? Math.min(0, dy) * 0.5 : Math.max(0, dy);
+    const el = sheetRef.current;
+    if (el) el.style.translate = y ? `0 ${y}px` : '';
   };
-  const onGrabUp = (e: React.PointerEvent<HTMLDivElement>) => {
+  const onGrabUp = (e: React.PointerEvent<HTMLElement>) => {
     const d = dragRef.current;
+    if (!d || d.id !== e.pointerId) return;
     dragRef.current = null;
-    if (!d) return;
+    const el = sheetRef.current;
+    if (el) {
+      el.style.transition = 'translate 260ms var(--ease-drawer)';
+      el.style.translate = '';
+    }
+    if (e.type === 'pointercancel') return;
     const dy = e.clientY - d.startY;
     if (Math.abs(dy) < 6) setCollapsed((c) => !c);
     else if (!collapsed && dy > 40) setCollapsed(true);
     else if (collapsed && dy < -24) setCollapsed(false);
-    setDragY(0);
   };
 
   const decision: Decision = useMemo(() => {
@@ -417,6 +433,10 @@ export function VenueBottomSheet({
       ref={sheetRef}
       aria-label={t.L('Detalii punct selectat', 'Selected place details')}
       className="surface-sheet animate-sheet-in no-scrollbar"
+      onPointerDown={onGrabDown}
+      onPointerMove={onGrabMove}
+      onPointerUp={onGrabUp}
+      onPointerCancel={onGrabUp}
       style={{
         position: 'absolute',
         left: 0,
@@ -426,9 +446,10 @@ export function VenueBottomSheet({
         borderRadius: 'var(--r-sheet) var(--r-sheet) 0 0',
         boxShadow: 'inset 0 1px 0 var(--rule-strong)',
         padding: '0 16px 16px',
-        // `translate` composes with the entry animation's `transform`, so the drag stays visible.
-        translate: dragY ? `0 ${dragY}px` : undefined,
-        transition: dragRef.current ? 'none' : 'translate 260ms var(--ease-drawer)',
+        // A drag sets `translate` on the element (composes with the entry animation's `transform`).
+        transition: 'translate 260ms var(--ease-drawer)',
+        // The collapsed peek bar is a drag handle too; it does not scroll.
+        touchAction: collapsed ? 'none' : undefined,
         // Leave room above the expanded sheet for the map and route preview, even on short screens.
         maxHeight: 'min(56%, calc(100% - var(--head-h) - var(--dock-h) - 120px))',
         overflowY: 'auto',
@@ -441,10 +462,6 @@ export function VenueBottomSheet({
         role="button"
         tabIndex={0}
         aria-expanded={!collapsed}
-        onPointerDown={onGrabDown}
-        onPointerMove={onGrabMove}
-        onPointerUp={onGrabUp}
-        onPointerCancel={onGrabUp}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -456,8 +473,9 @@ export function VenueBottomSheet({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          height: 24,
-          margin: '0 -16px',
+          // A taller target than the 4 px bar it shows; the negative bottom margin keeps the layout.
+          height: 36,
+          margin: '0 -16px -12px',
           cursor: 'grab',
           touchAction: 'none',
         }}

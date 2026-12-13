@@ -230,6 +230,9 @@ export function SquadTab({
     preferredRallyVenueId && VENUE_BY_ID[preferredRallyVenueId] ? preferredRallyVenueId : null,
   );
   const [pingSentMap, setPingSentMap] = useState<Record<string, number>>({});
+  /** Members with a ping still in flight: a second tap sends nothing. */
+  const [pingPending, setPingPending] = useState<ReadonlySet<string>>(() => new Set());
+  const pingPendingRef = useRef<Set<string>>(new Set());
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mode, setMode] = useState<'create' | 'join'>(initialJoinCode ? 'join' : 'create');
   const [stoppingSharing, setStoppingSharing] = useState(false);
@@ -427,14 +430,19 @@ export function SquadTab({
   };
 
   const handlePing = async (memberId: string) => {
-    if (!activeSquad) return;
+    if (!activeSquad || pingPendingRef.current.has(memberId)) return;
     const myName = me?.displayName ?? (displayName.trim() || t.L('Un prieten', 'A friend'));
     setFriendsError(null);
+    pingPendingRef.current.add(memberId);
+    setPingPending(new Set(pingPendingRef.current));
     try {
       await onPingMember(activeSquad.squadId, memberId, myName);
       setPingSentMap((prev) => ({ ...prev, [memberId]: Date.now() }));
     } catch {
       setFriendsError(t.L('Nu am putut trimite semnalul. Verifică conexiunea.', 'Could not send the ping. Check your connection.'));
+    } finally {
+      pingPendingRef.current.delete(memberId);
+      setPingPending(new Set(pingPendingRef.current));
     }
   };
 
@@ -545,6 +553,8 @@ export function SquadTab({
     <button
       type="button"
       onClick={() => void handlePing(memberId)}
+      disabled={pingPending.has(memberId)}
+      aria-busy={pingPending.has(memberId) || undefined}
       className="qr-btn qr-btn-quiet"
       aria-label={justPinged ? t.L(`Cerere trimisă către ${name}`, `Request sent to ${name}`) : pingLabel(name)}
       title={t.L('Întreabă unde e', 'Ask where they are')}

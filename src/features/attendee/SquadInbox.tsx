@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { FAN_ZONES } from './fan-format';
+import { timeoutSignal } from '@/lib/timeout-signal';
 import './squad-inbox.css';
 import { zoneText } from '@/engine/place-label';
 
@@ -164,6 +165,8 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
         method,
         headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...authRef.current() },
         body: body ? JSON.stringify(body) : undefined,
+        // A stalled request must not freeze the buttons (busy) or the poll.
+        signal: timeoutSignal(12_000),
       });
       const json = await res.json().catch(() => ({}));
       return { status: res.status, json: json as Record<string, any> };
@@ -201,7 +204,11 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
     save(LS.history, null);
   }, [setHistoryPersist, setPendingPersist, setViewPersist, setInviteCode]);
 
+  const syncingRef = useRef(false);
   const sync = useCallback(async () => {
+    // One sync at a time: a slow network must not stack polls on top of each other.
+    if (syncingRef.current) return;
+    syncingRef.current = true;
     try {
       // 1) Flush queued check-ins; every server status is final, so drop them all.
       const queue = load<Pending[]>(LS.pending, []).filter((p) => Date.now() - p.observedAtMs <= MAX_AGE_MS);
@@ -327,19 +334,26 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
       setOnline(true);
     } catch {
       setOnline(false);
+    } finally {
+      syncingRef.current = false;
     }
   }, [api, forgetSquad, setHistoryPersist, setPendingPersist, setViewPersist]);
 
   useEffect(() => {
+    // Poll only while the page is visible; catch up as soon as it is shown again.
+    const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
     void sync();
-    const poll = window.setInterval(() => void sync(), POLL_MS);
-    const tick = window.setInterval(() => setNowMs(Date.now()), TICK_MS);
+    const poll = window.setInterval(() => visible() && void sync(), POLL_MS);
+    const tick = window.setInterval(() => visible() && setNowMs(Date.now()), TICK_MS);
     const onOnline = () => void sync();
+    const onVis = () => visible() && void sync();
     window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       window.clearInterval(poll);
       window.clearInterval(tick);
       window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [sync]);
 
@@ -350,7 +364,11 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
     return () => window.clearTimeout(id);
   }, [headToastId]);
 
+  const runningRef = useRef(false);
   const run = async (fn: () => Promise<void>) => {
+    // A second tap while the first request runs does nothing (no duplicate create / join / leave).
+    if (runningRef.current) return;
+    runningRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -358,6 +376,7 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
     } catch {
       setError(t.L('Fără conexiune. Încearcă din nou.', 'No connection. Try again.'));
     } finally {
+      runningRef.current = false;
       setBusy(false);
     }
   };

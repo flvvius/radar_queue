@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { Navigation, X } from 'lucide-react';
 import type { VenueLiveState } from '@/engine/types';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
@@ -21,15 +21,22 @@ export interface PlaceCardProps {
   style?: React.CSSProperties;
 }
 
-/** Short card for a tapped place: name, wait, how far, and the route there. */
-export function PlaceCard({ place, live, from, routed = false, onRoute, onClose, style }: PlaceCardProps) {
+/** Escape closes; one window listener for the card's life, whatever onClose the parent passes. */
+function useEscape(onClose: () => void) {
+  const ref = useRef(onClose);
+  ref.current = onClose;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') ref.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
+}
+
+/** Short card for a tapped place: name, wait, how far, and the route there. */
+export const PlaceCard = memo(function PlaceCard({ place, live, from, routed = false, onRoute, onClose, style }: PlaceCardProps) {
+  useEscape(onClose);
   const Icon = PLACE_ICON[place.kind];
   const est = estimatePlaceWait(place, live);
   // Same numbers as the route the map draws to this place.
@@ -97,7 +104,7 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
         ))}
     </section>
   );
-}
+});
 
 export interface ClusterCardProps {
   places: MapPlace[];
@@ -108,17 +115,15 @@ export interface ClusterCardProps {
 }
 
 /** Places that sit on the same spot even at full zoom: one row each, with its wait. */
-export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCardProps) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  const rows = places
-    .map((p) => ({ p, est: estimatePlaceWait(p, live) }))
-    .sort((a, b) => (a.est?.waitMin ?? 99) - (b.est?.waitMin ?? 99));
+export const ClusterCard = memo(function ClusterCard({ places, live, onClose, onPick, style }: ClusterCardProps) {
+  useEscape(onClose);
+  const rows = useMemo(
+    () =>
+      places
+        .map((p) => ({ p, est: estimatePlaceWait(p, live) }))
+        .sort((a, b) => (a.est?.waitMin ?? 99) - (b.est?.waitMin ?? 99)),
+    [places, live],
+  );
   const t = useFanPrefs();
   const n = t.count(places.length, ['loc', 'locuri'], ['place', 'places']);
   return (
@@ -152,4 +157,4 @@ export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCar
       </ul>
     </section>
   );
-}
+});

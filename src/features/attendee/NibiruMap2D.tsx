@@ -151,6 +151,9 @@ function fitCam(
   return { k, tx, ty: cy - (topPx + availH / 2) / k };
 }
 
+/** A 1px hard edge under a pin: a copy of its shape, offset down, drawn first. */
+export const PIN_SHADOW = { fill: '#000', fillOpacity: 0.35, 'aria-hidden': true } as const;
+
 /** The site area (SVG units) the camera may show: every Venue plus a strip of beach and sea. */
 const PAN_BOUNDS = { x0: FIT.x0 - 30, x1: SEA_X + 40, y0: FIT.y0 - 50, y1: FIT.y1 + 50 };
 
@@ -182,7 +185,7 @@ function clampCam(c: CamState, l: CamLimits): CamState {
   return { k, tx, ty: vy - l.top / k };
 }
 
-export function NibiruMap2D({
+function NibiruMap2DImpl({
   live,
   ambientTempC,
   heatwaveActive,
@@ -276,12 +279,55 @@ export function NibiruMap2D({
       ? { w: size.w, h: size.h, minK: Math.min(fit.k, kSite * 0.85), maxK: kSite * ZOOM_MAX, top: topPx, bottom: bottomPx }
       : null;
 
-  const commitCam = useCallback((next: CamState) => {
-    const l = limitsRef.current;
-    const clamped = l ? clampCam(next, l) : next;
-    camRef.current = clamped;
-    setCam(clamped);
+  /** Camera React last rendered; a live gesture or tween moves the drawn map from it by a GPU transform. */
+  const shownCamRef = useRef<CamState>(cam);
+  /** Container box, read once per gesture / resize instead of on every frame. */
+  const rectRef = useRef<{ left: number; top: number }>({ left: 0, top: 0 });
+  const applyLiveTransform = useCallback(() => {
+    const svg = svgRef.current;
+    const from = shownCamRef.current;
+    const to = camRef.current;
+    if (!svg) return;
+    if (from.k <= 0 || (from.k === to.k && from.tx === to.tx && from.ty === to.ty)) {
+      svg.style.transform = '';
+      svg.style.willChange = '';
+      svg.style.overflow = '';
+      return;
+    }
+    const s = to.k / from.k;
+    svg.style.transformOrigin = '0 0';
+    svg.style.willChange = 'transform';
+    // Show what lies past the old viewBox while dragging; the container clips it.
+    svg.style.overflow = 'visible';
+    svg.style.transform = `translate(${(from.tx - to.tx) * to.k}px, ${(from.ty - to.ty) * to.k}px) scale(${s})`;
   }, []);
+  /** Move the map this frame without a React render (pan, pinch, wheel, fly-to tween). */
+  const liveCam = useCallback(
+    (next: CamState) => {
+      const l = limitsRef.current;
+      camRef.current = l ? clampCam(next, l) : next;
+      applyLiveTransform();
+    },
+    [applyLiveTransform],
+  );
+  /** Hand the settled camera to React: labels, pill sizes and level of detail update once. */
+  const settleCam = useCallback(() => {
+    setCam((c) => (c === camRef.current ? c : camRef.current));
+  }, []);
+  const commitCam = useCallback(
+    (next: CamState) => {
+      liveCam(next);
+      settleCam();
+    },
+    [liveCam, settleCam],
+  );
+  // Rendered: the drawn viewBox now matches `cam`; keep only what a still-running gesture adds.
+  useLayoutEffect(() => {
+    shownCamRef.current = cam;
+    applyLiveTransform();
+  }, [cam, applyLiveTransform]);
+  const wheelSettleRef = useRef(0);
+  useEffect(() => () => window.clearTimeout(wheelSettleRef.current), []);
 
   // Track the container size
   useLayoutEffect(() => {
@@ -290,7 +336,11 @@ export function NibiruMap2D({
     const head = headProbeRef.current;
     const dock = dockProbeRef.current;
     const read = () => {
-      setSize({ w: el.clientWidth, h: el.clientHeight });
+      // Hidden on another tab: keep the last size and camera for when the fan comes back.
+      if (el.clientWidth === 0 || el.clientHeight === 0) return;
+      const r = el.getBoundingClientRect();
+      rectRef.current = { left: r.left, top: r.top };
+      setSize((cur) => (cur.w === el.clientWidth && cur.h === el.clientHeight ? cur : { w: el.clientWidth, h: el.clientHeight }));
       setChrome((c) => {
         const next = { head: head?.offsetHeight ?? 0, dock: dock?.offsetHeight ?? 0 };
         return next.head === c.head && next.dock === c.dock ? c : next;
@@ -318,18 +368,21 @@ export function NibiruMap2D({
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / tweenMs(240));
       const e = 1 - Math.pow(1 - t, 3);
-      const next = {
+      camRef.current = {
         k: from.k + (fit.k - from.k) * e,
         tx: from.tx + (fit.tx - from.tx) * e,
         ty: from.ty + (fit.ty - from.ty) * e,
       };
-      camRef.current = next;
-      setCam(next);
+      applyLiveTransform();
       if (t < 1) tweenRef.current = requestAnimationFrame(step);
+      else settleCam();
     };
     tweenRef.current = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(tweenRef.current);
-  }, [fit]);
+    return () => {
+      cancelAnimationFrame(tweenRef.current);
+      settleCam();
+    };
+  }, [fit, applyLiveTransform, settleCam]);
 
   const takeCamera = useCallback(() => {
     if (userCamRef.current) return;
@@ -352,21 +405,32 @@ export function NibiruMap2D({
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if ((e.target as HTMLElement).closest('button')) return;
+      const target = e.target as Element;
+      // Only the map itself pans: cards, the route summary and buttons over it keep their own taps and scrolls.
+      if (!svgRef.current?.contains(target) || target.closest('button')) return;
+      // A first finger starts a fresh gesture: drop any pointer the OS cancelled without telling us.
+      if (e.isPrimary) pointersRef.current.clear();
       // A finger on the map stops any fly-to animation, so the fan keeps control.
-      if (userCamRef.current) cancelAnimationFrame(tweenRef.current);
+      if (userCamRef.current) {
+        cancelAnimationFrame(tweenRef.current);
+        settleCam();
+      }
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointersRef.current.size === 1) movedRef.current = false;
+      const r = containerRef.current?.getBoundingClientRect();
+      if (r) rectRef.current = { left: r.left, top: r.top };
       captureGestureStart();
     },
-    [captureGestureStart],
+    [captureGestureStart, settleCam],
   );
 
   const onPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       const prev = pointersRef.current.get(e.pointerId);
       if (!prev) return;
-      if (Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > 4 && !movedRef.current) {
+      // A finger wobbles more than a mouse: a touch tap may drift a few pixels and still be a tap.
+      const slop = e.pointerType === 'mouse' ? 4 : 10;
+      if (Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > slop && !movedRef.current) {
         movedRef.current = true;
         routeFrameRef.current = null;
         centerRef.current = null;
@@ -381,9 +445,8 @@ export function NibiruMap2D({
       if (!movedRef.current) return;
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const g = gestureRef.current;
-      const el = containerRef.current;
-      if (!g || !el) return;
-      const rect = el.getBoundingClientRect();
+      if (!g) return;
+      const rect = rectRef.current;
       const pts = [...pointersRef.current.values()];
       const midX = pts.reduce((a, p) => a + p.x, 0) / pts.length;
       const midY = pts.reduce((a, p) => a + p.y, 0) / pts.length;
@@ -392,19 +455,33 @@ export function NibiruMap2D({
       // keep the SVG point under the gesture start under the fingers
       const sx = g.cam.tx + (g.midX - rect.left) / g.cam.k;
       const sy = g.cam.ty + (g.midY - rect.top) / g.cam.k;
-      commitCam({ k, tx: sx - (midX - rect.left) / k, ty: sy - (midY - rect.top) / k });
+      liveCam({ k, tx: sx - (midX - rect.left) / k, ty: sy - (midY - rect.top) / k });
     },
-    [commitCam, takeCamera],
+    [liveCam, takeCamera],
   );
 
-  const onPointerUp = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      pointersRef.current.delete(e.pointerId);
+  const endPointer = useCallback(
+    (pointerId: number) => {
+      if (!pointersRef.current.delete(pointerId)) return;
       if (pointersRef.current.size > 0) captureGestureStart();
-      else gestureRef.current = null;
+      else {
+        gestureRef.current = null;
+        settleCam();
+      }
     },
-    [captureGestureStart],
+    [captureGestureStart, settleCam],
   );
+  const onPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => endPointer(e.pointerId), [endPointer]);
+  // A finger lifted outside the map (before capture) or a cancelled touch still ends the gesture.
+  useEffect(() => {
+    const onEnd = (e: PointerEvent) => endPointer(e.pointerId);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, [endPointer]);
 
   const onWheel = useCallback(
     (e: WheelEvent) => {
@@ -414,7 +491,11 @@ export function NibiruMap2D({
       routeFrameRef.current = null;
       centerRef.current = null;
       takeCamera();
-      const rect = el.getBoundingClientRect();
+      if (!wheelSettleRef.current) {
+        const r = el.getBoundingClientRect();
+        rectRef.current = { left: r.left, top: r.top };
+      }
+      const rect = rectRef.current;
       const cur = camRef.current;
       // Trackpad pinch (ctrlKey) sends many small deltas; a wheel notch sends one big one.
       const d = Math.max(-60, Math.min(60, e.deltaY));
@@ -423,9 +504,14 @@ export function NibiruMap2D({
       const py = e.clientY - rect.top;
       const sx = cur.tx + px / cur.k;
       const sy = cur.ty + py / cur.k;
-      commitCam({ k, tx: sx - px / k, ty: sy - py / k });
+      liveCam({ k, tx: sx - px / k, ty: sy - py / k });
+      window.clearTimeout(wheelSettleRef.current);
+      wheelSettleRef.current = window.setTimeout(() => {
+        wheelSettleRef.current = 0;
+        settleCam();
+      }, 140);
     },
-    [commitCam, takeCamera],
+    [liveCam, settleCam, takeCamera],
   );
 
   useEffect(() => {
@@ -471,12 +557,13 @@ export function NibiruMap2D({
       const step = (now: number) => {
         const t = Math.min(1, (now - t0) / tweenMs(280));
         const e = 1 - Math.pow(1 - t, 3);
-        commitCam({ k: from.k + (to.k - from.k) * e, tx: from.tx + (to.tx - from.tx) * e, ty: from.ty + (to.ty - from.ty) * e });
+        liveCam({ k: from.k + (to.k - from.k) * e, tx: from.tx + (to.tx - from.tx) * e, ty: from.ty + (to.ty - from.ty) * e });
         if (t < 1) tweenRef.current = requestAnimationFrame(step);
+        else settleCam();
       };
       tweenRef.current = requestAnimationFrame(step);
     },
-    [commitCam, takeCamera],
+    [liveCam, settleCam, takeCamera],
   );
 
   // A group of places: zoom in until they separate; at full zoom, list them.
@@ -704,12 +791,7 @@ export function NibiruMap2D({
           display: 'block',
         }}
       >
-        <defs>
-          {/* A 1px hard edge under pins so they separate from the ground. No soft glow. */}
-          <filter id="qr-pin-shadow" x="-20%" y="-20%" width="140%" height="160%">
-            <feDropShadow dx="0" dy="1" stdDeviation="0" floodColor="#000" floodOpacity="0.35" />
-          </filter>
-        </defs>
+        {/* Pins get a 1px hard edge below (a plain offset shape, PIN_SHADOW): no per-pin SVG filter pass while panning. */}
 
         {/* Real site: official Nibiru map + OpenStreetMap, turned like the official poster */}
         <rect x={-600} y={-600} width={VB_W + 1200} height={VB_H + 1200} fill="var(--map-land)" />
@@ -789,7 +871,8 @@ export function NibiruMap2D({
                 onSquadZoneBadgeClick(badge.zoneId);
               }}
             >
-              <g filter="url(#qr-pin-shadow)">
+              <g>
+                <rect x={-stackW / 2 - 3} y="-11" width={stackW + 6} height="24" rx="12" {...PIN_SHADOW} />
                 <rect
                   x={-stackW / 2 - 3}
                   y="-12"
@@ -905,7 +988,8 @@ export function NibiruMap2D({
         <g transform={`translate(${userLocation.svgX} ${userLocation.svgY}) scale(${invScale})`}>
           <circle cx="0" cy="0" r="15" fill="var(--accent)" opacity="0.16" />
           {/* White ring with a dark hairline: reads on white paths (paper) and dark paths (night). */}
-          <circle cx="0" cy="0" r="7.5" fill="var(--paper)" stroke="var(--paper-ink)" strokeWidth="1" filter="url(#qr-pin-shadow)" />
+          <circle cx="0" cy="1" r="7.5" {...PIN_SHADOW} />
+          <circle cx="0" cy="0" r="7.5" fill="var(--paper)" stroke="var(--paper-ink)" strokeWidth="1" />
           <circle cx="0" cy="0" r="5.4" fill="var(--accent)" />
         </g>
 
@@ -1016,17 +1100,8 @@ export function NibiruMap2D({
               )}
 
               {/* Pill body: same shape/size as MapPlaces2D, tinted & outlined in accent for live-tracked venues */}
-              <rect
-                x={x0}
-                y={y0}
-                width={pillW}
-                height={pillH}
-                rx={5}
-                fill={pillFill}
-                stroke="var(--accent)"
-                strokeWidth={1.5}
-                filter="url(#qr-pin-shadow)"
-              />
+              <rect x={x0} y={y0 + 1} width={pillW} height={pillH} rx={5} {...PIN_SHADOW} />
+              <rect x={x0} y={y0} width={pillW} height={pillH} rx={5} fill={pillFill} stroke="var(--accent)" strokeWidth={1.5} />
 
               {/* Category icon */}
               <g transform={`translate(${x0 + 5} ${-VENUE_ICON_PX / 2})`}>
@@ -1349,5 +1424,8 @@ const MapBoundaryOverlay = memo(function MapBoundaryOverlay({
     </g>
   );
 });
+
+/** Memoised: the app shell re-renders every second; the map redraws only when its own inputs change. */
+export const NibiruMap2D = memo(NibiruMap2DImpl);
 
 export default NibiruMap2D;

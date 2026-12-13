@@ -160,10 +160,19 @@ const placeCache = new Map<string, RoutePreview>();
  * per origin serves every place, so a list of every stall stays cheap. Straight "~" estimate
  * (walkFromSvg) only when the site model has not loaded or nothing is reachable.
  */
+function placeKey(place: MapPlace, from: RouteFrom, g: WalkGrid | null): { key: string; originKey: string } {
+  const originKey = from.zoneId && SITE_VENUE_ACCESS[from.zoneId] ? `zone:${from.zoneId}` : `pt:${from.svgX.toFixed(1)},${from.svgY.toFixed(1)}`;
+  return { key: `${place.id}|${originKey}|${g ? 1 : 0}`, originKey };
+}
+
+/** placeRoute's answer only if it is already computed: lists read this first and fill the rest off the main frame. */
+export function placeRouteCached(place: MapPlace, from: RouteFrom, site: SiteModel | null = getLoadedSiteModel()): RoutePreview | undefined {
+  return placeCache.get(placeKey(place, from, gridOf(site)).key);
+}
+
 export function placeRoute(place: MapPlace, from: RouteFrom, site: SiteModel | null = getLoadedSiteModel()): RoutePreview {
   const g = gridOf(site);
-  const originKey = from.zoneId && SITE_VENUE_ACCESS[from.zoneId] ? `zone:${from.zoneId}` : `pt:${from.svgX.toFixed(1)},${from.svgY.toFixed(1)}`;
-  const key = `${place.id}|${originKey}|${g ? 1 : 0}`;
+  const { key, originKey } = placeKey(place, from, g);
   const hit = placeCache.get(key);
   if (hit) return hit;
   let out: RoutePreview;
@@ -174,7 +183,8 @@ export function placeRoute(place: MapPlace, from: RouteFrom, site: SiteModel | n
     const w = walkFromSvg(place, from);
     out = w.meters < ALREADY_THERE_M ? here(place.svgX, place.svgY) : straight(from, place.svgX, place.svgY, w.meters, w.mins, 'estimated');
   }
-  if (placeCache.size >= MAX_PLACE_ROUTES) placeCache.clear();
+  // Drop the oldest route, not the whole cache: a full list never recomputes everything at once.
+  if (placeCache.size >= MAX_PLACE_ROUTES) placeCache.delete(placeCache.keys().next().value!);
   placeCache.set(key, out);
   return out;
 }

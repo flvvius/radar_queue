@@ -183,18 +183,22 @@ function LandmarkViewer({
   const closeRef = useRef<HTMLButtonElement>(null);
   const guide = useMemo(() => (q ? facingGuide(nav, q.id, pathFor) : null), [nav, q, pathFor]);
 
+  // Latest onClose without re-running the effect: the parent re-renders every second, and re-running
+  // would pull focus back to Close (away from Confirm) on each tick.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
       back?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   if (!q) return null;
   const title = t.L(q.title.ro, q.title.en);

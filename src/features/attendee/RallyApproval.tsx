@@ -3,6 +3,7 @@ import { Check, Clock, Send, Users, Vote, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { placeLabel } from '@/engine/place-label';
 import { useFanPrefs } from '@/lib/fan-prefs';
+import { timeoutSignal } from '@/lib/timeout-signal';
 import './rally-approval.css';
 
 /** Mirrors server/rally-consent.ts RallyView (counts + own consent only, never member IDs). */
@@ -172,18 +173,26 @@ export function RallyApproval({
 
   const squadRef = useRef(squadId);
   squadRef.current = squadId;
+  // A poll started before a send/vote must not overwrite what that mutation returned.
+  const mutationSeqRef = useRef(0);
+  const pollingRef = useRef(false);
   const refresh = useCallback(async () => {
+    if (pollingRef.current) return;
+    pollingRef.current = true;
+    const seq = mutationSeqRef.current;
     try {
-      const res = await fetch(`/api/squads/rally?squadId=${encodeURIComponent(squadId)}`);
+      const res = await fetch(`/api/squads/rally?squadId=${encodeURIComponent(squadId)}`, { signal: timeoutSignal(8_000) });
       const data = (await res.json()) as RallyView;
       // the fan switched squads while this was in flight: it belongs to the old one
-      if (squadRef.current !== squadId) return;
+      if (squadRef.current !== squadId || seq !== mutationSeqRef.current) return;
       if (data && data.state) {
         skewRef.current = data.serverNowMs - Date.now();
         setView(data);
       }
     } catch {
-      // offline or transient: keep the last view
+      // offline, timed out or transient: keep the last view
+    } finally {
+      pollingRef.current = false;
     }
   }, [squadId]);
 
@@ -234,10 +243,13 @@ export function RallyApproval({
 
   const post = useCallback(
     async (body: Record<string, unknown>): Promise<RallyView | null> => {
+      mutationSeqRef.current += 1;
+      // A stalled request must not lock the buttons until reload.
       const res = await fetch('/api/squads/rally', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ squadId, ...body }),
+        signal: timeoutSignal(12_000),
       });
       const data = (await res.json().catch(() => null)) as RallyView | null;
       if (!data) throw new Error('SERVER');

@@ -10,6 +10,7 @@ import type { IssuedVoucher } from '@/engine/types';
 import { MAX_PAUSE_MS, isPausedAt, pausedMs, type ArrivalPause } from '@/engine/arrival-pause';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { degradeFix, isSimBadSignal } from './sim-signal';
+import { timeoutSignal } from '@/lib/timeout-signal';
 
 const SEND_EVERY_MS = 10_000;
 
@@ -50,6 +51,7 @@ export function useArrivalCheck(voucherId: string | null, live: boolean): {
     }
     setStatus('locating');
     let cancelled = false;
+    let inFlight = false;
     const watch = navigator.geolocation.watchPosition(
       (raw) => {
         // "Semnal slab" (Setări): the server sees the same blurred or missing fix a weak phone would send.
@@ -57,7 +59,8 @@ export function useArrivalCheck(voucherId: string | null, live: boolean): {
         if (!fix) return;
         const pos = { coords: { latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracyM } };
         const t = Date.now();
-        if (t - lastSent.current < SEND_EVERY_MS) return;
+        // One report in flight at a time: fixes arriving during a slow request do not pile up fetches.
+        if (t - lastSent.current < SEND_EVERY_MS || inFlight) return;
         lastSent.current = t;
         if (isSimBadSignal()) {
           setStatus('offline');
@@ -72,6 +75,8 @@ export function useArrivalCheck(voucherId: string | null, live: boolean): {
             lng: pos.coords.longitude,
             accuracyM: pos.coords.accuracy,
           }),
+          // A stalled request ends as 'offline' instead of leaving 'locating' up forever.
+          signal: timeoutSignal(10_000),
         })
           .then((r) => r.json() as Promise<ServerReply>)
           .then((r) => {
@@ -83,7 +88,11 @@ export function useArrivalCheck(voucherId: string | null, live: boolean): {
             if (r.arrivalPause) setPause(r.arrivalPause);
             setStatus(r.paused ? 'paused' : r.capReached ? 'cap' : r.verdict === 'inaccurate' ? 'weak' : 'away');
           })
-          .catch(() => !cancelled && setStatus('offline'));
+          .catch(() => !cancelled && setStatus('offline'))
+          .finally(() => {
+            inFlight = false;
+          });
+        inFlight = true;
       },
       (err) => {
         if (cancelled) return;

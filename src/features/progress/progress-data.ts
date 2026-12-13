@@ -938,6 +938,11 @@ export const FEATURES: Feature[] = [
 export const LOG: LogEntry[] = [
   {
     date: '2026-12-13',
+    features: ['live-waits', 'squad-rally'],
+    text: 'The fan map pans and zooms smoothly and keeps its place across tabs, map taps never lock up after a cancelled touch, Cozi opens without freezing, and slow-network buttons (rally, ping, outbox, check-in) unlock instead of hanging.',
+  },
+  {
+    date: '2026-12-13',
     features: ['fan-offline'],
     text: 'A returning fan sees the app at once on slow festival Wi-Fi instead of waiting up to 5 s, a check-in queues in about 3 s when the live feed drops, and phones re-render and poll far less.',
   },

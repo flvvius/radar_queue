@@ -121,6 +121,8 @@ export function useSwipeCarousel({
 
   /* Offset (and speed) to keep after an index change, in the new index's frame. */
   const carry = useRef<{ x: number; v: number } | null>(null);
+  /** When the last horizontal swipe let go (event time), to match the click it may produce. */
+  const swipeEndAt = useRef(-Infinity);
 
   // A new pass in the middle slot: centred, or carried on from the throw. Runs before paint,
   // so the swap of slots never flashes.
@@ -207,6 +209,7 @@ export function useSwipeCarousel({
       if (d.axis === null && offset.current !== 0) settle(0, d.width, 0);
       return;
     }
+    swipeEndAt.current = e.timeStamp;
     // Speed over the last ~100 ms of movement, so a pause before letting go reads as no throw.
     const recent = d.samples.filter((s) => e.timeStamp - s.t < 100);
     const first = recent[0] ?? d.samples[d.samples.length - 1];
@@ -223,9 +226,12 @@ export function useSwipeCarousel({
     onPointerUp: (e: PointerEvent<HTMLDivElement>) => release(e, false),
     onPointerCancel: (e: PointerEvent<HTMLDivElement>) => release(e, true),
     // A swipe that ends over a button must not press it.
+    // Only the click the swipe itself ends in: a touch swipe often fires none, and a later tap or a
+    // keyboard press (detail 0) must still work.
     onClickCapture: (e: MouseEvent<HTMLDivElement>) => {
-      if (!moved.current) return;
+      const wasSwipe = moved.current && e.detail > 0 && e.timeStamp - swipeEndAt.current < 400;
       moved.current = false;
+      if (!wasSwipe) return;
       e.preventDefault();
       e.stopPropagation();
     },

@@ -488,6 +488,9 @@ export default function AttendeeApp() {
     [],
   );
 
+  // Read at tap time, so selectVenue (and the map's memoised backdrop under it) stays stable across live ticks.
+  const liveRef = useRef(live);
+  liveRef.current = live;
   const selectVenue = useCallback(
     (venueId: string) => {
       const v = VENUE_BY_ID[venueId];
@@ -503,12 +506,12 @@ export default function AttendeeApp() {
         payload: {
           featureId: v.id,
           name: v.name,
-          waitMin: displayWait(live[v.id]),
+          waitMin: displayWait(liveRef.current[v.id]),
           category: v.kind,
         },
       });
     },
-    [live, dropPreview],
+    [dropPreview],
   );
 
   const selectPlace = useCallback((placeId: string) => {
@@ -1005,7 +1008,32 @@ export default function AttendeeApp() {
   const activeVoucherCount = myVouchers.filter(
     (v) => voucherPhase(v, effectiveNowMs / 1000) === 'claimed',
   ).length;
-  const activeVoucherVenueIds = myVouchers.filter((v) => voucherPhase(v, effectiveNowMs / 1000) === 'claimed').map((v) => v.venueId);
+  const activeVoucherKey = myVouchers
+    .filter((v) => voucherPhase(v, effectiveNowMs / 1000) === 'claimed')
+    .map((v) => v.venueId)
+    .join('|');
+  // Same array while the same passes are claimed, so the memoised map does not redraw every second.
+  const activeVoucherVenueIds = useMemo(() => (activeVoucherKey ? activeVoucherKey.split('|') : []), [activeVoucherKey]);
+  // The map stays mounted on every tab (no rebuild of the whole site on return); while hidden it keeps
+  // the last data it showed instead of redrawing every live tick.
+  const mapShown = tab === 'map';
+  const mapDataRef = useRef({ live, crowd: state?.crowd ?? null, offlineAgeSec, squadZoneBadges });
+  if (mapShown) mapDataRef.current = { live, crowd: state?.crowd ?? null, offlineAgeSec, squadZoneBadges };
+  const mapData = mapDataRef.current;
+  const squadBadgesRef = useRef(squadZoneBadges);
+  squadBadgesRef.current = squadZoneBadges;
+  const onSquadZoneBadgeClick = useCallback(
+    (zoneId: string) => {
+      const b = squadBadgesRef.current.find((x) => x.zoneId === zoneId);
+      if (b?.focusVenueId) selectVenue(b.focusVenueId);
+    },
+    [selectVenue],
+  );
+  const clearRouteTarget = useCallback(() => setRouteTargetVenueId(null), []);
+  // A hidden sheet measures 0 px; keep the last real height so the map does not re-fit behind another tab.
+  const onSheetHeight = useCallback((px: number) => {
+    if (px > 0) setSheetPx(px);
+  }, []);
   const waterId = nearestWaterId(userZoneId, live);
   const water = waterId ? VENUE_BY_ID[waterId] : null;
   const waterWait = waterId ? displayWait(live[waterId]) : 0;
@@ -1281,31 +1309,27 @@ export default function AttendeeApp() {
             </div>
           ) : (
             <>
-              {tab === 'map' && (
-                <>
+              <div style={{ display: mapShown ? 'contents' : 'none' }}>
                   <NibiruMap2D
                     festival={state.mode === 'surge'}
-                    live={live}
+                    live={mapData.live}
                     ambientTempC={state.ambientTempC}
                     heatwaveActive={state.heatwaveActive}
                     isOnline={isOnline}
-                    offlineAgeSec={offlineAgeSec}
+                    offlineAgeSec={mapData.offlineAgeSec}
                     selectedVenueId={selectedVenueId}
                     onSelectVenue={selectVenue}
                     pinFilter={mapFilter}
                     userLocation={userLocation}
                     routeTargetVenueId={routeTargetVenueId}
-                    onRoutePlace={() => setRouteTargetVenueId(null)}
+                    onRoutePlace={clearRouteTarget}
                     previewVenueId={previewVenueId}
                     activeVoucherVenueIds={activeVoucherVenueIds}
-                    squadZoneBadges={squadZoneBadges}
-                    onSquadZoneBadgeClick={(zoneId) => {
-                      const b = squadZoneBadges.find((x) => x.zoneId === zoneId);
-                      if (b?.focusVenueId) selectVenue(b.focusVenueId);
-                    }}
+                    squadZoneBadges={mapData.squadZoneBadges}
+                    onSquadZoneBadgeClick={onSquadZoneBadgeClick}
                     topInsetPx={44}
                     bottomInsetPx={sheetPx}
-                    crowd={state.crowd}
+                    crowd={mapData.crowd}
                     focusPlaceId={focusPlaceId}
                     onFocusPlaceDone={clearFocusPlace}
                   />
@@ -1321,7 +1345,7 @@ export default function AttendeeApp() {
                     ageBand={hostContext.ageBand}
                     isOnline={isOnline}
                     claiming={claiming}
-                    onHeightChange={setSheetPx}
+                    onHeightChange={onSheetHeight}
                     onClaimVoucher={(id) => void claim(id)}
                     onClaimSquadRally={(sq, id) => {
                       void claimRally(sq, id).catch(() => {});
@@ -1331,8 +1355,7 @@ export default function AttendeeApp() {
                     onSelectVenue={selectVenue}
                     onPreviewRoute={setPreviewVenueId}
                   />
-                </>
-              )}
+              </div>
               {/* Mounted on every tab, shown on the map: a started walk keeps its GPS and progress while the fan browses. */}
               <div style={{ display: tab === 'map' ? 'contents' : 'none' }}>
                 <WalkNavCard
@@ -1367,7 +1390,7 @@ export default function AttendeeApp() {
                   view={coziViewRef.current}
                   onViewChange={saveCoziView}
                   onOpenDemoQrCheckin={demoPosterOk ? () => void openDemoPoster() : undefined}
-                  onFlushOutbox={() => void radar.flushOutboxNow()}
+                  onFlushOutbox={radar.flushOutboxNow}
                 />
                 </>
               )}

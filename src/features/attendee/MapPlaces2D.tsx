@@ -532,7 +532,8 @@ function MapPlaces2DImpl({
           >
             <rect className="qr-hit" x={x0 - 4 * u} y={y0 - 6 * u} width={w + 8 * u} height={h + 12 * u} fill="transparent" style={{ pointerEvents: 'all' }} />
             {sel && <rect x={x0 - 3 * u} y={y0 - 3 * u} width={w + 6 * u} height={h + 6 * u} rx={7 * u} fill="none" stroke="var(--ink)" strokeWidth={2 * u} />}
-            <rect x={x0} y={y0} width={w} height={h} rx={5 * u} fill="var(--raised)" stroke="var(--rule)" strokeWidth={1 * u} filter="url(#qr-pin-shadow)" />
+            <rect x={x0} y={y0 + 1 * u} width={w} height={h} rx={5 * u} fill="#000" fillOpacity={0.35} aria-hidden="true" />
+            <rect x={x0} y={y0} width={w} height={h} rx={5 * u} fill="var(--raised)" stroke="var(--rule)" strokeWidth={1 * u} />
             <g transform={`translate(${x0 + 5 * u} ${q.y - 6.5 * u})`}>{lead}</g>
             <text x={tx} y={q.y + 3 * u} fill={severityColor(sev)} aria-hidden="true" style={{ fontSize: 8 * u, fontWeight: 700 }}>
               {glyph}

@@ -1,6 +1,20 @@
 import { useMemo } from 'react';
 import { buildQrMatrix, buildQrSvgPath } from '@/engine/qr-svg';
 
+/** Encoded paths by payload, so a pass swiped off and back on screen never re-encodes its QR. */
+const QR_CACHE = new Map<string, { viewSize: number; d: string }>();
+const QR_CACHE_MAX = 64;
+
+function qrPath(value: string): { viewSize: number; d: string } {
+  const hit = QR_CACHE.get(value);
+  if (hit) return hit;
+  const path = buildQrSvgPath(buildQrMatrix(value));
+  const out = { viewSize: path.size, d: path.d };
+  if (QR_CACHE.size >= QR_CACHE_MAX) QR_CACHE.delete(QR_CACHE.keys().next().value as string);
+  QR_CACHE.set(value, out);
+  return out;
+}
+
 interface QrSvgProps {
   value: string;
   size?: number;
@@ -22,11 +36,7 @@ export function QrSvg({
   className,
   label = 'QR Code',
 }: QrSvgProps) {
-  const { viewSize, d } = useMemo(() => {
-    const matrix = buildQrMatrix(value || 'https://nibiru.net');
-    const path = buildQrSvgPath(matrix);
-    return { viewSize: path.size, d: path.d };
-  }, [value]);
+  const { viewSize, d } = useMemo(() => qrPath(value || 'https://nibiru.net'), [value]);
 
   return (
     <svg

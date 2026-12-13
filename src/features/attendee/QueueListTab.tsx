@@ -46,7 +46,7 @@ import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { RowSep, rowSepContainer } from './RowSep';
 import { useSiteModel } from '@/lib/use-site-model';
 import { buildMapPlaces, estimatePlaceWait, placeName, type PlaceEstimate } from './place-queues';
-import { placeRoute } from './map-route';
+import { placeRoute, placeRouteCached } from './map-route';
 import { flashTitle } from './flash-text';
 import { QUEUE_GROUPS, buildQueueCatalog, type QueueGroupKey } from './queue-catalog';
 import { useLiveActivations } from './use-live-activations';
@@ -110,7 +110,7 @@ export interface QueueListTabProps {
   onRouteOnMap?: (venueId: string, fromZoneId?: string) => void;
   /** Absent when the server offers no signed demo poster. */
   onOpenDemoQrCheckin?: () => void;
-  onFlushOutbox?: () => void;
+  onFlushOutbox?: () => void | Promise<unknown>;
   /** Festival night: the map also lists the temporary festival bars, gates and top-ups. */
   festival?: boolean;
   /** Tap on a map-only vendor: open the map on that exact place. */
@@ -350,24 +350,59 @@ export function QueueListTab({
   const best = shortest[0]?.st ? shortest[0] : undefined;
   const rest = best ? shortest.slice(1) : shortest;
 
+  // The outbox button stays pressed while a send runs, so a slow network never queues a second flush.
+  const [flushing, setFlushing] = useState(false);
+  const flushOutbox = useCallback(() => {
+    if (!onFlushOutbox || flushing) return;
+    const p = onFlushOutbox();
+    if (!p) return;
+    setFlushing(true);
+    void Promise.resolve(p)
+      .catch(() => {})
+      .finally(() => setFlushing(false));
+  }, [onFlushOutbox, flushing]);
+
+  // Same origin and walking route as the map and the place card, so all three show the same metres.
+  const placeFrom = useMemo(() => userLocationFor(userZoneId), [userZoneId]);
+  // Routes not computed yet are measured in short slices after the tab paints, never inside a render:
+  // the first search over the whole site and ~150 path straightenings would freeze the tab.
+  const [placeWalkTick, setPlaceWalkTick] = useState(0);
+  useEffect(() => {
+    if (onlyActivations) return;
+    const todo = catalog.flatMap((g) => g.entries).flatMap((e) => (e.source === 'place' && !placeRouteCached(e.place, placeFrom, site) ? [e.place] : []));
+    if (!todo.length) return;
+    let i = 0;
+    let timer = 0;
+    const slice = () => {
+      const end = performance.now() + 8;
+      while (i < todo.length && performance.now() < end) placeRoute(todo[i++], placeFrom, site);
+      if (i < todo.length) timer = window.setTimeout(slice, 0);
+      else setPlaceWalkTick((n) => n + 1);
+    };
+    timer = window.setTimeout(slice, 0);
+    return () => window.clearTimeout(timer);
+  }, [catalog, onlyActivations, placeFrom, site]);
+
   // Map-only vendors of the selected category: estimated from the nearest measured queues.
   const placeRows = useMemo(() => {
     if (onlyActivations) return [];
-    // Same origin and walking route as the map and the place card, so all three show the same metres.
-    const from = userLocationFor(userZoneId);
-    const rows: Array<{ id: string; name: string; meta: string; est: PlaceEstimate | null; walkM: number }> = [];
+    void placeWalkTick;
+    const rows: Array<{ id: string; name: string; meta: string; est: PlaceEstimate | null; walkM: number | null }> = [];
     for (const g of catalog) {
       if (filters.length > 0 && !filters.includes(g.key)) continue;
       for (const e of g.entries) {
         if (e.source !== 'place') continue;
-        const walkM = placeRoute(e.place, from, site).meters;
+        const walkM = placeRouteCached(e.place, placeFrom, site)?.meters ?? null;
         rows.push({ id: e.id, name: e.name, meta: t.L(e.meta, e.metaEn), est: estimatePlaceWait(e.place, live), walkM });
       }
     }
     return rows.sort(
-      (a, b) => Number(!a.est) - Number(!b.est) || (a.est?.waitMin ?? 0) - (b.est?.waitMin ?? 0) || a.walkM - b.walkM,
+      (a, b) =>
+        Number(!a.est) - Number(!b.est) ||
+        (a.est?.waitMin ?? 0) - (b.est?.waitMin ?? 0) ||
+        (a.walkM ?? 1e9) - (b.walkM ?? 1e9),
     );
-  }, [catalog, filters, onlyActivations, live, userZoneId, site, t]);
+  }, [catalog, filters, onlyActivations, live, placeFrom, site, t, placeWalkTick]);
   const shownPlaces = showAllPlaces ? placeRows : placeRows.slice(0, PLACE_PREVIEW);
   const filterChips = [...PRIMARY_CHIPS, ...MORE_CHIPS].filter((c) => c.id !== 'activation' && filters.includes(c.id));
   const filterLabel = filterChips.map((c) => t.L(c.label, c.en)).join(', ');
@@ -450,7 +485,9 @@ export function QueueListTab({
         {pendingOutboxCount > 0 && (
           <button
             type="button"
-            onClick={onFlushOutbox}
+            onClick={flushOutbox}
+            disabled={flushing}
+            aria-busy={flushing || undefined}
             className="chip qr-btn num"
             title={t.L('Acțiuni salvate pe telefon, se trimit când revine conexiunea', 'Actions saved on this phone, sent when you are back online')}
             style={{
@@ -771,7 +808,7 @@ export function QueueListTab({
               key={r.id}
               name={placeName(r.name, t)}
               est={r.est}
-              meta={`${t.dist(r.walkM)} · ${r.meta}`}
+              meta={r.walkM === null ? r.meta : `${t.dist(r.walkM)} · ${r.meta}`}
               onClick={() => onSelectPlaceOnMap?.(r.id)}
             />
           ))}

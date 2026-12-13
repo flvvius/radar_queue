@@ -39,12 +39,37 @@ export function crowdBands(grid: DensityGrid, levels: readonly number[] = CROWD_
   return levels.map((level) => {
     const polygons: Pt[][] = [];
     for (let r = 0; r < H - 1; r++) {
+      // Fully inside cells in a row merge into one rectangle instead of one square each.
+      let runStart = -1;
+      const flush = (end: number) => {
+        if (runStart < 0) return;
+        polygons.push([
+          [px(runStart), pz(r)],
+          [px(end), pz(r)],
+          [px(end), pz(r + 1)],
+          [px(runStart), pz(r + 1)],
+        ]);
+        runStart = -1;
+      };
       for (let c = 0; c < W - 1; c++) {
         // corners clockwise: tl, tr, br, bl
-        const v = [at(r, c), at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)];
+        const v0 = at(r, c);
+        const v1 = at(r, c + 1);
+        const v2 = at(r + 1, c + 1);
+        const v3 = at(r + 1, c);
+        // Empty cells (most of the site) allocate nothing.
+        if (v0 < level && v1 < level && v2 < level && v3 < level) {
+          flush(c);
+          continue;
+        }
+        if (v0 >= level && v1 >= level && v2 >= level && v3 >= level) {
+          if (runStart < 0) runStart = c;
+          continue;
+        }
+        flush(c);
+        const v = [v0, v1, v2, v3];
         const ins = v.map((x) => x >= level);
         const n = ins.filter(Boolean).length;
-        if (n === 0) continue;
         const cp: Pt[] = [
           [px(c), pz(r)],
           [px(c + 1), pz(r)],
@@ -74,6 +99,7 @@ export function crowdBands(grid: DensityGrid, levels: readonly number[] = CROWD_
         }
         polygons.push(poly);
       }
+      flush(W - 1);
     }
     const d = polygons
       .map((p) => `M${p.map(([x, z]) => `${x.toFixed(1)} ${z.toFixed(1)}`).join('L')}Z`)

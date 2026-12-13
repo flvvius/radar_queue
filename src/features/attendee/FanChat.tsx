@@ -91,10 +91,12 @@ export function FanChat({
     return () => before?.focus?.();
   }, []);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== 'Tab' || !panelRef.current) return;
@@ -112,7 +114,7 @@ export function FanChat({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   const switchLocale = () => setFanLocale(locale === 'ro' ? 'en' : 'ro');
   // the untouched greeting follows the language, however it was changed
