@@ -256,11 +256,11 @@ const SOURCE_TEXT: Record<NonNullable<RadarWorldState['attendance']>['source'], 
 function AttendanceLine({ a }: { a: NonNullable<RadarWorldState['attendance']> }) {
   const pct = Math.round(a.occupancyRatio * 100);
   return (
-    <p className={`sg-attendance${pct >= 85 ? ' is-full' : ''}`} aria-label="Prezență pe site">
+    <p className={`sg-attendance${pct >= 85 ? ' is-full' : ''}`}>
       <b>Prezență: {fmtInt(a.insideCount)}</b> / {fmtInt(a.peakCapacity)} ({pct}%)
       <span className="sg-dim">
         {' '}
-        · {SOURCE_TEXT[a.source]} · încredere {Math.round(a.confidence * 100)}% · cerere ×{a.demandMultiplier.toFixed(2)}
+        · {SOURCE_TEXT[a.source]} · încredere {Math.round(a.confidence * 100)}% · cerere ×{a.demandMultiplier.toFixed(2).replace('.', ',')}
         {a.zoneEstimated ? ' · scene din estimare live' : ''}
       </span>
     </p>
