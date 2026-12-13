@@ -47,6 +47,7 @@ import { RowSep, rowSepContainer } from './RowSep';
 import { useSiteModel } from '@/lib/use-site-model';
 import { buildMapPlaces, estimatePlaceWait, placeName, type PlaceEstimate } from './place-queues';
 import { placeRoute } from './map-route';
+import { flashTitle } from './flash-text';
 import { QUEUE_GROUPS, buildQueueCatalog, type QueueGroupKey } from './queue-catalog';
 import { useLiveActivations } from './use-live-activations';
 
@@ -569,9 +570,9 @@ export function QueueListTab({
                     <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1 }}>{t.L('min rămase', 'min left')}</span>
                   </span>
                   <span style={{ minWidth: 0 }}>
-                    <span style={{ display: 'block', fontSize: 17, fontWeight: 650, color: 'var(--ink)' }}>{a.titleRo}</span>
+                    <span style={{ display: 'block', fontSize: 17, fontWeight: 650, color: 'var(--ink)' }}>{flashTitle(a.titleRo, t)}</span>
                     <span className="num" style={{ display: 'block', marginTop: 3, fontSize: 14, color: 'var(--body)', lineHeight: 1.35 }}>
-                      {a.spotName} · {a.slotsLeft > 0 ? t.count(a.slotsLeft, ['loc', 'locuri'], ['spot', 'spots']) : t.L('fără locuri', 'full')} · {a.sponsorName}
+                      {placeName(a.spotName, t)} · {a.slotsLeft > 0 ? t.count(a.slotsLeft, ['loc', 'locuri'], ['spot', 'spots']) : t.L('fără locuri', 'full')} · {a.sponsorName}
                     </span>
                   </span>
                 </button>

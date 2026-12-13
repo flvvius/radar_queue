@@ -3,6 +3,9 @@ import type { IssuedVoucher } from '@/engine/types';
 import { postToHost } from '@/lib/host-bridge';
 import { countRo } from '@/lib/ro-plural';
 import { FLASH_KINDS, isRetiredFlashKind, type FlashKind } from '@/engine/flash-activations';
+import { countEn, useFanPrefs } from '@/lib/fan-prefs';
+import { placeLabel } from '@/engine/place-label';
+import { FLASH_KIND_EN, flashPerk } from './flash-text';
 
 /*
  * Tells a nearby fan once when a flash activation starts: an in-app notice on any tab, plus a
@@ -64,6 +67,10 @@ export function useFlashAlert(opts: {
   alertRef.current = onAlert;
   const heldRef = useRef(opts.hasActivePass);
   heldRef.current = opts.hasActivePass;
+  // Read at alert time so a language switch doesn't restart the poll.
+  const prefs = useFanPrefs();
+  const tRef = useRef(prefs);
+  tRef.current = prefs;
   const [activePass, setActivePass] = useState<IssuedVoucher | null>(null);
 
   useEffect(() => {
@@ -81,8 +88,13 @@ export function useFlashAlert(opts: {
         if (!fresh.length) return;
         writeSeen(seenRef.current);
         const a = fresh[0]!;
-        const title = `Activare flash · ${a.sponsorName}`;
-        const body = `${a.perkRo} la ${a.spotName} · ${a.walkMin} min pe jos · ${countRo(a.slotsLeft, (a.kind && FLASH_KINDS[a.kind]?.unitOneRo) || 'bucată', (a.kind && FLASH_KINDS[a.kind]?.unitManyRo) || 'bucăți')} în stoc`;
+        const t = tRef.current;
+        const en = a.kind ? FLASH_KIND_EN[a.kind] : undefined;
+        const title = `${t.L('Activare flash', 'Flash activation')} · ${a.sponsorName}`;
+        const body = t.L(
+          `${a.perkRo} la ${a.spotName} · ${a.walkMin} min pe jos · ${countRo(a.slotsLeft, (a.kind && FLASH_KINDS[a.kind]?.unitOneRo) || 'bucată', (a.kind && FLASH_KINDS[a.kind]?.unitManyRo) || 'bucăți')} în stoc`,
+          `${flashPerk(a.perkRo, t)} at ${placeLabel(a.spotName, 'en')} · ${a.walkMin} min walk · ${countEn(a.slotsLeft, ...(en?.unit ?? ['item', 'items']))} left`,
+        );
         alertRef.current(title, body, a.spotVenueId);
         postToHost({ type: 'qr:notify-request', payload: { kind: 'flash_activation', title, body, targetFeatureId: a.spotVenueId } });
         try {

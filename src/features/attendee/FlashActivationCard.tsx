@@ -8,6 +8,8 @@ import { QrSvg } from '@/components/QrSvg';
 import './flash-activation-card.css';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { timeoutSignal } from '@/lib/timeout-signal';
+import { FLASH_KIND_EN, flashPerk, flashTitle } from './flash-text';
+import { placeName } from './place-queues';
 
 /*
  * Fan card for a live flash activation near the fan's zone. Before the claim: offer clock, slots left, walk time and
@@ -50,14 +52,7 @@ function writePasses(list: IssuedVoucher[]): void {
   }
 }
 
-/** English for the client-side kind texts (FLASH_KINDS is Romanian only). */
-const KIND_EN: Partial<Record<FlashKind, { label: string; unit: [string, string]; claim: string }>> = {
-  sampling: { label: 'Free tasting', unit: ['can', 'cans'], claim: 'Get a free can' },
-  dj: { label: 'Surprise DJ (retired)', unit: ['spot', 'spots'], claim: 'Unavailable' },
-  merch: { label: 'Free merch', unit: ['T-shirt', 'T-shirts'], claim: 'Get a free T-shirt' },
-  photo: { label: 'Photo booth', unit: ['print', 'prints'], claim: 'Get a free print' },
-  water: { label: 'Free cold water', unit: ['bottle', 'bottles'], claim: 'Get a free bottle' },
-};
+const KIND_EN = FLASH_KIND_EN;
 
 function allowanceCopy(a: RedeemAllowance, t: FanText): string {
   if (t.locale !== 'en') return allowanceCopyRo(a, 'la loc');
@@ -189,7 +184,7 @@ export function FlashActivationCard({
         const unitMany = spec?.unitManyRo ?? 'bucăți';
         const en = KIND_EN[a.kind];
         return (
-          <section key={a.id} className="fac" aria-label={`${t.L('Activare flash', 'Flash activation')}: ${a.titleRo}`}>
+          <section key={a.id} className="fac" aria-label={`${t.L('Activare flash', 'Flash activation')}: ${flashTitle(a.titleRo, t)}`}>
             {pass ? (
               /* After the claim only the pass matters: venue, code and its own deadline. No offer clock. */
               <div className="kicker">{t.L('Rezervarea ta', 'Your reservation')} · {a.sponsorName}</div>
@@ -197,10 +192,10 @@ export function FlashActivationCard({
               <div className="fac-top">
                 <div>
                   <div className="kicker">{t.L('Activare flash', 'Flash activation')} · {a.sponsorName}</div>
-                  <div className="fac-perk">{a.perkRo}</div>
+                  <div className="fac-perk">{flashPerk(a.perkRo, t)}</div>
                   <div className="fac-where">
-                    {spec ? t.L(spec.labelRo, en?.label) : a.titleRo} {t.L('la', 'at')} {a.spotName} · {a.walkMin}{' '}
-                    {t.L(`min de mers de la ${a.jamName}`, `min walk from ${a.jamName}`)}
+                    {spec ? t.L(spec.labelRo, en?.label) : flashTitle(a.titleRo, t)} {t.L('la', 'at')} {placeName(a.spotName, t)} · {a.walkMin}{' '}
+                    {t.L(`min de mers de la ${a.jamName}`, `min walk from ${placeName(a.jamName, t)}`)}
                   </div>
                 </div>
                 <div className="fac-clock">
@@ -216,7 +211,7 @@ export function FlashActivationCard({
               </div>
             )}
             {pass ? (
-              <PassView pass={pass} serverNow={serverNow} isOnline={isOnline} perkRo={a.perkRo} />
+              <PassView pass={pass} serverNow={serverNow} isOnline={isOnline} perkRo={flashPerk(a.perkRo, t)} />
             ) : held ? (
               <p className="fac-note">
                 {t.L(`Ai deja un voucher activ la ${held.venueName} (cod `, `You already have an active voucher at ${held.venueName} (code `)}

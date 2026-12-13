@@ -10,24 +10,28 @@ const WHOLE_EN: Record<string, string> = {
   'Bar festival': 'Festival bar',
 };
 
+// JS \b is ASCII-only, so a word ending in «ă» needs an explicit end: space, end or nothing.
 const PARTS_EN: Array<[RegExp, string]> = [
-  [/^Stație de apă\b/, 'Water station'],
-  [/^Toalete\b/, 'Toilets'],
-  [/\bWC Est\b/, 'WC East'],
+  [/^Stație de apă(?=\s|$)/, 'Water station'],
+  [/^Toalete(?=\s|$)/, 'Toilets'],
+  [/(^|\s)(Toilets|WC) Est(?=\s|$)/, '$1$2 East'],
   [/^Poarta(?=\s|$)/, 'Gate'],
 ];
 
-export function placeLabel(name: string, locale: 'ro' | 'en'): string {
-  if (locale !== 'en') return name;
+function partLabel(part: string): string {
   // Numbered twins keep their number: «Bar festival 7» → «Festival bar 7».
-  const m = /^(.*?)((?:\s+\d+)?)$/.exec(name);
-  const base = m?.[1] ?? name;
-  const num = m?.[2] ?? '';
-  const whole = WHOLE_EN[base];
-  if (whole) return whole + num;
-  let out = name;
+  const m = /^(.*?)((?:\s+\d+)?)$/.exec(part);
+  const whole = WHOLE_EN[m?.[1] ?? part];
+  if (whole) return whole + (m?.[2] ?? '');
+  let out = part;
   for (const [re, en] of PARTS_EN) out = out.replace(re, en);
   return out;
+}
+
+export function placeLabel(name: string, locale: 'ro' | 'en'): string {
+  if (locale !== 'en') return name;
+  // «Stație de apă · Poarta 2»: each part on its own.
+  return name.split(' · ').map(partLabel).join(' · ');
 }
 
 // Zone lines ("Scena Arena · Sud · 120 m") are built from Romanian parts in nibiru-venues.ts.
