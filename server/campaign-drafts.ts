@@ -133,12 +133,17 @@ export class CampaignDrafts {
   reservedCents(sponsorName: string, exceptId?: string): number {
     let sum = 0;
     const econ = this.store.campaignEconomics();
+    const live = this.store.liveCampaign();
     for (const d of this.drafts.values()) {
       if (d.funder !== sponsorName || d.id === exceptId) continue;
       if (d.status !== 'scheduled' && d.status !== 'active') continue;
-      const max = Math.round(this.maxCostEur(d, econ) * 100);
-      if (d.status === 'scheduled') sum += max;
-      else if (this.store.liveCampaign()?.campaignId === d.campaignId) sum += Math.max(0, max - this.store.campaignObservedCents(d.campaignId!));
+      if (d.status === 'scheduled') {
+        sum += Math.round(this.maxCostEur(d, econ) * 100);
+      } else if (live && live.campaignId === d.campaignId) {
+        // a live offer keeps the fee it was approved with: a mode switch must not shrink its hold
+        const max = Math.round(this.maxCostEur(d, { ...econ, mediaFeeEur: live.mediaFeePerRedeemEur }) * 100);
+        sum += Math.max(0, max - this.store.campaignObservedCents(d.campaignId!));
+      }
     }
     return sum;
   }

@@ -66,6 +66,16 @@ describe('manual voucher campaigns', () => {
     expect(store.sponsorAvailableCents('Festival')).toBe(before - 7_500);
   });
 
+  it('a mode switch keeps a live offer\'s reservation at the fee it was approved with', () => {
+    const { store, drafts } = setup();
+    const before = store.sponsorAvailableCents('Festival');
+    const d = drafts.create(input()).draft!;
+    drafts.approve(d.id, d.revision);
+    expect(store.sponsorAvailableCents('Festival')).toBe(before - 7_500);
+    store.conductor('set_mode', { mode: 'promenade' });
+    expect(store.sponsorAvailableCents('Festival')).toBe(before - 7_500);
+  });
+
   it('schedules after midnight, refuses early claims, activates once after a restart', () => {
     const dir = mkdtempSync(join(tmpdir(), 'radar-drafts-'));
     dirs.push(dir);
