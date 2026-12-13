@@ -150,6 +150,21 @@ export function VenueBottomSheet({
   // a venue opened from Cozi / Grup / chat switched tabs under the button: land on the venue name
   const headingRef = useRef<HTMLHeadingElement>(null);
   useFocusIfLost(headingRef, [selectedVenueId, openRequest]);
+  // Expand / collapse swaps the whole body, pressed button included: keep keyboard focus in the sheet.
+  const grabberRef = useRef<HTMLDivElement>(null);
+  const collapseMounted = useRef(false);
+  useEffect(() => {
+    if (!collapseMounted.current) {
+      collapseMounted.current = true;
+      return;
+    }
+    const id = requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      (collapsed ? grabberRef.current : (headingRef.current ?? grabberRef.current))?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [collapsed]);
 
   // Report height to the map (ResizeObserver catches content changes too).
   useLayoutEffect(() => {
@@ -424,6 +439,7 @@ export function VenueBottomSheet({
     >
       {/* Grabber: drag or tap to snap between peek and expanded */}
       <div
+        ref={grabberRef}
         role="button"
         tabIndex={0}
         aria-expanded={!collapsed}
@@ -795,7 +811,11 @@ export function VenueBottomSheet({
                     <ActionTile
                       icon={<Navigation size={19} strokeWidth={2.2} />}
                       label={t.L(`Tot la ${placeName(redirect.origin.shortName, t)}`, `Stay at ${placeName(redirect.origin.shortName, t)}`)}
-                      ariaLabel={t.L(`Traseu spre ${placeName(redirect.origin.shortName, t)}, locul ales de tine`, `Route to ${placeName(redirect.origin.shortName, t)}, your pick`)}
+                      ariaLabel={
+                        selectedVenueId === redirect.origin.id
+                          ? t.L(`Traseu spre ${placeName(redirect.origin.shortName, t)}, locul ales de tine`, `Route to ${placeName(redirect.origin.shortName, t)}, your pick`)
+                          : t.L(`Traseu spre ${placeName(redirect.origin.shortName, t)}`, `Route to ${placeName(redirect.origin.shortName, t)}`)
+                      }
                       onClick={() => onRouteOnly(redirect.origin.id)}
                     />
                   )}
@@ -836,7 +856,11 @@ export function VenueBottomSheet({
                     <ActionTile
                       icon={<Navigation size={19} strokeWidth={2.2} />}
                       label={t.L(`Tot la ${placeName(redirect.origin.shortName, t)}`, `Stay at ${placeName(redirect.origin.shortName, t)}`)}
-                      ariaLabel={t.L(`Traseu spre ${placeName(redirect.origin.shortName, t)}, locul ales de tine`, `Route to ${placeName(redirect.origin.shortName, t)}, your pick`)}
+                      ariaLabel={
+                        selectedVenueId === redirect.origin.id
+                          ? t.L(`Traseu spre ${placeName(redirect.origin.shortName, t)}, locul ales de tine`, `Route to ${placeName(redirect.origin.shortName, t)}, your pick`)
+                          : t.L(`Traseu spre ${placeName(redirect.origin.shortName, t)}`, `Route to ${placeName(redirect.origin.shortName, t)}`)
+                      }
                       onClick={() => onRouteOnly(redirect.origin.id)}
                     />
                   )}
