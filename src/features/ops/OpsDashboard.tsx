@@ -121,7 +121,7 @@ function buildAlerts(state: RadarWorldState | null, isOnline: boolean, offlineSh
           : vs.opStatus === 'paused_ice'
             ? 'fără gheață'
             : vs.manualPause
-              ? `pus pe pauză de Staff ${vs.manualPause.durationMin} min (până la ${new Date(vs.manualPause.untilMs).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })})`
+              ? `pus pe pauză de Staff ${vs.manualPause.durationMin} min (până la ${new Date(vs.manualPause.untilMs).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' })})`
               : 'pus pe pauză de Staff';
     const others =
       v.kind === 'bar'

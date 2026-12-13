@@ -290,9 +290,10 @@ export function FlashActivationCard({
   );
 }
 
+// Festival time, whatever zone the phone is set to.
+const CLOCK_FMT = new Intl.DateTimeFormat('ro-RO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' });
 function clockRo(ms: number): string {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return CLOCK_FMT.format(ms);
 }
 
 /**

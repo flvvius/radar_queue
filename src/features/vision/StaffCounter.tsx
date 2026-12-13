@@ -61,9 +61,10 @@ function formatPersons(n: number): string {
   return countRo(n, 'persoană', 'persoane');
 }
 
+// Festival time, whatever zone the staff phone is set to.
+const CLOCK_FMT = new Intl.DateTimeFormat('ro-RO', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Bucharest' });
 function formatClock(ms: number): string {
-  const d = new Date(ms);
-  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join(':');
+  return CLOCK_FMT.format(ms);
 }
 
 /** Build a strictly anonymous aggregate observation; never carries frames, blobs, or boxes. */

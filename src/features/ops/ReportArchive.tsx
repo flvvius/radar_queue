@@ -20,7 +20,7 @@ const STATUS_LABEL = { provisional: 'Provizoriu', final: 'Final' } as const;
 const eur = (cents: number) =>
   `€${(cents / 100).toLocaleString('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const when = (ms: number) =>
-  new Date(ms).toLocaleString('ro-RO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  new Date(ms).toLocaleString('ro-RO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' });
 
 const ROWS: Array<[keyof SourceTotals, string, boolean]> = [
   ['claims', 'Vouchere revendicate', false],
