@@ -81,6 +81,27 @@ export const FEATURES: Feature[] = [
     where: ['src/features/attendee/map-route.ts', 'src/features/attendee/walk-nav.ts', 'src/features/attendee/use-walk-nav.ts', 'src/features/attendee/WalkNavCard.tsx', 'src/features/attendee/walk-nav.css', 'tests/map-route.test.ts', 'tests/walk-nav.test.ts'],
   },
   {
+    id: 'junction-landmarks',
+    area: 'Fan app',
+    title: 'Landmark guide at junctions, offline',
+    what: 'During a walk fans see the tall, lit landmark at each junction ahead, confirm "I\'m here" or tap what they can see to re-anchor, and it all works with no signal once downloaded.',
+    status: 'partial',
+    have: [
+      'One shared catalog of 25 Nibiru junctions (every venue plus path crossings), each named after a tall landmark seen over a crowd (stage truss, arch, tower, wheel, domes, signs), in Romanian and English',
+      'Repere pe drum in the walk card lists the 2–4 junctions still ahead plus the destination, with how far, the turn and which side the landmark is on; Confirmă — sunt aici moves the walk there once (time never does)',
+      'With weak, lost, denied or simulated-bad GPS, Ce vezi? shows the nearest landmarks; tapping one re-anchors the walk and reroutes when it is off the line; Sunt lângă stays',
+      'Setări › Repere offline downloads, verifies or clears the picture pack (75 small images, about 100 KB) into its own phone cache; cards read only from that cache, so no network is used offline, and show text cues when the pack is missing (no broken images)',
+      'Pictures follow the light: day, dusk or night from the phone clock, or forced in Setări; a missing variant falls back to the nearest light',
+      'Confirmed positions stay on the phone, like GPS',
+    ],
+    missing: [
+      'Pictures are schematic sketches generated from the site layout (nibiru.net/harta is all rights reserved and has no junction photos); real on-site day and night photos still need to be shot and dropped into public/landmarks/manifest.json',
+      'No junction strip on the route preview before Start drum',
+    ],
+    updated: '2026-12-13',
+    where: ['src/features/attendee/junction-landmarks.ts', 'src/features/attendee/junction-pack.ts', 'src/features/attendee/JunctionGuide.tsx', 'public/landmarks/', 'scripts/render-junction-landmarks.mjs', 'docs/junction-landmarks.md', 'tests/junction-landmarks.test.ts'],
+  },
+  {
     id: 'venue-entrances',
     area: 'Fan app',
     title: 'Routes end at a reachable entrance',
@@ -877,6 +898,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['junction-landmarks', 'walk-navigation'],
+    text: 'While walking, a fan can check the landmark at each junction ahead, confirm "I\'m here" or tap what they see to re-anchor, even with no signal after downloading the picture pack in Setări.',
+  },
   {
     date: '2026-12-13',
     features: ['walk-navigation'],

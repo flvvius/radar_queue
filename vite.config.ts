@@ -16,7 +16,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,woff2,json}'],
         // The camera counter's MediaPipe loaders and worker (~950 KB) only run on a prepared
         // staff device that downloads the model online first: don't push them to every fan.
-        globIgnores: ['**/assets/vision_*', '**/assets/detector.worker-*'],
+        // Junction landmark stills (#53) download only when the fan asks (junction-pack.ts).
+        globIgnores: ['**/assets/vision_*', '**/assets/detector.worker-*', '**/landmarks/**'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         clientsClaim: true,

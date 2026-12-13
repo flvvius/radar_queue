@@ -1,0 +1,131 @@
+{
+ "v": 1,
+ "source": "Schiță generată din layoutul hărții Nibiru (scripts/render-junction-landmarks.mjs); se înlocuiește cu poze de pe teren.",
+ "junctions": {
+  "arena": {
+   "day": "/landmarks/arena-day.svg",
+   "dusk": "/landmarks/arena-dusk.svg",
+   "night": "/landmarks/arena-night.svg"
+  },
+  "bar13": {
+   "day": "/landmarks/bar13-day.svg",
+   "dusk": "/landmarks/bar13-dusk.svg",
+   "night": "/landmarks/bar13-night.svg"
+  },
+  "redbull": {
+   "day": "/landmarks/redbull-day.svg",
+   "dusk": "/landmarks/redbull-dusk.svg",
+   "night": "/landmarks/redbull-night.svg"
+  },
+  "central": {
+   "day": "/landmarks/central-day.svg",
+   "dusk": "/landmarks/central-dusk.svg",
+   "night": "/landmarks/central-night.svg"
+  },
+  "ursus-remix": {
+   "day": "/landmarks/ursus-remix-day.svg",
+   "dusk": "/landmarks/ursus-remix-dusk.svg",
+   "night": "/landmarks/ursus-remix-night.svg"
+  },
+  "beer-garden": {
+   "day": "/landmarks/beer-garden-day.svg",
+   "dusk": "/landmarks/beer-garden-dusk.svg",
+   "night": "/landmarks/beer-garden-night.svg"
+  },
+  "food-court": {
+   "day": "/landmarks/food-court-day.svg",
+   "dusk": "/landmarks/food-court-dusk.svg",
+   "night": "/landmarks/food-court-night.svg"
+  },
+  "poarta2": {
+   "day": "/landmarks/poarta2-day.svg",
+   "dusk": "/landmarks/poarta2-dusk.svg",
+   "night": "/landmarks/poarta2-night.svg"
+  },
+  "lidl-water": {
+   "day": "/landmarks/lidl-water-day.svg",
+   "dusk": "/landmarks/lidl-water-dusk.svg",
+   "night": "/landmarks/lidl-water-night.svg"
+  },
+  "wc-est": {
+   "day": "/landmarks/wc-est-day.svg",
+   "dusk": "/landmarks/wc-est-dusk.svg",
+   "night": "/landmarks/wc-est-night.svg"
+  },
+  "arena-fork": {
+   "day": "/landmarks/arena-fork-day.svg",
+   "dusk": "/landmarks/arena-fork-dusk.svg",
+   "night": "/landmarks/arena-fork-night.svg"
+  },
+  "domes": {
+   "day": "/landmarks/domes-day.svg",
+   "dusk": "/landmarks/domes-dusk.svg",
+   "night": "/landmarks/domes-night.svg"
+  },
+  "space-theater": {
+   "day": "/landmarks/space-theater-day.svg",
+   "dusk": "/landmarks/space-theater-dusk.svg",
+   "night": "/landmarks/space-theater-night.svg"
+  },
+  "altos": {
+   "day": "/landmarks/altos-day.svg",
+   "dusk": "/landmarks/altos-dusk.svg",
+   "night": "/landmarks/altos-night.svg"
+  },
+  "central-alley": {
+   "day": "/landmarks/central-alley-day.svg",
+   "dusk": "/landmarks/central-alley-dusk.svg",
+   "night": "/landmarks/central-alley-night.svg"
+  },
+  "mina-square": {
+   "day": "/landmarks/mina-square-day.svg",
+   "dusk": "/landmarks/mina-square-dusk.svg",
+   "night": "/landmarks/mina-square-night.svg"
+  },
+  "love-beach": {
+   "day": "/landmarks/love-beach-day.svg",
+   "dusk": "/landmarks/love-beach-dusk.svg",
+   "night": "/landmarks/love-beach-night.svg"
+  },
+  "lidl-alley": {
+   "day": "/landmarks/lidl-alley-day.svg",
+   "dusk": "/landmarks/lidl-alley-dusk.svg",
+   "night": "/landmarks/lidl-alley-night.svg"
+  },
+  "hype-play": {
+   "day": "/landmarks/hype-play-day.svg",
+   "dusk": "/landmarks/hype-play-dusk.svg",
+   "night": "/landmarks/hype-play-night.svg"
+  },
+  "pizza-mafia": {
+   "day": "/landmarks/pizza-mafia-day.svg",
+   "dusk": "/landmarks/pizza-mafia-dusk.svg",
+   "night": "/landmarks/pizza-mafia-night.svg"
+  },
+  "bp-stage-path": {
+   "day": "/landmarks/bp-stage-path-day.svg",
+   "dusk": "/landmarks/bp-stage-path-dusk.svg",
+   "night": "/landmarks/bp-stage-path-night.svg"
+  },
+  "trenta": {
+   "day": "/landmarks/trenta-day.svg",
+   "dusk": "/landmarks/trenta-dusk.svg",
+   "night": "/landmarks/trenta-night.svg"
+  },
+  "gate2-path": {
+   "day": "/landmarks/gate2-path-day.svg",
+   "dusk": "/landmarks/gate2-path-dusk.svg",
+   "night": "/landmarks/gate2-path-night.svg"
+  },
+  "east-path": {
+   "day": "/landmarks/east-path-day.svg",
+   "dusk": "/landmarks/east-path-dusk.svg",
+   "night": "/landmarks/east-path-night.svg"
+  },
+  "wheel-path": {
+   "day": "/landmarks/wheel-path-day.svg",
+   "dusk": "/landmarks/wheel-path-dusk.svg",
+   "night": "/landmarks/wheel-path-night.svg"
+  }
+ }
+}

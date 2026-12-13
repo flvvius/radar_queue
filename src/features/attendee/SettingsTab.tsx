@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { setDistanceUnit, setFanLocale, useFanPrefs, type DistanceUnit, type FanLocale } from '@/lib/fan-prefs';
 import { setSimBadSignal, useSimBadSignal } from './sim-signal';
+import { clearPack, downloadPack, PACK_BUDGET_BYTES, setLandmarkLight, useLandmarkLight, useLandmarkPack, verifyPack } from './junction-pack';
+import type { ConditionChoice } from './junction-landmarks';
 import './settings-tab.css';
 
 /**
@@ -11,6 +13,21 @@ import './settings-tab.css';
 export function SettingsTab({ theme, onToggleTheme }: { theme: 'night' | 'paper'; onToggleTheme: () => void }) {
   const t = useFanPrefs();
   const simBad = useSimBadSignal();
+  const pack = useLandmarkPack();
+  const light = useLandmarkLight();
+  const kb = (b: number) => `${Math.max(1, Math.round(b / 1024))} KB`;
+  const packLabel =
+    pack.status === 'ready'
+      ? t.L(`Gata offline · ${kb(pack.bytes)}`, `Ready offline · ${kb(pack.bytes)}`)
+      : pack.status === 'downloading'
+        ? t.L(`Se descarcă ${pack.done}/${pack.total || '…'}`, `Downloading ${pack.done}/${pack.total || '…'}`)
+        : pack.status === 'checking'
+          ? t.L('Se verifică…', 'Checking…')
+          : pack.status === 'unsupported'
+            ? t.L('Indisponibil pe acest telefon', 'Not available on this phone')
+            : pack.status === 'error'
+              ? t.L('Descărcare eșuată', 'Download failed')
+              : t.L('Nedescărcate', 'Not downloaded');
   const themeLabel = theme === 'night' ? t.L('Noapte', 'Night') : t.L('Zi', 'Day');
   const langLabel = t.locale === 'en' ? 'English' : 'Română';
   const unitLabel = t.units === 'imperial' ? t.L('Mile (ft, mi)', 'Miles (ft, mi)') : t.L('Metri (m, km)', 'Metres (m, km)');
@@ -59,6 +76,43 @@ export function SettingsTab({ theme, onToggleTheme }: { theme: 'night' | 'paper'
         <p className="st-note">
           {t.L('Exemplu', 'Example')}: {t.dist(250)} · {t.dist(1609.344)}
         </p>
+      </Row>
+
+      <Row id="st-landmarks" title={t.L('Repere offline', 'Offline landmarks')} value={packLabel}>
+        <div className="st-actions">
+          <button
+            type="button"
+            className="qr-btn qr-btn-quiet"
+            disabled={pack.status === 'downloading' || pack.status === 'unsupported'}
+            onClick={() => void downloadPack()}
+          >
+            {pack.status === 'ready' ? t.L('Descarcă din nou', 'Download again') : t.L('Descarcă', 'Download')}
+          </button>
+          <button type="button" className="qr-btn qr-btn-quiet" disabled={pack.status === 'downloading' || pack.status === 'unsupported'} onClick={() => void verifyPack()}>
+            {t.L('Verifică', 'Verify')}
+          </button>
+          <button type="button" className="qr-btn qr-btn-quiet" disabled={pack.status !== 'ready' && pack.status !== 'error'} onClick={() => void clearPack()}>
+            {t.L('Șterge', 'Clear')}
+          </button>
+        </div>
+        <p className="st-note">
+          {t.L(
+            `Pozele reperelor de la răscruci (sub ${kb(PACK_BUDGET_BYTES)}), ca să le vezi la „Start drum” și fără semnal. Descarcă-le cât ai internet. Schițe generate din harta Nibiru până vin pozele de pe teren.`,
+            `Pictures of the junction landmarks (under ${kb(PACK_BUDGET_BYTES)}) so Start walk shows them with no signal. Download while you have internet. Sketches generated from the Nibiru map until on-site photos arrive.`,
+          )}
+        </p>
+        <Seg<ConditionChoice>
+          labelledBy="st-landmarks"
+          value={light}
+          onChange={setLandmarkLight}
+          options={[
+            ['auto', t.L('Auto', 'Auto')],
+            ['day', t.L('Zi', 'Day')],
+            ['dusk', t.L('Apus', 'Dusk')],
+            ['night', t.L('Noapte', 'Night')],
+          ]}
+        />
+        <p className="st-note">{t.L('Lumina pozelor: Auto urmează ora telefonului.', "Picture lighting: Auto follows the phone's clock.")}</p>
       </Row>
 
       <Row id="st-sim-signal" title={t.L('Simulare semnal slab', 'Weak signal simulation')} value={simBad ? t.L('Pornită', 'On') : t.L('Oprită', 'Off')}>

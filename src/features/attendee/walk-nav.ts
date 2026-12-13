@@ -10,6 +10,7 @@
 import { NIBIRU_VENUES, VENUE_BY_ID, WALK_SPEED_M_PER_SEC, walkMetersBetween } from '@/engine/nibiru-venues';
 import { SITE_CORE_BOUNDS, SITE_ORIGIN, SITE_VENUE_ACCESS, SITE_WALK_ENDS } from '@/engine/site-geo.generated';
 import { resolveUserZoneId } from './user-location';
+import { JUNCTION_BY_ID } from './junction-landmarks';
 
 export interface Pt {
   x: number;
@@ -21,7 +22,9 @@ export type PathFor = (fromId: string, toId: string) => number[] | null;
 
 export type NavFix =
   | { kind: 'gps'; lat: number; lng: number; accuracyM: number; atMs: number }
-  | { kind: 'zone'; zoneId: string; atMs: number };
+  | { kind: 'zone'; zoneId: string; atMs: number }
+  /** The fan confirmed a junction landmark they can see (#53): one explicit fix, on the phone only. */
+  | { kind: 'landmark'; junctionId: string; atMs: number };
 
 export type NavStatus = 'walking' | 'arrived';
 /** What the phone's location source is doing: drives the honest copy in the card. */
@@ -42,7 +45,7 @@ export interface WalkNav {
   /** Last trusted position; null until the first fix. Never the default dot. */
   pos: Pt | null;
   lastFixMs: number | null;
-  lastFixKind: 'gps' | 'zone' | null;
+  lastFixKind: 'gps' | 'zone' | 'landmark' | null;
   /** Consecutive GPS fixes away from the route. */
   offRouteCount: number;
   reroutes: number;
@@ -222,6 +225,19 @@ export function applyNavFix(nav: WalkNav, fix: NavFix, pathFor: PathFor): WalkNa
     };
   }
 
+  if (fix.kind === 'landmark') {
+    const q = JUNCTION_BY_ID[fix.junctionId];
+    if (!q) return nav;
+    const p = { x: q.x, z: q.z };
+    if ((q.venue && q.zoneId === nav.destId) || atDestination(nav.destId, p)) return arrive(nav, p, fix);
+    const base = { ...nav, pos: p, lastFixMs: fix.atMs, lastFixKind: 'landmark' as const, originAssumed: false, originZoneId: q.zoneId, offRouteCount: 0 };
+    const proj = projectOnRoute(nav.route, nav.cumM, p);
+    // On the line: the fan is here, once. Elsewhere: plan on from the landmark they see.
+    if (proj.off <= OFF_ROUTE_M) return { ...base, remainingM: Math.max(0, totalM(nav.cumM) - proj.alongM) };
+    const { route, cumM } = rerouteFrom(nav, p, pathFor);
+    return { ...base, route, cumM, remainingM: totalM(cumM), reroutes: nav.reroutes + 1 };
+  }
+
   if (!Number.isFinite(fix.lat) || !Number.isFinite(fix.lng) || !(fix.accuracyM <= MAX_ACCURACY_M)) return nav;
   const p = latLngToSite(fix.lat, fix.lng);
   if (!onSite(p)) return nav;
@@ -244,12 +260,12 @@ export function applyNavFix(nav: WalkNav, fix: NavFix, pathFor: PathFor): WalkNa
   return { ...base, route, cumM, remainingM: totalM(cumM), offRouteCount: 0, reroutes: nav.reroutes + 1 };
 }
 
-/** New destination mid-walk: plan from the last GPS position, else from the last known zone. */
+/** New destination mid-walk: plan from the last GPS or landmark position, else from the last known zone. */
 export function retargetNav(nav: WalkNav, destId: string, pathFor: PathFor, nowMs: number): WalkNav {
   const next = startNav({ fromZoneId: nav.originAssumed ? null : nav.originZoneId, destId, pathFor, nowMs });
   if (!next) return nav;
   const carried: WalkNav = { ...next, pos: nav.pos, lastFixMs: nav.lastFixMs, lastFixKind: nav.lastFixKind };
-  if (!nav.pos || nav.lastFixKind !== 'gps') return carried;
+  if (!nav.pos || (nav.lastFixKind !== 'gps' && nav.lastFixKind !== 'landmark')) return carried;
   if (atDestination(destId, nav.pos)) return { ...carried, remainingM: 0, status: 'arrived' };
   const { route, cumM } = rerouteFrom(carried, nav.pos, pathFor);
   return { ...carried, route, cumM, remainingM: totalM(cumM), originAssumed: false, status: 'walking' };

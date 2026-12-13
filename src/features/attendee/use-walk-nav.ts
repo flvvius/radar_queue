@@ -35,6 +35,11 @@ export function useWalkNav({ routeTargetVenueId, userZoneId }: { routeTargetVenu
     setNav((n) => (n ? applyNavFix(n, { kind: 'zone', zoneId, atMs: Date.now() }, pathForRef.current) : n));
   }, []);
 
+  /** "Confirm — I'm here" / "What do you see?" (#53): one explicit fix at a junction, on this phone only. */
+  const landmarkFix = useCallback((junctionId: string) => {
+    setNav((n) => (n ? applyNavFix(n, { kind: 'landmark', junctionId, atMs: Date.now() }, pathForRef.current) : n));
+  }, []);
+
   // Consented GPS, only while walking. Arrival or stop clears the watch.
   useEffect(() => {
     if (!walking) return;
@@ -89,5 +94,5 @@ export function useWalkNav({ routeTargetVenueId, userZoneId }: { routeTargetVenu
     });
   }, [routeTargetVenueId]);
 
-  return { nav, geo, accuracyM, nowMs: walking ? Math.max(nowMs, nav?.lastFixMs ?? 0) : nowMs, start, stop, zoneFix };
+  return { nav, geo, accuracyM, nowMs: walking ? Math.max(nowMs, nav?.lastFixMs ?? 0) : nowMs, start, stop, zoneFix, landmarkFix };
 }

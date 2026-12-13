@@ -8,6 +8,7 @@ import { useWalkNav } from './use-walk-nav';
 import { etaMin, MAX_ACCURACY_M, navSignal } from './walk-nav';
 import { useSimBadSignal } from './sim-signal';
 import { useFanPrefs } from '@/lib/fan-prefs';
+import { JunctionGuide } from './JunctionGuide';
 import './walk-nav.css';
 
 export interface WalkNavCardProps {
@@ -37,7 +38,7 @@ export function WalkNavCard({
 }: WalkNavCardProps) {
   const t = useFanPrefs();
   const site = useSiteModel();
-  const { nav, geo, accuracyM, nowMs, start, stop, zoneFix } = useWalkNav({ routeTargetVenueId, userZoneId });
+  const { nav, geo, accuracyM, nowMs, start, stop, zoneFix, landmarkFix } = useWalkNav({ routeTargetVenueId, userZoneId });
   const simBad = useSimBadSignal();
   const walking = nav?.status === 'walking';
   useEffect(() => {
@@ -134,11 +135,15 @@ export function WalkNavCard({
     );
     warn = true;
   } else if (signal === 'live') {
-    note =
-      nav.reroutes > 0
-        ? t.L('Traseu recalculat după poziția ta.', 'Route recalculated from your position.')
-        : t.L('Pe traseu. Locația rămâne pe telefon.', 'On route. Your location stays on the phone.');
-    if (accuracyM !== null) note += ` GPS ±${t.dist(accuracyM)}.`;
+    if (nav.lastFixKind === 'landmark') {
+      note = t.L('Poziție confirmată la reper. Rămâne doar pe telefon.', 'Position confirmed at the landmark. It stays on the phone.');
+    } else {
+      note =
+        nav.reroutes > 0
+          ? t.L('Traseu recalculat după poziția ta.', 'Route recalculated from your position.')
+          : t.L('Pe traseu. Locația rămâne pe telefon.', 'On route. Your location stays on the phone.');
+      if (accuracyM !== null) note += ` GPS ±${t.dist(accuracyM)}.`;
+    }
   } else if (signal === 'waiting') {
     note = t.L(`Se caută semnalul GPS. Estimare de la ${estimateFrom}.`, `Looking for GPS. Estimate from ${estimateFrom}.`);
   } else if (signal === 'stale') {
@@ -186,6 +191,7 @@ export function WalkNavCard({
       <p className="wn-note" data-tone={warn ? 'warn' : undefined}>
         {note}
       </p>
+      <JunctionGuide nav={nav} weak={signal !== 'live' || vague || simBad} isOnline={isOnline} onConfirm={landmarkFix} />
       {(signal !== 'live' || vague) && (
         <label className="wn-zone">
           <span>{t.L('Sunt lângă', 'I am near')}</span>
