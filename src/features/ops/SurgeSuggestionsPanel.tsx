@@ -294,6 +294,13 @@ export function SurgeSuggestionsPanel({
     return () => window.clearTimeout(id);
   }, [structural, minute]);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  // «Ignoră» / «Arată din nou» remove the pressed button: keep keyboard focus on the section heading.
+  const headRef = useRef<HTMLHeadingElement>(null);
+  const keepFocus = () =>
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (!a || a === document.body) headRef.current?.focus({ preventScroll: true });
+    });
   // Fingerprints already shown: an unchanged opportunity is announced ("nou") only once.
   const [seen, setSeen] = useState<Set<string>>(() => new Set());
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
@@ -313,7 +320,9 @@ export function SurgeSuggestionsPanel({
   return (
     <section className="sg" aria-label="Sugestii înainte de val">
       <div className="ops-sec-head">
-        <h3 className="ops-h3 text-display">Înainte de val</h3>
+        <h3 ref={headRef} tabIndex={-1} className="ops-h3 text-display" style={{ outline: 'none' }}>
+          Înainte de val
+        </h3>
       </div>
       <p className="sg-lede">
         Propuneri din programul scenelor și prognoza de sosiri, revizia {result.revision}. Nu emit vouchere, nu angajează buget și nu
@@ -326,7 +335,10 @@ export function SurgeSuggestionsPanel({
           s={s}
           latest={result}
           isNew={fresh.has(s.fingerprint)}
-          onDismiss={() => setDismissed((d) => new Set([...d, s.fingerprint]))}
+          onDismiss={() => {
+            setDismissed((d) => new Set([...d, s.fingerprint]));
+            keepFocus();
+          }}
           onSchedule={onSchedule}
           anchorMin={anchorMin}
         />
@@ -335,7 +347,14 @@ export function SurgeSuggestionsPanel({
       {hiddenCount > 0 && (
         <p className="sg-note">
           {hiddenCount === 1 ? '1 sugestie ignorată' : `${countRo(hiddenCount, 'sugestie', 'sugestii')} ignorate`}.{' '}
-          <button type="button" className="sg-link" onClick={() => setDismissed(new Set())}>
+          <button
+            type="button"
+            className="sg-link"
+            onClick={() => {
+              setDismissed(new Set());
+              keepFocus();
+            }}
+          >
             Arată din nou
           </button>
         </p>
