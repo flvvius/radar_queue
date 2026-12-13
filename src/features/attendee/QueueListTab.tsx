@@ -988,12 +988,19 @@ function QueueRow({
             <span className="sr-only">{t.L('fără conexiune', 'offline')}</span>
           </span>
         ) : st && !off ? (
-          <>
-            <span aria-hidden="true" style={{ fontSize: 10, marginRight: 4 }}>
-              {severityGlyph(sev)}
-            </span>
-            {waitTrend(sev, st.waitVelocityPerMin, t.locale)}
-          </>
+          (() => {
+            const trend = waitTrend(sev, st.waitVelocityPerMin, t.locale);
+            // «steady» is the usual case: the dot alone says it, so the name keeps its room on 320 px.
+            const quiet = trend === t.L('stabil', 'steady');
+            return (
+              <>
+                <span aria-hidden="true" style={{ fontSize: 10, marginRight: quiet ? 0 : 4 }}>
+                  {severityGlyph(sev)}
+                </span>
+                {quiet ? <span className="sr-only">{trend}</span> : trend}
+              </>
+            );
+          })()
         ) : null}
         {!st && <span style={{ color: 'var(--muted)' }}>{t.L('fără date', 'no data')}</span>}
       </span>
