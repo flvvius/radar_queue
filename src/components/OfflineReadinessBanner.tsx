@@ -302,7 +302,7 @@ export function OfflineReadinessBanner({
             <span className="orb-tag orb-tag--warn">Estimat din program</span>
           )}
           {effectivePending > 0 && (
-            <span className="orb-tag orb-tag--pending num">{L(`${effectivePending} în coadă`, `${effectivePending} queued`)}</span>
+            <span className="orb-tag orb-tag--pending num">{surface === 'fan' ? L(`${effectivePending} de trimis`, `${effectivePending} to send`) : `${effectivePending} în coadă`}</span>
           )}
           <span className="orb-chevron" data-open={expanded ? 'true' : 'false'} aria-hidden="true">
             <ChevronDown size={15} />
@@ -357,7 +357,7 @@ export function OfflineReadinessBanner({
             </span>
           </li>
           <li className="orb-check-row">
-            <span className="orb-check-label">{L('Evenimente în coadă', 'Queued events')}</span>
+            <span className="orb-check-label">{surface === 'fan' ? L('De trimis', 'Waiting to send') : 'Evenimente în coadă'}</span>
             <span className="orb-check-value num">
               <span className="orb-state-glyph" data-tone={queueRow.tone} aria-hidden="true">
                 {TONE_GLYPH[queueRow.tone]}

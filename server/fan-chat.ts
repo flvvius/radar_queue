@@ -146,6 +146,7 @@ export function registerFanChatRoutes(app: FastifyInstance, deps: { snapshot: ()
       const venueIds = venuesMentioned(text);
       return { ok: true, reply: text, venueIds, source: 'llm' as const };
     }
-    return { ok: true, ...rulesAnswer(rows, question, from, locale), source: 'rules' as const };
+    const knownFrom = typeof b.fromVenueId === 'string' && !!VENUE_BY_ID[b.fromVenueId];
+    return { ok: true, ...rulesAnswer(rows, question, from, locale, { knownFrom }), source: 'rules' as const };
   });
 }

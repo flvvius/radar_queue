@@ -43,9 +43,6 @@ export function SettingsTab({
             : pack.status === 'error'
               ? t.L('Descărcare eșuată', 'Download failed')
               : t.L('Nedescărcate', 'Not downloaded');
-  const themeLabel = theme === 'night' ? t.L('Noapte', 'Night') : t.L('Zi', 'Day');
-  const langLabel = t.locale === 'en' ? 'English' : 'Română';
-  const unitLabel = t.units === 'imperial' ? t.L('Mile (ft, mi)', 'Miles (ft, mi)') : t.L('Metri (m, km)', 'Metres (m, km)');
 
   return (
     <div className="no-scrollbar qa-scroll st-root">
@@ -54,7 +51,7 @@ export function SettingsTab({
       </h1>
       <p className="st-lede">{t.L('Se aplică imediat și rămân salvate pe acest telefon.', 'Applied right away and kept on this phone.')}</p>
 
-      <Row id="st-theme" title={t.L('Temă', 'Theme')} value={themeLabel}>
+      <Row id="st-theme" title={t.L('Temă', 'Theme')}>
         <Seg<'paper' | 'night'>
           labelledBy="st-theme"
           value={theme}
@@ -66,7 +63,7 @@ export function SettingsTab({
         />
       </Row>
 
-      <Row id="st-lang" title={t.L('Limbă', 'Language')} value={langLabel}>
+      <Row id="st-lang" title={t.L('Limbă', 'Language')}>
         <Seg<FanLocale>
           labelledBy="st-lang"
           value={t.locale}
@@ -78,14 +75,14 @@ export function SettingsTab({
         />
       </Row>
 
-      <Row id="st-units" title={t.L('Distanțe', 'Distances')} value={unitLabel}>
+      <Row id="st-units" title={t.L('Distanțe', 'Distances')}>
         <Seg<DistanceUnit>
           labelledBy="st-units"
           value={t.units}
           onChange={setDistanceUnit}
           options={[
-            ['metric', t.L('Metri', 'Metres')],
-            ['imperial', t.L('Mile', 'Miles')],
+            ['metric', t.L('Metri (m, km)', 'Metres (m, km)')],
+            ['imperial', t.L('Mile (ft, mi)', 'Miles (ft, mi)')],
           ]}
         />
         <p className="st-note">
@@ -116,8 +113,9 @@ export function SettingsTab({
             `Pictures of the junction landmarks (under ${kb(PACK_BUDGET_BYTES)}) so “Start walk” shows them with no signal. Download while you have internet.`,
           )}
         </p>
+        <p id="st-light" className="st-note">{t.L('Lumina pozelor (Auto urmează ora telefonului)', "Picture lighting (Auto follows the phone's clock)")}</p>
         <Seg<ConditionChoice>
-          labelledBy="st-landmarks"
+          labelledBy="st-light"
           value={light}
           onChange={setLandmarkLight}
           options={[
@@ -127,7 +125,6 @@ export function SettingsTab({
             ['night', t.L('Noapte', 'Night')],
           ]}
         />
-        <p className="st-note">{t.L('Lumina pozelor: Auto urmează ora telefonului.', "Picture lighting: Auto follows the phone's clock.")}</p>
       </Row>
 
       {offlineStatus && (
@@ -141,15 +138,15 @@ export function SettingsTab({
           {offlineStatus}
           <p className="st-note">
             {t.L(
-              'Arată dacă aplicația merge și fără semnal. „Pregătit” = aplicația, harta și permisele tale sunt salvate pe telefon. „Parțial” = încă lipsește ceva (apasă pe bară să vezi ce); se rezolvă de obicei singur după câteva secunde online. Fără semnal vezi cozile estimate din ultima sincronizare, dar nu poți lua permise noi.',
-              'Shows whether the app works with no signal. “Ready” = the app, map and your passes are saved on this phone. “Partly” = something is still missing (tap the bar to see what); it usually fixes itself after a few seconds online. With no signal you see waits estimated from the last sync, but can’t claim new passes.',
+              '„Pregătit offline” = aplicația, harta și voucherele tale sunt pe telefon. Atinge bara să vezi ce lipsește.',
+              '“Ready offline” = the app, map and your vouchers are on this phone. Tap the bar to see what is missing.',
             )}
           </p>
         </section>
       )}
 
       <DemoTape kind="debug">
-      <Row id="st-sim-signal" title={t.L('Simulare semnal slab', 'Weak signal simulation')} value={simBad ? t.L('Pornită', 'On') : t.L('Oprită', 'Off')}>
+      <Row id="st-sim-signal" title={t.L('Simulare semnal slab', 'Weak signal simulation')}>
         <Seg<'off' | 'on'>
           labelledBy="st-sim-signal"
           value={simBad ? 'on' : 'off'}
@@ -171,14 +168,14 @@ export function SettingsTab({
   );
 }
 
-function Row({ id, title, value, children }: { id: string; title: string; value: string; children: ReactNode }) {
+function Row({ id, title, value, children }: { id: string; title: string; value?: string; children: ReactNode }) {
   return (
     <section className="st-row" aria-labelledby={id}>
       <div className="st-head">
         <h2 id={id} className="st-title">
           {title}
         </h2>
-        <span className="st-value">{value}</span>
+        {value && <span className="st-value">{value}</span>}
       </div>
       {children}
     </section>

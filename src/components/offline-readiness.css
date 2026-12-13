@@ -87,9 +87,9 @@
 }
 
 .orb--compact .orb-summary {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* wraps instead of cutting the data age («acum 12 min») on a 360 px phone */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .orb-tags {

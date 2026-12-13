@@ -298,7 +298,8 @@ export const FEATURES: Feature[] = [
     have: [
       'The tab reads Social (RO and EN), with a Grup · Notificări · Chat switch at the top',
       'Every toast shown (voucher push, notice, squad ping, friend check-in) is kept on the phone, newest first, last 50, with its festival time; a voucher notification opens its bar; a count shows new ones; "Șterge istoricul" clears it',
-      'Chat is a Demo-framed prototype: two simulated friends answer canned lines, nothing is sent',
+      'Chat is a Demo-framed prototype for squad members only (16+): two simulated friends answer canned lines about real Nibiru places, the whole thread follows RO/EN, the pin button writes the fan\'s zone, nothing is sent',
+      'Muting friend pop-ups still keeps their check-ins in the history, which follows the RO/EN switch',
     ],
     missing: ['A real squad chat over the server (the chat is a local mock)'],
     updated: '2026-12-13',
@@ -930,6 +931,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['social-hub', 'squad-rally', 'fan-chat', 'fan-offline'],
+    text: 'Under-16 fans reach a water point from the squad screen instead of a bar; the squad chat needs a squad, names real places and shares the fan\'s zone; offline chat answers in the chosen distance unit and no longer claims you stand at BAR 13; Squad, Rally and Settings drop repeated lines and read well in Night mode on small phones.',
+  },
   {
     date: '2026-12-13',
     features: ['staff-workspace', 'protected-controls', 'demo-markers', 'decision-review'],

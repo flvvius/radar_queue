@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Clock, Send, Users, Vote, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
+import { placeLabel } from '@/engine/place-label';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './rally-approval.css';
 
@@ -42,11 +43,16 @@ export interface RallyApprovalProps {
   onClaim: (venueId: string) => Promise<unknown>;
   /** Optional: prefill the private starting point from the fan's last known zone */
   defaultFromZoneId?: string | null;
+  /** No live offer: with no open invite or vote there is nothing to show. */
+  noOffer?: boolean;
+  /** The parent already says why the pick can't be sent. */
+  hideSendHint?: boolean;
 }
 
 const POLL_MS = 4000;
 const DEFAULT_START = 'bar-nord';
 const START_OPTIONS = NIBIRU_VENUES.map((v) => ({ id: v.id, name: v.shortName }));
+const venueLabel = (id: string | null | undefined, locale: 'ro' | 'en') => (id && VENUE_BY_ID[id] ? placeLabel(VENUE_BY_ID[id].shortName, locale) : '');
 
 const REASON_RO: Record<string, string> = {
   VENUE_MISMATCH: 'Grupul are deja o invitație la altă destinație. Accept-o sau așteaptă să expire.',
@@ -56,7 +62,7 @@ const REASON_RO: Record<string, string> = {
   SOLO: 'Ești singur în grup: folosește voucherul individual.',
   ALREADY_CLAIMED: 'Grupul are deja vouchere.',
   NOT_A_MEMBER: 'Nu mai faci parte din grup.',
-  VOTE_OPEN: 'Votul e încă deschis. Votează întâi barul.',
+  VOTE_OPEN: 'Votul e încă deschis. Votează întâi destinația.',
   VOTE_CLOSED: 'Votul s-a închis.',
   NO_VOTE: 'Invitația nu mai are vot. Verifică din nou.',
 };
@@ -69,7 +75,7 @@ const REASON_EN: Record<string, string> = {
   SOLO: 'You are alone in the squad: use the single voucher.',
   ALREADY_CLAIMED: 'The squad already has vouchers.',
   NOT_A_MEMBER: 'You are no longer in this squad.',
-  VOTE_OPEN: 'The vote is still open. Vote for a bar first.',
+  VOTE_OPEN: 'The vote is still open. Vote for a place first.',
   VOTE_CLOSED: 'The vote has closed.',
   NO_VOTE: 'This invite has no vote anymore. Check again.',
 };
@@ -83,10 +89,10 @@ function rallyReason(reason: string | undefined, locale: 'ro' | 'en'): string | 
 export const CLAIM_REASON_RO: Record<string, string> = {
   MEMBER_HAS_PASS: 'Un membru are deja un voucher activ. Grupul poate rezerva după ce îl folosește sau expiră.',
   ACTIVE_PASS: 'Ai deja un voucher activ. Folosește-l sau lasă-l să expire, apoi poți lua altul.',
-  WALK_TOO_LONG: 'Drumul e mai lung decât valabilitatea voucherului. Alegeți un bar mai aproape.',
+  WALK_TOO_LONG: 'Drumul e mai lung decât valabilitatea voucherului. Alegeți o destinație mai aproape.',
   SOLD_OUT: 'S-au terminat locurile disponibile.',
   STORE_UNAVAILABLE: 'Nu am putut salva rezervarea. Încearcă din nou.',
-  NOT_ENOUGH_SEATS: 'Nu mai sunt destule locuri la barul ales pentru tot grupul.',
+  NOT_ENOUGH_SEATS: 'Nu mai sunt destule locuri la destinația aleasă pentru tot grupul.',
   BUDGET_EXHAUSTED: 'S-au terminat voucherele.',
   NO_ACTIVE_CAMPAIGN: 'Nicio ofertă acum.',
   OFFLINE: 'Fără conexiune. Conectează-te ca să emiți voucherele.',
@@ -98,10 +104,10 @@ export const CLAIM_REASON_RO: Record<string, string> = {
 export const CLAIM_REASON_EN: Record<string, string> = {
   MEMBER_HAS_PASS: 'A member already has an active voucher for this campaign.',
   ACTIVE_PASS: 'You already have an active voucher. Use it or let it expire, then you can get another.',
-  WALK_TOO_LONG: 'The walk is longer than the voucher stays valid. Pick a closer bar.',
+  WALK_TOO_LONG: 'The walk is longer than the voucher stays valid. Pick a closer place.',
   SOLD_OUT: 'No spots left.',
   STORE_UNAVAILABLE: 'We could not save the booking. Try again.',
-  NOT_ENOUGH_SEATS: 'Not enough spots left at this bar for the whole squad.',
+  NOT_ENOUGH_SEATS: 'Not enough spots left at this place for the whole squad.',
   BUDGET_EXHAUSTED: 'Vouchers have run out.',
   NO_ACTIVE_CAMPAIGN: 'No offer right now.',
   OFFLINE: 'No connection. Go online to issue the vouchers.',
@@ -128,6 +134,8 @@ export function RallyApproval({
   isOnline,
   onClaim,
   defaultFromZoneId,
+  noOffer = false,
+  hideSendHint = false,
 }: RallyApprovalProps) {
   const t = useFanPrefs();
   const [view, setView] = useState<RallyView | null>(null);
@@ -323,11 +331,14 @@ export function RallyApproval({
   const nowServer = tick + skewRef.current;
   const leftMs = open && view?.expiresAtMs ? view.expiresAtMs - nowServer : 0;
   const barId = open && view?.venueId ? view.venueId : null;
-  const barName = (barId && VENUE_BY_ID[barId]?.shortName) || view?.venueName || barId || '';
-  const draftName = (venueId && (venueName || VENUE_BY_ID[venueId]?.shortName)) || venueId || '';
+  const barName = venueLabel(barId, t.locale) || view?.venueName || barId || '';
+  const draftName = (venueId && (venueName || venueLabel(venueId, t.locale))) || venueId || '';
   /** An open invitation this fan has not accepted yet, from another member or a vote */
   const incoming = open && !!view?.venueId && !view.youConfirmed;
   const sentByMe = open && !!view?.quoteId && view.quoteId === sentQuoteId;
+
+  // no live offer and nothing open: the parent already says «No offer right now»
+  if (noOffer && state === 'none') return null;
 
   if (state === 'voting' || state === 'no_decision') {
     const vt = view?.vote;
@@ -350,14 +361,16 @@ export function RallyApproval({
             )}
           </div>
         )}
-        <p className="ra-note">
-          {t.L(
-            'Câștigă barul cu cele mai multe voturi. Votul se închide când votează toți sau la final de timp. La egalitate sau fără voturi nu se alege nimic. Votul nu rezervă și nu folosește niciun voucher: după vot, fiecare confirmă barul câștigător.',
-            'The bar with the most votes wins. The vote closes when everyone has voted or time runs out. A tie or no votes picks nothing. Voting books nothing and uses no voucher: after the vote, each of you confirms the winning bar.',
-          )}
-        </p>
+        {state === 'voting' && (
+          <p className="ra-note">
+            {t.L(
+              'Câștigă locul cu cele mai multe voturi. Votul nu rezervă nimic: după vot, fiecare confirmă câștigătorul.',
+              'The place with the most votes wins. Voting books nothing: after the vote, each of you confirms the winner.',
+            )}
+          </p>
+        )}
         {vt && (
-          <div className="ra-vote" role="group" aria-label={t.L('Vot bar', 'Bar vote')}>
+          <div className="ra-vote" role="group" aria-label={t.L('Vot destinație', 'Place vote')}>
             {vt.options.map((o) => {
               const mine = vt.yourChoice === o.venueId;
               return (
@@ -370,7 +383,7 @@ export function RallyApproval({
                   onClick={() => void castBallot(o.venueId)}
                 >
                   <span className="ra-ellipsis">
-                    {VENUE_BY_ID[o.venueId]?.shortName ?? o.venueName}
+                    {venueLabel(o.venueId, t.locale) || o.venueName}
                     {o.proposed ? t.L(' · propus', ' · proposed') : ''}
                   </span>
                   <span className="ra-vote-count">
@@ -386,8 +399,8 @@ export function RallyApproval({
           <>
             <p className="ra-note ra-warn" role="status">
               {vt?.outcome === 'tie'
-                ? t.L('Egalitate: nu s-a ales niciun bar. Trimiteți o invitație nouă.', 'Tie: no bar was picked. Send a new invite.')
-                : t.L('Nimeni nu a votat: nu s-a ales niciun bar. Trimiteți o invitație nouă.', 'Nobody voted: no bar was picked. Send a new invite.')}
+                ? t.L('Egalitate: nu s-a ales nicio destinație. Trimiteți o invitație nouă.', 'Tie: no place was picked. Send a new invite.')
+                : t.L('Nimeni nu a votat: nu s-a ales nicio destinație. Trimiteți o invitație nouă.', 'Nobody voted: no place was picked. Send a new invite.')}
             </p>
             <button
               type="button"
@@ -462,11 +475,6 @@ export function RallyApproval({
           {t.L(`un membru al grupului propune ${barName}.`, `a squad member suggests ${barName}.`)}
         </p>
       ) : null}
-      {sentByMe && (
-        <p className="ra-note ra-ok" role="status">
-          <Check size={14} aria-hidden="true" /> {t.L(`Invitație trimisă pentru ${barName}.`, `Invite sent for ${barName}.`)}
-        </p>
-      )}
       {incoming && venueId && venueId !== view?.venueId && (
         <p className="ra-note">
           {t.L(
@@ -490,7 +498,7 @@ export function RallyApproval({
           <select value={fromZoneId} onChange={(e) => setFromZoneId(e.target.value)} disabled={busy}>
             {START_OPTIONS.map((o) => (
               <option key={o.id} value={o.id}>
-                {o.name}
+                {placeLabel(o.name, t.locale)}
               </option>
             ))}
           </select>
@@ -500,7 +508,7 @@ export function RallyApproval({
       {!open && (
         <label className="ra-toggle">
           <input type="checkbox" checked={withVote} onChange={(e) => setWithVote(e.target.checked)} disabled={busy} />
-          <span>{t.L('Lasă grupul să voteze barul', 'Let the squad vote on the bar')}</span>
+          <span>{t.L('Lasă grupul să voteze destinația', 'Let the squad vote on the place')}</span>
         </label>
       )}
 
@@ -518,7 +526,10 @@ export function RallyApproval({
             </button>
           ) : (
             <p className="ra-note">
-              <Check size={14} aria-hidden="true" /> {t.L('Ai confirmat. Așteptăm restul grupului.', 'You confirmed. Waiting for the rest of the squad.')}
+              <Check size={14} aria-hidden="true" />{' '}
+              {sentByMe
+                ? t.L(`Invitație trimisă pentru ${barName}. Așteptăm restul grupului.`, `Invite sent for ${barName}. Waiting for the rest of the squad.`)
+                : t.L('Ai confirmat. Așteptăm restul grupului.', 'You confirmed. Waiting for the rest of the squad.')}
             </p>
           )}
           <button
@@ -546,7 +557,7 @@ export function RallyApproval({
             type="button"
             className="qr-btn qr-btn-accent num ra-primary"
             disabled={busy || !isOnline || !venueId}
-            aria-describedby={!venueId ? 'ra-send-hint' : undefined}
+            aria-describedby={!venueId && !hideSendHint ? 'ra-send-hint' : undefined}
             onClick={() => void confirm('send')}
           >
             <Send size={18} aria-hidden="true" />
@@ -556,7 +567,7 @@ export function RallyApproval({
                 : `${sendFailed ? t.L('Încearcă din nou', 'Try again') : withVote ? t.L('Trimite invitația cu vot', 'Send invite with vote') : t.L('Trimite invitația', 'Send invite')}${venueId ? ` · ${draftName}` : ''}`}
             </span>
           </button>
-          {!venueId && (
+          {!venueId && !hideSendHint && (
             <p id="ra-send-hint" className="ra-note">
               {t.L('Alege mai întâi o destinație disponibilă din listă.', 'First pick an available place from the list.')}
             </p>
@@ -570,12 +581,14 @@ export function RallyApproval({
         </p>
       )}
       {!isOnline && <p className="ra-note">{t.L('Fără conexiune: invitația și confirmarea cer conexiune.', 'No connection: inviting and confirming need a connection.')}</p>}
-      <p className="ra-note">
-        {t.L(
-          'Fiecare confirmă pentru sine. Nu se rezervă nimic până nu confirmă toți; invitația expiră în 3 min.',
-          'Each of you confirms for yourself. Nothing is booked until everyone confirms; the invite expires in 3 min.',
-        )}
-      </p>
+      {!open && (
+        <p className="ra-note">
+          {t.L(
+            'Nu se rezervă nimic până nu confirmă toți; invitația expiră în 3 min.',
+            'Nothing is booked until everyone confirms; the invite expires in 3 min.',
+          )}
+        </p>
+      )}
     </div>
   );
 }

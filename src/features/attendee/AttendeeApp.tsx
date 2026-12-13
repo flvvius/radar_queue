@@ -1355,6 +1355,8 @@ export default function AttendeeApp() {
                 <SocialPanel
                   section={socialSection}
                   onOpenVenue={openVenue}
+                  hasSquad={!!activeSquad}
+                  userZoneId={userZoneId}
                   top={<SocialSwitch value={socialSection} onChange={setSocialSection} unread={unreadAlerts} />}
                 />
               )}
@@ -1397,6 +1399,7 @@ export default function AttendeeApp() {
                   onPingMember={(squadId, target, from) => radar.pingSquadMember(squadId, target, from)}
                   onClaimSquadRally={(squadId, venueId) => claimRally(squadId, venueId)}
                   onSelectZoneOnMap={selectSquadZone}
+                  onOpenVenue={openVenue}
                   onSelfCheckinZone={async (zoneId, squadId) => {
                     if (!activeSquad || activeSquad.squadId !== squadId) {
                       throw new Error('no active squad');

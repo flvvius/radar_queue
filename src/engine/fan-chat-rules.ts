@@ -90,8 +90,15 @@ export function rulesAnswer(
   question: string,
   fromVenueId: string,
   locale: ChatLocale = 'ro',
+  /**
+   * knownFrom: false when the phone doesn't know where the fan is (fromVenueId is only a
+   * reference point, so never «you are here»). dist: the fan's distance unit (Setări).
+   */
+  opts: { knownFrom?: boolean; dist?: (m: number) => string } = {},
 ): { reply: string; venueIds: string[] } {
   const en = locale === 'en';
+  const known = opts.knownFrom ?? true;
+  const dist = opts.dist ?? ((m: number) => `${m} m`);
   // Safety first, same rule as the model's prompt: never answer an emergency with a queue list
   // «help me» alone is an emergency; «help me find a toilet» is a place question
   if (
@@ -109,11 +116,14 @@ export function rulesAnswer(
   // Names in the answer's language (Water station, Toilets); matching below still uses the Romanian ones.
   const nm = (s: string) => placeLabel(s, en ? 'en' : 'ro');
   let fromName = nm(VENUE_BY_ID[fromVenueId]?.shortName ?? VENUE_BY_ID[DEFAULT_FROM]!.shortName);
+  if (!known) fromName += en ? ' (your spot is unknown)' : ' (nu știm unde ești)';
   // A named venue wins over a category ("cum ajung la Sunset Bar?")
   const q = question.toLowerCase();
   const named = rows.find((r) => q.includes(r.name.toLowerCase()) || q.includes((VENUE_BY_ID[r.id]?.shortName ?? '\0').toLowerCase()));
   // «nearest bar to Central Stage»: a type asked next to a place lists that type, measured from the place
+  let measuredFromNamed = false;
   if (named && kind && named.kind !== kind) {
+    measuredFromNamed = true;
     fromName = nm(VENUE_BY_ID[named.id]?.shortName ?? named.name);
     rows = rows.map((r) => {
       const walkM = walkMetersBetween(named.id, r.id);
@@ -125,15 +135,15 @@ export function rulesAnswer(
         ? en ? 'open' : 'deschis'
         : en ? `queue ~${named.waitMin} min` : `coadă ~${named.waitMin} min`
       : en ? 'closed now' : 'închis acum';
-    const here = named.walkM < 30;
+    const here = known && named.walkM < 30;
     return {
       reply: en
         ? here
           ? `${nm(named.name)} (${zoneText(named.zone, 'en')}): you are here · ${state}.`
-          : `${nm(named.name)} (${zoneText(named.zone, 'en')}): ${named.walkM} m from ${fromName}, ~${named.walkMin} min on foot · ${state}. Tap the name to see the route on the map.`
+          : `${nm(named.name)} (${zoneText(named.zone, 'en')}): ${dist(named.walkM)} from ${fromName}, ~${named.walkMin} min on foot · ${state}. Tap the name to see the route on the map.`
         : here
           ? `${named.name} (${named.zone}): ești aici · ${state}.`
-          : `${named.name} (${named.zone}): ${named.walkM} m de la ${fromName}, ~${named.walkMin} min pe jos · ${state}. Apasă pe nume ca să vezi traseul pe hartă.`,
+          : `${named.name} (${named.zone}): ${dist(named.walkM)} de la ${fromName}, ~${named.walkMin} min pe jos · ${state}. Apasă pe nume ca să vezi traseul pe hartă.`,
       venueIds: [named.id],
     };
   }
@@ -151,9 +161,9 @@ export function rulesAnswer(
   const best = [...pool].sort((a, b) => cost(a) - cost(b)).slice(0, 3);
   // the place the fan stands at reads "you are here", not "0 m (~0 min on foot)"
   const walk = (r: (typeof best)[number]) =>
-    r.walkM < 30
-      ? en ? 'you are here' : 'ești aici'
-      : en ? `${r.walkM} m (~${r.walkMin} min on foot)` : `${r.walkM} m (~${r.walkMin} min pe jos)`;
+    r.walkM < 30 && (known || measuredFromNamed)
+      ? en ? (measuredFromNamed ? 'right there' : 'you are here') : measuredFromNamed ? 'chiar acolo' : 'ești aici'
+      : en ? `${dist(r.walkM)} (~${r.walkMin} min on foot)` : `${dist(r.walkM)} (~${r.walkMin} min pe jos)`;
   const lines = best.map((r, i) =>
     en
       ? `${i + 1}. ${nm(r.name)} — ${r.kind === 'stage' ? '' : `queue ~${r.waitMin} min · `}${walk(r)}`

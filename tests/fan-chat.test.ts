@@ -22,6 +22,14 @@ describe('fan chat', () => {
     expect(rulesAnswer(rows, 'The heat is killing me', 'bar-nord', 'en').reply).toMatch(/for water/);
   });
 
+  it('never says «you are here» when the phone does not know where the fan is, and uses their unit', () => {
+    const rows = venueTable({ venues }, 'bar-nord');
+    const r = rulesAnswer(rows, 'where is the shortest bar queue?', 'bar-nord', 'en', { knownFrom: false, dist: (m) => `${m * 3} ft` });
+    expect(r.reply).not.toMatch(/you are here/);
+    expect(r.reply).toMatch(/your spot is unknown/);
+    expect(r.reply).toMatch(/\d+ ft/);
+  });
+
   it('recommends the open bar with the lowest wait + walk, never a closed one', () => {
     const r = rulesAnswer(venueTable({ venues }, 'bar-nord'), 'unde e cel mai liber bar?', 'bar-nord');
     expect(r.venueIds).not.toContain('beer-garden');

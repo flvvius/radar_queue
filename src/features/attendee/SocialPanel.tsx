@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ArrowUp, Bell, MapPin, Ticket, Users } from 'lucide-react';
 import { DemoTape } from '@/components/DemoTape';
 import { fmtFestivalTime } from '@/engine/campaign-drafts';
+import { zoneText } from '@/engine/place-label';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
+import { zoneOfVenue } from './fan-format';
 import { clearNotificationHistory, useNotificationHistory, type NotificationEntry } from './notification-history';
 import './social.css';
 
@@ -33,15 +35,31 @@ export function SocialSwitch({ value, onChange, unread }: { value: SocialSection
 }
 
 /** Notificări and Chat sections; Grup stays in SquadTab. Same scroll shell as the other fan tabs. */
-export function SocialPanel({ section, top, onOpenVenue }: { section: Exclude<SocialSection, 'squad'>; top: ReactNode; onOpenVenue: (venueId: string) => void }) {
+export function SocialPanel({
+  section,
+  top,
+  onOpenVenue,
+  hasSquad,
+  userZoneId,
+}: {
+  section: Exclude<SocialSection, 'squad'>;
+  top: ReactNode;
+  onOpenVenue: (venueId: string) => void;
+  /** In a squad and allowed one (16+). The demo chat is a squad feature. */
+  hasSquad: boolean;
+  userZoneId: string | null;
+}) {
   const t = useFanPrefs();
   return (
     <div className="no-scrollbar qa-scroll social-scroll">
       <div style={{ marginBottom: 12 }}>{top}</div>
-      <h1 className="text-title" style={{ margin: '4px 0 0', color: 'var(--ink)' }}>
-        {section === 'alerts' ? t.L('Notificări', 'Notifications') : t.L('Chat grup', 'Squad chat')}
-      </h1>
-      {section === 'alerts' ? <NotificationHistory t={t} onOpenVenue={onOpenVenue} /> : <MockChat t={t} />}
+      {section === 'alerts' ? (
+        <NotificationHistory t={t} onOpenVenue={onOpenVenue} />
+      ) : hasSquad ? (
+        <MockChat t={t} userZoneId={userZoneId} />
+      ) : (
+        <p className="social-empty">{t.L('Chatul e pentru membrii unui grup. Intră într-un grup din Grup.', 'Chat is for squad members. Join a squad under Squad.')}</p>
+      )}
     </div>
   );
 }
@@ -67,10 +85,12 @@ function NotificationHistory({ t, onOpenVenue }: { t: FanText; onOpenVenue: (ven
   return (
     <>
       <p className="social-note">
-        {t.L(
-          `Ultimele ${items.length} notificări, păstrate doar pe acest telefon.`,
-          `Your last ${items.length} notifications, kept on this phone only.`,
-        )}
+        {items.length === 1
+          ? t.L('Ultima notificare, păstrată doar pe acest telefon.', 'Your last notification, kept on this phone only.')
+          : t.L(
+              `Ultimele ${t.count(items.length, ['notificare', 'notificări'], ['notification', 'notifications'])}, păstrate doar pe acest telefon.`,
+              `Your last ${t.count(items.length, ['notificare', 'notificări'], ['notification', 'notifications'])}, kept on this phone only.`,
+            )}
       </p>
       <ul className="social-list" aria-label={t.L('Istoric notificări', 'Notification history')}>
         {items.map((n) => {
@@ -78,8 +98,8 @@ function NotificationHistory({ t, onOpenVenue }: { t: FanText; onOpenVenue: (ven
             <>
               <span className="social-kind" data-kind={n.kind}>{kindIcon(n.kind)}</span>
               <span className="social-copy">
-                <span className="social-title">{n.title}</span>
-                <span className="social-body">{n.body}</span>
+                <span className="social-title">{t.locale === 'en' && n.en ? n.en.title : n.title}</span>
+                <span className="social-body">{t.locale === 'en' && n.en ? n.en.body : n.body}</span>
               </span>
               <time className="social-time num" dateTime={new Date(n.atMs).toISOString()}>
                 {fmtFestivalTime(n.atMs)}
@@ -111,30 +131,35 @@ function NotificationHistory({ t, onOpenVenue }: { t: FanText; onOpenVenue: (ven
 interface ChatMsg {
   id: number;
   from: string | null; // null = the fan
-  text: string;
+  /** The fan's own text, or a simulated line in both languages so a RO/EN switch redraws the whole thread. */
+  text: string | readonly [ro: string, en: string];
   atMs: number;
 }
 
 const FRIENDS = ['Ana', 'Mihai'];
-const REPLIES = {
-  ro: ['Venim și noi în 5 min 🙌', 'Unde ne vedem? Eu sunt lângă Central Stage.', 'Coada la Sunset Bar e mică acum.', 'Ok, ne vedem acolo!'],
-  en: ['We’re coming too, 5 min 🙌', 'Where do we meet? I’m by Central Stage.', 'The Sunset Bar queue is short right now.', 'Ok, see you there!'],
-};
+const REPLIES: ReadonlyArray<readonly [string, string]> = [
+  ['Venim și noi în 5 min 🙌', 'We’re coming too, 5 min 🙌'],
+  ['Unde ne vedem? Eu sunt lângă Central Stage.', 'Where do we meet? I’m by Central Stage.'],
+  ['Coada la Ursus Remix e mică acum.', 'The Ursus Remix queue is short right now.'],
+  ['Ok, ne vedem acolo!', 'Ok, see you there!'],
+];
 
 /** Kept for the session so the thread survives switching tabs. */
 let chatLog: ChatMsg[] | null = null;
 let nextId = 1;
 
-function seed(t: FanText): ChatMsg[] {
+function seed(): ChatMsg[] {
   const now = Date.now();
   return [
-    { id: nextId++, from: 'Ana', text: t.L('Am ajuns la Arena. Voi unde sunteți?', 'Made it to the Arena. Where are you?'), atMs: now - 6 * 60_000 },
-    { id: nextId++, from: 'Mihai', text: t.L('La food court, coada e de vreo 10 min.', 'At the food court, about a 10 min queue.'), atMs: now - 4 * 60_000 },
+    { id: nextId++, from: 'Ana', text: ['Am ajuns la Arena. Voi unde sunteți?', 'Made it to the Arena. Where are you?'], atMs: now - 6 * 60_000 },
+    { id: nextId++, from: 'Mihai', text: ['La KFC / Taco Bell, coada e de vreo 10 min.', 'At KFC / Taco Bell, about a 10 min queue.'], atMs: now - 4 * 60_000 },
   ];
 }
 
-function MockChat({ t }: { t: FanText }) {
-  const [msgs, setMsgs] = useState<ChatMsg[]>(() => (chatLog ??= seed(t)));
+function MockChat({ t, userZoneId }: { t: FanText; userZoneId: string | null }) {
+  const [msgs, setMsgs] = useState<ChatMsg[]>(() => (chatLog ??= seed()));
+  const zone = zoneOfVenue(userZoneId);
+  const here = zone ? zoneText(zone.name, t.locale) : null;
   const [draft, setDraft] = useState('');
   const [typing, setTyping] = useState<string | null>(null);
   const replyIdx = useRef(0);
@@ -154,8 +179,7 @@ function MockChat({ t }: { t: FanText }) {
     setDraft('');
     setMsgs((m) => [...m, { id: nextId++, from: null, text, atMs: Date.now() }]);
     const who = FRIENDS[replyIdx.current % FRIENDS.length];
-    const pool = REPLIES[t.locale === 'en' ? 'en' : 'ro'];
-    const reply = pool[replyIdx.current % pool.length];
+    const reply = REPLIES[replyIdx.current % REPLIES.length];
     replyIdx.current += 1;
     window.clearTimeout(timer.current);
     setTyping(who);
@@ -177,7 +201,7 @@ function MockChat({ t }: { t: FanText }) {
         {msgs.map((m) => (
           <li key={m.id} className="social-msg" data-mine={m.from === null ? '1' : '0'}>
             {m.from && <span className="social-msg-from">{m.from}</span>}
-            <span className="social-msg-text">{m.text}</span>
+            <span className="social-msg-text">{typeof m.text === 'string' ? m.text : t.L(m.text[0], m.text[1])}</span>
             <span className="social-msg-time num">{fmtFestivalTime(m.atMs)}</span>
           </li>
         ))}
@@ -190,14 +214,16 @@ function MockChat({ t }: { t: FanText }) {
       </ol>
       <div ref={endRef} />
       <form className="social-compose" onSubmit={send}>
-        <button
-          type="button"
-          className="qr-btn qr-btn-quiet social-share"
-          onClick={() => setDraft(t.L('Sunt aici, vino la mine 📍', 'I’m here, come find me 📍'))}
-          aria-label={t.L('Scrie că ești aici', 'Say where you are')}
-        >
-          <MapPin size={16} aria-hidden="true" />
-        </button>
+        {here && (
+          <button
+            type="button"
+            className="qr-btn qr-btn-quiet social-share"
+            onClick={() => setDraft(t.L(`Sunt la ${here}, vino la mine 📍`, `I’m at ${here}, come find me 📍`))}
+            aria-label={t.L('Scrie zona în care ești', 'Say which zone you are in')}
+          >
+            <MapPin size={16} aria-hidden="true" />
+          </button>
+        )}
         <input
           className="social-input"
           value={draft}
