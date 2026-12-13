@@ -84,9 +84,17 @@ function Trend({ buckets, tz, unit }: { buckets: TrendBucket[]; tz: string; unit
   const max = Math.max(1, ...buckets.map((b) => b.perMin ?? 0));
   const shown = buckets.filter((b) => b.state !== 'future');
   if (shown.length === 0) return <p className="ss-note">Ziua n-a început încă.</p>;
+  // The bars only have hover titles: give screen readers the peak and the latest quarter-hour.
+  const withData = shown.filter((b): b is TrendBucket & { perMin: number } => b.perMin !== null);
+  const peak = withData.reduce<(typeof withData)[number] | null>((p, b) => (!p || b.perMin > p.perMin ? b : p), null);
+  const latest = withData.at(-1);
+  const summary = peak && latest
+    ? `Vârf ${n1(peak.perMin)} ${unit}/min la ${hhmm(peak.t, tz)}; ultimul sfert de oră cu date (${hhmm(latest.t, tz)}): ${n1(latest.perMin)} ${unit}/min.`
+    : 'Niciun sfert de oră cu date încă.';
   return (
     <figure className="ss-trend" aria-label={`${unit} pe minut, la fiecare 15 minute`}>
-      <div className="ss-bars">
+      <p className="sr-only">{summary}</p>
+      <div className="ss-bars" aria-hidden="true">
         {buckets.map((b) => (
           <span
             key={b.t}
