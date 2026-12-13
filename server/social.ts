@@ -369,11 +369,13 @@ export class SocialService {
     const nowMs = this.now();
     const rows = this.db
       .prepare(
+        // an expired squad's rows stay until the next purge: never serve them
         `SELECT i.*, m.muted AS my_muted FROM social_inbox i
          JOIN social_members m ON m.squad_id = i.squad_id AND m.subject_id = i.recipient AND m.active = 1
+         JOIN social_squads s ON s.squad_id = i.squad_id AND s.expires_ms > ?
          WHERE i.recipient = ? AND i.seq > ? ORDER BY i.seq LIMIT ?`,
       )
-      .all(subjectId, after, INBOX_PAGE) as Array<{
+      .all(nowMs, subjectId, after, INBOX_PAGE) as Array<{
       seq: number;
       event_id: string;
       kind: 'checkin' | 'removal';
