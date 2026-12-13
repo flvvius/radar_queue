@@ -309,9 +309,9 @@ export default function AttendeeApp() {
   const [routeTargetVenueId, setRouteTargetVenueId] = useState<string | null>(null);
   const [rallyVenueId, setRallyVenueId] = useState<string | null>(null);
   const [category, setCategory] = useState<'all' | VenueKind>('all');
-  // Cozi's extra chip(s) (Coffee, Rides, Activations…) beyond the planner category; the map applies them too.
-  const [coziExtraFilter, setCoziExtraFilter] = useState<CoziView['extraFilter']>(null);
-  const mapFilter = useMemo(() => mapFilterOf(category, coziExtraFilter), [category, coziExtraFilter]);
+  // Every chip picked in Cozi (Coffee, Rides, Activations…, several at once); the map applies them too.
+  const [coziFilters, setCoziFilters] = useState<CoziView['filters']>([]);
+  const mapFilter = useMemo(() => mapFilterOf(category, coziFilters), [category, coziFilters]);
   const [claiming, setClaiming] = useState(false);
   const [notice, setNotice] = useState<{ id: string; title: string; body: string; venueId?: string; tab?: Tab } | null>(
     null,
@@ -679,7 +679,7 @@ export default function AttendeeApp() {
   const coziViewRef = useRef<CoziView | undefined>(undefined);
   const saveCoziView = useCallback((v: CoziView) => {
     coziViewRef.current = v;
-    setCoziExtraFilter(v.extraFilter);
+    setCoziFilters(v.filters);
   }, []);
   const coziScrollRef = useRef<{ win: number; box: number } | null>(null);
   const openDemoPoster = useCallback(async () => {

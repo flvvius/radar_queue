@@ -113,7 +113,8 @@ export interface QueueListTabProps {
 
 /** What the Cozi screen remembers across a trip to another screen. */
 export interface CoziView {
-  extraFilter: string | null;
+  /** Selected Cozi filters; empty means Toate. */
+  filters: string[];
   showTrip: boolean;
   showAllPlaces: boolean;
 }
@@ -139,6 +140,10 @@ const ICONS: Record<CoziFilter, LucideIcon> = {
   topup: CreditCard,
   gate: DoorOpen,
 };
+
+/** The single planner/map category a filter set stands for: one venue kind alone, otherwise all. */
+const categoryOf = (fs: readonly CoziFilter[]): 'all' | Exclude<VenueKind, 'stage'> =>
+  fs.length === 1 && isVenueKind(fs[0]) ? fs[0] : 'all';
 
 const groupOf = (key: QueueGroupKey) => QUEUE_GROUPS.find((g) => g.key === key)!;
 const CHIP = (id: CoziFilter, label: string, en: string) => ({ id, label, en, Icon: ICONS[id] });
@@ -179,32 +184,40 @@ export function QueueListTab({
   const [showTrip, setShowTrip] = useState(() => view?.showTrip ?? false);
   const simClockLabel = useRadar().state?.simClockLabel ?? null;
 
-  // Categories without a measured venue live here only: picking one never changes the
-  // planner's category or the map's pin filter (that stays `category`).
-  const [extraFilter, setExtraFilter] = useState<CoziFilter | null>(() =>
-    view?.extraFilter && Object.prototype.hasOwnProperty.call(ICONS, view.extraFilter) ? (view.extraFilter as CoziFilter) : null,
-  );
-  const filter: CoziFilter = extraFilter ?? (category === 'stage' ? 'all' : category);
-  const pickFilter = (f: CoziFilter) => {
+  // Any number of filters at once; none selected means Toate. The planner and the map's pin filter
+  // keep one `category`: the venue kind when exactly that one is picked, otherwise all.
+  const [filters, setFilters] = useState<CoziFilter[]>(() => {
+    const saved = view?.filters?.filter(
+      (f): f is CoziFilter => f !== 'all' && Object.prototype.hasOwnProperty.call(ICONS, f),
+    );
+    // Restore the saved set unless the category moved meanwhile (e.g. the map's pin filter).
+    if (saved && categoryOf(saved) === (category === 'stage' ? 'all' : category)) return saved;
+    return category === 'all' || category === 'stage' ? [] : [category];
+  });
+  const isAll = filters.length === 0;
+  const has = (f: CoziFilter) => (f === 'all' ? isAll : filters.includes(f));
+  const onlyActivations = filters.length === 1 && filters[0] === 'activation';
+  const applyFilters = (next: CoziFilter[]) => {
     setShowAllPlaces(false);
-    if (f === 'all' || isVenueKind(f)) {
-      setExtraFilter(null);
-      onCategoryChange(f);
-    } else {
-      setExtraFilter(f);
-    }
+    setFilters(next);
+    const cat = categoryOf(next);
+    if (cat !== category) onCategoryChange(cat);
+  };
+  const pickFilter = (f: CoziFilter) => {
+    if (f === 'all') applyFilters([]);
+    else applyFilters(filters.includes(f) ? filters.filter((x) => x !== f) : [...filters, f]);
   };
   const plannerCategoryChange = useCallback(
     (cat: 'all' | VenueKind) => {
-      setExtraFilter(null);
+      setFilters(cat === 'all' || cat === 'stage' ? [] : [cat]);
       onCategoryChange(cat);
     },
     [onCategoryChange],
   );
   const [showAllPlaces, setShowAllPlaces] = useState(() => view?.showAllPlaces ?? false);
   useEffect(() => {
-    onViewChange?.({ extraFilter, showTrip, showAllPlaces });
-  }, [extraFilter, showTrip, showAllPlaces, onViewChange]);
+    onViewChange?.({ filters, showTrip, showAllPlaces });
+  }, [filters, showTrip, showAllPlaces, onViewChange]);
   const site = useSiteModel();
   const catalog = useMemo(() => buildQueueCatalog(site ? buildMapPlaces(site, festival) : []), [site, festival]);
   const activations = useLiveActivations(isOnline);
@@ -242,8 +255,10 @@ export function QueueListTab({
     );
   }, [category]);
   const serviceVenues = useMemo(() => {
-    return NIBIRU_VENUES.filter((v) => v.kind !== 'stage').filter((v) => filter === 'all' || v.kind === filter);
-  }, [filter]);
+    return NIBIRU_VENUES.filter((v) => v.kind !== 'stage').filter(
+      (v) => filters.length === 0 || filters.includes(v.kind as CoziFilter),
+    );
+  }, [filters]);
 
   const allVenueTrips = useMemo(
     () =>
@@ -328,12 +343,12 @@ export function QueueListTab({
 
   // Map-only vendors of the selected category: estimated from the nearest measured queues.
   const placeRows = useMemo(() => {
-    if (filter === 'activation') return [];
+    if (onlyActivations) return [];
     // Same origin and walking route as the map and the place card, so all three show the same metres.
     const from = userLocationFor(userZoneId);
     const rows: Array<{ id: string; name: string; meta: string; est: PlaceEstimate | null; walkM: number }> = [];
     for (const g of catalog) {
-      if (filter !== 'all' && g.key !== filter) continue;
+      if (filters.length > 0 && !filters.includes(g.key)) continue;
       for (const e of g.entries) {
         if (e.source !== 'place') continue;
         const walkM = placeRoute(e.place, from, site).meters;
@@ -343,11 +358,13 @@ export function QueueListTab({
     return rows.sort(
       (a, b) => Number(!a.est) - Number(!b.est) || (a.est?.waitMin ?? 0) - (b.est?.waitMin ?? 0) || a.walkM - b.walkM,
     );
-  }, [catalog, filter, live, userZoneId, site, t]);
+  }, [catalog, filters, onlyActivations, live, userZoneId, site, t]);
   const shownPlaces = showAllPlaces ? placeRows : placeRows.slice(0, PLACE_PREVIEW);
-  const filterChip = [...PRIMARY_CHIPS, ...MORE_CHIPS].find((c) => c.id === filter) ?? PRIMARY_CHIPS[0];
-  const filterLabel = t.L(filterChip.label, filterChip.en);
-  const showActivations = filter === 'activation' || (filter === 'all' && activations.items.length > 0);
+  const filterLabel = [...PRIMARY_CHIPS, ...MORE_CHIPS]
+    .filter((c) => c.id !== 'activation' && filters.includes(c.id))
+    .map((c) => t.L(c.label, c.en))
+    .join(', ');
+  const showActivations = has('activation') || (isAll && activations.items.length > 0);
 
   const voucherLine = (alloc: (typeof shortest)[number]['alloc']) =>
     alloc
@@ -435,7 +452,7 @@ export function QueueListTab({
       <div role="group" aria-label={t.L('Filtrează după categorie', 'Filter by category')} style={{ marginTop: 14 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
           {PRIMARY_CHIPS.map((c) => (
-            <FilterChip key={c.id} chip={c} active={filter === c.id} onPick={pickFilter} tile />
+            <FilterChip key={c.id} chip={c} active={has(c.id)} onPick={pickFilter} tile />
           ))}
         </div>
         <div
@@ -443,7 +460,7 @@ export function QueueListTab({
           style={{ display: 'flex', gap: 8, margin: '8px -16px 0', padding: '0 16px', overflowX: 'auto' }}
         >
           {MORE_CHIPS.map((c) => (
-            <FilterChip key={c.id} chip={c} active={filter === c.id} onPick={pickFilter} />
+            <FilterChip key={c.id} chip={c} active={has(c.id)} onPick={pickFilter} />
           ))}
         </div>
       </div>
@@ -498,13 +515,13 @@ export function QueueListTab({
             </div>
           )}
         </button>
-      ) : filter === 'activation' ? null : serviceVenues.length > 0 ? (
+      ) : onlyActivations ? null : serviceVenues.length > 0 ? (
         <div className="card" style={{ marginTop: 20, padding: 16, fontSize: 15, color: 'var(--body)' }}>
           {avoidNext15.length > 0
-            ? filter === 'all'
+            ? isAll
               ? t.L('Toate cozile sunt mari acum. Le vezi mai jos, la „De evitat”.', 'Every queue is long right now. See them below, under “Avoid”.')
               : t.L(`Toate cozile din ${filterLabel} sunt mari acum. Le vezi mai jos, la „De evitat”.`, `Every queue under ${filterLabel} is long right now. See them below, under “Avoid”.`)
-            : filter === 'all'
+            : isAll
               ? t.L('Nicio coadă măsurată acum.', 'No measured queue right now.')
               : t.L(`Nicio coadă măsurată acum în ${filterLabel}.`, `No measured queue under ${filterLabel} right now.`)}
         </div>
@@ -721,7 +738,7 @@ export function QueueListTab({
       {/* Map-only vendors: no sensor, so an estimate (~) or an honest "fără date" */}
       {placeRows.length > 0 && (
         <Section
-          title={filter === 'all' ? t.L('Alte cozi · estimate', 'Other queues · estimated') : t.L('Estimate · fără senzor', 'Estimated · no sensor')}
+          title={isAll ? t.L('Alte cozi · estimate', 'Other queues · estimated') : t.L('Estimate · fără senzor', 'Estimated · no sensor')}
           trailing={<span className="num">{t.count(placeRows.length, ['punct', 'puncte'], ['place', 'places'])}</span>}
         >
           {shownPlaces.map((r) => (

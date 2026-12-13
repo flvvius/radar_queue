@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Footprints } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
 import type { IssuedVoucher } from '@/engine/types';
 import { FLASH_KINDS, passExpiresAtSec, type FlashKind } from '@/engine/flash-activations';
 import { activePassOf } from '@/engine/active-pass';
-import { allowanceCopyRo, redeemAllowance, type RedeemAllowance } from '@/engine/redemption-window';
+import { redeemAllowance } from '@/engine/redemption-window';
 import { QrSvg } from '@/components/QrSvg';
 import './flash-activation-card.css';
-import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
+import { useFanPrefs } from '@/lib/fan-prefs';
 import { timeoutSignal } from '@/lib/timeout-signal';
 import { FLASH_KIND_EN, flashClaimError, flashPerk, flashTitle } from './flash-text';
 import { placeName } from './place-queues';
@@ -53,16 +54,6 @@ function writePasses(list: IssuedVoucher[]): void {
 }
 
 const KIND_EN = FLASH_KIND_EN;
-
-function allowanceCopy(a: RedeemAllowance, t: FanText): string {
-  if (t.locale !== 'en') return allowanceCopyRo(a, 'la loc');
-  const total = Math.ceil(a.allowanceSec / 60);
-  const buf = Math.round(a.bufferSec / 60);
-  if (a.basis === 'at_venue') return `After you claim it, you have ${total} min to use it: you are already here.`;
-  const walk = Math.max(1, Math.ceil(a.walkSec / 60));
-  const why = a.basis === 'routed' ? '' : ' (we don’t know where you start, so we took the longest walk)';
-  return `After you claim it, you have ${total} min: ${walk} min walk${why} + ${buf} min at the spot.`;
-}
 
 function mmss(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -193,9 +184,11 @@ export function FlashActivationCard({
                 <div>
                   <div className="kicker">{t.L('Activare flash', 'Flash activation')} · {a.sponsorName}</div>
                   <div className="fac-perk">{flashPerk(a.perkRo, t)}</div>
-                  <div className="fac-where">
-                    {spec ? t.L(spec.labelRo, en?.label) : flashTitle(a.titleRo, t)} {t.L('la', 'at')} {placeName(a.spotName, t)} · {a.walkMin}{' '}
-                    {t.L(`min de mers de la ${a.jamName}`, `min walk from ${placeName(a.jamName, t)}`)}
+                  {/* The perk already says what and that it is free: here only where and how far. */}
+                  <div className="fac-where num">
+                    {placeName(a.spotName, t)} ·{' '}
+                    <Footprints size={13} strokeWidth={2.2} aria-hidden="true" style={{ verticalAlign: '-2px' }} />{' '}
+                    <span aria-label={t.L(`${a.walkMin} min pe jos`, `${a.walkMin} min walk`)}>{a.walkMin} min</span>
                   </div>
                 </div>
                 <div className="fac-clock">
@@ -239,13 +232,8 @@ export function FlashActivationCard({
                   disabled={!isOnline || busy === a.id}
                   onClick={() => void claim(a.id)}
                 >
-                  {busy === a.id
-                    ? t.L('Se rezervă…', 'Reserving…')
-                    : spec
-                      ? t.L(spec.claimRo, en?.claim)
-                      : t.L('Rezervă gratuit', 'Reserve for free')}
+                  {busy === a.id ? t.L('Se rezervă…', 'Reserving…') : t.L('Rezervă', 'Reserve')}
                 </button>
-                {allowance && <p className="fac-note">{allowanceCopy(allowance, t)}</p>}
                 {!isOnline && (
                   <p className="fac-note">
                     {t.L(
