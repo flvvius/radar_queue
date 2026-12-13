@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RadarStore } from '../server/store';
 import { FlashActivations } from '../server/flash-activations';
-import { FLASH_KIND_IDS, FLASH_KINDS, simReserveSlots, suggestFlashActivation } from '../src/engine/flash-activations';
+import { FLASH_KIND_IDS, FLASH_KINDS, simReserveSlots, slotsLeft, suggestFlashActivation } from '../src/engine/flash-activations';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '../src/engine/nibiru-venues';
 
 const T0 = 1_800_000_000_000;
@@ -52,6 +52,25 @@ describe('flash activations', () => {
     expect(flash.claim('fan-late', id).reason).toBe('ENDED');
     // after it ends only the settled money stays reserved
     expect(store.sponsorAvailableCents('Red Bull')).toBe(sponsorBefore - cost);
+  });
+
+  it('a late scan flagged over cap does not hold a slot the database never took', () => {
+    const { flash, advance } = setup();
+    const d = flash.deploy({ kind: 'sampling', jamVenueId: 'bar-nord', spotVenueId: 'motans-bar', durationMin: 30, slots: 2 });
+    const id = d.activation!.id;
+    const [p0] = ['fan-0', 'fan-1'].map((f) => flash.claim(f, id).pass!);
+    // both passes expire unused: their slots come back and two new fans take them
+    advance(p0.expiresAtSec * 1000 - T0 + 60_000);
+    flash.tick();
+    const later = ['fan-2', 'fan-3'].map((f) => flash.claim(f, id).pass!);
+    expect(later.every(Boolean)).toBe(true);
+    // fan-0's till scanned in time but syncs now: honoured, flagged, no slot
+    const late = flash.redeem({ qrPayload: p0.qrPayload, venueId: 'motans-bar', redeemedAtMs: p0.expiresAtSec * 1000 - 30_000, offline: true });
+    expect(late).toMatchObject({ ok: true, outcome: 'review', review: 'OVER_CAP' });
+    // fan-2 and fan-3 let theirs expire too: both slots are free again
+    advance(later[1].expiresAtSec * 1000 - (p0.expiresAtSec * 1000 + 60_000) + 60_000);
+    flash.tick();
+    expect(slotsLeft(flash.list().find((x) => x.id === id)!, flash.ledgerOf(id))).toBe(2);
   });
 
   it('caps slots in SQL and keeps a reserve the simulated crowd cannot take', () => {

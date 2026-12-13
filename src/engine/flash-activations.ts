@@ -130,6 +130,8 @@ export interface FlashLedger {
   simulatedSpentCents: number;
   /** Fans the simulator moved out of the jammed line (Modelled) */
   crowdMovedModelled: number;
+  /** Late scans honoured but flagged for review (over cap/budget): counted as redeemed, never as a slot */
+  reviewRedeemed?: number;
 }
 
 export function emptyLedger(): FlashLedger {
@@ -139,7 +141,7 @@ export function emptyLedger(): FlashLedger {
 
 /** Slots in use: Claimed + Redeemed, both sources. Expired gives its slot back. */
 export function committedSlots(l: FlashLedger): number {
-  return l.observed.claimed + l.observed.redeemed + l.simulated.claimed + l.simulated.redeemed;
+  return l.observed.claimed + l.observed.redeemed + l.simulated.claimed + l.simulated.redeemed - (l.reviewRedeemed ?? 0);
 }
 
 /** Slots the simulated crowd may never take, so real phones always find one */

@@ -189,6 +189,8 @@ export class FlashActivations {
         c.redeemed++;
         if (sim) l.simulatedSpentCents += a.costPerSlotCents;
         else if (!p.redeemReview) l.spentCents += a.costPerSlotCents;
+        // the database took no slot for a flagged late scan: don't hold one here either
+        if (p.redeemReview) l.reviewRedeemed = (l.reviewRedeemed ?? 0) + 1;
       } else c.expired++;
     }
     l.crowdMovedModelled = this.crowdMoved.get(id) ?? 0;
