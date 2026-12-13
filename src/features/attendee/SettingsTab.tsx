@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { DemoTape } from '@/components/DemoTape';
 import { setDistanceUnit, setFanLocale, useFanPrefs, type DistanceUnit, type FanLocale } from '@/lib/fan-prefs';
 import { setSimBadSignal, useSimBadSignal } from './sim-signal';
@@ -25,6 +25,20 @@ export function SettingsTab({
   const simBad = useSimBadSignal();
   const pack = useLandmarkPack();
   const light = useLandmarkLight();
+  // Download / Verify / Clear disable themselves while busy, so focus would drop to
+  // the page; after the action, put it back on Download and read the result out.
+  const dlRef = useRef<HTMLButtonElement>(null);
+  const [packActed, setPackActed] = useState(false);
+  const runPack = (action: () => Promise<unknown>) => {
+    setPackActed(true);
+    // rAF: let the new status render first, so Download is enabled again.
+    void action().finally(() =>
+      requestAnimationFrame(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body || (el instanceof HTMLButtonElement && el.disabled)) dlRef.current?.focus();
+      }),
+    );
+  };
   // 2 MB, not «2048 KB»; Romanian takes a decimal comma.
   const kb = (b: number) => {
     if (b < 1024 * 1024) return `${Math.max(1, Math.round(b / 1024))} KB`;
@@ -95,18 +109,22 @@ export function SettingsTab({
           <button
             type="button"
             className="qr-btn qr-btn-quiet"
+            ref={dlRef}
             disabled={pack.status === 'downloading' || pack.status === 'unsupported'}
-            onClick={() => void downloadPack()}
+            onClick={() => runPack(() => downloadPack())}
           >
             {pack.status === 'ready' ? t.L('Descarcă din nou', 'Download again') : t.L('Descarcă', 'Download')}
           </button>
-          <button type="button" className="qr-btn qr-btn-quiet" disabled={pack.status === 'downloading' || pack.status === 'unsupported'} onClick={() => void verifyPack()}>
+          <button type="button" className="qr-btn qr-btn-quiet" disabled={pack.status === 'downloading' || pack.status === 'unsupported'} onClick={() => runPack(verifyPack)}>
             {t.L('Verifică', 'Verify')}
           </button>
-          <button type="button" className="qr-btn qr-btn-quiet" disabled={pack.status !== 'ready' && pack.status !== 'error'} onClick={() => void clearPack()}>
+          <button type="button" className="qr-btn qr-btn-quiet" disabled={pack.status !== 'ready' && pack.status !== 'error'} onClick={() => runPack(clearPack)}>
             {t.L('Șterge', 'Clear')}
           </button>
         </div>
+        <p className="sr-only" role="status">
+          {packActed && pack.status !== 'downloading' && pack.status !== 'checking' ? packLabel : ''}
+        </p>
         <p className="st-note">
           {t.L(
             `Pozele reperelor de la răscruci (sub ${kb(PACK_BUDGET_BYTES)}), ca să le vezi la „Start drum” și fără semnal. Descarcă-le cât ai internet.`,
