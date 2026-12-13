@@ -14,7 +14,6 @@ import {
   VENUE_BY_ID,
   walkMetersBetween,
   walkMinBetween,
-  funderLineRo,
   servesAlcohol,
 } from '@/engine/nibiru-venues';
 import {
@@ -23,11 +22,10 @@ import {
   severityGlyph as sevGlyph,
   waitTrend as trendLabel,
 } from '@/components/WaitBadge';
-import { allocationDiscount, claimableAllocations, displayWait, ronFor } from './fan-format';
+import { allocationDiscount, claimableAllocations, displayWait } from './fan-format';
 import { estimateRedirect, type RedirectEstimate } from '@/engine/redirect-estimate';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { ROW_SEP_W, RowSep } from './RowSep';
-import { allowanceCopyRo, redeemAllowance } from '@/engine/redemption-window';
 import type { HostAgeBand } from '@/lib/host-bridge';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import { placeName } from './place-queues';
@@ -328,7 +326,6 @@ export function VenueBottomSheet({
   const singleLive = single ? live[single.venue.id] : undefined;
   const targetLive = redirect ? live[redirect.target.id] : undefined;
   const discount = redirect ? allocationDiscount(redirect.alloc, activeCampaign) : null;
-  const slotsLeft = redirect?.alloc ? Math.max(0, redirect.alloc.cap - redirect.alloc.claimed) : null;
   const canClaim = Boolean(redirect?.alloc && discount && !isUnder16 && !isUnder18AtBar && targetLive?.opStatus === 'open');
   const realDiscount = canClaim && discount && discount.pct > 0 ? discount : null;
   const discountLabel = realDiscount ? t.L(`Reducere ${realDiscount.pct}%`, `${realDiscount.pct}% off`) : null;
@@ -745,22 +742,8 @@ export function VenueBottomSheet({
               >
                 {discountLabel}
               </span>
-              <span className="num" style={{ lineHeight: 1.35, minWidth: 0 }}>
-                {t.L('plafonat la', 'capped at')} {ronFor(realDiscount.capRon, t.locale)} RON · {funderLineRo(redirect.alloc?.sponsorName, t.locale)}
-                {slotsLeft !== null ? ` · ${t.count(slotsLeft, ['loc', 'locuri'], ['spot left', 'spots left'])}` : ''}
-              </span>
             </div>
           )}
-
-          {/* Same deadline policy the server applies at claim: walk from the verified zone + buffer */}
-          {redirect && canClaim && (() => {
-            const allowance = redeemAllowance(userZoneId, redirect.target.id);
-            return allowance ? (
-              <p className="num" style={{ margin: '8px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
-                {t.locale === 'en' ? allowanceCopyEn(allowance) : allowanceCopyRo(allowance)}
-              </p>
-            ) : null;
-          })()}
 
           {isUnder16 && redirect?.alloc && (
             <p
@@ -954,15 +937,6 @@ export function VenueBottomSheet({
   );
 }
 
-/** English twin of allowanceCopyRo (same numbers). */
-function allowanceCopyEn(a: NonNullable<ReturnType<typeof redeemAllowance>>): string {
-  const total = Math.ceil(a.allowanceSec / 60);
-  if (a.basis === 'at_venue') return `After you claim it, you have ${total} min to use it: you are already here.`;
-  const walk = Math.max(1, Math.ceil(a.walkSec / 60));
-  const why = a.basis === 'routed' ? '' : " (we don't know where you start, so we took the longest walk)";
-  return `After you claim it, you have ${total} min: ${walk} min walk${why} + ${Math.round(a.bufferSec / 60)} min at the bar.`;
-}
-
 /** Place name with its walking distance in a muted tabular suffix. */
 function PlaceWithDistance({ name, walkM, t }: { name: string; walkM: number; t: FanText }) {
   return (
@@ -1047,20 +1021,20 @@ function ActionTile({
       onClick={onClick}
       aria-label={ariaLabel}
       style={{
-        flex: primary ? '1 1 100%' : '1 1 0',
+        flex: primary ? '1 1 100%' : '1 1 150px',
         minWidth: 0,
         minHeight: primary ? 54 : 48,
         gap: 8,
-        padding: '0 14px',
+        padding: '6px 14px',
         borderRadius: TILE_R,
         fontSize: primary ? 17 : 15,
         fontWeight: 650,
       }}
     >
-      {icon}
+      <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0 }}>{icon}</span>
       <span
         className="num"
-        style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+        style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'break-word', lineHeight: 1.2, textAlign: 'center' }}
       >
         {label}
       </span>
