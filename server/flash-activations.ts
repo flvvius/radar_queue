@@ -466,6 +466,11 @@ export class FlashActivations {
     let review: RedeemResult['review'];
     const write = (withSlot: boolean) =>
       this.store.db.transaction(() => {
+        if (wasExpired && withSlot && p.source === 'observed' && a && a.status !== 'live' && this.store.sponsorAvailableCents(a.sponsorName) < cost) {
+          // an ended activation no longer reserves its budget: the money this pass released may
+          // already back other offers, so a late charge must fit what the sponsor has left
+          throw new LedgerConflict('budget');
+        }
         if (wasExpired && withSlot) {
           // a till that scanned in time synced after the pass expired: take a slot back only if one is free
           if (this.run(`UPDATE flash_activations SET committed = committed + 1 WHERE id = ? AND committed + 1 <= slots`, a?.id ?? '') !== 1) {
