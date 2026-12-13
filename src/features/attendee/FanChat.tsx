@@ -165,8 +165,9 @@ export function FanChat({
         setMsgs((m) => [...m, { role: 'assistant', content: data.reply!, venueIds: data.venueIds ?? [] }]);
       }
     } catch {
-      // network dropped mid-question: answer from the saved waits
-      setMsgs((m) => [...m, localAnswer(q)]);
+      // Network dropped mid-question, or the server took over 12 s: answer from the saved
+      // waits, and only call it "Offline" when the phone really is.
+      setMsgs((m) => [...m, localAnswer(q, navigator.onLine)]);
     } finally {
       setBusy(false);
       inputRef.current?.focus();
@@ -220,10 +221,11 @@ export function FanChat({
           ))}
           {busy && (
             <div className="fc-msg fc-assistant">
-              <div className="fc-bubble fc-typing" aria-label={t.typing}>
-                <span />
-                <span />
-                <span />
+              <div className="fc-bubble fc-typing">
+                <span className="sr-only">{t.typing}</span>
+                <span aria-hidden="true" />
+                <span aria-hidden="true" />
+                <span aria-hidden="true" />
               </div>
             </div>
           )}

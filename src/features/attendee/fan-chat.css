@@ -20,7 +20,7 @@
   border: 1px solid var(--rule-strong); background: transparent; color: var(--accent-text); font-size: 13px; font-weight: 600; cursor: pointer; }
 .fc-typing { display: inline-flex; gap: 4px; align-items: center; min-height: 20px; }
 /* Static dots: no looping animation (DESIGN.md). */
-.fc-typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.fc-typing span[aria-hidden] { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .fc-suggest { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 10px; }
 .fc-chip { flex-shrink: 0; min-height: 44px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--rule-strong);
   background: var(--raised); color: var(--body); font-size: 13px; cursor: pointer; }
