@@ -139,11 +139,12 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
       )}
 
       {open && !offline && (
-        <div className="ap-list" aria-live="polite">
+        // Not one live region: the rows and their «în 3 min» re-render on every poll and tick.
+        <div className="ap-list">
           {error === 'auth' ? (
-            <p className="sp-quiet">Lista e doar pentru personalul acestui loc. Intră cu codul locului.</p>
+            <p className="sp-quiet" role="status">Lista e doar pentru personalul acestui loc. Intră cu codul locului.</p>
           ) : !list ? (
-            <p className="sp-quiet">{error === 'net' ? 'Lista nu s-a putut încărca. Reîncerc.' : 'Se încarcă…'}</p>
+            <p className="sp-quiet" role="status">{error === 'net' ? 'Lista nu s-a putut încărca. Reîncerc.' : 'Se încarcă…'}</p>
           ) : (
             <>
               <p className="ap-fresh" data-stale={listFresh ? '0' : '1'}>
