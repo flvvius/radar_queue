@@ -51,6 +51,15 @@ describe('staff venue statistics (#45)', () => {
     expect(r.coverage.missing).toBeGreaterThanOrEqual(19);
   });
 
+  it('a counter that dips by one (glitch, second till) adds nothing, not its whole value', () => {
+    const s = fresh();
+    s.record({ venueId: 'sunset-bar', atMs: at(0), customersServedTotal: 1000 });
+    s.record({ venueId: 'sunset-bar', atMs: at(1), customersServedTotal: 1001 });
+    s.record({ venueId: 'sunset-bar', atMs: at(2), customersServedTotal: 1000 });
+    s.record({ venueId: 'sunset-bar', atMs: at(3), customersServedTotal: 1002 });
+    expect(s.report('sunset-bar', at(4), DAY).total).toBe(2);
+  });
+
   it('a till clock stuck at 1970 does not make the report walk decades of minutes', () => {
     const s = fresh();
     s.record({ venueId: 'sunset-bar', atMs: 0, completedOrdersTotal: 10 });

@@ -120,6 +120,8 @@ export class StaffStats {
       );
       CREATE INDEX IF NOT EXISTS staff_service_minutes_bucket ON staff_service_minutes(bucket_ms);
       CREATE INDEX IF NOT EXISTS staff_service_samples_at ON staff_service_samples(at_ms);
+      -- report(): one bar's day by time, without scanning and sorting its whole 8 days
+      CREATE INDEX IF NOT EXISTS staff_service_samples_venue_at ON staff_service_samples(venue_id, at_ms);
     `);
   }
 
@@ -145,10 +147,16 @@ export class StaffStats {
       .get(venueId, metric) as { at_ms: number; value: number } | undefined;
     // a late or replayed packet older than the newest one cannot change the running count
     if (prev && atMs <= Number(prev.at_ms)) return 0;
-    const delta = prev ? (value >= Number(prev.value) ? value - Number(prev.value) : value) : null;
+    // A drop to under half is a till reset (count from zero again). A smaller drop is a glitch or a
+    // second till: it adds nothing and the running count keeps the higher value, so 1000 → 999 → 1001
+    // counts 1, not 999 + 2.
+    const prevValue = prev ? Number(prev.value) : 0;
+    const reset = prev !== undefined && value < prevValue && value <= prevValue / 2;
+    const glitch = prev !== undefined && value < prevValue && !reset;
+    const delta = prev ? (reset ? value : glitch ? 0 : value - prevValue) : null;
     const r = this.db
       .prepare(`INSERT OR IGNORE INTO staff_service_samples (venue_id, metric, kind, at_ms, value, delta, prev_at_ms) VALUES (?, ?, 'counter', ?, ?, ?, ?)`)
-      .run(venueId, metric, atMs, value, delta, prev ? Number(prev.at_ms) : null);
+      .run(venueId, metric, atMs, glitch ? prevValue : value, delta, prev ? Number(prev.at_ms) : null);
     return Number(r.changes);
   }
 

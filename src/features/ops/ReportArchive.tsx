@@ -31,7 +31,7 @@ const ROWS: Array<[keyof SourceTotals, string, boolean]> = [
   ['heldCents', 'Rezervat (neîncasat)', true],
   ['settledCents', 'Decontat (model coș)', true],
   ['reviewCount', 'În verificare (neplătite)', false],
-  ['reviewCents', 'Sumă în verificare (neplătită)', true],
+  ['reviewCents', 'Sumă în verificare (cel mult, neplătită)', true],
 ];
 
 const SOURCES = ['observed', 'simulation', 'staff-demo'] as const;

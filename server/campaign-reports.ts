@@ -26,6 +26,7 @@ export interface SourceTotals {
   settledCents: number;
   /** Honoured redemptions flagged for review: not paid until reviewed */
   reviewCount: number;
+  /** At most this much if the review approves them: each one's discount cap + media fee */
   reviewCents: number;
 }
 
@@ -275,7 +276,9 @@ export class CampaignReports {
         const cents = Number(led?.settled_cents ?? 0);
         if (led?.review ?? red.review) {
           t.reviewCount++;
-          t.reviewCents += cents;
+          // a scan in review is written with 0 settled (never charged automatically): show what is at
+          // stake, the voucher's most (discount cap + media fee), not €0
+          t.reviewCents += cents || holdCents(v.discountCapEur, c.mediaFeePerRedeemEur);
         } else {
           t.settledCents += cents;
           if (src === 'observed') venue.settledObservedCents += cents;
