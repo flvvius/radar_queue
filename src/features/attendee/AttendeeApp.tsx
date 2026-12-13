@@ -840,8 +840,12 @@ export default function AttendeeApp() {
           type: 'qr:notify-request',
           payload: {
             kind: 'voucher_expiring',
-            title: `Voucherul expiră în ${Math.ceil(left / 60)} min`,
-            body: `${v.venueName} · −${v.discountPct}% · cod ${v.shortCode}`,
+            // In the fan's language, like every other line the module writes.
+            title: tr(`Voucherul expiră în ${Math.ceil(left / 60)} min`, `Voucher expires in ${Math.ceil(left / 60)} min`),
+            body: tr(
+              `${v.venueName} · −${v.discountPct}% · cod ${v.shortCode}`,
+              `${placeLabel(v.venueName, 'en')} · −${v.discountPct}% · code ${v.shortCode}`,
+            ),
             targetFeatureId: v.venueId,
           },
         });
@@ -858,24 +862,16 @@ export default function AttendeeApp() {
       if (seenPingsRef.current.has(p.id)) continue;
       seenPingsRef.current.add(p.id);
       if (effectiveNowMs - p.sentAtMs > 60_000) continue;
-      const title = `${p.fromName} te caută`;
-      const body = 'Deschide Social sau scanează posterul din zona ta ca să confirmi manual unde ești.';
-      // Kept in Social → Notificări whether the host or Radar shows it.
-      recordNotification({
-        id: p.id,
-        kind: 'squad',
-        title: tr(title, `${p.fromName} is looking for you`),
-        body: tr(body, 'Open Social or scan the poster in your area to confirm where you are.'),
-      });
-      // The host gets its message as before; the in-app fallback follows the fan's language.
+      // In the fan's language, for the host push, the in-app fallback and Social → Notificări alike.
+      const title = tr(`${p.fromName} te caută`, `${p.fromName} is looking for you`);
+      const body = tr(
+        'Deschide Social sau scanează posterul din zona ta ca să confirmi manual unde ești.',
+        'Open Social or scan the poster in your area to confirm where you are.',
+      );
+      recordNotification({ id: p.id, kind: 'squad', title, body });
       if (!postToHost({ type: 'qr:notify-request', payload: { kind: 'squad_ping', title, body } })) {
         // Tapping it opens Squad, where the fan confirms the zone.
-        setNotice({
-          id: p.id,
-          title: tr(title, `${p.fromName} is looking for you`),
-          body: tr(body, 'Open Social or scan the poster in your area to confirm where you are.'),
-          tab: 'squad',
-        });
+        setNotice({ id: p.id, title, body, tab: 'squad' });
       }
     }
   }, [state, activeSquad, deviceId, effectiveNowMs, showNotice]);
