@@ -652,7 +652,7 @@ export const FEATURES: Feature[] = [
     what: 'Operators pick a festival day and see each change they approved next to what happened afterward, with flags and a suggested adjustment for next time.',
     status: 'partial',
     have: ['Ops-only page /ops/review with a festival-day selector (opening to closing in the festival time zone, across midnight; FESTIVAL_TZ / FESTIVAL_OPENING / FESTIVAL_CLOSING, default 12:00-06:00 Bucharest)', 'Every copilot suggestion is logged in SQLite as a preview, then approved (time, origin and target bars, cap, discount, budget, generated rationale, frozen T+15 forecast) or abandoned; kept across restarts', 'Per approved action: waits and queue length before/after at origin and targets, voucher uptake, observed vs simulated spend, frozen forecast vs observed and its error, kept in separate Observed and Model columns', 'Flags a queue moved to a target, poor uptake and a large forecast miss, with the numbers and a suggested cap or discount for next time (never applied)', 'Says insufficient evidence for overlapping actions, missing baseline or measurements; marks results unresolved while the after window or the offline scan sync window is open', 'The before/after table scrolls sideways on narrow screens; no raw campaign ids or time zone names, correct Romanian plurals'],
-    missing: ['Links to the trend charts of the analytics page (#37) once that page exists', 'Rationale typed by the operator at approval (today only the copilot rationale)'],
+    missing: ['Links from each reviewed action to its trend charts on /ops/analytics', 'Rationale typed by the operator at approval (today only the copilot rationale)'],
     updated: '2026-12-13',
     where: ['src/features/ops/DecisionReviewPage.tsx', 'server/decision-log.ts', 'src/engine/decision-review.ts', 'src/engine/festival-day.ts'],
   },
@@ -663,10 +663,10 @@ export const FEATURES: Feature[] = [
     what: 'Operators and staff can tell at a glance which controls only drive the demo simulation or a debug tool.',
     status: 'done',
     have: [
-      'One yellow-and-black police-tape frame with a Demo/Debug label (src/components/DemoTape.tsx)',
+      'One yellow-and-black police-tape frame around demo or debug controls, no text label (src/components/DemoTape.tsx)',
       'Marked on /ops: scenario switch, Demo conductor (menu link and Shift+D panel), simulator pause/speed and skip-to-mark, camera demo clips; and the local demo login',
       'Live views (fan app, KPIs, alerts, plan approval) carry no tape',
-      'Fan Grup tab: the "Adaugă 3 prieteni demo" row is framed as Demo',
+      'Fan Social tab: the "Adaugă 3 prieteni demo" row is framed as Demo',
       'Marked on /staff: test-voucher buttons, the simulated Mod avion switch (header reads "Mod avion · demo") and the demo/test clip buttons of the camera counter; the real scanner, camera button and connection errors stay plain',
       'A "Voucher valid" test tap only uses a server staff-demo voucher, never a fan\'s live pass',
     ],
@@ -794,7 +794,8 @@ export const FEATURES: Feature[] = [
     have: [
       'Direct links /staff/scanare, /staff/coada and /staff/activitate keep the place in the URL, so refresh and Back land on the same page',
       'Places come from the session: single-place logins see no picker, multi-place logins pick from a list, a login with no place gets a clear message',
-      'Water points, toilets and the food court can log in and count queues; bar-only words replaced',
+      'Water points, toilets and the food court can log in and count queues; login, scan verdicts, arrivals and status errors say «loc», not «bar»',
+      'The queue counter on /staff/coada shows one heading, one manual-count form and one privacy note; the voucher sync button shows only where vouchers are scanned',
       'Scans, the offline verifier and pending sync survive page changes; leaving a tool releases its camera and the scanner and counter never run together',
     ],
     missing: [],
@@ -888,9 +889,9 @@ export const FEATURES: Feature[] = [
     id: 'protected-controls',
     area: 'Trust',
     title: 'Sign-in for ops and staff',
-    what: 'Only ops can approve or run the conductor. Each scanner works for one bar only.',
+    what: 'Only ops can approve or run the conductor. Each scanner works for one place only.',
     status: 'partial',
-    have: ['Staff codes restrict scans to the assigned bar when the code-free demo is off', 'Operator sign-in and separate demo controls', 'Scoped sessions on live and reconnecting views'],
+    have: ['Staff codes restrict scans to the assigned place when the code-free demo is off', 'Operator sign-in and separate demo controls', 'Scoped sessions on live and reconnecting views'],
     missing: ['Dropped for the hackathon demo (#63): /ops and /staff open with every role and no code on any device; RADAR_DEMO_LOGIN=off brings the codes back'],
     updated: '2026-12-13',
     where: ['server/session.ts', 'src/features/session/SessionGate.tsx'],
@@ -929,6 +930,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['staff-workspace', 'protected-controls', 'demo-markers', 'decision-review'],
+    text: 'Staff at water points, toilets and food stands no longer see bar-only words, expired passes no longer claim 15 minutes, the queue counter and Ops camera panel drop repeated warnings and developer terms, and staff, bridge and global buttons no longer clip on small phones.',
+  },
   {
     date: '2026-12-13',
     features: ['ops-analytics', 'decision-review'],

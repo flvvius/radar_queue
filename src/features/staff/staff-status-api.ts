@@ -19,9 +19,9 @@ export async function postStaffStatus(body: Record<string, unknown>): Promise<{ 
     ok: false,
     message:
       res.status === 401 || res.status === 403
-        ? 'Sesiunea de staff nu are acces la acest bar: schimbarea NU s-a aplicat. Autentifică-te din nou.'
+        ? 'Sesiunea de staff nu are acces la acest loc: schimbarea NU s-a aplicat. Autentifică-te din nou.'
         : err === 'PAUSE_CHANGED'
-          ? 'Starea barului s-a schimbat între timp (alt telefon sau Ops). NU s-a aplicat; vezi starea actuală și reîncearcă.'
+          ? 'Starea locului s-a schimbat între timp (alt telefon sau Ops). NU s-a aplicat; vezi starea actuală și reîncearcă.'
           : err === 'INVALID_PAUSE_DURATION'
             ? 'Durata pauzei trebuie să fie între 1 și 60 de minute. NU s-a aplicat.'
             : err === 'STORE_UNAVAILABLE'

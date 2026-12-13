@@ -37,11 +37,11 @@ const DEFAULT_ZONE: Polygon = [
 ];
 
 const WEAK_REASON_RO: Record<WeakReason, string> = {
-  uncalibrated: 'necalibrat',
-  stale: 'eșantion vechi',
-  high_error: 'eroare mare',
-  obstructed: 'obstrucționat',
-  no_samples: 'fără eșantioane',
+  uncalibrated: 'camera nu e calibrată încă',
+  stale: 'citire veche',
+  high_error: 'abatere mare',
+  obstructed: 'vedere blocată',
+  no_samples: 'nicio citire',
 };
 
 function stopTracks(stream: MediaStream | null) {
@@ -57,12 +57,17 @@ type Props = {
   onObservation: (obs: QueueCountObservation) => void;
   /** Optional override for bundled staff demo clips (defaults to STAFF_DEMO_CLIPS). */
   clips?: readonly DemoClip[];
+  /**
+   * Inside the staff counter: the host shows the title, privacy note and the one manual-count form,
+   * so this hides its own title/subtitle and keeps the number box only for calibration.
+   */
+  embedded?: boolean;
 };
 
 type DetectorState = 'idle' | 'loading' | 'ready' | 'failed';
 type CaptureSource = 'none' | 'clip' | 'webcam';
 
-export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_DEMO_CLIPS }: Props) {
+export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_DEMO_CLIPS, embedded = false }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const clipInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -745,21 +750,28 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
 
   return (
     <section className="vc-card" aria-label="Numărător coadă cu cameră">
-      <header className="vc-head">
-        <div>
-          <h3 className="vc-title">Cameră coadă</h3>
-          <p className="vc-sub">Numărare pe dispozitiv. Cadrele și chenarele rămân doar aici.</p>
-        </div>
-        {isDemoMode ? (
-          <span className="vc-badge is-weak">Demo · local</span>
-        ) : (
-          <span className={`vc-badge ${live ? (q.quality === 'good' ? 'is-ok' : 'is-weak') : 'is-off'}`}>
-            {live ? (q.quality === 'good' ? 'Bun' : 'Slab') : detector === 'failed' ? 'Manual' : 'Oprit'}
-          </span>
-        )}
-      </header>
+      {/* Demo mode: the one demo warning is the tag on the video. */}
+      {(!embedded || !isDemoMode) && (
+        <header className="vc-head">
+          {!embedded && (
+            <div>
+              <h3 className="vc-title">Cameră coadă</h3>
+              <p className="vc-sub">Numărare pe dispozitiv. Cadrele și chenarele rămân doar aici.</p>
+            </div>
+          )}
+          {!isDemoMode && (
+            <span className={`vc-badge ${live ? (q.quality === 'good' ? 'is-ok' : 'is-weak') : 'is-off'}`}>
+              {live ? (q.quality === 'good' ? 'Semnal bun' : 'Semnal slab') : detector === 'failed' ? 'Manual' : 'Camera oprită'}
+            </span>
+          )}
+        </header>
+      )}
 
-      <div className={`vc-stage${isDemoMode ? ' is-demo-active' : ''}`} style={{ aspectRatio: String(aspect) }}>
+      {/* Width capped so the stage keeps the video's aspect under max-height (no stretched feed, overlay stays aligned). */}
+      <div
+        className={`vc-stage${isDemoMode ? ' is-demo-active' : ''}`}
+        style={{ aspectRatio: String(aspect), maxWidth: `calc(60vh * ${aspect})` }}
+      >
         <video
           ref={videoRef}
           className="vc-video"
@@ -874,7 +886,6 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
                 </dd>
               </div>
             </dl>
-            <p className="vc-hint">Doar local · exclus din telemetria live.</p>
             {detector === 'loading' && <p className="vc-hint">Se încarcă detectorul…</p>}
           </DemoTape>
 
@@ -969,22 +980,23 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
               <dd className="vc-num">{live && med !== null ? Math.round(med) : '–'}</dd>
             </div>
             <div>
-              <dt>Eroare</dt>
-              <dd>{err === null ? 'Necalibrat' : `${Math.round(err * 100)}%`}</dd>
+              <dt>Abatere</dt>
+              <dd>{err === null ? 'Camera nu e calibrată încă' : `${Math.round(err * 100)}%`}</dd>
             </div>
             <div>
-              <dt>Fals pozitiv (gol)</dt>
+              <dt>Numărat greșit (nu e nimeni)</dt>
               <dd>{isolatorRef.current.liveCounter.stats.emptySceneChecks ? isolatorRef.current.liveCounter.stats.emptySceneFalsePositives : '–'}</dd>
             </div>
             <div>
-              <dt>Vârstă eșantion</dt>
-              <dd>{age === null ? '–' : `${age} s`}</dd>
+              <dt>Ultima citire</dt>
+              <dd>{age === null ? '–' : `acum ${age} s`}</dd>
             </div>
           </dl>
           {live && q.reasons.length > 0 && (
             <p className="vc-hint">Semnal slab: {q.reasons.map((r) => WEAK_REASON_RO[r]).join(', ')}</p>
           )}
 
+          {(!embedded || live) && (
           <form
             className="vc-row"
             onSubmit={(e) => {
@@ -1011,6 +1023,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
               </button>
             )}
           </form>
+          )}
 
           {detector === 'loading' && <p className="vc-hint">Se încarcă detectorul…</p>}
         </>

@@ -58,6 +58,8 @@ const MAX_LOG = 400;
 const DROP_IN_CODE = `import { forwardRef, useImperativeHandle, useRef } from 'react';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
+// '16+' is the adult band (18+: Squad and bar vouchers); '16-17' gets Squad but no alcohol vouchers.
+type AgeBand = '16+' | '16-17' | 'under16' | 'unknown';
 type HostContext = { hostApp: 'nibiru' | 'beach-please'; ageBand: AgeBand; walletBalanceRon?: number };
 type BridgeMsg = { type: string; payload?: unknown };
 export type QueueRadarHandle = {
@@ -129,6 +131,16 @@ const PAGE_CSS = `
   .bi-canvas { padding: 16px 8px 14px; }
   .bi-device { width: 100% !important; max-width: 392px; height: 760px; flex: none !important; }
   .bi-controls { grid-template-columns: minmax(0, 1fr) !important; }
+  .bi-stats { align-self: stretch !important; }
+  .bi-stats .bi-stat { flex: 1 1 0; min-width: 0 !important; padding: 2px 10px !important; }
+  .bi-stats .bi-stat .num { font-size: 15px !important; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* Phones: drop the time column and the deep JSON indent so the payload gets the width. */
+@media (max-width: 520px) {
+  .bi-row, .bi-loghead { grid-template-columns: 62px minmax(0, 1fr) 14px !important; gap: 8px !important; }
+  .bi-row > :first-child, .bi-loghead > :first-child { display: none; }
+  .bi-logpre { padding-left: 16px !important; }
 }
 .bi-native-title { font-size: 20px; line-height: 1.1; letter-spacing: -0.025em; }
 .bi-app-icon { background: var(--accent); color: var(--accent-ink); }
@@ -598,7 +610,7 @@ export default function BridgeInspector() {
             Your WebView, our module, <em>same wire</em> as /harta.
           </h1>
         </div>
-        <div className="surface-sheet" style={{ display: 'flex', padding: '12px 4px', borderRadius: 'var(--r-lg)', flexShrink: 0 }}>
+        <div className="surface-sheet bi-stats" style={{ display: 'flex', padding: '12px 4px', borderRadius: 'var(--r-lg)', flexShrink: 0 }}>
           <Stat label="Handshake" value={ready ? `ready · v${ready.version}` : 'waiting…'} tone={ready ? 'clear' : 'build'} />
           <Stat label="Web → host" value={String(webCount)} />
           <Stat label="Host → web" value={String(hostCount)} />
@@ -771,7 +783,7 @@ export default function BridgeInspector() {
                         }}
                       >
                         {ageBand === 'under16' && <Lock size={11} />}
-                        {ageBand === '16+' ? '16+' : ageBand === '16-17' ? '16–17' : '<16'}
+                        {ageBand === '16+' ? '18+' : ageBand === '16-17' ? '16–17' : '<16'}
                       </span>
                     </div>
                   </div>
@@ -891,7 +903,7 @@ export default function BridgeInspector() {
                 <div
                   role="dialog"
                   aria-hidden={!wallet}
-                  aria-label="Festival wallet"
+                  aria-label="Portofel festival"
                   className="surface-sheet"
                   style={{
                     position: 'absolute',
@@ -1131,13 +1143,13 @@ export default function BridgeInspector() {
             <ControlGroup kicker="setHostContext · age band (Law 190/2018, 16+)">
               <div className="seg">
                 <button type="button" aria-pressed={ageBand === '16+'} onClick={() => changeAge('16+')}>
-                  16+
-                </button>
-                <button type="button" aria-pressed={ageBand === 'under16'} onClick={() => changeAge('under16')}>
-                  <Lock size={12} /> under 16
+                  18+
                 </button>
                 <button type="button" aria-pressed={ageBand === '16-17'} onClick={() => changeAge('16-17')}>
                   16–17
+                </button>
+                <button type="button" aria-pressed={ageBand === 'under16'} onClick={() => changeAge('under16')}>
+                  <Lock size={12} /> under 16
                 </button>
               </div>
               <span style={{ font: '400 12.5px/1.35 var(--sans)', color: 'var(--muted)' }}>
@@ -1145,7 +1157,7 @@ export default function BridgeInspector() {
                   ? 'Squad sharing locks; queues stay.'
                   : ageBand === '16-17'
                     ? 'Squad works; bar vouchers need 18+ (alcohol), routes stay free.'
-                    : 'Squad sharing available.'}
+                    : 'Adult: Squad sharing and bar vouchers available.'}
               </span>
             </ControlGroup>
           </div>
@@ -1213,6 +1225,7 @@ export default function BridgeInspector() {
             {rightTab === 'log' ? (
               <div ref={logBoxRef} className="bi-code bi-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
                 <div
+                  className="bi-loghead"
                   style={{
                     display: 'grid',
                     gridTemplateColumns: LOG_COLS,
@@ -1272,6 +1285,7 @@ export default function BridgeInspector() {
                       </button>
                       {open && (
                         <pre
+                          className="bi-logpre"
                           style={{
                             margin: 0,
                             padding: `2px 16px 14px ${EXPANDED_INDENT}px`,

@@ -46,6 +46,7 @@ interface FeedbackState {
   detail?: string;
 }
 
+// The server only takes queue counts for bars (store.observeQueue), so Ops counts bars only.
 const BAR_VENUES = NIBIRU_VENUES.filter((v) => v.kind === 'bar');
 const DEFAULT_BAR_ID = BAR_VENUES[0]?.id ?? 'bar-nord';
 
@@ -147,7 +148,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
     setStatusIsError(isError);
     setStatusText(
       nextMessage ??
-        'Camera este oprită și previzualizarea a fost ștearsă. Introducerea manuală funcționează și offline.',
+        'Camera este oprită și previzualizarea a fost ștearsă. Introducerea manuală merge fără cameră, dar are nevoie de conexiune.',
     );
   }, []);
 
@@ -176,7 +177,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
       clearVision(
         isDetectorLoaded()
           ? 'Se pregătește analiza locală…'
-          : 'Se descarcă și inițializează detectorul MediaPipe (prima rulare, ~5 MB)…',
+          : 'Prima pornire încarcă detectorul local (câteva secunde)…',
         false,
       );
 
@@ -313,9 +314,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
             setCameraFrames(history.length);
             setStatusIsError(false);
             setStatusText(
-              file
-                ? `${formatPersoane(median)} estimate · fotografie locală · verifică chenarele înainte de aplicare.`
-                : `${formatPersoane(median)} estimate · mediană pe ${history.length}/${ROLLING_MEDIAN_WINDOW} cadre${demo ? ` · ${DEMO_FOOTAGE_LABEL}` : ''} · verifică chenarele înainte de aplicare.`,
+              demo ? 'Verifică chenarele.' : 'Verifică chenarele înainte de aplicare.',
             );
 
             if (!file) {
@@ -340,7 +339,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
             ? 'Accesul la cameră a fost refuzat. Poți încărca o fotografie locală sau introduce numărul manual.'
             : demo
               ? 'Clipul demo sau detectorul nu au putut porni. Încearcă din nou sau folosește modul manual.'
-              : 'Detectorul MediaPipe sau camera nu sunt disponibile. Verifică conexiunea (pentru prima rulare) și permisiunile, sau folosește modul manual.',
+              : 'Detectorul sau camera nu au pornit. Verifică permisiunea camerei sau folosește modul manual.',
           true,
         );
       } finally {
@@ -401,7 +400,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
     if (result.ok) {
       if (source === 'camera') {
         clearVision(
-          `Numărul (${formatPersoane(cleanValue)}) a fost aplicat la ${selectedBar?.shortName ?? venueId}. Camera este oprită și previzualizarea ștearsă.`,
+          'Camera este oprită și previzualizarea ștearsă.',
           false,
         );
       }
@@ -463,8 +462,8 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
           <li>
             <strong>Prima utilizare:</strong>{' '}
             {modelReady
-              ? 'modelul MediaPipe EfficientDet este deja încărcat în această sesiune.'
-              : 'la prima foto sau pornire a camerei se descarcă MediaPipe + modelul detector (~5 MB, necesită internet).'}
+              ? 'detectorul este deja încărcat în această sesiune.'
+              : 'prima pornire încarcă modelul local (câteva secunde, fără internet).'}
           </li>
           <li>
             <strong>Limitări:</strong> ocluzia (persoane suprapuse), lumina slabă sau unghiul pot subestima coada — verifică chenarele sau folosește modul manual.
@@ -580,7 +579,6 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
           />
           {cameraEstimate !== null && (
             <span className="vis-preview-badge">
-              {formatPersoane(cameraEstimate)} ·{' '}
               {cameraCaptureKind === 'webcam' || cameraCaptureKind === 'demo'
                 ? `mediană ${cameraFrames}/${ROLLING_MEDIAN_WINDOW}`
                 : 'foto locală'}
@@ -607,8 +605,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
               <div>
                 <div className="vis-estimate-num">{formatPersoane(cameraEstimate)}</div>
                 <div className="vis-estimate-sub">
-                  Estimare agregată · {selectedBar?.shortName ?? venueId}
-                  {demoClip ? ` · ${DEMO_FOOTAGE_LABEL}` : ''}
+                  Estimare · {selectedBar?.shortName ?? venueId}
                 </div>
                 {demoClip && (
                   <div className="vis-estimate-sub">
@@ -658,7 +655,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
         )}
       </div>
 
-      {/* Manual fallback (offline-safe) */}
+      {/* Manual fallback (no camera; needs a connection) */}
       <div className="vis-card">
         <div className="vis-card-head">
           <label htmlFor={manualInputId} className="vis-kicker">

@@ -11,7 +11,6 @@ import {
   SlidersHorizontal,
   TriangleAlert,
   WifiOff,
-  X,
 } from 'lucide-react';
 import { manualObservation, VISION_DEFAULTS, type QueueCountObservation } from './count-core';
 import { outboxHeld } from '@/lib/scanner-sync';
@@ -106,7 +105,8 @@ function StatusIcon({ status }: { status: CounterStatus }) {
   return <Clock {...p} />;
 }
 
-export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, onClose }: StaffCounterProps) {
+// onClose stays in the props for callers; the host (/staff/coada) owns the open/close toggle.
+export function StaffCounter({ venueId, venueName, sourceId, offline, airplane }: StaffCounterProps) {
   const consentId = useId();
   const manualId = useId();
 
@@ -244,7 +244,7 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
           setFeedback({
             status: 'pending',
             obs: payload,
-            message: `Server indisponibil (${err}). Cifra NU a fost aplicată și rămâne în așteptare.`,
+            message: `Serverul nu răspunde acum (HTTP ${res.status}). Cifra NU a fost aplicată și rămâne în așteptare.`,
             atMs: Date.now(),
           });
           return;
@@ -256,7 +256,7 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
             : res.status === 403
               ? 'Sesiunea curentă nu are permisiune pentru acest loc. Cifra NU a fost aplicată.'
               : res.status === 404 || res.status === 405 || res.status === 501
-                ? `Ruta /api/v1/observations/batch nu este conectată încă (HTTP ${res.status}). Cifra NU a fost aplicată.`
+                ? `Serverul nu acceptă încă cifra (HTTP ${res.status}). Cifra NU a fost aplicată.`
                 : `Serverul a respins cifra (${err}). Cifra NU a fost aplicată.`;
         setFeedback({ status: 'rejected', obs: payload, message: msg, atMs: Date.now() });
         return;
@@ -277,20 +277,19 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
       if (item.status === 'accepted' || item.status === 'duplicate') {
         setPendingRetry(null);
         setStaged((cur) => (cur?.eventId === payload.eventId ? null : cur));
-        const cursorText = typeof data?.cursor === 'number' ? ` · cursor #${data.cursor}` : '';
-        const dupText = item.status === 'duplicate' ? ' (duplicat confirmat)' : '';
+        const dupText = item.status === 'duplicate' ? ' (era deja trimisă)' : '';
         if (payload.quality === 'weak') {
           setFeedback({
             status: 'weak',
             obs: payload,
-            message: `Înregistrat ca semnal slab${dupText}${cursorText}. NU este aplicat ca estimare fiabilă — calibrează camera sau trimite manual.`,
+            message: `Înregistrat ca semnal slab${dupText}. NU este aplicat ca estimare fiabilă — calibrează camera sau trimite manual.`,
             atMs: Date.now(),
           });
         } else {
           setFeedback({
             status: 'applied',
             obs: payload,
-            message: `${item.status === 'duplicate' ? 'Deja aplicat' : 'Aplicat'} la ${venueName}: ${formatPersons(payload.value)}${dupText}${cursorText}.`,
+            message: `${item.status === 'duplicate' ? 'Deja aplicat' : 'Aplicat'} la ${venueName}: ${formatPersons(payload.value)}${dupText}.`,
             atMs: Date.now(),
           });
         }
@@ -303,7 +302,7 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
         item.status === 'forbidden'
           ? `Acces refuzat pentru ${venueName}${reason}. Cifra NU a fost aplicată.`
           : item.status === 'conflict'
-            ? `Conflict de identificator${reason}. Generează o cifră nouă — nu a fost aplicată.`
+            ? `Cifra se suprapune cu alta deja trimisă${reason}. Trimite o cifră nouă — aceasta nu a fost aplicată.`
             : `Respins de server: ${item.status}${reason}. Cifra NU a fost aplicată.`;
       setFeedback({ status: 'rejected', obs: payload, message: rejectMsg, atMs: Date.now() });
     },
@@ -328,28 +327,8 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
     staged !== null &&
     (staged.quality === 'weak' || (staged.kind === 'camera_count' && Date.now() - staged.observedAt > VISION_DEFAULTS.maxSampleAgeMs));
 
-  const headerStatus: CounterStatus = feedback
-    ? feedback.status
-    : staged
-      ? stagedQualityWeak
-        ? 'weak'
-        : 'pending'
-      : 'idle';
-  const headerPill = statusPillInfo(headerStatus);
-
   return (
     <div className="sc-panel" aria-label={`Numărător coadă pentru ${venueName}`}>
-      <div className="sc-top">
-        <div className="sc-top-text">
-          <h3 className="sc-title">Stație numărare · {venueName}</h3>
-          <p className="sc-sub">Opțional · cameră locală pe telefon sau numărare manuală</p>
-        </div>
-        <span className={headerPill.cls} role="status" aria-live="polite">
-          <StatusIcon status={headerStatus} />
-          {headerPill.label}
-        </span>
-      </div>
-
       {/* 1. Local-only privacy + explicit approval */}
       <div className="sc-box" role="note">
         <div className="sc-box-head">
@@ -452,23 +431,17 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
               {showDetector ? <CameraOff size={14} aria-hidden /> : <Camera size={14} aria-hidden />}
               {showDetector ? 'Oprește detectorul' : 'Deschide detectorul'}
             </button>
-            {onClose && (
-              <button type="button" className="sc-btn sc-btn-quiet sc-btn-sm" onClick={onClose}>
-                <X size={14} aria-hidden />
-                Închide
-              </button>
-            )}
           </div>
         </div>
 
         {showDetector ? (
           <>
             <p className="sc-meta">
-              Pornește camera sau un clip de test mai jos. Când camera merge, introdu un număr real la „Calibrează” ca semnalul să treacă
-              din Slab în Bun. Nimic nu se trimite fără apăsarea butonului de trimitere.
+              Pornește camera sau un clip de test. Când camera merge, introdu numărul real la „Calibrează” ca semnalul să treacă din Slab
+              în Bun.
             </p>
             <Suspense fallback={<div className="sc-loading">Se încarcă detectorul local…</div>}>
-              <VisionCounter key={venueId} venueId={venueId} sourceId={sourceId} onObservation={handleVisionObservation} />
+              <VisionCounter key={venueId} venueId={venueId} sourceId={sourceId} onObservation={handleVisionObservation} embedded />
             </Suspense>
           </>
         ) : (
@@ -528,7 +501,6 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
                 Copiază în manual
               </button>
             </div>
-            {!approved && <p className="sc-meta">Bifează aprobarea de mai sus pentru a activa trimiterea.</p>}
           </div>
         )}
       </div>
@@ -538,7 +510,7 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
         <div className="sc-box-head">
           <label htmlFor={manualId} className="sc-kicker">
             <SlidersHorizontal size={15} aria-hidden />
-            Fallback manual (fără cameră)
+            Cifră manuală (fără cameră)
           </label>
           <span className="sc-meta">Calitate bună · direct de la fața locului</span>
         </div>

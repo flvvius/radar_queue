@@ -219,7 +219,12 @@
   font-size: 0.88em;
   font-weight: 600;
   cursor: pointer;
-  white-space: nowrap;
+  /* Wrap long labels instead of overflowing narrow /ops panels. */
+  white-space: normal;
+  min-width: 0;
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
   transition:
     transform 160ms var(--ease-spring),
     background-color 160ms ease,
@@ -317,6 +322,7 @@
   font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+  max-width: calc(100% - 1.1em);
 }
 
 .vis-status {
@@ -493,8 +499,10 @@
 
 .vis-demo-tag {
   position: absolute;
-  top: 0.55em;
-  right: 0.55em;
+  /* Bottom-left, so it never collides with the top-left estimate badge on narrow canvases. */
+  bottom: 0.55em;
+  left: 0.55em;
+  max-width: calc(100% - 1.1em);
   padding: 0.22em 0.62em;
   border-radius: var(--r-pill);
   background: var(--build-bg);

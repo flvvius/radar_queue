@@ -221,7 +221,7 @@ export function OfflineReadinessBanner({
         ? { text: L('În instalare', 'Installing'), tone: 'warn' }
         : swState === 'unsupported'
           ? { text: L('Indisponibil', 'Unavailable'), tone: 'warn' }
-          : { text: L('Neînregistrat', 'Not registered'), tone: 'warn' };
+          : { text: L('Neinstalat', 'Not installed'), tone: 'warn' };
 
   // Fans just see that data is saved; staff also see it comes from the schedule.
   const fromSchedule = estimatedFromSchedule && surface !== 'fan';
@@ -319,7 +319,7 @@ export function OfflineReadinessBanner({
       {expanded && (
         <ul className="orb-checklist" aria-label={L('Listă verificare offline', 'Offline checklist')}>
           <li className="orb-check-row">
-            <span className="orb-check-label">Service Worker</span>
+            <span className="orb-check-label">{L('Mod offline', 'Offline mode')}</span>
             <span className="orb-check-value">
               <span className="orb-state-glyph" data-tone={swRow.tone} aria-hidden="true">
                 {TONE_GLYPH[swRow.tone]}
