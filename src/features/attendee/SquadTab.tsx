@@ -1,4 +1,5 @@
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Bell,
@@ -256,6 +257,9 @@ export function SquadTab({
   // Apply squad expiry locally even while offline.
   const activeSquad = squad && squad.expiresAtMs > effectiveNowMs ? squad : null;
   const activeSquadId = activeSquad?.squadId ?? null;
+  // create / join / leave swap the view under the pressed button: land on the title
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useFocusIfLost(titleRef, [activeSquadId]);
   const [alertsMuted, setAlertsMuted] = useSquadAlertsMuted(activeSquadId);
 
   useEffect(() => {
@@ -366,9 +370,10 @@ export function SquadTab({
   const recentSquadPings = useMemo(() => {
     if (!activeSquad) return [];
     return pings
-      .filter((p) => p.squadId === activeSquad.squadId && effectiveNowMs - p.sentAtMs < 180000)
+      // a check-in after the ping answers it: the banner goes away
+      .filter((p) => p.squadId === activeSquad.squadId && effectiveNowMs - p.sentAtMs < 180000 && !(me && me.checkedInAtMs >= p.sentAtMs))
       .slice(-2);
-  }, [pings, activeSquad, effectiveNowMs]);
+  }, [pings, activeSquad, effectiveNowMs, me]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -468,8 +473,9 @@ export function SquadTab({
     setStopNotice(null);
     setCheckingInSelf(true);
     try {
-      setLocallyStoppedAtMs(null);
       await onSelfCheckinZone(zoneId, activeSquad.squadId);
+      // only now: a failed send must keep showing the fan as hidden
+      setLocallyStoppedAtMs(null);
     } catch {
       setStopError(t.L('Nu am putut trimite check-in-ul. Încearcă din nou.', 'Could not send the check-in. Try again.'));
     } finally {
@@ -565,7 +571,7 @@ export function SquadTab({
     >
       {top ? <div style={{ marginBottom: 12 }}>{top}</div> : null}
       <div style={{ paddingTop: 4 }}>
-        <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
+        <h1 ref={titleRef} tabIndex={-1} className="text-title" style={{ margin: 0, color: 'var(--ink)', outline: 'none' }}>
           {t.L('Grupul tău', 'Your squad')}
         </h1>
       </div>
@@ -778,6 +784,8 @@ export function SquadTab({
                   {new Date(activeSquad.expiresAtMs).toLocaleTimeString('ro-RO', {
                     hour: '2-digit',
                     minute: '2-digit',
+                    // festival time, whatever zone the phone is set to
+                    timeZone: 'Europe/Bucharest',
                   })}
                 </div>
               </div>
@@ -857,15 +865,22 @@ export function SquadTab({
                 </strong>{' '}
                 {t.L('vrea să știe unde ești.', 'wants to know where you are.')}
               </span>
-              <button
-                type="button"
-                className="qr-btn qr-btn-quiet"
-                disabled={checkingInSelf}
-                onClick={() => void handleManualCheckin(userZoneId ?? 'bar-nord')}
-                style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0, marginLeft: 'auto' }}
-              >
-                {t.L('Confirmă', 'Confirm')} {zoneName(userZoneId ?? 'bar-nord', t.L('zona', 'zone'), t)}
-              </button>
+              {userZoneId ? (
+                <button
+                  type="button"
+                  className="qr-btn qr-btn-quiet"
+                  disabled={checkingInSelf}
+                  onClick={() => void handleManualCheckin(userZoneId)}
+                  style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0, marginLeft: 'auto' }}
+                >
+                  {t.L('Confirmă', 'Confirm')} {zoneName(userZoneId, t.L('zona', 'zone'), t)}
+                </button>
+              ) : (
+                // No zone known: confirming would send a made-up spot to friends.
+                <span style={{ flex: '1 1 100%', fontSize: 13, color: 'var(--body)' }}>
+                  {t.L('Scanează un poster QR ca să le răspunzi cu zona ta.', 'Scan a QR poster to answer with your zone.')}
+                </span>
+              )}
             </div>
           )}
 
