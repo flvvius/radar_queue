@@ -131,7 +131,8 @@ export function SettingsTab({
       </Row>
 
       {offlineStatus && (
-        <section className="st-row" aria-labelledby="st-offline">
+        <section className="st-row">
+          {/* no landmark name here: the readiness bar inside is already the «Offline readiness» region */}
           <div className="st-head">
             <h2 id="st-offline" className="st-title">
               {t.L('Pregătire offline', 'Offline readiness')}

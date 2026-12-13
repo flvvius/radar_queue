@@ -130,7 +130,8 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
         >
           {funderLineRo(voucher.sponsorName, t.locale)}
         </div>
-        <div style={{ fontSize: 13, fontWeight: 500, opacity: 0.85, marginTop: 1 }}>
+        {/* full white: at 85% it fell to 3.9:1 on the blue header */}
+        <div style={{ fontSize: 13, fontWeight: 500, marginTop: 1 }}>
           Voucher · {venueName}
         </div>
       </div>
