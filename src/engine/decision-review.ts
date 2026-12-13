@@ -5,6 +5,7 @@
  * attribute a change when evidence is thin (overlap, missing baseline, few samples,
  * scans that may still sync).
  */
+import { countRo } from '../lib/ro-plural.js';
 import { festivalDayOf, festivalDayState, festivalDayWindow, type FestivalDayConfig, type FestivalDayState } from './festival-day.js';
 
 export type DecisionStatus = 'approved' | 'preview' | 'abandoned';
@@ -282,8 +283,8 @@ export function reviewDecision(
           const tcap = t?.cap ?? 0;
           flags.push({
             code: 'displaced-queue',
-            text: `Coada s-a mutat la ${v.venueName}: ${n1(v.beforeWaitMin)} → ${n1(v.afterWaitMin)} min (${signed(rise)}), modelul promitea ${n1(t?.expectedWaitAfterMin ?? 0)} min, cu ${tcap} locuri alocate.`,
-            suggestion: `La un val similar: plafon ${v.venueName} ≤ ${Math.max(1, Math.round(tcap * 0.6))} locuri și restul pe o altă țintă.`,
+            text: `Coada s-a mutat la ${v.venueName}: ${n1(v.beforeWaitMin)} → ${n1(v.afterWaitMin)} min (${signed(rise)}), modelul promitea ${n1(t?.expectedWaitAfterMin ?? 0)} min, cu ${countRo(tcap, 'loc alocat', 'locuri alocate')}.`,
+            suggestion: `La un val similar: plafon ${v.venueName} ≤ ${countRo(Math.max(1, Math.round(tcap * 0.6)), 'loc', 'locuri')} și restul pe o altă țintă.`,
           });
         }
       }
@@ -293,16 +294,16 @@ export function reviewDecision(
           code: 'forecast-miss',
           text: `Prognoza cu vouchere la ${r.originName}: ${n1(forecastError.forecastMin)} min la ${r.horizonLabel}; observat ${n1(forecastError.observedMin)} min (eroare ${signed(forecastError.errorMin)} min).`,
           suggestion: worse
-            ? `Prognoza a fost optimistă: la un val similar planifică pentru ~${n1(forecastError.observedMin)} min și propune un plafon de ~${Math.round(cap * 1.25)} locuri.`
-            : `Prognoza a fost pesimistă: la un val similar un plafon de ~${Math.max(1, Math.round(cap * 0.75))} locuri ar fi ajuns.`,
+            ? `Prognoza a fost optimistă: la un val similar planifică pentru ~${n1(forecastError.observedMin)} min și propune un plafon de ~${countRo(Math.round(cap * 1.25), 'loc', 'locuri')}.`
+            : `Prognoza a fost pesimistă: la un val similar un plafon de ~${countRo(Math.max(1, Math.round(cap * 0.75)), 'loc', 'locuri')} ar fi ajuns.`,
         });
       }
     }
     if (uptake && cap > 0 && uptake.pct < POOR_UPTAKE_PCT) {
       flags.push({
         code: 'poor-uptake',
-        text: `Doar ${uptake.claims} din ${cap} locuri revendicate (${uptake.pct}%), ${uptake.redeemed} scanate.`,
-        suggestion: `Data viitoare: plafon ~${Math.max(10, Math.round(uptake.claims * 1.25))} locuri sau reducere −${r.terms.discountPct + 5}% în loc de −${r.terms.discountPct}%.`,
+        text: `Doar ${uptake.claims} din ${countRo(cap, 'loc revendicat', 'locuri revendicate')} (${uptake.pct}%), ${uptake.redeemed} scanate.`,
+        suggestion: `Data viitoare: plafon ~${countRo(Math.max(10, Math.round(uptake.claims * 1.25)), 'loc', 'locuri')} sau reducere −${r.terms.discountPct + 5}% în loc de −${r.terms.discountPct}%.`,
       });
     }
   }

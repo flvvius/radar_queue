@@ -3,6 +3,7 @@ import { blankDraftInput, fmtFestivalTime, type CampaignDraft, type CampaignDraf
 import { useRadar } from '@/lib/radar-client';
 import { CampaignDraftEditor, useDraftPreview, type DraftOptions } from './CampaignDraftEditor';
 import { fmtEur } from './ops-format';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import './campaign-drafts.css';
 
 /*
@@ -133,6 +134,12 @@ export function CampaignDraftsPanel({
     };
   }, [refresh]);
 
+  // Approve / cancel / edit / save / «Renunță» remove the pressed button: land on the result, else on «Vouchere noi».
+  const msgRef = useRef<HTMLDivElement>(null);
+  const newRef = useRef<HTMLButtonElement>(null);
+  useFocusIfLost(msgRef, [msg]);
+  useFocusIfLost(newRef, [editing === null]);
+
   const serverNow = Date.now() + skew;
   const options = data?.options;
   const list = data?.drafts ?? [];
@@ -153,6 +160,16 @@ export function CampaignDraftsPanel({
     busyRef.current = false;
     setBusy(false);
     setMsg(r.ok ? { text: okText } : { text: errorRo(r), issues: r.issues });
+    // Show the row as the server now has it (new revision) at once: an «Aprobă» before the
+    // refresh lands would otherwise send the old revision and fail as «modificată între timp».
+    const fresh = r.draft;
+    if (fresh) {
+      setData((prev) => {
+        if (!prev?.drafts) return prev;
+        const has = prev.drafts.some((x) => x.id === fresh.id);
+        return { ...prev, drafts: has ? prev.drafts.map((x) => (x.id === fresh.id ? fresh : x)) : [fresh, ...prev.drafts] };
+      });
+    }
     void refresh();
     return r;
   };
@@ -178,7 +195,8 @@ export function CampaignDraftsPanel({
     <div className="ops-panel-scroll cd">
       <h2 className="sr-only">Vouchere</h2>
       <p className="ops-lede">Pregătește vouchere înainte de valul de după set. Lansează-le acum sau la o oră. Nu se emite niciun pas până pornește.</p>
-      {!data && (
+      {/* a failing poll after a good load must say so too: the list below may be out of date */}
+      {(!data || loadErr) && (
         <p className="ops-note" role={loadErr ? 'alert' : 'status'}>
           {loadErr ?? 'Se încarcă ofertele…'}
         </p>
@@ -198,13 +216,13 @@ export function CampaignDraftsPanel({
           </div>
         </section>
       ) : (
-        <button type="button" className="qr-btn qr-btn-primary" disabled={!options || !isOnline} onClick={() => setEditing({ value: blankDraftInput() })}>
+        <button ref={newRef} type="button" className="qr-btn qr-btn-primary" disabled={!options || !isOnline} onClick={() => setEditing({ value: blankDraftInput() })}>
           Vouchere noi
         </button>
       )}
 
       {msg && (
-        <div className="cd-msg" role="status">
+        <div className="cd-msg" role="status" ref={msgRef} tabIndex={-1} style={{ outline: 'none' }}>
           <p>{msg.text}</p>
           {msg.issues && (
             <ul className="cd-issues">

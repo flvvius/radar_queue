@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { TARGET_BAR_IDS, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import {
   OFFER_FUNDERS,
@@ -60,6 +60,18 @@ export function OfferReviewEditor({
   const { state, approveReviewedOffer, isOnline, connected } = useRadar();
   // Opens the /ops panel on the full screen from any tab, back to compact on close.
   useReportEditing();
+  // Opening moves focus to the editor; closing returns it to the button that opened it, when focus was lost.
+  const headRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    headRef.current?.focus();
+    return () => {
+      requestAnimationFrame(() => {
+        const a = document.activeElement;
+        if ((!a || a === document.body) && opener?.isConnected) opener.focus({ preventScroll: true });
+      });
+    };
+  }, []);
   const live = state?.proposedCampaign?.status === 'proposed' ? state.proposedCampaign : null;
   // frozen at open: the suggestion as the AI made it, and the draft that starts from it
   const [base] = useState(() => (live ? withAllTargets(termsFromCampaign(live)) : null));
@@ -136,7 +148,9 @@ export function OfferReviewEditor({
   return (
     <section className="orv" aria-label="Revizuire ofertă">
       <div className="orv-hd">
-        <h3 className="ops-h3 text-display">Ciornă · {sourceLabel}</h3>
+        <h3 ref={headRef} tabIndex={-1} className="ops-h3 text-display" style={{ outline: 'none' }}>
+          Ciornă · {sourceLabel}
+        </h3>
         <span className="orv-rev num">rev. {terms.revision}</span>
       </div>
 

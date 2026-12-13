@@ -53,13 +53,14 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
   const inflight = useRef(false);
   const queued = useRef<(() => Promise<void>) | null>(null);
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // set again on mount: StrictMode (dev) runs mount → cleanup → mount and would leave it false
+    alive.current = true;
+    return () => {
       alive.current = false;
       queued.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
   const run = (start: () => Promise<void>) => {
     if (inflight.current) {
       queued.current = start;

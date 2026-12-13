@@ -144,7 +144,8 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
             <button
               type="button"
               className="qr-btn ops-btn-sm"
-              disabled={applying || reviewTier !== null}
+              // not disabled while the editor is open: a disabled button loses focus, and the editor returns focus here on close
+              disabled={applying}
               onClick={() => setReviewTier(recommendedTier)}
             >
               Editează înainte

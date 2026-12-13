@@ -21,6 +21,7 @@ import {
   type FestivalDayConfig,
 } from '../src/engine/festival-day.js';
 import type { RadarDb } from './sqlite.js';
+import { countRo } from '../src/lib/ro-plural.js';
 
 export const SAMPLE_RETENTION_MS = 4 * 24 * 3_600_000;
 /** Offline scans may sync up to this long after a Voucher expires (store: SYNC_WINDOW_CLOSED) */
@@ -74,7 +75,7 @@ export class DecisionLog {
         : null;
     const originName = this.venueName(c.originVenueId);
     const rationale = baseline
-      ? `Propunerea copilotului: ${originName} la ${Math.round(baseline.originWaitMin)} min; fără acțiune ~${Math.round(baseline.forecastNoActionMin)} min la T+15, cu ${c.totalCap} vouchere ~${Math.round(baseline.forecastCappedMin)} min (model).`
+      ? `Propunerea copilotului: ${originName} la ${Math.round(baseline.originWaitMin)} min; fără acțiune ~${Math.round(baseline.forecastNoActionMin)} min la T+15, cu ${countRo(c.totalCap, 'voucher', 'vouchere')} ~${Math.round(baseline.forecastCappedMin)} min (model).`
       : null;
     return {
       id: c.campaignId,
