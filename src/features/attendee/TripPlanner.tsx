@@ -310,6 +310,12 @@ export function TripPlanner({
         setReminderEndMs(null);
         setReminderLeftSec(0);
         setReminderDone(true);
+        // «I'll tell you when to leave»: the banner alone is silent if the phone is in a pocket.
+        try {
+          navigator.vibrate?.([160, 90, 160]);
+        } catch {
+          // no vibration support
+        }
       } else {
         setReminderLeftSec(left);
       }
