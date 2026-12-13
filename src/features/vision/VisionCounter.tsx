@@ -416,7 +416,10 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
   useEffect(() => {
     mountedRef.current = true;
     const onHide = () => {
-      if (document.visibilityState === 'hidden') stopSource();
+      if (document.visibilityState !== 'hidden') return;
+      const wasActive = isolatorRef.current.mode === 'webcam';
+      stopSource();
+      if (wasActive && mountedRef.current) setNote('Camera s-a oprit când ai ieșit din pagină. Pornește-o din nou.');
     };
     const onPageHide = () => {
       stopSource();
@@ -443,7 +446,11 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       if (mountedRef.current && isolatorRef.current.sessionToken === token) {
         isolatorRef.current.stopSession();
         setStarting('none');
-        setNote('Camera nu este disponibilă în acest browser.');
+        setNote(
+          window.isSecureContext
+            ? 'Camera nu este disponibilă în acest browser.'
+            : 'Camera merge doar pe o adresă HTTPS. Deschide pagina prin https://.',
+        );
       }
       return;
     }
@@ -638,8 +645,13 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
     dragRef.current = null;
   };
 
-  const submitManual = (value: number) => {
-    if (!Number.isFinite(value) || value < 0) return;
+  const submitManual = (raw: number) => {
+    const value = Math.round(raw);
+    // Same cap as the server (QUEUE_COUNT_MAX = 400).
+    if (!Number.isFinite(value) || value < 0 || value > 400) {
+      setNote('Cifra trebuie să fie între 0 și 400.');
+      return;
+    }
     const now = Date.now();
     const outcome = isolatorRef.current.recordManual(value, now, detector === 'ready');
     if (outcome.kind === 'blocked_demo') {
@@ -654,7 +666,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       setNote(outcome.emptyScene ? 'Verificare pentru zonă goală înregistrată.' : 'Calibrare înregistrată.');
     } else {
       emit(outcome.observation);
-      setNote('Cifră manuală înregistrată.');
+      setNote('Cifră manuală pregătită; apasă Trimite mai jos.');
     }
     setManual('');
   };
@@ -1007,7 +1019,9 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       {detector === 'failed' && (
         <p className="vc-hint">Detectorul nu s-a putut încărca ({detectorError}). Folosește numărarea manuală.</p>
       )}
-      {note && <p className="vc-hint">{note}</p>}
+      <p className="vc-hint" role="status" aria-live="polite" hidden={!note}>
+        {note}
+      </p>
     </section>
   );
 }

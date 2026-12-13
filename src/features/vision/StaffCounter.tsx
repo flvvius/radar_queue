@@ -50,7 +50,7 @@ interface DeliveryFeedback {
   atMs: number;
 }
 
-const MAX_MANUAL_COUNT = 500;
+const MAX_MANUAL_COUNT = 400; // same cap as server QUEUE_COUNT_MAX
 
 function clampCount(n: number): number {
   if (!Number.isFinite(n)) return 0;
