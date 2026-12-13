@@ -352,6 +352,19 @@ export const SPONSOR_SEEDS: SponsorSeed[] = [
     guardrailNote: 'Brand din afara categoriei · finanțează când berea și-a epuizat bugetul',
   },
   {
+    // Free-cola flash passes only: no bar discount, so it never bids in the voucher auction.
+    sponsorId: 'coca-cola',
+    sponsorName: 'Coca-Cola',
+    funderKind: 'brand',
+    category: 'Răcoritoare',
+    bidCpaEur: 0.0,
+    discountCapEur: 0.0,
+    mediaFeeEur: 0.0,
+    budgetTotalEur: 3000,
+    relevanceByVenue: {},
+    guardrailNote: 'Doar pase flash: o cola gratuită, fără alcool, merge și sub 18 ani',
+  },
+  {
     sponsorId: 'festival',
     sponsorName: ORGANIZER_FUNDER,
     funderKind: 'organizer',

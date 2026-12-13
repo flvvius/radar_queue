@@ -81,10 +81,12 @@ export function formatEurCents(cents: number | null | undefined, locale: 'ro' | 
   return `€${locale === 'en' ? s.replace(',', '.') : s}`;
 }
 
+// Festival time, whatever zone the phone is set to.
+const expiryClockFmt = new Intl.DateTimeFormat('ro-RO', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Bucharest' });
+
 export function formatExpiryClock(expiresAtMs: number): string {
   if (!Number.isFinite(expiresAtMs) || expiresAtMs <= 0) return '–';
-  const d = new Date(expiresAtMs);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return expiryClockFmt.format(expiresAtMs);
 }
 
 export function normaliseChallengeCode(input: string): string {
@@ -498,7 +500,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
           </span>
           <div className="rw-title-wrap">
             <h2 className="rw-title">{t.L('Strânge 2 ștampile', 'Collect 2 stamps')}</h2>
-            <div className="rw-sub">{t.L('Opțional · credit de test, nu bani reali', 'Optional · test credit, not real money')}</div>
+            <div className="rw-sub">{t.L('Opțional · stație de apă + cabină foto', 'Optional · water station + photo booth')}</div>
           </div>
         </div>
         <div className="rw-head-actions">
@@ -526,7 +528,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         <>
           <div className="rw-code-box">
             <div style={{ minWidth: 0 }}>
-              <div className="rw-code-label">{t.L('Codul tău · îl scanează personalul', 'Your code · staff scan it')}</div>
+              <div className="rw-code-label">{t.L('Codul tău · arată-l personalului', 'Your code · show it to staff')}</div>
               <div className="rw-code-value font-code" aria-label={`${t.L('Cod provocare', 'Challenge code')} ${challenge.code}`}>
                 {challenge.code}
               </div>
@@ -572,13 +574,13 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
           {challenge.completed ? (
             <p className="rw-notice rw-notice--ok" role="status">
               <CircleCheck size={16} aria-hidden="true" />
-              <span>{t.L('Ambele ștampile sunt verificate · credit demonstrativ de €1,00 acordat.', 'Both stamps checked · €1.00 demo credit added.')}</span>
+              <span>{t.L('Ambele ștampile sunt verificate · +€1,00.', 'Both stamps checked · +€1.00.')}</span>
             </p>
           ) : (
             <p className="rw-desc">
               {t.L(
-                'Mergi la stația de apă și la cabina foto. Arată codul, personalul îl scanează. Cu ambele ștampile primești €1,00.',
-                'Go to the water station and the photo booth. Show your code, staff scan it. Get both stamps for €1.00.',
+                'Mergi la stația de apă și la cabina foto. Cu ambele ștampile primești €1,00.',
+                'Go to the water station and the photo booth. Get both stamps for €1.00.',
               )}
             </p>
           )}
@@ -586,8 +588,8 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
       ) : (
         <p className="rw-desc">
           {t.L(
-            'Primești un cod. Îl arăți la stația de apă și la cabina foto, personalul îl scanează. Cu ambele ștampile primești €1,00.',
-            'You get a code. Show it at the water station and the photo booth, staff scan it. Get both stamps for €1.00.',
+            'Primești un cod. Îl arăți la stația de apă și la cabina foto, iar personalul îl introduce. Cu ambele ștampile primești €1,00.',
+            'You get a code. Show it at the water station and the photo booth and staff type it in. Get both stamps for €1.00.',
           )}
         </p>
       )}
@@ -642,7 +644,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
             <span className="rw-credit-val">{data ? formatEurCents(bonusCents, t.locale) : '–'}</span>
           </div>
           <div className="rw-credit-tile" data-tone={pendingBonusCents > 0 ? 'build' : undefined}>
-            <span className="rw-credit-label">{t.L('Grup, în curs', 'Pending')}</span>
+            <span className="rw-credit-label">{t.L('Grup, în curs', 'Squad, pending')}</span>
             <span className="rw-credit-val">{data ? formatEurCents(pendingBonusCents, t.locale) : '–'}</span>
           </div>
         </div>

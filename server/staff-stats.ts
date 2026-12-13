@@ -368,6 +368,25 @@ export class StaffStats {
     } catch {
       // voucher tables absent (bare test db): counts stay 0
     }
+    // Flash passes (free water, tastings…) redeemed here are vouchers too; they live in their own table.
+    try {
+      const rows = this.db.prepare(`SELECT data FROM flash_passes WHERE status = 'redeemed'`).all() as Array<{ data: string }>;
+      for (const row of rows) {
+        let p: { venueId?: string; redeemedAtMs?: number; source?: string; redeemReview?: string } | null = null;
+        try {
+          p = JSON.parse(row.data);
+        } catch {
+          continue;
+        }
+        if (!p || p.venueId !== venueId || typeof p.redeemedAtMs !== 'number' || p.redeemedAtMs < fromMs || p.redeemedAtMs >= toMs) continue;
+        if (p.source === 'staff-demo') continue;
+        if (p.redeemReview) out.review++;
+        else if (p.source === 'simulation') out.simulated++;
+        else out.observed++;
+      }
+    } catch {
+      // flash table absent: nothing to add
+    }
     return out;
   }
 }

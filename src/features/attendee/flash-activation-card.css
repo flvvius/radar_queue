@@ -5,6 +5,7 @@
   padding: 12px 14px; display: grid; gap: 10px;
 }
 .fac-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.fac-top > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .fac-perk { font-size: 17px; font-weight: 700; color: var(--ink); margin-top: 2px; }
 .fac-where { font-size: 13px; color: var(--body); margin-top: 2px; }
 .fac-clock { text-align: right; flex: none; }
@@ -18,8 +19,9 @@
   background: var(--paper); color: var(--paper-ink); border-radius: var(--r-xl);
 }
 .fac-pass .fac-sub { color: var(--paper-body); }
-.fac-pass-text { min-width: 0; display: grid; gap: 2px; }
+.fac-pass > svg { flex: none; }
+.fac-pass-text { min-width: 0; flex: 1; display: grid; gap: 2px; overflow-wrap: anywhere; }
 .fac-venue { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
 .fac-ended { color: var(--ink); }
-@media (max-width: 360px) { .fac-pass { flex-direction: column; align-items: flex-start; } }
+@media (max-width: 380px) { .fac-pass { flex-direction: column; align-items: flex-start; } }
 .fac-code { font-size: 22px; font-weight: 700; letter-spacing: .04em; }

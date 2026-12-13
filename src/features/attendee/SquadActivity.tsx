@@ -387,9 +387,24 @@ export function SquadActivity({
       const ageMs = nowMs - ts;
       if (ageMs > CHECKIN_MAX_AGE_MS) continue;
 
+      const resolvedZoneName = zoneOfVenue(m.lastZoneId)?.name ?? m.lastZoneName;
+      // Muting stops the pop-up only; the history still keeps the check-in, in both languages.
+      const prefs = getFanPrefs();
+      const ro = fanText({ ...prefs, locale: 'ro' });
+      const en = fanText({ ...prefs, locale: 'en' });
+      recordNotification({
+        id: `checkin-${eventKey}`,
+        kind: 'squad',
+        title: `${m.displayName} · ${zoneText(resolvedZoneName, 'ro')}`,
+        body: `Check-in grup · ${sourceLabel(m.source, ro)}`,
+        en: {
+          title: `${m.displayName} · ${zoneText(resolvedZoneName, 'en')}`,
+          body: `Squad check-in · ${sourceLabel(m.source, en)}`,
+        },
+        atMs: ts,
+      });
       if (alertsMuted) continue;
 
-      const resolvedZoneName = zoneOfVenue(m.lastZoneId)?.name ?? m.lastZoneName;
       incoming.push({
         key: eventKey,
         squadId: squad.squadId,
@@ -400,14 +415,6 @@ export function SquadActivity({
         zoneName: resolvedZoneName,
         source: m.source,
         checkedInAtMs: ts,
-      });
-      const lt = fanText(getFanPrefs());
-      recordNotification({
-        id: `checkin-${eventKey}`,
-        kind: 'squad',
-        title: `${m.displayName} · ${zoneText(resolvedZoneName, lt.locale)}`,
-        body: `${lt.L('Check-in grup', 'Squad check-in')} · ${sourceLabel(m.source, lt)}`,
-        atMs: ts,
       });
     }
 

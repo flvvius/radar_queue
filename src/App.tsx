@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { RadarProvider } from './lib/radar-client';
+import { getFanPrefs } from './lib/fan-prefs';
 import AttendeeApp from './features/attendee/AttendeeApp';
 
 // Heavy surfaces load on demand so the fan route stays small:
@@ -71,7 +72,13 @@ function routeFor(pathname: string): Route {
   return 'attendee';
 }
 
-function RouteFallback() {
+/** /progress is English; the fan app follows the fan's language; staff and ops are Romanian. */
+function routeIsEn(route: Route): boolean {
+  if (route === 'progress') return true;
+  return route === 'attendee' && getFanPrefs().locale === 'en';
+}
+
+function RouteFallback({ en }: { en: boolean }) {
   return (
     <div
       role="status"
@@ -88,13 +95,13 @@ function RouteFallback() {
     >
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
         <LoaderCircle size={18} strokeWidth={2.4} className="animate-spin" aria-hidden="true" />
-        Se încarcă…
+        {en ? 'Loading…' : 'Se încarcă…'}
       </span>
     </div>
   );
 }
 
-class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+class RouteErrorBoundary extends Component<{ children: ReactNode; en: boolean }, { error: Error | null }> {
   state = { error: null as Error | null };
 
   static getDerivedStateFromError(error: Error) {
@@ -107,6 +114,7 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: Err
 
   render() {
     if (!this.state.error) return this.props.children;
+    const { en } = this.props;
     return (
       <div
         role="alert"
@@ -123,10 +131,10 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: Err
       >
         <div className="card" style={{ width: '100%', maxWidth: 360, padding: '32px 24px 24px' }}>
           <p className="text-title" style={{ margin: '0 0 8px' }}>
-            Ceva nu a mers.
+            {en ? 'Something went wrong.' : 'Ceva nu a mers.'}
           </p>
           <p style={{ color: 'var(--body)', margin: '0 0 24px', fontSize: 15, lineHeight: 1.45 }}>
-            Datele salvate pe telefon sunt în siguranță. Reîncarcă pagina.
+            {en ? 'Data saved on your phone is safe. Reload the page.' : 'Datele salvate pe telefon sunt în siguranță. Reîncarcă pagina.'}
           </p>
           <button
             type="button"
@@ -134,7 +142,7 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: Err
             onClick={() => window.location.reload()}
             style={{ width: '100%', height: 50, padding: '0 24px', fontSize: 17 }}
           >
-            Reîncarcă
+            {en ? 'Reload' : 'Reîncarcă'}
           </button>
         </div>
       </div>
@@ -144,12 +152,13 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: Err
 
 export function App() {
   const route = routeFor(window.location.pathname);
+  const en = routeIsEn(route);
 
   // Internal team page: static data, no live connection to the radar server.
   if (route === 'progress') {
     return (
-      <RouteErrorBoundary>
-        <Suspense fallback={<RouteFallback />}>
+      <RouteErrorBoundary en={en}>
+        <Suspense fallback={<RouteFallback en={en} />}>
           <ProgressPage />
         </Suspense>
       </RouteErrorBoundary>
@@ -158,8 +167,8 @@ export function App() {
 
   return (
     <RadarProvider>
-      <RouteErrorBoundary>
-        <Suspense fallback={<RouteFallback />}>
+      <RouteErrorBoundary en={en}>
+        <Suspense fallback={<RouteFallback en={en} />}>
           {route === 'ops' && <OpsDashboard />}
           {route === 'ops-review' && <DecisionReviewPage />}
           {route === 'ops-analytics' && <OpsAnalyticsPage />}

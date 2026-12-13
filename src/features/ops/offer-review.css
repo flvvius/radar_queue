@@ -33,3 +33,4 @@
 .orv-diff .orv-was { color: var(--muted); text-decoration: line-through; }
 .orv-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .orv-actions .qr-btn { padding: 0 16px; }
+.orv-cell { display: grid; min-width: 0; }

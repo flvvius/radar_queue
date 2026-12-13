@@ -175,14 +175,15 @@ export function ArrivalPauseControl({
         <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
           <span>
             {text}
-            {usedMin > 0 && ` ${t.L('Pauză folosită', 'Pause used')}: ${usedMin} min.`}
+            {usedMin > 0 && check.status !== 'cap' && ` ${t.L('Pauză folosită', 'Pause used')}: ${usedMin} min.`}
           </span>
           <button
             type="button"
             onClick={check.stop}
-            style={{ background: 'transparent', border: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer', minHeight: 44 }}
+            style={{ background: 'transparent', border: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer', minHeight: 44, flexShrink: 0, whiteSpace: 'nowrap' }}
           >
-            {t.L('Oprește GPS', 'Stop GPS')}
+            {/* No GPS is running when access is denied or missing: nothing to stop. */}
+            {check.status === 'denied' || check.status === 'unsupported' ? t.L('Închide', 'Dismiss') : t.L('Oprește GPS', 'Stop GPS')}
           </button>
         </div>
       )}

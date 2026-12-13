@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, ArrowUp, Check, Download, Eye, Flag, ImageOff, MapPin, RotateCcw, X } from 'lucide-react';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
+import { placeLabel } from '@/engine/place-label';
 import { walkPath } from '@/lib/site-model';
 import { useSiteModel } from '@/lib/use-site-model';
 import {
@@ -114,7 +115,7 @@ export function JunctionGuide({
                   {r.isDestination ? t.L('Destinația', 'Destination') : turnText(r.turn, t)} · {t.L('în', 'in')} {t.dist(Math.round(r.aheadM))}
                 </p>
                 <button type="button" className="qr-btn qr-btn-primary jg-confirm" onClick={() => confirm(r.junction.id)}>
-                  {t.L('Confirmă — sunt aici', "Confirm — I'm here")}
+                  {t.L('Sunt aici', "I'm here")}
                 </button>
               </div>
             </li>
@@ -197,7 +198,7 @@ function LandmarkViewer({
 
   if (!q) return null;
   const title = t.L(q.title.ro, q.title.en);
-  const destName = VENUE_BY_ID[nav.destId]?.name ?? t.L('destinație', 'destination');
+  const destName = placeLabel(VENUE_BY_ID[nav.destId]?.name ?? t.L('destinație', 'destination'), t.locale);
   return createPortal(
     <div className="jg-viewer-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <section className="jg-viewer" role="dialog" aria-modal="true" aria-label={title}>
@@ -224,7 +225,7 @@ function LandmarkViewer({
               setConfirmed(true);
             }}
           >
-            {t.L('Confirmă — văd acest reper / sunt aici', "Confirm — I see this landmark / I'm here")}
+            {t.L('Sunt aici', "I'm here")}
           </button>
         )}
       </section>
@@ -263,7 +264,7 @@ function facingText(dir: FacingDir | null, t: T): string {
   if (dir === 'right') return t.L('Cu reperul în față: mergi la dreapta', 'Facing this landmark: head right');
   if (dir === 'left') return t.L('Cu reperul în față: mergi la stânga', 'Facing this landmark: head left');
   if (dir === 'ahead') return t.L('Cu reperul în față: mergi înainte, pe lângă el', 'Facing this landmark: head straight on, past it');
-  if (dir === 'behind') return t.L('Cu reperul în față: întoarce-te, mergi în spate', 'Facing this landmark: turn around, walk back');
+  if (dir === 'behind') return t.L('Cu reperul în față: întoarce-te', 'Facing this landmark: turn around');
   return t.L('De aici mergi', 'From here walk');
 }
 

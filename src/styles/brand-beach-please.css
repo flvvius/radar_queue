@@ -106,7 +106,8 @@
 :root[data-brand="beach-please"] .text-title {
   font-weight: 400;
   font-size: 40px;
-  line-height: 0.95;
+  /* 0.95 made stacked diacritics (Ă, Ș, Ț) touch the line above. */
+  line-height: 1.06;
   letter-spacing: 0;
   text-transform: uppercase;
   text-wrap: balance;

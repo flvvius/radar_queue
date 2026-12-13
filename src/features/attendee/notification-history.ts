@@ -14,6 +14,8 @@ export interface NotificationEntry {
   kind: NotificationKind;
   atMs: number;
   venueId?: string;
+  /** English text when it was known at record time; title/body are Romanian then. */
+  en?: { title: string; body: string };
 }
 
 const KEY = 'qr_notification_history_v1';

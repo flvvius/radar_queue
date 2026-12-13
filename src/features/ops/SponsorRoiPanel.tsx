@@ -188,7 +188,7 @@ function SponsorReport({ onClose }: { onClose: () => void }) {
               <SponsorTable p={snap} />
 
               <p className="foot">
-                {INCREMENTALITY_NOTE} Bugetul angajat include rezervări pentru vouchere încă nerăscumpărate și trafic simulat.
+                {INCREMENTALITY_NOTE} Bugetul angajat include rezervări pentru vouchere încă nerăscumpărate; traficul simulat nu cheltuie bugetul.
               </p>
             </>
           )}

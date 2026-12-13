@@ -12,15 +12,20 @@ export function fmtInt(n: number | null | undefined): string {
 
 export function fmtEur(n: number | null | undefined, decimals: 0 | 2 = 0): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '–';
-  return `€${decimals === 2 ? nf2.format(n) : nf0.format(Math.round(n))}`;
+  // sign before the euro: −€12, not €-12
+  const sign = n < 0 && (decimals === 2 ? Math.abs(n) >= 0.005 : Math.round(Math.abs(n)) > 0) ? '-' : '';
+  const a = Math.abs(n);
+  return `${sign}€${decimals === 2 ? nf2.format(a) : nf0.format(Math.round(a))}`;
 }
 
 /** €4,6k style for big KPI figures. */
 export function fmtEurK(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '–';
-  if (Math.abs(n) >= 10000) return `€${nf0.format(Math.round(n / 1000))}k`;
-  if (Math.abs(n) >= 1000) return `€${nf1.format(n / 1000)}k`;
-  return `€${nf0.format(Math.round(n))}`;
+  const sign = n < 0 && Math.round(Math.abs(n)) > 0 ? '-' : '';
+  const a = Math.abs(n);
+  if (a >= 10000) return `${sign}€${nf0.format(Math.round(a / 1000))}k`;
+  if (a >= 1000) return `${sign}€${nf1.format(a / 1000)}k`;
+  return `${sign}€${nf0.format(Math.round(a))}`;
 }
 
 export function fmtX(n: number | null | undefined): string {

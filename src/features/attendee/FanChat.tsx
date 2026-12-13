@@ -27,11 +27,10 @@ const T = {
     close: 'Închide chatul',
     typing: 'Se scrie răspunsul',
     placeholder: 'Ex: unde e coadă mică la mâncare?',
-    placeholderOffline: 'Fără conexiune · răspund din cozile salvate',
     input: 'Întrebarea ta',
     send: 'Trimite',
     rateLimited: 'Prea multe întrebări într-un minut. Mai încearcă puțin mai târziu.',
-    offlineHead: 'Fără conexiune · după ultimele cozi salvate:',
+    offlineHead: 'După ultimele cozi salvate:',
     fallbackHead: 'Asistentul nu răspunde acum · după cozile de pe telefon:',
     switchTo: 'English',
   },
@@ -46,11 +45,10 @@ const T = {
     close: 'Close chat',
     typing: 'Writing the answer',
     placeholder: 'E.g. where is a short food queue?',
-    placeholderOffline: 'Offline · answering from saved queues',
     input: 'Your question',
     send: 'Send',
     rateLimited: 'Too many questions in a minute. Try again shortly.',
-    offlineHead: 'Offline · from the last saved queues:',
+    offlineHead: 'From the last saved queues:',
     fallbackHead: 'The assistant is not answering · from the queues on this phone:',
     switchTo: 'Română',
   },
@@ -71,7 +69,8 @@ export function FanChat({
   onShowVenue: (venueId: string) => void;
 }) {
   // Shared app language (Setări, #24): the chat switch changes it for the whole app.
-  const locale: ChatLocale = useFanPrefs().locale;
+  const prefs = useFanPrefs();
+  const locale: ChatLocale = prefs.locale;
   const t = T[locale];
   const [msgs, setMsgs] = useState<Msg[]>(() => [{ role: 'assistant', content: T[getFanPrefs().locale].greeting, greeting: true }]);
   const [draft, setDraft] = useState('');
@@ -123,8 +122,9 @@ export function FanChat({
 
   /** Same rules the server falls back to, over the waits cached on the phone. */
   const localAnswer = (q: string, serverFailed = false): Msg => {
-    const from = userZoneId && VENUE_BY_ID[userZoneId] ? userZoneId : DEFAULT_FROM;
-    const r = rulesAnswer(venueTable({ venues: live }, from), q, from, locale);
+    const known = !!(userZoneId && VENUE_BY_ID[userZoneId]);
+    const from = known ? userZoneId! : DEFAULT_FROM;
+    const r = rulesAnswer(venueTable({ venues: live }, from), q, from, locale, { knownFrom: known, dist: prefs.dist });
     // Online but the server failed: don't call it "Offline".
     const head = serverFailed ? t.fallbackHead : t.offlineHead;
     return { role: 'assistant', content: `${head}\n${r.reply}`, venueIds: r.venueIds };
@@ -186,11 +186,11 @@ export function FanChat({
         onClick={(e) => e.stopPropagation()}
       >
         <header className="fc-head">
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div className="fc-title">{t.title}</div>
             <div className="fc-sub num">{!isOnline ? t.subOffline : fromName ? t.near(fromName) : t.sub}</div>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
             <button type="button" className="fc-chip" onClick={switchLocale} lang={locale === 'ro' ? 'en' : 'ro'}>
               {t.switchTo}
             </button>
@@ -249,7 +249,7 @@ export function FanChat({
             className="fc-input"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={isOnline ? t.placeholder : t.placeholderOffline}
+            placeholder={t.placeholder}
             maxLength={500}
             aria-label={t.input}
           />

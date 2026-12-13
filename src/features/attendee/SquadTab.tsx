@@ -52,6 +52,8 @@ export interface SquadTabProps {
   onPingMember: (squadId: string, targetMemberId: string, fromName: string) => Promise<void>;
   onClaimSquadRally: (squadId: string, venueId: string) => Promise<void>;
   onSelectZoneOnMap: (zoneId: string) => void;
+  /** Opens one exact venue (a water point, never a friend's spot). */
+  onOpenVenue?: (venueId: string) => void;
   onSelfCheckinZone: (zoneId: string, squadId: string) => Promise<void>;
   /** Optional server timestamp for synchronized 30-min expiry checks. */
   serverTimeMs?: number;
@@ -196,6 +198,7 @@ export function SquadTab({
   onPingMember,
   onClaimSquadRally,
   onSelectZoneOnMap,
+  onOpenVenue,
   onSelfCheckinZone,
   serverTimeMs,
   onStopSharing,
@@ -317,11 +320,11 @@ export function SquadTab({
     ? null
     : !selectedDestination
       ? t.L(
-          `${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Destinația aleasă'} nu mai are ofertă. Alege altă destinație.`,
-          `${VENUE_BY_ID[selectedRallyVenue]?.shortName ?? 'Your pick'} has no offer anymore. Pick another place.`,
+          `${VENUE_BY_ID[selectedRallyVenue] ? placeLabel(VENUE_BY_ID[selectedRallyVenue].shortName, 'ro') : 'Destinația aleasă'} nu mai are ofertă. Alege altă destinație.`,
+          `${VENUE_BY_ID[selectedRallyVenue] ? placeLabel(VENUE_BY_ID[selectedRallyVenue].shortName, 'en') : 'Your pick'} has no offer anymore. Pick another place.`,
         )
       : selectedDestination.unavailable
-        ? `${selectedDestination.name}: ${selectedDestination.unavailable} ${t.L('Alege altă destinație.', 'Pick another place.')}`
+        ? `${placeLabel(selectedDestination.name, t.locale)}: ${selectedDestination.unavailable} ${t.L('Alege altă destinație.', 'Pick another place.')}`
         : null;
 
   useEffect(() => {
@@ -395,9 +398,9 @@ export function SquadTab({
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = displayName.trim() || 'Prieten';
+    const cleanName = displayName.trim() || t.L('Prieten', 'Friend');
     const cleanCode = joinCodeInput.trim().toUpperCase();
-    if (cleanCode.length < 4) {
+    if (cleanCode.length < 6) {
       setFormError(t.L('Introdu codul de 6 caractere primit de la prieteni.', 'Enter the 6-character code your friends sent you.'));
       return;
     }
@@ -425,7 +428,7 @@ export function SquadTab({
 
   const handlePing = async (memberId: string) => {
     if (!activeSquad) return;
-    const myName = me?.displayName ?? (displayName.trim() || 'Un prieten');
+    const myName = me?.displayName ?? (displayName.trim() || t.L('Un prieten', 'A friend'));
     setFriendsError(null);
     try {
       await onPingMember(activeSquad.squadId, memberId, myName);
@@ -590,7 +593,7 @@ export function SquadTab({
             <button
               type="button"
               className="qr-btn qr-btn-primary"
-              onClick={() => onSelectZoneOnMap('water-sud')}
+              onClick={() => (onOpenVenue ?? onSelectZoneOnMap)('water-sud')}
               style={PRIMARY_BTN}
             >
               {t.L('Vezi Apă Gratuită pe hartă', 'See Free Water on the map')}
@@ -1022,11 +1025,11 @@ export function SquadTab({
                       <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 15, fontWeight: 600 }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
                           {active && <Check size={14} aria-hidden="true" />}
-                          {d.name}
+                          {placeLabel(d.name, t.locale)}
                           <span style={{ fontWeight: 400, color: 'var(--muted)' }}> · {(t.locale === 'en' ? KIND_EN : KIND_RO)[d.kind] ?? d.kind}</span>
                         </span>
                         {mark && (
-                          <span className="num" style={{ color: mark.color, fontSize: 14 }}>
+                          <span className="num" style={{ color: mark.color, fontSize: 14, flexShrink: 0, whiteSpace: 'nowrap' }}>
                             {mark.glyph} {d.waitMin} min
                           </span>
                         )}
@@ -1057,9 +1060,11 @@ export function SquadTab({
               )}
               {activeSquad.members.length > 1 ? (
                 <RallyApproval
+                  noOffer={destinations.length === 0}
+                  hideSendHint={!!selectionProblem}
                   squadId={activeSquad.squadId}
                   venueId={selectedDestination && !selectionProblem ? selectedDestination.venueId : null}
-                  venueName={selectedDestination?.name ?? null}
+                  venueName={selectedDestination ? placeLabel(selectedDestination.name, t.locale) : null}
                   isOnline={isOnline}
                   defaultFromZoneId={userZoneId}
                   onClaim={(agreedVenueId) => onClaimSquadRally(activeSquad.squadId, agreedVenueId)}

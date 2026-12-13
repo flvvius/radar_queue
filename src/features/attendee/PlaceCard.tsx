@@ -61,28 +61,38 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
             <span aria-hidden="true" style={{ fontSize: 16, marginRight: 6, verticalAlign: 'middle' }}>
               {severityGlyph(est.severity)}
             </span>
-            {est.waitMin === 0 ? t.L('Fără coadă', 'No queue') : `${est.waitMin} min`}
+            {/* no sensor here: "~" like the queue list and the map pills */}
+            ~{est.waitMin} min
           </span>
+          <span className="place-card-est">{t.L('estimat', 'estimated')}</span>
         </div>
-      ) : (
-        <p className="place-card-why">{place.kind === 'medical' || place.kind === 'info' || place.kind === 'police' ? t.L('Fără coadă.', 'No queue.') : t.L('Nu avem încă date despre coada din zonă.', 'No queue data for this area yet.')}</p>
+      ) : place.kind === 'medical' || place.kind === 'info' || place.kind === 'police' ? null : (
+        /* emergency and info points are not tracked: no claim about their queue */
+        <p className="place-card-why">{t.L('Nu avem încă date despre coada din zonă.', 'No queue data for this area yet.')}</p>
       )}
+      {/* "ești aici" in the kicker already says no route is needed */}
       {onRoute &&
-        (there ? (
-          <p className="place-card-why">{t.L('Ești chiar lângă: nu e nevoie de traseu.', 'You are right next to it: no route needed.')}</p>
+        !there &&
+        (routed ? (
+          <>
+            {/* nothing to clear from here: say it, don't offer a button that does nothing */}
+            <p className="place-card-why place-card-routed" role="status">
+              <Navigation size={15} strokeWidth={2.2} aria-hidden="true" />
+              {t.L('Traseu afișat pe hartă', 'Route shown on the map')}
+            </p>
+            {accessNote(walk, t) && <p className="place-card-why">{accessNote(walk, t)}</p>}
+          </>
         ) : (
           <>
             <button
               type="button"
-              className={`qr-btn ${routed ? 'qr-btn-quiet' : 'qr-btn-primary'} place-card-route`}
+              className="qr-btn qr-btn-primary place-card-route"
               onClick={onRoute}
-              aria-pressed={routed}
               aria-label={t.L(`Arată traseul spre ${place.name} (${d})`, `Show the route to ${placeName(place.name, t)} (${d})`)}
             >
               <Navigation size={17} strokeWidth={2.2} aria-hidden="true" />
-              {routed ? t.L('Traseu afișat pe hartă', 'Route shown on the map') : t.L(`Arată traseul · ${d}`, `Show route · ${d}`)}
+              {t.L(`Arată traseul · ${d}`, `Show route · ${d}`)}
             </button>
-            {routed && accessNote(walk, t) && <p className="place-card-why">{accessNote(walk, t)}</p>}
           </>
         ))}
     </section>
@@ -133,7 +143,7 @@ export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCar
                 </span>
                 <span className="place-card-row-name">{placeName(p.name, t)}</span>
                 <span className="num place-card-row-wait" style={{ color: est ? severityColor(est.severity) : 'var(--body)' }}>
-                  {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? t.L('liber', 'no queue') : `${est.waitMin} min`}` : '–'}
+                  {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? t.L('liber', 'no queue') : `~${est.waitMin} min`}` : '–'}
                 </span>
               </button>
             </li>

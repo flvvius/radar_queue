@@ -19,6 +19,10 @@ import { resolveUserZoneId } from './user-location';
 import './map-summary.css';
 import { zoneText } from '@/engine/place-label';
 
+/** Camera glide length; «reduce motion» on the phone makes the map jump instead of fly. */
+const tweenMs = (ms: number) =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 1 : ms;
+
 /** Zones whose walks leave through the Arena exit (BAR 13 is the bar at that exit). */
 const ARENA_EXIT_ZONES = new Set(['nibiru-arena', 'bar-nord']);
 
@@ -312,7 +316,7 @@ export function NibiruMap2D({
     }
     const t0 = performance.now();
     const step = (now: number) => {
-      const t = Math.min(1, (now - t0) / 240);
+      const t = Math.min(1, (now - t0) / tweenMs(240));
       const e = 1 - Math.pow(1 - t, 3);
       const next = {
         k: from.k + (fit.k - from.k) * e,
@@ -465,7 +469,7 @@ export function NibiruMap2D({
       const to = clampCam({ k, tx: x - l.w / 2 / k, ty: y - midY / k }, l);
       const t0 = performance.now();
       const step = (now: number) => {
-        const t = Math.min(1, (now - t0) / 280);
+        const t = Math.min(1, (now - t0) / tweenMs(280));
         const e = 1 - Math.pow(1 - t, 3);
         commitCam({ k: from.k + (to.k - from.k) * e, tx: from.tx + (to.tx - from.tx) * e, ty: from.ty + (to.ty - from.ty) * e });
         if (t < 1) tweenRef.current = requestAnimationFrame(step);
@@ -1100,6 +1104,8 @@ export function NibiruMap2D({
             position: 'absolute',
             left: 12,
             top: 'calc(var(--head-h) + 8px)',
+            // clears the 44px chat button at the top right (12 + 44 + 8 gap + 12)
+            maxWidth: 'calc(100% - 76px)',
             zIndex: 5,
             height: 30,
             padding: '0 12px',
@@ -1113,10 +1119,12 @@ export function NibiruMap2D({
             pointerEvents: 'none',
           }}
         >
-          <WifiOff size={13} strokeWidth={2.4} />
-          {t.L('Fără conexiune · date de acum', 'Offline · data from')}{' '}
-          {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
-          {t.L('', ' ago')}
+          <WifiOff size={13} strokeWidth={2.4} style={{ flexShrink: 0 }} />
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {t.L('Fără conexiune · date de acum', 'Offline · data from')}{' '}
+            {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
+            {t.L('', ' ago')}
+          </span>
         </div>
       )}
 

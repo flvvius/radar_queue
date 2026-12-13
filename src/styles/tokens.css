@@ -348,6 +348,8 @@ button,
   justify-content: center;
   gap: 8px;
   min-height: 44px;
+  /* Tailwind v4 Preflight zeroes button padding; keep labels off the edges. */
+  padding-inline: 16px;
   border-radius: var(--r-sm);
   font-family: var(--sans);
   font-weight: 650;
@@ -413,15 +415,24 @@ button,
   display: inline-flex;
   padding: 3px;
   gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   border-radius: var(--r-sm);
   background: var(--fill);
 }
 .seg > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
   border: 0;
   background: transparent;
   color: var(--body);
   font: 600 13px/1 var(--sans);
-  height: 34px;
+  min-height: 34px;
+  white-space: nowrap;
   padding: 0 14px;
   border-radius: 7px;
   cursor: pointer;
@@ -575,8 +586,12 @@ button,
 
 /* ---------- Accessibility ---------- */
 
+/* html:root[...] (0,3,1) outranks the theme blocks, :root[data-theme] and
+   :root[data-brand][data-theme] (0,3,0), so the stronger rules actually apply. */
 @media (prefers-contrast: more) {
-  :root {
+  :root,
+  html:root[data-theme],
+  html:root[data-brand][data-theme] {
     --rule: #6B6B70;
     --rule-strong: #8A8A90;
     --muted: var(--body);

@@ -26,6 +26,8 @@ const LS = {
   pending: 'qr_social_pending',
   view: 'qr_social_view',
   history: 'qr_social_history',
+  /** The server keeps only a hash, so the phone keeps the code it last saw. */
+  invite: 'qr_social_invite',
 };
 
 interface Member {
@@ -112,7 +114,7 @@ function ago(ms: number, t: FanText): string {
 
 function formatClockTime(ms: number): string {
   try {
-    return new Date(ms).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
+    return new Date(ms).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' });
   } catch {
     return '';
   }
@@ -143,7 +145,11 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
   const [online, setOnline] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [inviteCode, setInviteCodeState] = useState<string | null>(() => load<string | null>(LS.invite, null));
+  const setInviteCode = useCallback((code: string | null) => {
+    setInviteCodeState(code);
+    save(LS.invite, code);
+  }, []);
   const [inviteRotatedAtMs, setInviteRotatedAtMs] = useState<number | null>(null);
   const [form, setForm] = useState({ pseudonym: '', code: '' });
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -193,7 +199,7 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
     save(LS.cursor, null);
     save(LS.seen, null);
     save(LS.history, null);
-  }, [setHistoryPersist, setPendingPersist, setViewPersist]);
+  }, [setHistoryPersist, setPendingPersist, setViewPersist, setInviteCode]);
 
   const sync = useCallback(async () => {
     try {
@@ -378,6 +384,7 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
         return;
       }
       forgetSquad();
+      setInviteCode(form.code.trim().toUpperCase());
       setViewPersist(r.json.squad);
     });
 
@@ -500,7 +507,7 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
       {toastLayer}
       <div className="sqi-head">
         <h2 className="sqi-title">{t.L('Zone prieteni', 'Friend zones')}</h2>
-        {!online && <span className="sqi-pill">offline</span>}
+        {!online && <span className="sqi-pill">{t.L('fără conexiune', 'offline')}</span>}
       </div>
 
       <div className="sqi-card">
@@ -530,11 +537,6 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
           </span>
           <input type="checkbox" checked={view.me.muted} disabled={busy} onChange={(e) => void patchMe({ muted: e.target.checked })} />
         </label>
-        {view.me.sharing && (
-          <button type="button" className="sqi-btn sqi-btn-danger" disabled={busy} onClick={() => void patchMe({ sharing: false })}>
-            {t.L('Oprește partajarea', 'Stop sharing')}
-          </button>
-        )}
       </div>
 
       {view.me.sharing && (
@@ -594,27 +596,24 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
           >
             {t.L('Revocă codul de invitație', 'Revoke invite code')}
           </button>
-          {inviteCode && <span className="sqi-codeout num">{inviteCode}</span>}
         </div>
         {inviteCode && (
           <p className="sqi-note num">
             {t.L('Cod activ:', 'Active code:')} <strong>{inviteCode}</strong> · {formatInviteExpiry(view.inviteExpiresAtMs, nowMs, t)}
           </p>
         )}
-        {inviteRotatedAtMs !== null && (
+        {inviteRotatedAtMs !== null ? (
           <p className="sqi-note" role="status">
+            {t.L('Codul vechi nu mai funcționează. Grupul a rămas neschimbat.', 'The old code no longer works. Your squad stays the same.')}
+          </p>
+        ) : (
+          <p className="sqi-note">
             {t.L(
-              'Codul vechi a fost revocat și nu mai funcționează. Grupul a rămas neschimbat.',
-              'The old code is revoked and no longer works. Your squad stays the same.',
+              'Revocarea face un cod nou (valabil 2 h) și anulează imediat codul vechi, fără a schimba grupul.',
+              'Revoking makes a new code (valid 2 h) and cancels the old one right away. Your squad stays the same.',
             )}
           </p>
         )}
-        <p className="sqi-note">
-          {t.L(
-            'Revocarea generează un cod nou (valabil 2 h) și anulează imediat codul anterior, fără a înlocui grupul.',
-            'Revoking makes a new code (valid 2 h) and cancels the old one right away. Your squad stays the same.',
-          )}
-        </p>
       </div>
 
       <button type="button" className="sqi-btn sqi-btn-danger" disabled={busy} onClick={() => void leave()}>

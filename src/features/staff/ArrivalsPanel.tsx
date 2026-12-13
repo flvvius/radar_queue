@@ -100,7 +100,7 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
       ) : (
         <>
           {sum.total === 0 ? (
-            <p className="sp-quiet">Niciun voucher activ pentru acest bar.</p>
+            <p className="sp-quiet">Niciun voucher activ pentru acest loc.</p>
           ) : (
             <div className="sp-stats">
               <Num value={sum.total} label={nounRo(sum.total, 'sosire estimată', 'sosiri estimate')} big />
@@ -109,7 +109,7 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
             </div>
           )}
           <p className="ap-note">
-            Estimare pe baza voucherelor active. Sosirile nu sunt confirmate.
+            Din voucherele active, neconfirmate.
             {sum.overdue ? ` ${sum.overdue} cu estimarea depășită, nu intră la „sub 3 min”.` : ''}
             {sum.unknown ? ` ${sum.unknown} fără timp estimat.` : ''}
           </p>
@@ -132,7 +132,7 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
       {open && !offline && (
         <div className="ap-list" aria-live="polite">
           {error === 'auth' ? (
-            <p className="sp-quiet">Lista e doar pentru personalul acestui bar. Intră cu codul de bar.</p>
+            <p className="sp-quiet">Lista e doar pentru personalul acestui loc. Intră cu codul locului.</p>
           ) : !list ? (
             <p className="sp-quiet">{error === 'net' ? 'Lista nu s-a putut încărca. Reîncerc.' : 'Se încarcă…'}</p>
           ) : (

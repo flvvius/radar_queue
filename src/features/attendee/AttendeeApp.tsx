@@ -42,7 +42,7 @@ import { FanChat } from './FanChat';
 import { VoucherPassTab } from './VoucherPassTab';
 import { FlashActivationCard } from './FlashActivationCard';
 import { useFlashAlert } from './use-flash-alert';
-import { ACTIVE_PASS_RO, activePassOf, isActivePass } from '@/engine/active-pass';
+import { activePassOf, isActivePass } from '@/engine/active-pass';
 import { SquadTab } from './SquadTab';
 import { SocialPanel, SocialSwitch, type SocialSection } from './SocialPanel';
 import { recordNotification, useNotificationHistory } from './notification-history';
@@ -159,8 +159,10 @@ const LAYOUT_CSS = `
 .qa-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 44px; min-height: 44px; padding: 0 14px;
   border-radius: var(--r-sm); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .qa-chip > span { overflow: hidden; text-overflow: ellipsis; }
-.qa-hint { height: auto; min-height: 44px; padding: 4px 4px 4px 14px; white-space: normal; line-height: 1.3; font-weight: 500; color: var(--body);
+.qa-hint { height: 44px; padding: 2px 2px 2px 12px; white-space: normal; font-size: 12px; line-height: 1.25; font-weight: 500; color: var(--body);
   box-shadow: inset 0 0 0 1px var(--rule-strong); }
+/* At most two lines so the hud stays 44px tall and never runs into the queue picker below it. */
+.qa-hint > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .qa-round { width: 44px; height: 44px; min-height: 44px; padding: 0; flex-shrink: 0; margin-left: auto; border-radius: 50%; }
 /* Status bar band so page content never scrolls under the clock. */
 .qa-statusbar { position: fixed; z-index: 14; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); pointer-events: none; }
@@ -462,7 +464,8 @@ export default function AttendeeApp() {
     showNotice(
       tr('Ai deja un voucher activ', 'You already have an active voucher'),
       tr(
-        `${heldPass.venueName} · cod ${heldPass.shortCode}. ${ACTIVE_PASS_RO}`,
+        // the title already says it: the body names the pass and what to do
+        `${heldPass.venueName} · cod ${heldPass.shortCode}. Folosește-l sau lasă-l să expire, apoi poți lua altul.`,
         `${heldPass.venueName} · code ${heldPass.shortCode}. Use it or let it expire, then you can take another.`,
       ),
       heldPass.venueId,
@@ -658,6 +661,7 @@ export default function AttendeeApp() {
         payload: { provider: 'btpay', reason: 'topup', venueId, shortCode },
       });
       if (!sent) showNotice('BT Pay', tr('Alimentarea se deschide din aplicația Nibiru.', 'Top-up opens in the Nibiru app.'));
+      return sent;
     },
     [showNotice],
   );
@@ -1351,6 +1355,8 @@ export default function AttendeeApp() {
                 <SocialPanel
                   section={socialSection}
                   onOpenVenue={openVenue}
+                  hasSquad={!!activeSquad}
+                  userZoneId={userZoneId}
                   top={<SocialSwitch value={socialSection} onChange={setSocialSection} unread={unreadAlerts} />}
                 />
               )}
@@ -1393,6 +1399,7 @@ export default function AttendeeApp() {
                   onPingMember={(squadId, target, from) => radar.pingSquadMember(squadId, target, from)}
                   onClaimSquadRally={(squadId, venueId) => claimRally(squadId, venueId)}
                   onSelectZoneOnMap={selectSquadZone}
+                  onOpenVenue={openVenue}
                   onSelfCheckinZone={async (zoneId, squadId) => {
                     if (!activeSquad || activeSquad.squadId !== squadId) {
                       throw new Error('no active squad');

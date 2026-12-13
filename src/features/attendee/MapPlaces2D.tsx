@@ -207,7 +207,7 @@ export function groupWait(members: MapPlace[], estimates: Map<string, PlaceEstim
   return out;
 }
 
-const waitText = (e: PlaceEstimate | null | undefined, t: FanText) => (!e ? '–' : e.waitMin === 0 ? t.L('liber', 'no queue') : `${e.waitMin} min`);
+const waitText = (e: PlaceEstimate | null | undefined, t: FanText) => (!e ? '–' : e.waitMin === 0 ? t.L('liber', 'no queue') : `~${e.waitMin} min`); // no sensor: "~" marks the estimate
 
 
 export interface PlaceLayoutInput {
@@ -494,10 +494,10 @@ function MapPlaces2DImpl({
           const Icon = PLACE_ICON[single.kind];
           leadW = 13;
           lead = <Icon width={iconS} height={iconS} x={0} y={0} color="var(--ink)" strokeWidth={2.2} aria-hidden="true" />;
-          a11y = `${placeName(single.name, t)}, ${est ? (est.waitMin === 0 ? t.L('fără coadă', 'no queue') : t.count(est.waitMin, ['minut', 'minute'], ['minute', 'minutes'])) : t.L('fără date', 'no data')}`;
+          a11y = `${placeName(single.name, t)}, ${est ? (est.waitMin === 0 ? t.L('fără coadă', 'no queue') : `${t.L('circa', 'about')} ${t.count(est.waitMin, ['minut', 'minute'], ['minute', 'minutes'])}, ${t.L('estimat', 'estimated')}`) : t.L('fără date', 'no data')}`;
         } else {
           const g = groupWait(q.members, estimates);
-          label = !g ? '–' : g.min === g.max ? `~${g.max} min` : `${g.min}–${g.max} min`;
+          label = !g ? '–' : g.min === g.max ? `~${g.max} min` : `~${g.min}–${g.max} min`;
           sev = g?.worst ?? 'clear';
           const n = String(q.members.length);
           leadW = Math.max(15, textW(n, WAIT_PX) + 8);

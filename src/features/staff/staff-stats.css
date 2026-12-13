@@ -19,8 +19,8 @@
 .ss-foot{font-size:13px;color:var(--body)}
 .ss-note{font-size:13px;color:var(--body);margin:10px 0 0;line-height:1.4}
 .ss-trend{margin:16px 0 0;background:var(--raised);border:1px solid var(--rule);border-radius:var(--r-md);padding:12px 14px}
-.ss-bars{display:flex;align-items:flex-end;gap:2px;height:120px}
-.ss-bar{flex:1 1 0;min-width:2px;height:100%;border-radius:2px 2px 0 0;background:var(--fill)}
+.ss-bars{display:flex;align-items:flex-end;gap:1px;height:120px;min-width:0;overflow:hidden}
+.ss-bar{flex:1 1 0;min-width:0;height:100%;border-radius:2px 2px 0 0;background:var(--fill)}
 .ss-bar.is-observed{background:var(--ink)}
 .ss-bar.is-demo{background:var(--muted)}
 .ss-bar.is-missing{background:repeating-linear-gradient(45deg,var(--fill) 0 3px,transparent 3px 6px)}

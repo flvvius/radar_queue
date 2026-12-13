@@ -170,12 +170,20 @@ export function FlashActivationCard({
         // same policy as the server: walk from the fan's verified zone + buffer, never past the end
         const allowance = redeemAllowance(userZoneId, a.spotVenueId);
         const reachable = !!allowance && passExpiresAtSec(serverNow, a.endsAtMs, allowance) !== null;
+        // the walk shown comes from the same start as `reachable`, so the two never disagree:
+        // the fan's zone when known (already there: no walk); unknown start: the jam's walk, hidden when it can't be reached
+        const walkMin =
+          allowance?.basis === 'routed'
+            ? Math.max(1, Math.ceil(allowance.walkSec / 60))
+            : allowance?.basis === 'at_venue' || !reachable
+              ? null
+              : a.walkMin;
         const spec = FLASH_KINDS[a.kind];
         const unitOne = spec?.unitOneRo ?? 'bucată';
         const unitMany = spec?.unitManyRo ?? 'bucăți';
         const en = KIND_EN[a.kind];
         return (
-          <section key={a.id} className="fac" aria-label={`${t.L('Activare flash', 'Flash activation')}: ${flashTitle(a.titleRo, t)}`}>
+          <section key={a.id} className="fac" data-flash-id={a.id} aria-label={`${t.L('Activare flash', 'Flash activation')}: ${flashTitle(a.titleRo, t)}`}>
             {pass ? (
               /* After the claim only the pass matters: venue, code and its own deadline. No offer clock. */
               <div className="kicker">{t.L('Rezervarea ta', 'Your reservation')} · {a.sponsorName}</div>
@@ -186,9 +194,14 @@ export function FlashActivationCard({
                   <div className="fac-perk">{flashPerk(a.perkRo, t)}</div>
                   {/* The perk already says what and that it is free: here only where and how far. */}
                   <div className="fac-where num">
-                    {placeName(a.spotName, t)} ·{' '}
-                    <Footprints size={13} strokeWidth={2.2} aria-hidden="true" style={{ verticalAlign: '-2px' }} />{' '}
-                    <span aria-label={t.L(`${a.walkMin} min pe jos`, `${a.walkMin} min walk`)}>{a.walkMin} min</span>
+                    {placeName(a.spotName, t)}
+                    {walkMin !== null && (
+                      <>
+                        {' '}·{' '}
+                        <Footprints size={13} strokeWidth={2.2} aria-hidden="true" style={{ verticalAlign: '-2px' }} />{' '}
+                        <span aria-label={t.L(`${walkMin} min pe jos`, `${walkMin} min walk`)}>{walkMin} min</span>
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="fac-clock">

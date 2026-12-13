@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronRight,
   Coffee,
@@ -81,6 +81,15 @@ function tripRowBadge(plan: VenueTripPlan | undefined, t: FanText): { rec: Venue
     return { rec: 'leave_now', text: t.L(`▲ pleacă acum · ${back} min dus-întors`, `▲ leave now · ${back} min round trip`) };
   }
   return { rec: 'skip', text: t.L('✕ nu încapi la set', '✕ no time before the set') };
+}
+
+/** A stage's map name in the fan's language («Nibiru Arena»). */
+const stageName = (stageId: string, t: FanText) => placeName(VENUE_BY_ID[stageId]?.shortName ?? stageId, t);
+
+/** One status word for a queue that isn't serving: closed, paused or broken. */
+function offLabel(st: VenueLiveState, t: FanText): string {
+  if (st.opStatus === 'closed') return t.L('Închis', 'Closed');
+  return st.severity === 'outage' ? t.L('Defect', 'Down') : t.L('Pauză', 'Paused');
 }
 
 export interface QueueListTabProps {
@@ -330,8 +339,8 @@ export function QueueListTab({
   const freshnessText = !isOnline
     ? t.L(`Fără conexiune · date de acum ${age}`, `Offline · data from ${age} ago`)
     : t.L(`Live · actualizat acum ${age}`, `Live · updated ${age} ago`);
-  // Fresh live data needs no label; only stale or unsent state earns a line. Offline, the banner above already says it.
-  const showFreshness = isOnline && (offlineAgeSec > 60 || pendingOutboxCount > 0);
+  // Fresh live data needs no label; offline, stale or unsent state earns a line (the offline banner lives in Settings).
+  const showFreshness = !isOnline || offlineAgeSec > 60 || pendingOutboxCount > 0;
 
   // the next set that has not ended yet (the first entry is 23:00, already past later in the night)
   const nextStageEnd = simClockLabel
@@ -360,11 +369,24 @@ export function QueueListTab({
     );
   }, [catalog, filters, onlyActivations, live, userZoneId, site, t]);
   const shownPlaces = showAllPlaces ? placeRows : placeRows.slice(0, PLACE_PREVIEW);
-  const filterLabel = [...PRIMARY_CHIPS, ...MORE_CHIPS]
-    .filter((c) => c.id !== 'activation' && filters.includes(c.id))
-    .map((c) => t.L(c.label, c.en))
-    .join(', ');
+  const filterChips = [...PRIMARY_CHIPS, ...MORE_CHIPS].filter((c) => c.id !== 'activation' && filters.includes(c.id));
+  const filterLabel = filterChips.map((c) => t.L(c.label, c.en)).join(', ');
+  const manyFilters = filterChips.length > 1;
   const showActivations = has('activation') || (isAll && activations.items.length > 0);
+
+  // The flash card in `top` holds the Rezervă button: a tap on its row jumps there. Activations the card
+  // doesn't show (too far from the fan) still open their spot on the map.
+  const topRef = useRef<HTMLDivElement>(null);
+  const openActivation = (spotVenueId: string, id: string) => {
+    const card = topRef.current?.querySelector<HTMLElement>(`section.fac[data-flash-id="${CSS.escape(id)}"]`);
+    if (!card) return onSelectVenueOnMap(spotVenueId);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    card.style.scrollMarginTop = 'calc(var(--head-h) + 16px)'; // clear of the fixed header
+    card.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    const target = card.querySelector<HTMLElement>('button:not([disabled])') ?? card;
+    if (target === card) card.tabIndex = -1;
+    target.focus({ preventScroll: true });
+  };
 
   const voucherLine = (alloc: (typeof shortest)[number]['alloc']) =>
     alloc
@@ -383,7 +405,7 @@ export function QueueListTab({
         WebkitOverflowScrolling: 'touch',
       }}
     >
-      {top ? <div style={{ marginBottom: 12 }}>{top}</div> : null}
+      {top ? <div ref={topRef} style={{ marginBottom: 12 }}>{top}</div> : null}
       {/* Title + scan action */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <h1 className="text-title" style={{ margin: 0, color: 'var(--ink)' }}>
@@ -529,8 +551,8 @@ export function QueueListTab({
         <p style={{ margin: '20px 2px 0', fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
           {placeRows.length
             ? t.L(
-                `${filterLabel} nu are senzori: timpii de mai jos sunt estimați după cozile măsurate din jur.`,
-                `${filterLabel} has no sensors: the times below are estimated from measured queues nearby.`,
+                `${filterLabel} ${manyFilters ? 'nu au' : 'nu are'} senzori: timpii de mai jos sunt estimați după cozile măsurate din jur.`,
+                `${filterLabel} ${manyFilters ? 'have' : 'has'} no sensors: the times below are estimated from measured queues nearby.`,
               )
             : t.L(`Nimic în ${filterLabel} pe harta de acum.`, `Nothing in ${filterLabel} on the map right now.`)}
         </p>
@@ -555,7 +577,7 @@ export function QueueListTab({
                   key={a.id}
                   type="button"
                   className="qa-row"
-                  onClick={() => onSelectVenueOnMap(a.spotVenueId)}
+                  onClick={() => openActivation(a.spotVenueId, a.id)}
                   style={{
                     width: '100%',
                     minHeight: 72,
@@ -564,7 +586,7 @@ export function QueueListTab({
                     border: 0,
                     padding: '10px 14px 10px 10px',
                     display: 'grid',
-                    gridTemplateColumns: '60px 1fr',
+                    gridTemplateColumns: '60px minmax(0, 1fr)',
                     alignItems: 'center',
                     columnGap: 14,
                     cursor: 'pointer',
@@ -593,7 +615,8 @@ export function QueueListTab({
                   <span style={{ minWidth: 0 }}>
                     <span style={{ display: 'block', fontSize: 17, fontWeight: 650, color: 'var(--ink)' }}>{flashTitle(a.titleRo, t)}</span>
                     <span className="num" style={{ display: 'block', marginTop: 3, fontSize: 14, color: 'var(--body)', lineHeight: 1.35 }}>
-                      {placeName(a.spotName, t)} · {a.slotsLeft > 0 ? t.count(a.slotsLeft, ['loc', 'locuri'], ['spot', 'spots']) : t.L('fără locuri', 'full')} · {a.sponsorName}
+                      {/* The title already names the spot («Degustare · BAR 13»). */}
+                      {a.slotsLeft > 0 ? t.count(a.slotsLeft, ['loc', 'locuri'], ['spot', 'spots']) : t.L('fără locuri', 'full')} · {a.sponsorName}
                     </span>
                   </span>
                 </button>
@@ -710,17 +733,19 @@ export function QueueListTab({
               meta={
                 <>
                 <span className="num">
-                  {v.id === 'bar-nord' && nextStageEnd
-                    ? t.L(`Scena principală · ${t.dist(walkM)} · val la ${nextStageEnd.endClock}`, `Main stage · ${t.dist(walkM)} · rush at ${nextStageEnd.endClock}`)
-                    : st?.opStatus === 'closed'
-                      ? `${t.dist(walkM)} · ${t.L('închis', 'closed')}`
-                      : st?.opStatus === 'paused_manual'
-                        ? `${t.dist(walkM)} · ${t.L('pauză', 'paused')}`
-                    : st?.opStatus === 'paused_ice'
-                      ? `${t.dist(walkM)} · ${t.L('pauză reîncărcare gheață', 'ice restock pause')}`
-                      : st?.opStatus === 'paused_pos'
-                        ? `${t.dist(walkM)} · ${t.L('casa repornește', 'till restarting')}`
-                        : `${t.dist(walkM)} · ${t.L('în 15 min', 'in 15 min')} ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
+                  {/* The block already says Închis / Pauză / Defect: here only the distance and, if known, why. */}
+                  {st?.opStatus === 'paused_ice'
+                    ? `${t.dist(walkM)} · ${t.L('reîncarcă gheața', 'ice restock')}`
+                    : st?.opStatus === 'paused_pos'
+                      ? `${t.dist(walkM)} · ${t.L('casa repornește', 'till restarting')}`
+                      : st?.severity === 'paused' || st?.severity === 'outage' || st?.opStatus === 'closed'
+                        ? t.dist(walkM)
+                        : v.id === 'bar-nord' && nextStageEnd
+                          ? t.L(
+                              `${t.dist(walkM)} · val de la ${stageName(nextStageEnd.stageId, t)} la ${nextStageEnd.endClock}`,
+                              `${t.dist(walkM)} · rush from ${stageName(nextStageEnd.stageId, t)} at ${nextStageEnd.endClock}`,
+                            )
+                          : `${t.dist(walkM)} · ${t.L('în 15 min', 'in 15 min')} ≈ ${Math.round(st?.waitForecastT15NoAction ?? 0)} min`}
                 </span>
                 {badge && (
                   <span className="tp-row-tag num" data-rec={badge.rec}>
@@ -808,16 +833,18 @@ function BigWait({ st }: { st: VenueLiveState | undefined }) {
     <div style={{ textAlign: 'right', flexShrink: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 4, color }}>
         <span className="figure" style={{ fontSize: off ? 30 : 64 }}>
-          {sev === 'paused' ? t.L('Pauză', 'Paused') : sev === 'outage' ? t.L('Defect', 'Down') : displayWait(st)}
+          {off ? offLabel(st, t) : displayWait(st)}
         </span>
         {!off && <span style={{ fontSize: 17, fontWeight: 700 }}>min</span>}
       </div>
-      <div style={{ marginTop: 6, fontSize: 14, fontWeight: 600, color }}>
-        <span aria-hidden="true" style={{ fontSize: 11, marginRight: 5 }}>
-          {severityGlyph(sev)}
-        </span>
-        {st.isOfflineEstimate ? t.L('fără conexiune', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
-      </div>
+      {(st.isOfflineEstimate || !off) && (
+        <div style={{ marginTop: 6, fontSize: 14, fontWeight: 600, color }}>
+          <span aria-hidden="true" style={{ fontSize: 11, marginRight: 5 }}>
+            {severityGlyph(sev)}
+          </span>
+          {st.isOfflineEstimate ? t.L('fără conexiune', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
+        </div>
+      )}
     </div>
   );
 }
@@ -852,7 +879,7 @@ function QueueRow({
         border: 0,
         padding: '10px 14px 10px 10px',
         display: 'grid',
-        gridTemplateColumns: '60px 1fr auto',
+        gridTemplateColumns: '60px minmax(0, 1fr) auto',
         alignItems: 'center',
         columnGap: 14,
         cursor: 'pointer',
@@ -874,7 +901,7 @@ function QueueRow({
           }}
         >
           {off ? (
-            <span style={{ fontSize: 13, fontWeight: 700 }}>{st?.opStatus === 'closed' ? t.L('Închis', 'Closed') : sev === 'paused' ? t.L('Pauză', 'Paused') : t.L('Defect', 'Down')}</span>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{offLabel(st, t)}</span>
           ) : (
             <>
               <span className="figure" style={{ fontSize: 26, lineHeight: 1 }}>
@@ -917,14 +944,20 @@ function QueueRow({
         </div>
       </div>
       <span style={{ fontSize: 13, fontWeight: 600, color: severityColor(sev), whiteSpace: 'nowrap' }}>
-        {st && (
+        {/* Offline: one icon (the block's dashed outline says estimate), so the name keeps its room on 360 px. */}
+        {st?.isOfflineEstimate ? (
+          <span title={t.L('fără conexiune', 'offline')} style={{ color: 'var(--muted)', display: 'inline-flex' }}>
+            <WifiOff size={14} strokeWidth={2.2} aria-hidden="true" />
+            <span className="sr-only">{t.L('fără conexiune', 'offline')}</span>
+          </span>
+        ) : st && !off ? (
           <>
             <span aria-hidden="true" style={{ fontSize: 10, marginRight: 4 }}>
               {severityGlyph(sev)}
             </span>
-            {st.isOfflineEstimate ? t.L('fără conexiune', 'offline') : waitTrend(sev, st.waitVelocityPerMin, t.locale)}
+            {waitTrend(sev, st.waitVelocityPerMin, t.locale)}
           </>
-        )}
+        ) : null}
         {!st && <span style={{ color: 'var(--muted)' }}>{t.L('fără date', 'no data')}</span>}
       </span>
     </button>
@@ -958,7 +991,7 @@ function FilterChip({
       }
     >
       <Icon size={tile ? 18 : 16} strokeWidth={2.2} aria-hidden="true" style={{ flexShrink: 0 }} />
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.L(chip.label, chip.en)}</span>
+      <span style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.L(chip.label, chip.en)}</span>
     </button>
   );
 }
@@ -1013,7 +1046,7 @@ function PlaceRow({
         border: 0,
         padding: '8px 14px 8px 10px',
         display: 'grid',
-        gridTemplateColumns: '60px 1fr auto',
+        gridTemplateColumns: '60px minmax(0, 1fr) auto',
         alignItems: 'center',
         columnGap: 14,
         cursor: 'pointer',

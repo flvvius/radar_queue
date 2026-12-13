@@ -21,16 +21,16 @@ interface Entry { ro: string; en: string }
 /** One short answer per topic (max 4 lines in the chat). */
 export const GUIDE: Record<GuideTopic, Entry> = {
   hours: {
-    ro: 'La ediția 2026 porțile s-au deschis zilnic de la 16:00, iar concertele mari țin până după miezul nopții (headlinerii urcă târziu, unii după 02:00).',
-    en: 'At the 2026 edition gates opened daily from 16:00, and the big shows run past midnight (headliners go on late, some after 02:00).',
+    ro: 'Porțile se deschid zilnic la 16:00 (regula ediției 2026), iar concertele mari țin până după miezul nopții (headlinerii urcă târziu, unii după 02:00).',
+    en: 'Gates open daily at 16:00 (the 2026 edition rule), and the big shows run past midnight (headliners go on late, some after 02:00).',
   },
   entry: {
-    ro: 'Intri cu biletul (fizic sau digital) și actul de identitate. Vârsta minimă e 14 ani; 14–15 ani doar cu un părinte sau tutore care are și el bilet și acord semnat. Brățara e nominală: n-o tăia și n-o pierde. În 2026 ai avut 3 intrări pe zi (poți ieși de 2 ori).',
-    en: 'Bring your ticket (paper or digital) and ID. Minimum age is 14; 14–15 only with a parent or guardian who also has a ticket and signed consent. The wristband is in your name: don\'t cut or lose it. In 2026 you had 3 entries a day (you can leave twice).',
+    ro: 'Intri cu biletul (fizic sau digital) și actul de identitate. Vârsta minimă e 14 ani; 14–15 ani doar cu un părinte sau tutore care are și el bilet și acord semnat. Brățara e nominală: n-o tăia și n-o pierde. Ai 3 intrări pe zi, deci poți ieși de 2 ori (regula din 2026).',
+    en: 'Bring your ticket (paper or digital) and ID. Minimum age is 14; 14–15 only with a parent or guardian who also has a ticket and signed consent. The wristband is in your name: don\'t cut or lose it. You get 3 entries a day, so you can leave twice (the 2026 rule).',
   },
   payment: {
-    ro: 'Înăuntru nu se plătește cash: plătești cu brățara festivalului, încărcată online sau la punctele Top-Up. În 2026: comision 3% la încărcare, maxim 3.000 lei, iar restul de bani se putea cere înapoi după festival. Prețurile le vezi la fiecare bar.',
-    en: 'No cash inside: you pay with the festival wristband, topped up online or at Top-Up points. In 2026: 3% top-up fee, 3,000 lei max, and leftover money could be refunded after the festival. Prices are shown at each bar.',
+    ro: 'Înăuntru nu se plătește cash: plătești cu brățara festivalului, încărcată online sau la punctele Top-Up. Regula din 2026: comision 3% la încărcare, maxim 3.000 lei, iar restul de bani îl ceri înapoi după festival. Prețurile le vezi la fiecare bar.',
+    en: 'No cash inside: you pay with the festival wristband, topped up online or at Top-Up points. The 2026 rule: 3% top-up fee, 3,000 lei max, and you can get leftover money back after the festival. Prices are shown at each bar.',
   },
   items: {
     ro: 'Ia doar actul, biletul, telefonul, portofelul și medicamentele necesare (cu rețetă, doza pe o zi). Interzise: mâncare și băutură din afară, genți peste 29×21×12 cm, sticlă, spray-uri, umbrele și scaune, trotinete, boxe, drone, animale. Ce se confiscă nu se mai dă înapoi.',
@@ -41,8 +41,8 @@ export const GUIDE: Record<GuideTopic, Entry> = {
     en: 'Nibiru is between Costinești and Tuzla, ~5 min from Costinești. By car: A2 to Constanța, then DN39 south (~3 h from Bucharest), with parking and drop-off areas. On big nights the train to Costinești plus a transfer or shuttle is safest; don\'t set off late by car.',
   },
   about: {
-    ro: 'Nibiru e o stațiune-festival pe plajă, între Costinești și Tuzla: Nibiru Arena (club în aer liber), Center Stage lângă plajă, Berăria Nibiru și Promenada. Beach, Please! e festivalul de hip-hop de aici. Toată zona e împrejmuită și monitorizată non-stop.',
-    en: 'Nibiru is a beach festival resort between Costinești and Tuzla: Nibiru Arena (open-air club), Center Stage by the beach, Berăria Nibiru and the Promenade. Beach, Please! is the hip-hop festival held here. The whole site is fenced and monitored around the clock.',
+    ro: 'Nibiru e o stațiune-festival pe plajă, între Costinești și Tuzla: Nibiru Arena (club în aer liber), Central Stage lângă plajă, Berăria Nibiru și Promenada. Beach, Please! e festivalul de hip-hop de aici. Toată zona e împrejmuită și monitorizată non-stop.',
+    en: 'Nibiru is a beach festival resort between Costinești and Tuzla: Nibiru Arena (open-air club), Central Stage by the beach, Berăria Nibiru and the Promenade. Beach, Please! is the hip-hop festival held here. The whole site is fenced and monitored around the clock.',
   },
 };
 

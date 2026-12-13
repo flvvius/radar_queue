@@ -22,7 +22,7 @@ function allowed(route: GatedRoute, s: SessionView | null): boolean {
 const BARS = NIBIRU_VENUES.filter((v) => v.kind !== 'stage');
 
 const ERRORS: Record<string, string> = {
-  BAD_CODE: 'Cod greșit pentru acest rol sau bar.',
+  BAD_CODE: 'Cod greșit pentru acest rol sau loc.',
   MISSING_CODE: 'Introdu codul primit de la organizator.',
   RATE_LIMITED: 'Prea multe încercări. Așteaptă un minut.',
   DEMO_OFF: 'Demo-ul fără cod e oprit pe acest server.',
@@ -66,6 +66,7 @@ const primary: CSSProperties = {
   border: 0,
   background: 'var(--ink)',
   color: 'var(--bg)',
+  padding: '0 16px',
   font: 'inherit',
   fontWeight: 600,
   cursor: 'pointer',
@@ -93,11 +94,11 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
     done(await loginWithCode(code, route === 'staff' ? venueId : ''));
   };
 
-  const title = route === 'ops' ? 'Consolă operator' : 'Scanner bar';
+  const title = route === 'ops' ? 'Consolă operator' : 'Telefon personal';
   const lead =
     route === 'ops'
       ? 'Introdu codul de operator primit de la organizator.'
-      : 'Alege barul și introdu codul de personal. Scannerul acceptă doar vouchere pentru barul tău.';
+      : 'Alege locul și introdu codul de personal. Scannerul acceptă doar vouchere pentru locul tău.';
 
   return (
     <main style={page}>
@@ -163,22 +164,32 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
 }
 
 /**
- * Who is signed in, with a way out. On /staff it sits in the page flow at the top, because the
- * bottom of the phone belongs to the pause dock; on /ops (desktop) it floats bottom-right, over the
- * side panel's empty end, clear of the timeline's play button.
+ * Who is signed in, with a way out. On /staff it sits in the page flow at the top, as wide as the
+ * staff column, because the bottom of the phone belongs to the pause dock; on /ops (desktop) it is a
+ * small pill in the bottom-right corner that fits inside the side panel's bottom padding.
  */
 function RoleChip({ session, placement }: { session: SessionView; placement: 'flow' | 'corner' }) {
   const venues = session.venues.includes('*')
-    ? 'toate barurile'
+    ? 'toate locurile'
     : session.venues.map((id) => VENUE_BY_ID[id]?.shortName ?? id).join(', ');
   const label = session.ops ? 'Operator' : `Personal · ${venues}`;
   const corner: CSSProperties = {
     position: 'fixed',
-    right: 12,
-    bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
+    right: 8,
+    bottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
     zIndex: 50,
+    maxWidth: 'calc(100vw - 16px)',
+    padding: '2px 2px 2px 10px',
+    fontSize: 12,
   };
-  const flow: CSSProperties = { margin: '8px 16px 0', justifyContent: 'space-between' };
+  const flow: CSSProperties = {
+    margin: '8px auto 0',
+    maxWidth: 568,
+    width: 'calc(100% - 32px)',
+    justifyContent: 'space-between',
+    padding: '4px 4px 4px 12px',
+    fontSize: 13,
+  };
   return (
     <div
       style={{
@@ -186,19 +197,17 @@ function RoleChip({ session, placement }: { session: SessionView; placement: 'fl
         display: 'flex',
         alignItems: 'center',
         gap: 8,
-        padding: '4px 4px 4px 12px',
         borderRadius: 'var(--r-sm, 10px)',
         background: 'var(--raised)',
         border: '1px solid var(--rule)',
         color: 'var(--ink)',
-        fontSize: 13,
         fontFamily: 'var(--sans, system-ui)',
       }}
     >
-      <span>{label}</span>
+      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
       <button
         type="button"
-        style={{ ...ghost, minHeight: 36, padding: '0 12px', fontSize: 13 }}
+        style={{ ...ghost, flex: 'none', minHeight: placement === 'corner' ? 26 : 36, padding: '0 12px', fontSize: 'inherit' }}
         onClick={async () => {
           await logoutRoles();
           window.location.reload();

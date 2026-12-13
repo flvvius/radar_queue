@@ -144,9 +144,6 @@ function fmtClock(ms: number): string {
   return CLOCK_FMT.format(ms);
 }
 
-function fmtMs(ms: number): string {
-  return `${ms < 10 ? ms.toFixed(1).replace('.', ',') : Math.round(ms)} ms`;
-}
 
 function keyFingerprint(hex: string): string {
   const h = hex.toUpperCase();
@@ -243,7 +240,8 @@ function vibrate(pattern: number[]) {
 
 const SCOPED_CSS = `
 .sp-root { font-family: var(--sans); min-height: 100dvh; color: var(--ink); }
-.sp-col { max-width: 600px; margin: 0 auto; padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); }
+.sp-col { max-width: 600px; margin: 0 auto; padding-bottom: calc(272px + env(safe-area-inset-bottom, 0px)); }
+/* the fixed dock (pause + band picker, up to ~250px) must never cover the last card */
 .sp-btn {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
@@ -255,6 +253,8 @@ const SCOPED_CSS = `
 }
 /* Plain buttons inherit type and colour; .qr-btn variants keep their own. */
 .sp-btn:not(.qr-btn) { font: inherit; color: inherit; }
+/* Tailwind v4 preflight zeroes button padding: give labelled buttons their side room back */
+.sp-btn.qr-btn { padding-left: 18px; padding-right: 18px; }
 .sp-btn:active:not(:disabled) { transform: scale(0.96); }
 .sp-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .sp-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
@@ -336,7 +336,7 @@ const SCOPED_CSS = `
   overflow: hidden; isolation: isolate; background: var(--raised); box-shadow: inset 0 0 0 0.5px var(--rule), var(--card-shadow); }
 .sp-vf[data-live="1"] { background: #000; }
 .sp-vf video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 240ms ease; }
-.sp-frame { position: absolute; left: 50%; top: 44%; width: min(64%, 300px); aspect-ratio: 1; transform: translate(-50%, -50%);
+.sp-frame { position: absolute; left: 50%; top: 40%; width: min(64%, 300px, 38vh); aspect-ratio: 1; transform: translate(-50%, -50%);
   border-radius: var(--r-xl); box-shadow: 0 0 0 100vmax rgba(0,0,0,0.45); pointer-events: none;
   animation: spFrameIn 420ms var(--ease-spring) both; }
 .sp-corner { position: absolute; width: 46px; height: 46px; border: 0 solid rgba(255,255,255,0.95);
@@ -353,7 +353,14 @@ const SCOPED_CSS = `
 .sp-empty { position: absolute; inset: 0; padding: 24px 28px 100px; display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 16px; text-align: center; }
 .sp-empty-icon { width: 80px; height: 80px; border-radius: 50%; display: grid; place-items: center; }
-.sp-cta { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 2; height: 60px; font-size: 17px; }
+.sp-cta { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 2; height: 60px; padding: 0 20px; font-size: 17px; }
+/* Short screens (720p, landscape): smaller frame high up, hint and button stay clear of it */
+@media (max-height: 760px) {
+  .sp-vf { min-height: 300px; }
+  .sp-frame { top: 34%; width: min(56%, 220px, 30vh); }
+  .sp-hint { bottom: 82px; padding: 8px 14px; font-size: 13px; }
+  .sp-cta { height: 52px; }
+}
 
 /* Demo */
 .sp-tape { margin-top: 22px; padding: 16px 8px 8px; border-radius: var(--r-lg); }
@@ -376,7 +383,7 @@ const SCOPED_CSS = `
 .sp-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; margin: 0;
   font-size: 28px; background: transparent; color: transparent; caret-color: transparent; cursor: text; }
 .sp-input:disabled { cursor: not-allowed; }
-.sp-padbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 10px; }
+.sp-padbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 10px; }
 .sp-padbar .seg > button { height: 40px; padding: 0 18px; font-size: 15px; }
 .sp-keys { display: grid; gap: 8px; }
 .sp-keys[data-pad="123"] { grid-template-columns: repeat(3, 1fr); }
@@ -386,7 +393,7 @@ const SCOPED_CSS = `
 .sp-keys[data-pad="ABC"] .sp-key { height: 56px; font-size: 20px; border-radius: var(--r-md); }
 .sp-key[data-fn="1"] { background: var(--fill-2); box-shadow: none; color: var(--body); }
 .sp-key:active:not(:disabled) { background: var(--fill); }
-.sp-submit { width: 100%; height: 60px; margin-top: 12px; font-size: 17px; }
+.sp-submit { width: 100%; height: 60px; margin-top: 12px; padding: 0 20px; font-size: 17px; }
 .sp-lock { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: var(--r-md);
   background: var(--jam-bg); color: var(--jam); font-size: 16px; font-weight: 600; }
 
@@ -406,7 +413,7 @@ const SCOPED_CSS = `
 .sp-wait-chev { flex-shrink: 0; color: var(--muted); transition: transform 180ms ease; }
 .sp-wait[open] .sp-wait-chev { transform: rotate(180deg); }
 .sp-wait-body { padding: 4px 12px 14px; }
-.sp-wait-clear { margin-top: 10px; width: 100%; height: 48px; font-size: 15px; }
+.sp-wait-clear { margin-top: 10px; width: 100%; height: 48px; padding: 0 16px; font-size: 15px; }
 .sp-bands { margin-top: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--r-sm); background: var(--fill-2); }
 .sp-band { height: 56px; border-radius: var(--r-xs); display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 2px; line-height: 1.1; background: transparent; color: var(--ink); }
@@ -707,11 +714,11 @@ export default function StaffPad() {
 
         if (!res.valid || !p) {
           if (res.code === 'WRONG_VENUE') {
-            showFlash({ ...base, kind: 'wrongbar', word: 'Alt bar', reason: `Voucherul e pentru ${p?.venueName ?? 'alt bar'}. Trimite clientul acolo.` });
+            showFlash({ ...base, kind: 'wrongbar', word: 'Alt loc', reason: `Voucherul e pentru ${p?.venueName ?? 'alt loc'}. Trimite clientul acolo.` });
             return 'wrongbar';
           }
           if (res.code === 'EXPIRED') {
-            showFlash({ ...base, kind: 'expired', word: 'Expirat', reason: 'Au trecut cele 15 minute. Nu aplica reducerea.' });
+            showFlash({ ...base, kind: 'expired', word: 'Expirat', reason: 'Voucherul a expirat. Nu aplica reducerea.' });
             return 'expired';
           }
           showFlash({
@@ -861,11 +868,11 @@ export default function StaffPad() {
           return 'replay';
         }
         if (r.error === 'WRONG_VENUE') {
-          showFlash({ ...base, kind: 'wrongbar', word: 'Alt bar', reason: `Voucherul e pentru ${base.venueName ?? 'alt bar'}. Trimite clientul acolo.` });
+          showFlash({ ...base, kind: 'wrongbar', word: 'Alt loc', reason: `Voucherul e pentru ${base.venueName ?? 'alt loc'}. Trimite clientul acolo.` });
           return 'wrongbar';
         }
         if (r.error === 'EXPIRED') {
-          showFlash({ ...base, kind: 'expired', word: 'Expirat', reason: 'Au trecut cele 15 minute. Nu aplica reducerea.' });
+          showFlash({ ...base, kind: 'expired', word: 'Expirat', reason: 'Voucherul a expirat. Nu aplica reducerea.' });
           return 'expired';
         }
         // Only a code the server looked up and didn't find counts toward the lockout;
@@ -1388,7 +1395,10 @@ export default function StaffPad() {
       </div>
     );
   }
-  const showConn = task === (place?.vouchers ? 'scan' : 'activity');
+  // Airplane mode sits with the scanner (voucher places), the queue counter, and the overview elsewhere;
+  // only voucher places queue scans, so only they get «Sincronizează acum».
+  const showConn = task === 'queue' || task === (place?.vouchers ? 'scan' : 'activity');
+  const showSync = !!place?.vouchers && task === 'scan';
   // Tonight's vouchers at this place: the phone keeps older nights and refused scans too.
   const today = currentFestivalDay(Date.now(), DEFAULT_FESTIVAL_DAY);
   const myScans = ledger.filter(
@@ -1455,6 +1465,7 @@ export default function StaffPad() {
             </div>
           </DemoTape>
 
+          {showSync && (
           <div className="group" style={{ marginTop: 12 }}>
             <button
               type="button"
@@ -1468,7 +1479,7 @@ export default function StaffPad() {
               <span className="sp-row-text">
                 <span className="sp-row-title">Sincronizează acum</span>
                 <span className="sp-row-sub num">
-                  {syncing ? 'Se trimite…' : `${pending} în coadă`}
+                  {syncing ? 'Se trimite…' : pending > 0 ? 'Scanări salvate pe telefon' : 'Totul e trimis'}
                   {issues > 0 && <span style={{ color: 'var(--jam)' }}>{` · ${issues} respinse/conflict`}</span>}
                 </span>
               </span>
@@ -1477,18 +1488,20 @@ export default function StaffPad() {
               </span>
             </button>
           </div>
+          )}
+          {showSync && (
           <div role="status" aria-live="polite">
-          {(syncMsg || (offline && pending > 0) || issues > 0) && (
+          {/* the offline banner above already says scans wait on the phone; only airplane needs a hint */}
+          {(syncMsg || (airplane && pending > 0) || issues > 0) && (
             <p className="sp-foot">
-              {offline && pending > 0
-                ? airplane
-                  ? 'Oprește Mod avion ca să trimiți coada.'
-                  : 'Fără conexiune. Coada pleacă singură când revine.'
+              {airplane && pending > 0
+                ? 'Oprește Mod avion ca să trimiți coada.'
                 : (syncMsg ??
                   `${countRo(issues, 'validare respinsă', 'validări respinse')} de server. Nu sunt contabilizate; verifică lista de mai jos.`)}
             </p>
           )}
           </div>
+          )}
         </section>
         )}
 
@@ -1570,11 +1583,12 @@ export default function StaffPad() {
           {venue?.opStatus?.startsWith('paused') && <p className="sp-foot">{noun[0].toUpperCase() + noun.slice(1)} e în pauză. Reia serviciul din pagina Coadă.</p>}
         </section>
         )}
+        {/* refill / photo stamps live with the place overview, not inside the voucher scanner */}
+        {task === 'activity' && <StationRewards />}
         {task === 'activity' && place?.vouchers && (
         <section className="sp-section" aria-labelledby="sp-prewarm">
           <h2 id="sp-prewarm" className="sp-h2">
             <span className="sp-h2-main">Vin spre tine</span>
-            <span className="sp-h2-sub">Estimare, neconfirmată</span>
           </h2>
           <ArrivalsPanel
             venueId={bar}
@@ -1629,9 +1643,7 @@ export default function StaffPad() {
             {engine && (
               <span className="sp-hud map-chip">
                 <span className="sp-dot" style={{ color: 'var(--clear)' }} aria-hidden />
-                <span className="font-code" style={{ fontSize: 12 }}>
-                  {engine}
-                </span>
+                <span>Scanez</span>
               </span>
             )}
             <button
@@ -1644,7 +1656,6 @@ export default function StaffPad() {
             </button>
           </div>
 
-          <StationRewards />
           {/* Demo panel (hidden when the server offers no demo tokens) */}
           {/* the server signs demo vouchers for bars only (food-court has none) */}
           {demoAvail !== false && place?.kind === 'bar' && (
@@ -1845,7 +1856,7 @@ export default function StaffPad() {
                 <span className="sp-row-text">
                   <span className="sp-row-title">{counterOpen ? 'Închide numărătorul' : `Deschide pentru ${barName}`}</span>
                   <span className="sp-row-sub">
-                    {counterOpen ? 'Închiderea eliberează imediat camera' : 'Cameră locală sau fallback manual · trimitere doar cu aprobare'}
+                    {counterOpen ? 'Închiderea oprește camera' : 'Cameră locală sau cifră manuală · trimiți doar după aprobare'}
                   </span>
                 </span>
                 {counterOpen ? <ChevronUp size={20} color="var(--muted)" aria-hidden /> : <ChevronDown size={20} color="var(--muted)" aria-hidden />}
@@ -2016,10 +2027,9 @@ function FlashOverlay({ flash, onClose }: { flash: Flash; onClose: () => void })
   if (flash.kind === 'ok') {
     if (flash.sponsor) rows.push(['Sponsor', flash.sponsor]);
   } else if (flash.venueName && flash.kind === 'wrongbar') {
-    rows.push(['Bar corect', flash.venueName]);
+    rows.push(['Loc corect', flash.venueName]);
   }
-  rows.push(['Verificare', `${checkedBy} · ${fmtMs(flash.verifyMs)}`]);
-  rows.push(['Cheie', flash.keyFp]);
+  rows.push(['Verificare', checkedBy]);
   rows.push(['Metodă', flash.method === 'cod' ? 'Cod manual' : 'QR']);
 
   return (
@@ -2045,7 +2055,7 @@ function FlashOverlay({ flash, onClose }: { flash: Flash; onClose: () => void })
           {rows.map(([k, v]) => (
             <div key={k}>
               <dt style={{ fontWeight: 500, color: 'var(--muted)' }}>{k}</dt>
-              <dd className={k === 'Cheie' ? 'font-code' : 'num'} style={{ margin: 0, fontWeight: 600, textAlign: 'right', color: 'var(--ink)' }}>
+              <dd className="num" style={{ margin: 0, fontWeight: 600, textAlign: 'right', color: 'var(--ink)' }}>
                 {v}
               </dd>
             </div>

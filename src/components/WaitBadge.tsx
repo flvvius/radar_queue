@@ -32,10 +32,10 @@ export function severityTint(severity: QueueSeverity): string {
   return 'var(--clear-bg)';
 }
 
+/** Trend under a wait. Empty for a paused or broken queue: its badge already says Pauză / Defect, once. */
 export function waitTrend(severity: QueueSeverity, velocity?: number, locale: FanLocale = 'ro'): string {
   const en = locale === 'en';
-  if (severity === 'paused') return en ? 'paused' : 'pauză';
-  if (severity === 'outage') return en ? 'slow POS' : 'POS lent';
+  if (severity === 'paused' || severity === 'outage') return '';
   if (velocity !== undefined && velocity > 0.35) return en ? '↗ rising' : '↗ crește';
   if (velocity !== undefined && velocity < -0.35) return en ? '↘ falling' : '↘ scade';
   return en ? 'steady' : 'stabil';
@@ -97,7 +97,7 @@ export function WaitBadge({
           </span>
         )}
       </div>
-      {!compact && (
+      {!compact && (isOfflineEstimate || trend) && (
         <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--body)', lineHeight: 1 }}>
           {isOfflineEstimate ? t.L('fără semnal', 'offline') : trend}
         </div>
