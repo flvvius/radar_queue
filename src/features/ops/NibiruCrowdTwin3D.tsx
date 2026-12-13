@@ -836,7 +836,12 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
           ...stageLabels.map((sl) => sl.el),
           ...poiLabelOrder,
           ...crowdLayer.cameraLabels.map((c) => c.el),
-        ], [document.querySelector('.qrt-crowd'), document.querySelector('.qrt-legend-panel:not([hidden])'), document.querySelector('.qrt-legend-btn')]);
+        ], [
+          document.querySelector('.qrt-crowd'),
+          document.querySelector('.qrt-legend-panel:not([hidden])'),
+          document.querySelector('.qrt-legend-btn'),
+          ...document.querySelectorAll('.qrt-hud-top > *, .qrt-attrib, .qrt-presets, .ops-ribbon-item, .ops-preview-badge'),
+        ]);
 
         // particles
         crowdColor.set(sev.people);
@@ -1048,13 +1053,27 @@ const Pings2D = memo(function Pings2D({ pings, fill, edge, mk }: { pings: CrowdF
 const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink, land, ls }: { pois: SitePoi[]; cameras: CrowdFeed['cameras']; festival: boolean; showCams: boolean; ink: string; land: string; ls: number }) {
   // ls: label scale, 1 / zoom, so place names keep their screen size while the site zooms.
   const halo = { paintOrder: 'stroke' as const, stroke: land, strokeWidth: 3 * ls, strokeLinejoin: 'round' as const };
+  // Declutter like the 3D view: gates and first aid first, then the other places, then cameras;
+  // a label whose rough box overlaps one already placed is skipped (boxes scale with ls, like the text).
+  const taken: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const place = (x: number, y: number, text: string, size: number) => {
+    const w = text.length * size * 0.56 + 4 * ls;
+    const box = { x0: x - w / 2, x1: x + w / 2, y0: y - size, y1: y + size * 0.3 };
+    if (taken.some((o) => box.x0 < o.x1 && box.x1 > o.x0 && box.y0 < o.y1 && box.y1 > o.y0)) return false;
+    taken.push(box);
+    return true;
+  };
+  const strongOf = (p: SitePoi) => p.kind === 'gate' || p.kind === 'medical';
+  const ordered = [...pois].sort((a, b) => Number(strongOf(b)) - Number(strongOf(a)));
   return (
     <g>
-      {pois.map((p) => {
+      {ordered.map((p) => {
         if (p.festival && !festival) return null;
         if (p.kind === 'wc' && p.festival) return null;
         const q = rotPt(p.x, p.z);
-        const strong = p.kind === 'gate' || p.kind === 'medical';
+        const strong = strongOf(p);
+        const text = `${p.mark ?? ''}${p.mark && p.name ? ' ' : ''}${p.name ?? ''}`;
+        if (!place(q.x, q.z, text, (strong ? 11 : 10) * ls)) return null;
         return (
           <text key={p.id} x={q.x} y={q.z} textAnchor="middle" fontFamily="var(--sans)" fontSize={(strong ? 11 : 10) * ls} fontWeight={strong ? 700 : 500} fill={ink} opacity={p.kind === 'zone' ? 0.7 : 0.92} style={halo}>
             {p.mark && <tspan fontWeight={800}>{p.mark}</tspan>}
@@ -1066,6 +1085,7 @@ const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink
       {showCams &&
         cameras.map((c) => {
           const q = rotPt(c.x_m, c.z_m);
+          if (!place(q.x, q.z - 5 * ls, cameraTag(c), 10 * ls)) return null;
           return (
             <text key={c.id} x={q.x} y={q.z - 5 * ls} textAnchor="middle" fontFamily="var(--sans)" fontSize={10 * ls} fontWeight={700} fill={ink} style={{ ...halo, fontVariantNumeric: 'tabular-nums' }}>
               <title>{`${c.label}: ${countRo(c.count, 'persoană', 'persoane')} în cadru (simulat)`}</title>
@@ -1374,8 +1394,8 @@ const LABEL_CSS = `
 .qrt-hide{opacity:0!important}
 .qrt-label-minor{font-size:13px;opacity:.94}
 .qrt-hud{pointer-events:none;z-index:10}
-.qrt-hud-top{position:absolute;left:0;top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
-.qrt-chip{display:inline-flex;align-items:center;height:30px;padding:0 13px;border-radius:var(--r-pill);font-size:12.5px;white-space:nowrap}
+.qrt-hud-top{position:absolute;left:0;top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:calc(60% - 8px)}
+.qrt-chip{display:inline-flex;align-items:center;height:30px;max-width:100%;padding:0 13px;border-radius:var(--r-pill);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qrt-chip-warn{color:var(--build);font-weight:600}
 .qrt-attrib{position:absolute;right:0;top:14px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   font:500 12px/1.2 var(--sans);color:var(--body);text-align:right;pointer-events:auto;
@@ -1441,7 +1461,7 @@ function bandSwatch(i: number): CSSProperties {
  * card stays informative while it leaves the map free.
  */
 function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLayer; onLayer: (l: CrowdLayer) => void }) {
-  const peak = peakDensity(feed);
+  const peak = peakDensity(feed, layer);
   const bandIdx = DENSITY_BANDS.reduce((acc, b, i) => (peak >= b.at ? i : acc), 0);
   const band = DENSITY_BANDS[bandIdx];
   const [open, setOpen] = useState(false);
@@ -1613,9 +1633,10 @@ const LEGEND_KEY = 'qr.ops.twin.legend';
 
 function readLegendOpen(): boolean {
   try {
-    return window.localStorage.getItem(LEGEND_KEY) !== 'closed';
+    // Closed until the operator opens it: on a 720p screen the open key covers the map.
+    return window.localStorage.getItem(LEGEND_KEY) === 'open';
   } catch {
-    return true;
+    return false;
   }
 }
 

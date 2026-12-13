@@ -8,10 +8,10 @@
 .orv-rev { font-size: 12px; color: var(--muted); font-weight: 600; }
 .orv-alert, .orv-errors { margin: 0; color: var(--build); font-size: 13px; font-weight: 600; }
 .orv-errors { padding-left: 0; list-style: none; display: grid; gap: 4px; }
-.orv-fixed, .orv-sum { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 14px; }
-.orv-fixed dt, .orv-sum dt { font-size: 12px; color: var(--muted); font-weight: 600; }
-.orv-fixed dd, .orv-sum dd { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); }
-.orv-fixed small { display: block; font-weight: 500; font-size: 12px; color: var(--body); }
+.orv-fixed { margin: 0; font-size: 13px; color: var(--body); }
+.orv-sum { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 14px; }
+.orv-sum dt { font-size: 12px; color: var(--muted); font-weight: 600; }
+.orv-sum dd { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); }
 .orv-sum small { font-size: 12px; font-weight: 500; color: var(--body); }
 .orv-targets { display: grid; gap: 6px; overflow-x: auto; }
 .orv-row {

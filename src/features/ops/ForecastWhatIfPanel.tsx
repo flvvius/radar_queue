@@ -129,7 +129,7 @@ function ForecastChart({
           {ends.map(({ s, last }) => (
             <li key={s.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '.4em' }}>
               <svg width={18} height={8} aria-hidden="true">
-                <line x1={2} x2={16} y1={4} y2={4} stroke={s.color} strokeWidth={2.75} strokeDasharray={s.dash ? '0.1 5' : undefined} strokeLinecap="round" />
+                <line x1={2} x2={16} y1={4} y2={4} stroke={s.color} strokeWidth={2.75} strokeDasharray={s.dash} strokeLinecap="round" />
               </svg>
               <span className="ops-endlabel" style={{ color: 'var(--ink)' }}>
                 {s.label} <b className="ops-endval">{Math.round(last!.v)}</b>
@@ -190,7 +190,7 @@ function ForecastChart({
           <g key={s.key}>
             <circle cx={last!.x} cy={last!.y} r={3.5} fill={s.color} />
             {!compact && (<>
-            <line x1={last!.x + 8} x2={last!.x + 24} y1={ly} y2={ly} stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash ? '0.1 5' : undefined} strokeLinecap="round" />
+            <line x1={last!.x + 8} x2={last!.x + 24} y1={ly} y2={ly} stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash} strokeLinecap="round" />
             <text x={last!.x + 30} y={ly + 4.5} className="ops-endlabel">
               {s.label} <tspan className="ops-endval">{Math.round(last!.v)}</tspan>
             </text>
@@ -231,7 +231,7 @@ function ForecastChart({
             hp[s.key] !== null && hp[s.key] !== undefined ? (
               <div key={s.key} className="ops-tooltip-row">
                 <svg width={18} height={8} aria-hidden="true">
-                  <line x1={2} x2={16} y1={4} y2={4} stroke={s.color} strokeWidth={2.75} strokeDasharray={s.dash ? '0.1 5' : undefined} strokeLinecap="round" />
+                  <line x1={2} x2={16} y1={4} y2={4} stroke={s.color} strokeWidth={2.75} strokeDasharray={s.dash} strokeLinecap="round" />
                 </svg>
                 <span>{s.label}</span>
                 <b>{fmtMin(hp[s.key])}</b>
@@ -390,7 +390,9 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
   const previewStale = isPreview && preview.key !== key;
   const liveOriginId = state?.proposedCampaign?.originVenueId ?? state?.activeCampaign?.originVenueId ?? 'bar-nord';
   const originId = isPreview ? PREVIEW_ORIGIN_ID : liveOriginId;
-  const originName = NIBIRU_VENUES.find((v) => v.id === originId)?.shortName ?? 'BAR 13';
+  const venueName = (id: string) => NIBIRU_VENUES.find((v) => v.id === id)?.shortName ?? 'BAR 13';
+  const originName = venueName(originId);
+  const liveOriginName = venueName(liveOriginId);
   const summary = isPreview ? preview.summary : state?.whatIfSummary;
   const points = isPreview ? preview.forecast : (state?.forecast ?? []);
   const bars = NIBIRU_VENUES.filter((v) => v.kind === 'bar' || v.kind === 'food');
@@ -403,7 +405,6 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
     <div className="ops-panel-scroll">
       <div className="ops-sec-head">
         <h2 className="ops-h2 text-display">Coada la {originName}, T+15</h2>
-        <span className="ops-kicker kicker">{isPreview ? 'what-if privat' : 'prognoză live'}</span>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '4px 0 8px' }}>
         <span
@@ -426,7 +427,11 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
       </div>
       {isPreview ? (
         <EstimatNote>
-          previzualizare doar pentru tine: nu schimbă starea live, campania sau ce văd fanii. Liniile arată coada la {originName}.
+          doar pentru tine: nu schimbă starea live, campania sau ce văd fanii.{' '}
+          {/* the twin always simulates one fixed origin bar: say so when it differs from the live one */}
+          {originId !== liveOriginId
+            ? `Simularea rulează mereu pe ${originName}, nu pe ${liveOriginName} din live.`
+            : `Liniile arată coada la ${originName}.`}
         </EstimatNote>
       ) : (
         <EstimatNote>prognoza și cele trei politici de mai jos vin din simulator.</EstimatNote>
@@ -516,9 +521,10 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
 
       <div className="ops-sec-head" style={{ marginTop: 22 }}>
         <h3 className="ops-h3 text-display">
-          Trei politici, aceeași seară{isPreview ? ' · previzualizare' : ''}
+          Trei politici, aceeași seară
         </h3>
       </div>
+      <div style={{ overflowX: 'auto', maxWidth: '100%' }} role="region" aria-label="Trei politici: comparație" tabIndex={0}>
       <table className="ops-table">
         <thead>
           <tr>
@@ -549,6 +555,7 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
           })}
         </tbody>
       </table>
+      </div>
       <p className="ops-note">
         „Doar hartă” trimite pe toți la același bar, deci coada se mută („turmă”). Plafoanele pe 2+ baruri o împart.
       </p>

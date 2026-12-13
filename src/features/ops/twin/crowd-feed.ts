@@ -354,9 +354,9 @@ export function fmtDensity(d: number): string {
   return d.toLocaleString('ro-RO', { maximumFractionDigits: 1 });
 }
 
-/** Peak density and the band it falls in, for the HUD. */
-export function peakDensity(feed: CrowdFeed): number {
+/** Peak density of the layer shown (fused when the heatmap is off), for the HUD. */
+export function peakDensity(feed: CrowdFeed, layer: CrowdLayer = 'fused'): number {
   let m = 0;
-  for (const d of feed.fused) if (d > m) m = d;
+  for (const d of layerValues(feed, layer) ?? feed.fused) if (d > m) m = d;
   return m;
 }

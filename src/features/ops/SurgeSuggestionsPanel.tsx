@@ -33,9 +33,19 @@ export function draftFromSuggestion(s: SurgeSuggestion): CampaignDraftInput {
   };
 }
 
+/** Fallback clock at sim minute 0 when the state carries no readable clock label */
 const DEMO_CLOCK_START_MIN = 22 * 60 + 55;
-const clock = (simMin: number) => {
-  const t = Math.round(DEMO_CLOCK_START_MIN + simMin);
+/** Clock minute at sim minute 0, read from the state's own clock (works in any mode, not just the 22:55 wave). */
+function clockAnchor(s: RadarWorldState): number {
+  const label = s.sim?.clockLabel ?? s.simClockLabel;
+  const m = /^(\d{1,2}):(\d{2})/.exec(label ?? '');
+  if (!m) return DEMO_CLOCK_START_MIN;
+  const nowMin = s.sim?.simMinute ?? (s.simSec ?? 0) / 60;
+  return Number(m[1]) * 60 + Number(m[2]) - Math.floor(nowMin);
+}
+const clock = (simMin: number, anchorMin: number) => {
+  const t = Math.round(anchorMin + simMin);
+  if (!Number.isFinite(t)) return '–';
   const h = Math.floor(t / 60) % 24;
   return `${String(h).padStart(2, '0')}:${String(((t % 60) + 60) % 60).padStart(2, '0')}`;
 };
@@ -82,9 +92,11 @@ function SuggestionCard({
   isNew,
   onDismiss,
   onSchedule,
+  anchorMin,
 }: {
   s: SurgeSuggestion;
   latest: SurgeResult;
+  anchorMin: number;
   isNew: boolean;
   onDismiss: () => void;
   onSchedule?: (draft: CampaignDraftInput) => void;
@@ -110,14 +122,14 @@ function SuggestionCard({
         <div>
           <dt>Pornire → oprire</dt>
           <dd className="num">
-            {clock(shown.startMinute)} → {clock(shown.stopMinute)}
+            {clock(shown.startMinute, anchorMin)} → {clock(shown.stopMinute, anchorMin)}
           </dd>
         </div>
         <div>
           <dt>Câștig</dt>
           <dd className="num">
             {approx}
-            {fmtInt(shown.benefitFanMinutes)} fan-min
+            {fmtInt(shown.benefitFanMinutes)} min-fan
           </dd>
         </div>
         <div>
@@ -169,7 +181,7 @@ function SuggestionCard({
                 <th>Variantă</th>
                 <th className="num">Vârf origine</th>
                 <th className="num">Vârf destinații</th>
-                <th className="num">Fan-min salvate</th>
+                <th className="num">Min-fan salvate</th>
                 <th className="num">Cost așteptat / max</th>
                 <th>Exclus</th>
               </tr>
@@ -182,8 +194,9 @@ function SuggestionCard({
           </table>
         </div>
         <p className="sg-note">
-          Incertitudine: vârful variantei alese atunci la −30% / +30% capacitate de servire este {fmtMin(lo)} / {fmtMin(hi)}
-          {shown.uncertainty.decisionChanges ? '; decizia se schimbă în acest interval.' : '.'} Include drumul pe jos, cozile
+          Incertitudine: dacă barurile servesc cu 30% mai încet sau cu 30% mai repede, vârful de așteptare ar fi {fmtMin(lo)},
+          respectiv {fmtMin(hi)}
+          {shown.uncertainty.decisionChanges ? '; în acest interval recomandarea s-ar schimba.' : '.'} Include drumul pe jos, cozile
           prognozate la destinații, pasele deja emise și bugetul rămas. Toate cifrele sunt modelate.
         </p>
       </details>
@@ -227,6 +240,7 @@ export function SurgeSuggestionsPanel({
   }, [result, seen]);
 
   if (!state || !result) return null;
+  const anchorMin = clockAnchor(state);
   const visible = result.suggestions.filter((s) => !dismissed.has(s.fingerprint));
   const hiddenCount = result.suggestions.length - visible.length;
 
@@ -247,6 +261,7 @@ export function SurgeSuggestionsPanel({
           isNew={fresh.has(s.fingerprint)}
           onDismiss={() => setDismissed((d) => new Set([...d, s.fingerprint]))}
           onSchedule={onSchedule}
+          anchorMin={anchorMin}
         />
       ))}
       {!visible.length && <p className="sg-note">Nicio oportunitate în următoarele 45 min.</p>}
@@ -262,7 +277,7 @@ export function SurgeSuggestionsPanel({
         <ul className="sg-quiet">
           {result.quiet.map((q) => (
             <li key={`${q.stageId}@${q.setEndMinute}`}>
-              {q.label} ({clock(q.setEndMinute)}): {q.reason}
+              {q.label} ({clock(q.setEndMinute, anchorMin)}): {q.reason}
             </li>
           ))}
         </ul>

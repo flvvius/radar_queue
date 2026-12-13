@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { VENUE_BY_ID } from '@/engine/nibiru-venues';
+import { VENUE_BY_ID, walkMinBetween } from '@/engine/nibiru-venues';
 import {
   DRAFT_MAX_DURATION_MIN,
   DRAFT_MIN_DURATION_MIN,
@@ -112,14 +112,14 @@ export function CampaignDraftEditor(props: {
                 .filter((id) => id !== value.originVenueId)
                 .map((id) => {
                   const t = value.targets.find((x) => x.venueId === id);
-                  const tt = terms?.targets.find((x) => x.venueId === id);
+                  const walk = VENUE_BY_ID[value.originVenueId] && VENUE_BY_ID[id] ? walkMinBetween(value.originVenueId, id) : null;
                   return (
                     <div key={id} className="cd-target">
                       <label className="cd-check">
                         <input type="checkbox" checked={!!t} onChange={() => toggleTarget(id)} />
                         <span>
                           {name(id)}
-                          {tt && <small className="num"> · {tt.walkMin} min pe jos</small>}
+                          {walk !== null && <small className="num"> · {walk} min pe jos</small>}
                         </span>
                       </label>
                       {t && (
@@ -269,15 +269,14 @@ export function CampaignDraftEditor(props: {
           <h4 className="cd-step-h" id="cd-step-4">
             <span className="cd-step-n" aria-hidden="true">4</span>Ce văd fanii
           </h4>
-          <label className="cd-field">
-            <span>Textul pentru fani</span>
-            <textarea className="field cd-copy" rows={2} maxLength={280} value={value.fanCopyRo} placeholder={terms?.suggestedFanCopyRo} onChange={(e) => set({ fanCopyRo: e.target.value })} />
+          <div className="cd-field">
+            <textarea aria-labelledby="cd-step-4" className="field cd-copy" rows={2} maxLength={280} value={value.fanCopyRo} placeholder={terms?.suggestedFanCopyRo} onChange={(e) => set({ fanCopyRo: e.target.value })} />
             {!value.fanCopyRo && terms?.suggestedFanCopyRo && (
               <button type="button" className="qr-btn cd-link" onClick={() => set({ fanCopyRo: terms.suggestedFanCopyRo })}>
                 Folosește propunerea
               </button>
             )}
-          </label>
+          </div>
         </section>
       </div>
 

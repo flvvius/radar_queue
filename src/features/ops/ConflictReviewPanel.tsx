@@ -209,8 +209,7 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
                 <div className="crv-card-top">
                   <div className="crv-ident">
                     <span className="crv-shortcode">{item.shortCode}</span>
-                    {venueName && <span className="crv-venue">{venueName}</span>}
-                    <span className="crv-venue-id">{item.venueId}</span>
+                    <span className="crv-venue">{venueName ?? 'Bar necunoscut'}</span>
                   </div>
 
                   <span className={`crv-pill ${isPending ? 'is-pending' : 'is-resolved'}`}>

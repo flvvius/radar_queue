@@ -245,7 +245,9 @@ export function validateDraftShape(input: CampaignDraftInput, econ: DraftEconomi
   const copy = input.fanCopyRo.trim();
   if (!copy || copy.length > DRAFT_MAX_FAN_COPY) add('BAD_FAN_COPY', `Scrie textul pentru fani (1–${DRAFT_MAX_FAN_COPY} caractere).`);
   const terms = draftTerms(input, econ);
-  if (!Number.isFinite(input.budgetEur) || input.budgetEur < terms.maxCostEur || input.budgetEur <= 0)
+  // No cost yet (no bar or quantity chosen): NO_TARGETS / BAD_QUANTITY already block, so no "€0,00" budget nag
+  if (!Number.isFinite(input.budgetEur) || input.budgetEur < 0) add('BUDGET_BELOW_COST', 'Scrie bugetul în €.');
+  else if (terms.maxCostEur > 0 && input.budgetEur < terms.maxCostEur)
     add('BUDGET_BELOW_COST', `Bugetul trebuie să acopere costul maxim: ${eur(terms.maxCostEur)}.`);
   return out;
 }

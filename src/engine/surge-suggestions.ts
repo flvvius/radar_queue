@@ -10,7 +10,7 @@
  * This is deliberately separate from reacting to a current jam (InterventionPanel / proposedCampaign):
  * a set that has already ended, or a queue that is long before the wave arrives, is not a suggestion here.
  */
-import { DEPARTURE_CURVE, evaluate, type PolicyAssumptions, type PolicyEvaluation, type ReplayVenueInput } from './policy-replay.js';
+import { BUDGET_EXCLUSION_PREFIX, DEPARTURE_CURVE, evaluate, type PolicyAssumptions, type PolicyEvaluation, type ReplayVenueInput } from './policy-replay.js';
 import { STAGE_SCHEDULE, VENUE_BY_ID } from './nibiru-venues.js';
 import type { RadarWorldState } from './types.js';
 
@@ -278,7 +278,7 @@ export function suggestSurgeCampaigns(input: SurgeInput, options: Partial<SurgeO
 
     const anyTarget = venues.some((v) => v.id !== origin.id && v.status === 'open' && !v.paymentOutage && byId[v.id]?.targetEligible !== false);
     const maxRouted = Math.max(free.routedPeople, ...tiers.map((t) => t.replay.routedPeople));
-    const budgetBlocked = tiers.length > 0 && tiers.every((t) => t.excluded.some((e) => e.startsWith('maximum liability')));
+    const budgetBlocked = tiers.length > 0 && tiers.every((t) => t.excluded.some((e) => e.startsWith(BUDGET_EXCLUSION_PREFIX)));
 
     let status: SurgeStatus;
     let recommended: SurgeAction;
@@ -296,7 +296,7 @@ export function suggestSurgeCampaigns(input: SurgeInput, options: Partial<SurgeO
     } else if (offerOk) {
       status = 'recommended';
       recommended = 'offer';
-      reason = `${offer!.label} economisește ${Math.round(offer!.savedFanMinutes - free.savedFanMinutes)} fan-min în plus față de direcțiile gratuite`;
+      reason = `${offer!.label} economisește ${Math.round(offer!.savedFanMinutes - free.savedFanMinutes)} min-fan în plus față de direcțiile gratuite`;
     } else if (freeOk) {
       status = available <= 0 || budgetBlocked ? 'budget_exhausted' : 'free_only';
       recommended = 'free';
@@ -377,7 +377,7 @@ export function suggestSurgeCampaigns(input: SurgeInput, options: Partial<SurgeO
       revision: input.revision,
       status,
       recommended,
-      trigger: `${set.label} peste ${Math.round(rel)} min: val prognozat la ${byId[origin.id]?.name ?? origin.id}, vârf ${Math.round(originPeak)} min (azi ${Math.round(waitNow)} min)`,
+      trigger: `${set.label} peste ${Math.round(rel)} min: val prognozat la ${byId[origin.id]?.name ?? origin.id}, vârf ${Math.round(originPeak)} min (acum ${Math.round(waitNow)} min)`,
       stageId: set.stageId,
       setEndMinute: set.endMinute,
       startMinute,

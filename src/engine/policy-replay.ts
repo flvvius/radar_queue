@@ -470,6 +470,13 @@ function crewPlan(ctx: Ctx, baseline: Replay): { plan: Plan | null; excluded: st
   };
 }
 
+/** Ops-facing (Romanian) labels for exclusion reasons */
+const venueLabel = (id: string) => VENUE_BY_ID[id]?.shortName || VENUE_BY_ID[id]?.name || id;
+const eurLabel = (cents: number) => `€${(cents / 100).toFixed(2).replace('.', ',')}`;
+const numLabel = (x: number) => String(x).replace('.', ',');
+/** Prefix of the budget exclusion; callers match on it */
+export const BUDGET_EXCLUSION_PREFIX = 'răspunderea maximă';
+
 function receivingCapViolations(ctx: Ctx, r: Replay, base: Replay): string[] {
   const out: string[] = [];
   for (const v of ctx.venues) {
@@ -477,7 +484,7 @@ function receivingCapViolations(ctx: Ctx, r: Replay, base: Replay): string[] {
     const cap = v.receivingCapWaitMin ?? ctx.a.targetWaitMin;
     const p = r.peakWaitByVenue[v.id];
     const b = base.peakWaitByVenue[v.id];
-    if (p != null && p > cap && (b == null || p > b + 0.05)) out.push(`worsens ${v.id} beyond its ${cap}-min cap`);
+    if (p != null && p > cap && (b == null || p > b + 0.05)) out.push(`aglomerează ${venueLabel(v.id)} peste plafonul de ${cap} min`);
   }
   return out;
 }
@@ -489,7 +496,7 @@ function evaluateCore(snapshot: PolicySnapshot, a: PolicyAssumptions): Omit<Eval
 
   const baseline = replayOf(ctx, 'no_action', { arrivals: ctx.baseArrivals, capacity: ctx.baseCapacity, routedPeople: 0, extraWalkMinutes: 0 }, 0, 0);
   const evalOf = (r: Replay, excluded: string[] = [], note?: string): PolicyEvaluation => {
-    if (r.unresolvedPeople > baseline.unresolvedPeople + 0.05) excluded.push('leaves more fans unresolved than no action');
+    if (r.unresolvedPeople > baseline.unresolvedPeople + 0.05) excluded.push('lasă mai mulți fani neserviți decât nicio acțiune');
     return {
       policyId: r.policyId,
       replay: r,
@@ -516,13 +523,13 @@ function evaluateCore(snapshot: PolicySnapshot, a: PolicyAssumptions): Omit<Eval
     const r = replayOf(ctx, `offer_${tier.cents}`, plan, plan.routedPeople * unit, headroomSlots * unit);
     const excluded = receivingCapViolations(ctx, r, baseline);
     if (r.maximumLiabilityCents > snapshot.budgetRemainingCents) {
-      excluded.push(`maximum liability ${r.maximumLiabilityCents}c exceeds remaining budget ${snapshot.budgetRemainingCents}c`);
+      excluded.push(`${BUDGET_EXCLUSION_PREFIX} ${eurLabel(r.maximumLiabilityCents)} depășește bugetul rămas de ${eurLabel(snapshot.budgetRemainingCents)}`);
     }
     const euros = r.expectedSpendCents / 100;
     const extra = cost(free) - cost(r);
-    if (euros <= 0) excluded.push('no expected paid response (zero uplift)');
+    if (euros <= 0) excluded.push('niciun răspuns plătit așteptat (efect zero)');
     else if (extra / euros <= a.minMinutesPerEuro) {
-      excluded.push(`saves ${r1(extra / euros)} min per euro over free routing (needs > ${a.minMinutesPerEuro})`);
+      excluded.push(`economisește ${numLabel(r1(extra / euros))} min-fan per euro față de direcțiile gratuite (minim ${numLabel(a.minMinutesPerEuro)})`);
     }
     const ev = evalOf(r, excluded);
     tierEvals.push({ tier, ev });

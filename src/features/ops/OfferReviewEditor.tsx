@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { TARGET_BAR_IDS, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import {
   OFFER_FUNDERS,
@@ -15,6 +15,7 @@ import {
 } from '@/engine/offer-review';
 import { useRadar } from '@/lib/radar-client';
 import { EstimatNote, fmtEur, fmtInt, fmtMin } from './ops-format';
+import { useReportEditing } from './ops-editing';
 import './offer-review.css';
 
 /*
@@ -57,6 +58,8 @@ export function OfferReviewEditor({
   onApproved?: () => void;
 }) {
   const { state, approveReviewedOffer, isOnline, connected } = useRadar();
+  // Opens the /ops panel on the full screen from any tab, back to compact on close.
+  useReportEditing();
   const live = state?.proposedCampaign?.status === 'proposed' ? state.proposedCampaign : null;
   // frozen at open: the suggestion as the AI made it, and the draft that starts from it
   const [base] = useState(() => (live ? withAllTargets(termsFromCampaign(live)) : null));
@@ -66,6 +69,7 @@ export function OfferReviewEditor({
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const budgetId = useId();
 
   const venues = state?.venues ?? {};
   const stale = !!base && (!live || live.campaignId !== base.baseCampaignId);
@@ -132,12 +136,7 @@ export function OfferReviewEditor({
   return (
     <section className="orv" aria-label="Revizuire ofertă">
       <div className="orv-hd">
-        <div>
-          <div className="kicker">Ciornă · {sourceLabel}</div>
-          <h3 className="ops-h3 text-display">
-            {fmtInt(total)} vouchere · max {fmtEur(need, 2)}
-          </h3>
-        </div>
+        <h3 className="ops-h3 text-display">Ciornă · {sourceLabel}</h3>
         <span className="orv-rev num">rev. {terms.revision}</span>
       </div>
 
@@ -147,36 +146,10 @@ export function OfferReviewEditor({
         </p>
       )}
 
-      <dl className="orv-fixed">
-        <div>
-          <dt>Origine</dt>
-          <dd>
-            {origin?.shortName ?? terms.originVenueId} · {fmtMin(venues[terms.originVenueId]?.effectiveWaitMin)} acum
-            <small>Fixă: barul cu coada mare. Nu se mută în această versiune.</small>
-          </dd>
-        </div>
-        <div>
-          <dt>Start</dt>
-          <dd>
-            La aprobare
-            <small>Programarea în avans vine cu editorul de campanii manuale.</small>
-          </dd>
-        </div>
-        <div>
-          <dt>Eligibilitate</dt>
-          <dd>
-            Un pas activ per fan
-            <small>Ofertele de la sponsori de alcool cer 18+. Regula se aplică automat la revendicare.</small>
-          </dd>
-        </div>
-        <div>
-          <dt>Fereastră răscumpărare</dt>
-          <dd>
-            Drumul pe jos + 10 min
-            <small>Calculată pentru fiecare fan, de la locul lui la bar.</small>
-          </dd>
-        </div>
-      </dl>
+      <p className="orv-fixed">
+        Pleacă din {origin?.shortName ?? terms.originVenueId} ({fmtMin(venues[terms.originVenueId]?.effectiveWaitMin)} acum) · pornește la aprobare · un pas
+        activ per fan, 18+ la sponsori de alcool · valabil drumul pe jos + 10 min.
+      </p>
 
       <div className="orv-targets" role="table" aria-label="Baruri țintă">
         <div className="orv-row orv-row-hd" role="row">
@@ -279,9 +252,10 @@ export function OfferReviewEditor({
             onChange={(e) => edit({ validityMin: num(e.target.value) })}
           />
         </label>
-        <label className="orv-field">
-          <span>Buget maxim (€)</span>
+        <div className="orv-field">
+          <label htmlFor={budgetId}>Buget maxim (€)</label>
           <input
+            id={budgetId}
             className="field num"
             type="number"
             min={0}
@@ -303,7 +277,7 @@ export function OfferReviewEditor({
             />
             urmează costul maxim
           </label>
-        </label>
+        </div>
       </div>
 
       <label className="orv-field">
@@ -376,7 +350,7 @@ export function OfferReviewEditor({
 
       <label className="orv-check orv-confirm">
         <input type="checkbox" checked={confirmed} disabled={stale || errors.length > 0} onChange={(e) => setConfirmed(e.target.checked)} />
-        Am verificat versiunea finală: {fmtInt(total)} vouchere, max {fmtEur(need, 2)}, {fmtMin(terms.validityMin)}.
+        Am verificat versiunea finală de mai sus.
       </label>
       <div className="orv-actions">
         <button type="button" className="qr-btn qr-btn-accent" disabled={!canApprove} onClick={() => void approve()}>

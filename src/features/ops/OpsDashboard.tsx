@@ -20,6 +20,7 @@ import { TimelineBar } from './TimelineBar';
 import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 import { nounRo } from '@/lib/ro-plural';
 import { OfferReviewEditor } from './OfferReviewEditor';
+import { OpsEditingContext } from './ops-editing';
 import './ops-panel-wide.css';
 
 /*
@@ -87,7 +88,7 @@ interface Alert {
   text: string;
 }
 
-function buildAlerts(state: RadarWorldState | null, isOnline: boolean): Alert[] {
+function buildAlerts(state: RadarWorldState | null, isOnline: boolean, offlineShownInPanel = false): Alert[] {
   if (!state) return [];
   const out: Alert[] = [];
   if (state.heatwaveActive) {
@@ -157,7 +158,7 @@ function buildAlerts(state: RadarWorldState | null, isOnline: boolean): Alert[] 
       text: `${passAlerts.length} permise active vizează baruri indisponibile (${summary}) · fondurile rămân rezervate până la reconciliere`,
     });
   }
-  if (state.simulatedOffline || !isOnline) {
+  if ((state.simulatedOffline || !isOnline) && !offlineShownInPanel) {
     out.push({ id: 'off', glyph: '▲', tone: 'build', text: 'Fără rețea · cozile sunt estimate din program; răscumpărările se sincronizează la revenire' });
   }
   // heat has its own live alert above (the server's copy says the same, or that it ended)
@@ -241,6 +242,7 @@ function KpiTile({
   label,
   values,
   foot,
+  footTitle,
   children,
 }: {
   icon: LucideIcon;
@@ -248,6 +250,8 @@ function KpiTile({
   label: ReactNode;
   values: number[];
   foot?: ReactNode;
+  /** Plain-text copy of `foot` for the hover title when `foot` is markup. */
+  footTitle?: string;
   children: ReactNode;
 }) {
   return (
@@ -260,7 +264,7 @@ function KpiTile({
         <div className="ops-kpi-v text-display num">{children}</div>
         <Sparkline values={values} color={tone} />
       </div>
-      <div className="ops-kpi-k" title={typeof foot === 'string' ? foot : undefined}>{foot}</div>
+      <div className="ops-kpi-k" title={footTitle ?? (typeof foot === 'string' ? foot : undefined)}>{foot}</div>
     </div>
   );
 }
@@ -280,10 +284,8 @@ function BigMin({ v }: { v: number | null | undefined }) {
 /* ---------------------------------------------------------------- Plan AI */
 
 function PlanPanel({
-  onEditingChange,
   onSchedule,
 }: {
-  onEditingChange?: (editing: boolean) => void;
   onSchedule?: (draft: CampaignDraftInput) => void;
 }) {
   const { state, approveCampaign, isOnline, connected } = useRadar();
@@ -291,11 +293,6 @@ function PlanPanel({
   const [approving, setApproving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
-  useEffect(() => {
-    if (!reviewing) return;
-    onEditingChange?.(true);
-    return () => onEditingChange?.(false);
-  }, [reviewing, onEditingChange]);
   const proposed = state?.proposedCampaign ?? null;
   const active = state?.activeCampaign ?? null;
   const camp = proposed ?? active;
@@ -349,7 +346,13 @@ function PlanPanel({
   const redeemed = camp.allocations.reduce((s, a) => s + a.redeemed, 0);
   const isProposed = camp === proposed && camp.status === 'proposed';
   const minsLeft = Math.max(0, Math.round((camp.expiresAtMs - (state?.serverTimeMs ?? Date.now())) / 60000));
-  const statusText = isProposed ? 'Propunere AI' : 'Campanie activă';
+  const statusText = isProposed
+    ? 'Propunere AI'
+    : camp.status === 'exhausted'
+      ? 'Plafon atins'
+      : camp.status === 'expired'
+        ? 'Campanie expirată'
+        : 'Campanie activă';
 
   return (
     <div className="ops-panel-scroll" tabIndex={0}>
@@ -395,10 +398,12 @@ function PlanPanel({
             <dt>Buget maxim</dt>
             <dd className="num">€{fmtInt(camp.budgetCeilingEur)}</dd>
           </div>
-          <div>
-            <dt>Expiră în</dt>
-            <dd className="num">{minsLeft} min</dd>
-          </div>
+          {(isProposed || camp.status === 'active') && (
+            <div>
+              <dt>Expiră în</dt>
+              <dd className="num">{minsLeft} min</dd>
+            </div>
+          )}
           {!isProposed && (
             <>
               <div>
@@ -411,12 +416,6 @@ function PlanPanel({
               <div>
                 <dt>răscumpărate</dt>
                 <dd className="num">{fmtInt(redeemed)}</dd>
-              </div>
-              <div className="ops-flight-meta-end">
-                <dt className="sr-only">Stare</dt>
-                <dd className={`ops-status is-${camp.status}`} style={{ margin: 0, fontSize: '.84em', fontWeight: 650, letterSpacing: 'normal' }}>
-                  {camp.status === 'active' ? 'live' : camp.status === 'exhausted' ? 'plafon atins' : 'expirată'}
-                </dd>
               </div>
             </>
           )}
@@ -705,9 +704,10 @@ export default function OpsDashboard() {
   const twinState = useMemo(() => (preview ? derivePreviewState(state, preview) : state), [preview, state]);
 
   const alerts = useMemo(() => {
-    const base = buildAlerts(state, isOnline);
+    // Open side panel: its offline banner already says it, so the ribbon doesn't repeat it.
+    const base = buildAlerts(state, isOnline, panelOpen && (!isOnline || !connected));
     return actionErr ? [{ id: 'action-err', glyph: '▲', tone: 'jam' as const, text: actionErr }, ...base] : base;
-  }, [state, isOnline, actionErr]);
+  }, [state, isOnline, connected, panelOpen, actionErr]);
 
   // Number and name come from one eligible record (#36): the server's, else the same rule locally.
   const worst = useMemo(() => {
@@ -897,6 +897,7 @@ export default function OpsDashboard() {
             tone="var(--accent)"
             label="Coș modelat"
             values={history.gmv}
+            footTitle={`coș presupus × scanări reale · ROAS ${k?.directRoasAllIn === null ? 'nedefinit (cost nedecontat)' : fmtX(k?.directRoasAllIn)}${k?.simulatedGmvEur ? ` · +${fmtEurK(k.simulatedGmvEur)} simulat` : ''}`}
             foot={
               <>
                 coș presupus × scanări reale · ROAS {k?.directRoasAllIn === null ? 'nedefinit (cost nedecontat)' : fmtX(k?.directRoasAllIn)}
@@ -984,13 +985,15 @@ export default function OpsDashboard() {
             ))}
           </nav>
           <div className="ops-tabpanel" role="tabpanel" id="ops-tabpanel" data-tab={tab} aria-labelledby={`ops-tab-${tab}`}>
-            {tab === 'plan' && <PlanPanel onEditingChange={onEditingChange} onSchedule={scheduleFromSuggestion} />}
+            <OpsEditingContext.Provider value={onEditingChange}>
+            {tab === 'plan' && <PlanPanel onSchedule={scheduleFromSuggestion} />}
             {tab === 'offers' && <CampaignDraftsPanel onEditingChange={onEditingChange} seed={draftSeed} onSeedUsed={clearDraftSeed} />}
             {tab === 'flash' && <FlashActivationPanel />}
             {tab === 'whatif' && <ForecastWhatIfPanel key={whatIfKey} onPreview={onPreview} />}
             {tab === 'roi' && <SponsorRoiPanel />}
             {tab === 'copilot' && <OpsCopilotDrawer />}
             {tab === 'camera' && <CameraPanel />}
+            </OpsEditingContext.Provider>
           </div>
         </main>
 
@@ -1148,8 +1151,8 @@ const OPS_CSS = `
 
 /* ---- side panel */
 .ops-right{grid-column:2;grid-row:2/5;display:flex;flex-direction:column;min-height:0;border-radius:var(--r-xl);padding:.7em}
-.ops-tabs{display:flex;width:100%;flex:none;overflow-x:auto;scrollbar-width:none}
-.ops-root .ops-tabs>button{flex:1 0 auto;position:relative;height:2.5em;font-size:.98em;padding:0 .7em}
+.ops-tabs{display:flex;flex-wrap:wrap;row-gap:2px;width:100%;flex:none}
+.ops-root .ops-tabs>button{flex:1 0 auto;position:relative;height:2.5em;font-size:.98em;padding:0 .6em}
 .ops-dot{display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--accent)}
 .ops-tabpanel{flex:1;min-height:0;position:relative;margin-top:.45em}
 .ops-panel-scroll{position:absolute;inset:0;overflow:auto;padding:.7em .55em 1.4em;scrollbar-width:thin}
@@ -1252,9 +1255,9 @@ const OPS_CSS = `
 
 /* ---- Copilot */
 .ops-ask:focus-within{box-shadow:var(--ops-card-edge),inset 0 0 0 1.5px var(--accent-text)}
-.ops-ask{display:flex;align-items:center;gap:.4em;margin-top:.1em;padding:.35em;border-radius:var(--r-pill);background:var(--ops-card);
+.ops-ask{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:.4em;margin-top:.1em;padding:.35em;border-radius:1.4em;background:var(--ops-card);
   box-shadow:var(--ops-card-edge);transition:box-shadow 320ms ease}
-.ops-input{flex:1;min-width:0;height:2.5em;padding:0 .4em 0 .85em;border:0;background:transparent;color:var(--ink);font:inherit;font-size:1.02em;outline:none}
+.ops-input{flex:1 1 12em;min-width:0;height:2.5em;padding:0 .4em 0 .85em;border:0;background:transparent;color:var(--ink);font:inherit;font-size:1.02em;outline:none}
 .ops-input::placeholder{color:var(--muted)}
 .ops-btn-sm.is-live{background:var(--jam-bg);color:var(--jam)}
 .ops-quick{display:flex;flex-wrap:wrap;gap:.45em;margin-top:.8em}
@@ -1302,7 +1305,7 @@ const OPS_CSS = `
 .ops-stage.is-preview{box-shadow:inset 0 0 0 3px var(--build)}
 .ops-stage.is-preview::after{content:"";position:absolute;inset:0;pointer-events:none;
   background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--build) 7%,transparent) 0 14px,transparent 14px 28px)}
-.ops-preview-badge{position:absolute;z-index:2;left:var(--ops-gutter);top:calc(var(--twin-safe-top,0px) + 52px);
+.ops-preview-badge{position:absolute;z-index:1;left:var(--ops-gutter);top:calc(var(--twin-safe-top,0px) + 52px);
   max-width:calc(100% - var(--twin-safe-right) - var(--ops-gutter));display:flex;align-items:center;gap:.7em;padding:.4em .45em .4em .5em;border-radius:var(--r-pill);
   box-shadow:inset 0 0 0 1.5px var(--build)}
 .ops-preview-tag{flex:none;display:inline-flex;align-items:center;height:1.9em;padding:0 .8em;border-radius:var(--r-pill);
@@ -1339,7 +1342,8 @@ const OPS_CSS = `
   .ops-ribbon{grid-column:1;grid-row:auto;margin-bottom:0}
   .ops-timeline{grid-column:1;grid-row:auto}
   .ops-ribbon-text{white-space:normal}
-  .ops-preview-badge{position:fixed;top:auto;bottom:16px;left:16px;right:16px;max-width:none;flex-wrap:wrap;border-radius:var(--r-xl)}
+  .ops-ribbon-item{border-radius:var(--r-lg)}
+  .ops-preview-badge{z-index:5;position:fixed;top:auto;bottom:16px;left:16px;right:16px;max-width:none;flex-wrap:wrap;border-radius:var(--r-xl)}
   .ops-conductor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ops-wide-toggle{display:none}
 }

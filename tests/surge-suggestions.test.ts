@@ -84,7 +84,7 @@ describe('surge suggestions', () => {
     expect(s.availableBudgetCents).toBe(0);
     expect(s.recommended).not.toBe('offer');
     expect(s.maxSpendCents).toBe(0);
-    expect(s.branches.offer?.excluded.join(' ')).toContain('exceeds remaining budget');
+    expect(s.branches.offer?.excluded.join(' ')).toContain('depășește bugetul rămas');
     expect(s.status).toBe('budget_exhausted');
     expect(before.recommended).toBe('offer');
     const v = revalidateSuggestion(before, after);

@@ -7,6 +7,8 @@ export interface IncrementalityPanelProps {
   campaignId?: string;
   demoMode?: boolean;
   refreshTick?: number;
+  /** Told whether the A/B report has a control group with any squads, so the sponsor footer stays truthful. */
+  onControlData?: (has: boolean) => void;
 }
 
 interface ArmStats {
@@ -64,6 +66,7 @@ export function IncrementalityPanel({
   campaignId,
   demoMode = false,
   refreshTick,
+  onControlData,
 }: IncrementalityPanelProps) {
   const targetCampaign = campaignId || 'active';
   const [report, setReport] = useState<IncrementalityReport | null>(null);
@@ -140,6 +143,11 @@ export function IncrementalityPanel({
     }
   };
 
+  const hasControlData = Boolean(report && report.control.population > 0);
+  useEffect(() => {
+    onControlData?.(hasControlData);
+  }, [onControlData, hasControlData]);
+
   const isInsufficient =
     !report || report.status === 'insufficient_evidence' || !report.sufficientEvidence;
   const hasPositiveLift = Boolean(report && !isInsufficient && report.lift > 0);
@@ -208,7 +216,15 @@ export function IncrementalityPanel({
 
       {report && (
         <p className="inc-meta">
-          Campanie <span className="inc-code">{report.campaignId}</span> · prag minim{' '}
+          {/* the server answers 'default' (or echoes 'active') when no campaign is running */}
+          {report.campaignId === 'default' || report.campaignId === 'active' ? (
+            'Nicio campanie activă'
+          ) : (
+            <>
+              Campanie <span className="inc-code">{report.campaignId}</span>
+            </>
+          )}{' '}
+          · prag minim{' '}
           <span className="num">{fmtInt(report.minSamplePerArm)}</span> per grup
           {report.settledOfferCostCents > 0 && (
             <>
@@ -303,7 +319,7 @@ export function IncrementalityPanel({
                   ? 'Așteaptă pragul minim'
                   : report.lift > 0
                     ? 'Ofertă vs. control'
-                    : 'Fără lift pozitiv'}
+                    : 'Fără efect pozitiv'}
               </div>
             </div>
 
@@ -351,7 +367,7 @@ export function IncrementalityPanel({
           <div className="inc-metrics" role="list" aria-label="Metrici separate de impact">
             <div className="inc-metric-row" role="listitem">
               <span className="inc-metric-label">
-                Minute economisite (modelat)
+                Minute economisite
                 <span className="inc-metric-tag">modelat</span>
               </span>
               <span className="inc-metric-val">

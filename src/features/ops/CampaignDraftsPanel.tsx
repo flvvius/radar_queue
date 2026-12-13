@@ -42,6 +42,12 @@ async function call(url: string, method: string, body?: unknown): Promise<Reply>
   }
 }
 
+/** Only a real auth refusal says "Doar pentru ops."; otherwise the server's own message */
+function errorRo(r: Reply, fallback = 'Nu s-a putut salva. Încearcă din nou.'): string {
+  if (r.error === 'FORBIDDEN' || r.error === 'NO_SESSION') return 'Doar pentru ops.';
+  return r.messageRo ?? fallback;
+}
+
 function inputOf(d: CampaignDraft): CampaignDraftInput {
   const { originVenueId, targets, benefitType, benefitValue, discountCapEur, funder, budgetEur, fanCopyRo, startAtMs, durationMin } = d;
   return { originVenueId, targets, benefitType, benefitValue, discountCapEur, funder, budgetEur, fanCopyRo, startAtMs, durationMin };
@@ -115,7 +121,7 @@ export function CampaignDraftsPanel({
     setMsg(null);
     const r = await p;
     setBusy(false);
-    setMsg(r.ok ? { text: okText } : { text: r.messageRo ?? r.error ?? 'Nu s-a putut.', issues: r.issues });
+    setMsg(r.ok ? { text: okText } : { text: errorRo(r), issues: r.issues });
     void refresh();
     return r;
   };
@@ -135,11 +141,11 @@ export function CampaignDraftsPanel({
     );
   const cancel = (d: DraftView) => run(call(`/api/ops/campaign-drafts/${d.id}/cancel`, 'POST', { revision: d.revision }), 'Oferta a fost anulată. Bugetul rezervat e eliberat.');
 
-  if (data && !data.ok) return <p className="ops-note" role="alert">Doar pentru ops.</p>;
+  if (data && !data.ok) return <p className="ops-note" role="alert">{errorRo(data, 'Ofertele nu s-au putut încărca. Încearcă din nou.')}</p>;
 
   return (
     <div className="ops-panel-scroll cd">
-      <h2 className="ops-h2 text-display">Vouchers</h2>
+      <h2 className="sr-only">Vouchere</h2>
       <p className="ops-lede">Pregătește vouchere înainte de valul de după set. Lansează-le acum sau la o oră. Nu se emite niciun pas până pornește.</p>
       {!data && (
         <p className="ops-note" role={loadErr ? 'alert' : 'status'}>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import type { RadarWorldState } from '@/engine/types';
 import { useRadar } from '@/lib/radar-client';
@@ -152,7 +152,10 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
       <div className="ops-controls iv-controls">
         <label className="ops-ctl">
           <span className="ops-ctl-k">Răspuns la ofertă</span>
-          <input type="range" min={0} max={0.6} step={0.05} value={uplift} onChange={(e) => setUplift(Number(e.target.value))} />
+          <input type="range" min={0} max={0.6} step={0.05} value={uplift}
+            onChange={(e) => setUplift(Number(e.target.value))}
+            style={{ '--p': `${(uplift / 0.6) * 100}%` } as CSSProperties}
+          />
           <span className="ops-ctl-v">+{Math.round(uplift * 100)}%</span>
         </label>
         <label className="ops-ctl">

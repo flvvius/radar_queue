@@ -243,9 +243,9 @@ export function ReportArchive() {
 
   return (
     <section>
-      <div className="spr-sec-title">
-        <h3 className="ops-h2">Arhivă rapoarte</h3>
-        <button type="button" className="qr-btn qr-btn-quiet" onClick={() => void load()}>
+      <div className="spr-sec-title is-wrap">
+        <h3 className="ops-h3 text-display">Arhivă rapoarte</h3>
+        <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={() => void load()}>
           Reîncarcă
         </button>
       </div>
@@ -254,6 +254,7 @@ export function ReportArchive() {
         înghețate nu se mai schimbă.
       </p>
       {error && <p className="spr-warn">Eroare: {error}</p>}
+      <div className="spr-table-wrap" role="region" aria-label="Arhivă rapoarte" tabIndex={0}>
       <table className="ops-table">
         <thead>
           <tr>
@@ -309,6 +310,7 @@ export function ReportArchive() {
           )}
         </tbody>
       </table>
+      </div>
       {open && <ReportSheet report={open} onClose={() => setOpen(null)} />}
     </section>
   );

@@ -41,6 +41,12 @@ interface OpsFlashReply {
   messageRo?: string;
 }
 
+/** Only a real auth refusal says "Doar pentru ops."; otherwise the server's own message */
+function errorRo(r: OpsFlashReply, fallback = 'Nu s-a putut salva. Încearcă din nou.'): string {
+  if (r.error === 'FORBIDDEN' || r.error === 'NO_SESSION') return 'Doar pentru ops.';
+  return r.messageRo ?? fallback;
+}
+
 const eur = (cents: number) => fmtEur(cents / 100, 2);
 const name = (id: string) => VENUE_BY_ID[id]?.shortName ?? id;
 
@@ -131,7 +137,7 @@ export function FlashActivationPanel() {
     setMsg(null);
     const r = await post('/api/ops/flash/deploy', body);
     setBusy(false);
-    setMsg(r.ok ? 'Activare lansată. Fanii din apropiere o văd acum.' : (r.messageRo ?? r.error ?? 'Nu s-a putut lansa.'));
+    setMsg(r.ok ? 'Activare lansată. Fanii din apropiere o văd acum.' : errorRo(r, 'Nu s-a putut lansa. Încearcă din nou.'));
     void refresh();
     return r.ok;
   };
@@ -140,7 +146,7 @@ export function FlashActivationPanel() {
     setBusy(true);
     const r = await post(`/api/ops/flash/${id}/end`, {});
     setBusy(false);
-    setMsg(r.ok ? 'Activare oprită. Pasele deja luate rămân valabile până expiră.' : (r.messageRo ?? 'Nu s-a putut opri.'));
+    setMsg(r.ok ? 'Activare oprită. Pasele deja luate rămân valabile până expiră.' : errorRo(r, 'Nu s-a putut opri. Încearcă din nou.'));
     void refresh();
   };
 
@@ -153,10 +159,14 @@ export function FlashActivationPanel() {
 
   return (
     <div className="ops-panel-scroll fa">
-      <h2 className="ops-h2 text-display">Activări flash</h2>
+      <h2 className="sr-only">Activări flash</h2>
       <p className="ops-lede">O activare scurtă, plătită de sponsor, într-un loc liniștit lângă coadă. Stocul e limitat fizic (doze, tricouri, printuri, sticle); fanii din apropiere rezervă câte una cu QR semnat.</p>
 
-      {data && !data.ok && <p className="ops-note" role="alert">Doar pentru ops.</p>}
+      {data && !data.ok && (
+        <p className="ops-note" role="alert">
+          {errorRo(data, 'Activările nu s-au putut încărca. Încearcă din nou.')}
+        </p>
+      )}
 
       {s && (
         <section className="fa-card fa-suggest" aria-label="Propunere copilot">
@@ -209,15 +219,19 @@ export function FlashActivationPanel() {
             f.slots !== slots && `${f.slots} → ${slots} ${spec.unitManyRo}`,
           ].filter(Boolean);
           return (
-            <p className="fa-meta" role="status">
-              {diff.length ? `Schimbat față de propunere: ${diff.join(' · ')}.` : 'Nicio schimbare față de propunere.'}{' '}
-              <button type="button" className="qr-btn qr-btn-quiet" disabled={busy || !diff.length} onClick={() => openDraft(f)}>
-                Resetează
-              </button>{' '}
-              <button type="button" className="qr-btn qr-btn-quiet" disabled={busy} onClick={() => setFromSuggestion(null)}>
-                Anulează ciorna
-              </button>
-            </p>
+            <>
+              <p className="fa-meta" role="status">
+                {diff.length ? `Schimbat față de propunere: ${diff.join(' · ')}.` : 'Nicio schimbare față de propunere.'}
+              </p>
+              <div className="fa-actions">
+                <button type="button" className="qr-btn qr-btn-quiet" disabled={busy || !diff.length} onClick={() => openDraft(f)}>
+                  Resetează
+                </button>
+                <button type="button" className="qr-btn qr-btn-quiet" disabled={busy} onClick={() => setFromSuggestion(null)}>
+                  Anulează ciorna
+                </button>
+              </div>
+            </>
           );
         })()}
         <label className="fa-field">

@@ -52,7 +52,17 @@ function name(id: string): string {
   return VENUE_BY_ID[id]?.shortName ?? id;
 }
 
-export function toolTelemetry(ctx: CopilotContext): CopilotToolArtifact {
+const OP_STATUS_RO: Record<string, string> = {
+  open: 'deschis',
+  paused_ice: 'oprit (gheață)',
+  paused_pos: 'POS oprit',
+  paused_manual: 'pauză staff',
+  closed: 'închis',
+};
+const CAMPAIGN_STATUS_RO: Record<string, string> = { proposed: 'propusă', active: 'activă', exhausted: 'epuizată', expired: 'expirată' };
+const pctRo = (p: number) => `${Math.round(p * 100)}%`;
+
+export function toolTelemetry(ctx: CopilotContext, locale: Locale = 'en'): CopilotToolArtifact {
   const list = bars(ctx.state).sort((a, b) => b.effectiveWaitMin - a.effectiveWaitMin);
   const worst = list[0];
   const best = [...list].filter((v) => v.opStatus === 'open').sort((a, b) => a.effectiveWaitMin - b.effectiveWaitMin)[0];
@@ -64,47 +74,50 @@ export function toolTelemetry(ctx: CopilotContext): CopilotToolArtifact {
     tool: 'get_live_venue_telemetry',
     summary: worst
       ? `${name(worst.id)} ${worst.effectiveWaitMin} min · ${best ? `${name(best.id)} ${best.effectiveWaitMin} min` : ''}`
-      : 'no bars',
+      : locale === 'ro'
+        ? 'niciun bar'
+        : 'no bars',
     metrics,
   };
 }
 
-export function toolAnomalies(ctx: CopilotContext): CopilotToolArtifact {
+export function toolAnomalies(ctx: CopilotContext, locale: Locale = 'en'): CopilotToolArtifact {
+  const ro = locale === 'ro';
   const metrics: Record<string, string | number> = {};
   const found: string[] = [];
   for (const v of Object.values(ctx.state.venues)) {
     if (v.outageProb >= 0.5) {
-      found.push(`${name(v.id)}: POS outage p=${v.outageProb}`);
+      found.push(ro ? `${name(v.id)}: POS posibil căzut, probabilitate ${pctRo(v.outageProb)}` : `${name(v.id)}: POS outage p=${v.outageProb}`);
       metrics[`${name(v.id)} outage p`] = v.outageProb;
     }
     if (v.opStatus !== 'open') {
-      found.push(`${name(v.id)}: ${v.opStatus}`);
+      found.push(`${name(v.id)}: ${ro ? (OP_STATUS_RO[v.opStatus] ?? v.opStatus) : v.opStatus}`);
       metrics[`${name(v.id)} status`] = v.opStatus;
     }
     if (v.severity === 'jam') {
-      found.push(`${name(v.id)}: jam ${v.effectiveWaitMin} min`);
+      found.push(ro ? `${name(v.id)}: blocaj ${v.effectiveWaitMin} min` : `${name(v.id)}: jam ${v.effectiveWaitMin} min`);
       metrics[`${name(v.id)} jam (min)`] = v.effectiveWaitMin;
     }
     const fr = v.frictionCounts;
     const frTotal = fr ? fr.queue_surge + fr.stock_out + fr.heat_water + fr.pos_offline : 0;
     if (frTotal >= 3) {
-      found.push(`${name(v.id)}: ${frTotal} friction pulses`);
+      found.push(ro ? `${name(v.id)}: ${frTotal} semnale de fricțiune` : `${name(v.id)}: ${frTotal} friction pulses`);
       metrics[`${name(v.id)} friction`] = frTotal;
     }
   }
   if (ctx.state.heatwaveActive) {
-    found.push(`heatwave ${ctx.state.ambientTempC}°C`);
+    found.push(ro ? `caniculă ${ctx.state.ambientTempC}°C` : `heatwave ${ctx.state.ambientTempC}°C`);
     metrics['ambient °C'] = ctx.state.ambientTempC;
   }
   metrics['anomalies'] = found.length;
   return {
     tool: 'inspect_anomalies',
-    summary: found.length ? found.join(' · ') : 'none',
+    summary: found.length ? found.join(' · ') : ro ? 'niciuna' : 'none',
     metrics,
   };
 }
 
-export function toolWhatIf(ctx: CopilotContext, p: Omit<WhatIfParams, 'policy'>): CopilotToolArtifact {
+export function toolWhatIf(ctx: CopilotContext, p: Omit<WhatIfParams, 'policy'>, locale: Locale = 'en'): CopilotToolArtifact {
   const r = ctx.runWhatIf(p);
   const metrics: Record<string, string | number> = {
     'NO_ACTION origin peak (min, modelled)': r.NO_ACTION.originPeakWaitMin,
@@ -116,12 +129,16 @@ export function toolWhatIf(ctx: CopilotContext, p: Omit<WhatIfParams, 'policy'>)
   };
   return {
     tool: 'run_digital_twin_what_if',
-    summary: `delay ${p.setDelayMin} min · ${p.ambientTempC}°C · broken ${p.brokenVenueId ?? '—'} · herding MAP_ONLY=${r.MAP_ONLY.herdingOccurred}`,
+    summary:
+      locale === 'ro'
+        ? `întârziere ${p.setDelayMin} min · ${p.ambientTempC}°C · bar defect ${p.brokenVenueId ? name(p.brokenVenueId) : '—'} · doar hartă: ${r.MAP_ONLY.herdingOccurred ? 'fanii se îngrămădesc la același bar' : 'fără îngrămădire'}`
+        : `delay ${p.setDelayMin} min · ${p.ambientTempC}°C · broken ${p.brokenVenueId ?? '—'} · herding MAP_ONLY=${r.MAP_ONLY.herdingOccurred}`,
     metrics,
   };
 }
 
-export function toolRebalancePlan(ctx: CopilotContext): CopilotToolArtifact {
+export function toolRebalancePlan(ctx: CopilotContext, locale: Locale = 'en'): CopilotToolArtifact {
+  const ro = locale === 'ro';
   const camp = ctx.state.activeCampaign ?? ctx.state.proposedCampaign;
   const metrics: Record<string, string | number> = {};
   if (camp) {
@@ -133,13 +150,13 @@ export function toolRebalancePlan(ctx: CopilotContext): CopilotToolArtifact {
     metrics['claimed'] = camp.allocations.reduce((s, a) => s + a.claimed, 0);
     return {
       tool: 'compute_rebalance_plan',
-      summary: `${camp.status} · ${camp.allocations.map((a) => `${a.cap} ${name(a.venueId)}`).join(' / ')} = ${camp.totalCap}`,
+      summary: `${ro ? (CAMPAIGN_STATUS_RO[camp.status] ?? camp.status) : camp.status} · ${camp.allocations.map((a) => `${a.cap} ${name(a.venueId)}`).join(' / ')} = ${camp.totalCap}`,
       metrics,
     };
   }
   const plan = ctx.previewPlan();
   if (!plan || plan.totalCap === 0) {
-    return { tool: 'compute_rebalance_plan', summary: 'no plan needed', metrics: { 'total cap': 0 } };
+    return { tool: 'compute_rebalance_plan', summary: ro ? 'nu e nevoie de plan' : 'no plan needed', metrics: { 'total cap': 0 } };
   }
   for (const a of plan.allocations) {
     metrics[`${name(a.venueId)} cap`] = a.cap;
@@ -148,16 +165,19 @@ export function toolRebalancePlan(ctx: CopilotContext): CopilotToolArtifact {
   metrics['total cap'] = plan.totalCap;
   return {
     tool: 'compute_rebalance_plan',
-    summary: `preview · ${plan.allocations.map((a) => `${a.cap} ${name(a.venueId)}`).join(' / ')} = ${plan.totalCap}`,
+    summary: `${ro ? 'previzualizare' : 'preview'} · ${plan.allocations.map((a) => `${a.cap} ${name(a.venueId)}`).join(' / ')} = ${plan.totalCap}`,
     metrics,
   };
 }
 
-export function toolSponsorRoi(ctx: CopilotContext): CopilotToolArtifact {
+export function toolSponsorRoi(ctx: CopilotContext, locale: Locale = 'en'): CopilotToolArtifact {
   const k = ctx.state.kpis;
   return {
     tool: 'get_sponsor_roi_report',
-    summary: `${k.verifiedRedemptions} redeemed (live) · direct ROAS ${k.directRoasAllIn === null ? 'n/a (no settled spend)' : `${k.directRoasAllIn}x`} (modelled)`,
+    summary:
+      locale === 'ro'
+        ? `${k.verifiedRedemptions} pase folosite (live) · ROAS direct ${k.directRoasAllIn === null ? 'indisponibil (nicio cheltuială decontată)' : `${k.directRoasAllIn}x`} (modelat)`
+        : `${k.verifiedRedemptions} redeemed (live) · direct ROAS ${k.directRoasAllIn === null ? 'n/a (no settled spend)' : `${k.directRoasAllIn}x`} (modelled)`,
     metrics: {
       'verified redemptions (live)': k.verifiedRedemptions,
       'offline redemptions (live)': k.offlineVerifiedRedemptions,
@@ -253,7 +273,7 @@ function compose(
   let suggestedAction: CopilotResponse['suggestedAction'];
   if (broken) {
     headline = ro
-      ? `${name(broken.id)} pare blocat (POS, p=${broken.outageProb}). Pune-l pe pauză și redistribuie.`
+      ? `${name(broken.id)} pare blocat (POS, probabilitate ${pctRo(broken.outageProb)}). Pune-l pe pauză și redistribuie.`
       : `${name(broken.id)} looks broken (POS, p=${broken.outageProb}). Pause it and rebalance.`;
     suggestedAction = { type: 'PAUSE_BROKEN_BAR', label: ro ? `Pauză ${name(broken.id)}` : `Pause ${name(broken.id)}`, venueId: broken.id };
   } else if (s.proposedCampaign && !s.activeCampaign) {
@@ -321,19 +341,19 @@ export function runCopilotDeterministic(ctx: CopilotContext, query: string, loca
   for (const t of tools) {
     switch (t) {
       case 'get_live_venue_telemetry':
-        artifacts.push(toolTelemetry(ctx));
+        artifacts.push(toolTelemetry(ctx, locale));
         break;
       case 'inspect_anomalies':
-        artifacts.push(toolAnomalies(ctx));
+        artifacts.push(toolAnomalies(ctx, locale));
         break;
       case 'run_digital_twin_what_if':
-        artifacts.push(toolWhatIf(ctx, parseWhatIfParams(query, ctx.state)));
+        artifacts.push(toolWhatIf(ctx, parseWhatIfParams(query, ctx.state), locale));
         break;
       case 'compute_rebalance_plan':
-        artifacts.push(toolRebalancePlan(ctx));
+        artifacts.push(toolRebalancePlan(ctx, locale));
         break;
       case 'get_sponsor_roi_report':
-        artifacts.push(toolSponsorRoi(ctx));
+        artifacts.push(toolSponsorRoi(ctx, locale));
         break;
       case 'draft_attendee_copy':
         artifacts.push(toolDraftCopy(ctx, locale));

@@ -2,6 +2,8 @@
 
 .inc {
   margin-top: 22px;
+  /* the panel sits in a 400–448px side column on desktop: size by the panel, not the viewport */
+  container-type: inline-size;
 }
 
 .inc .inc-head {
@@ -335,7 +337,7 @@
   }
 }
 
-@media (max-width: 560px) {
+@container (max-width: 560px) {
   .inc .inc-arms,
   .inc .inc-summary {
     grid-template-columns: 1fr;

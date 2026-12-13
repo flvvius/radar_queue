@@ -100,7 +100,7 @@ export function buildSponsorReport(state: RadarWorldState): SponsorReportProject
       lines: [
         { key: 'gmv_estimated_eur', label: 'GMV estimat la casă', value: num(k.directVerifiedGmvEur), unit: 'eur', basis: 'modelled', note: 'coș mediu presupus × scanări reale' },
         { key: 'gmv_net_incremental_eur', label: 'GMV net incremental', value: ifScans(k.netIncrementalGmvEur), unit: 'eur', basis: 'modelled', note: 'model, fără grup de control' },
-        { key: 'roas_direct', label: 'ROAS direct (estimat)', value: ifScans(k.directRoasAllIn), unit: 'ratio', basis: 'modelled' },
+        { key: 'roas_direct', label: 'ROAS direct', value: ifScans(k.directRoasAllIn), unit: 'ratio', basis: 'modelled' },
         { key: 'roas_net_incremental', label: 'ROAS incremental (nemăsurat)', value: ifScans(k.netRoasAllIn), unit: 'ratio', basis: 'modelled', note: 'necesită grup de control' },
         { key: 'at_risk_gmv_eur_per_h', label: 'Vânzări în risc (baruri și mâncare deschise)', value: num(k.atRiskGmvEurPerHr), unit: 'eur_per_h', basis: 'modelled' },
       ],
@@ -110,7 +110,7 @@ export function buildSponsorReport(state: RadarWorldState): SponsorReportProject
       title: 'Trafic simulat',
       lines: [
         { key: 'redemptions_simulated', label: 'Răscumpărări simulate', value: num(k.simulatedRedemptions), unit: 'count', basis: 'simulated' },
-        { key: 'gmv_simulated_eur', label: 'GMV simulat (coș presupus)', value: num(k.simulatedGmvEur), unit: 'eur', basis: 'simulated' },
+        { key: 'gmv_simulated_eur', label: 'GMV', value: num(k.simulatedGmvEur), unit: 'eur', basis: 'simulated', note: 'coș mediu presupus × răscumpărări simulate' },
       ],
     },
   ];

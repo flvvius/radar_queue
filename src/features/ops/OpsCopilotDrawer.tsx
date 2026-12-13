@@ -237,8 +237,9 @@ export function OpsCopilotDrawer() {
   return (
     <div className="ops-panel-scroll ops-copilot">
       <div className="ops-sec-head">
-        <h2 className="ops-h2 text-display">Copilot Ops</h2>
-        <div className="seg" role="group" aria-label={t.langLabel}>
+        {/* the tab already says «Copilot»: keep the heading for screen readers only */}
+        <h2 className="sr-only">Copilot Ops</h2>
+        <div className="seg" role="group" aria-label={t.langLabel} style={{ marginLeft: 'auto' }}>
           {(['ro', 'en'] as const).map((l) => (
             <button key={l} type="button" aria-pressed={locale === l} onClick={() => setLocale(l)}>
               {l.toUpperCase()}

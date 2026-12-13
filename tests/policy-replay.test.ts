@@ -62,7 +62,7 @@ describe('policy replay', () => {
     const sel = r.policies.find((p) => p.policyId === r.selected.policyId)!;
     expect(sel.replay.expectedSpendCents).toBe(0);
     for (const id of ['offer_100', 'offer_200', 'offer_300'] as const) {
-      expect(r.exclusions[id]?.join(' ')).toMatch(/per euro|uplift/);
+      expect(r.exclusions[id]?.join(' ')).toMatch(/per euro|efect zero/);
     }
     expect(r.sensitivity.zeroUplift.selected).toBe(r.selected.policyId);
   });
@@ -90,6 +90,6 @@ describe('policy replay', () => {
     expect(typeof r.sensitivity.decisionChanges).toBe('boolean');
     // a tiny budget excludes every paid tier at maximum liability
     const poor = evaluate(snap({ budgetRemainingCents: 50 }));
-    expect(poor.exclusions.offer_100?.join(' ')).toMatch(/budget/);
+    expect(poor.exclusions.offer_100?.join(' ')).toMatch(/bugetul rămas/);
   });
 });

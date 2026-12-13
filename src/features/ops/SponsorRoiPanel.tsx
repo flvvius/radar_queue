@@ -3,7 +3,7 @@ import { useModalFocus } from '../../lib/use-modal-focus';
 import { ReportArchive } from './ReportArchive';
 import { IncrementalityPanel } from './IncrementalityPanel';
 import { ConflictReviewPanel } from './ConflictReviewPanel';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileText, Printer, RefreshCw } from 'lucide-react';
 import {
@@ -74,12 +74,16 @@ function Basis({ b }: { b: ReportLine['basis'] }) {
   );
 }
 
-const INCREMENTALITY_NOTE =
-  'GMV-ul folosește un coș mediu presupus. ROAS-ul incremental nu este măsurat: lipsește un grup de control cu sosiri observate independent.';
+/** The A/B panel fetches its own report; only claim "no control group" when it has none. */
+function incrementalityNote(hasControl: boolean): string {
+  return hasControl
+    ? 'GMV-ul folosește un coș mediu presupus. ROAS-ul incremental din tabel e un model; efectul măsurat cu grup de control e în secțiunea „Incrementalitate A/B” din tabul Sponsor ROI.'
+    : 'GMV-ul folosește un coș mediu presupus. ROAS-ul incremental nu este măsurat: lipsește un grup de control cu sosiri observate independent.';
+}
 
 /* ---------------------------------------------------------------- report */
 
-function SponsorReport({ onClose }: { onClose: () => void }) {
+function SponsorReport({ onClose, hasControl }: { onClose: () => void; hasControl: boolean }) {
   const { state } = useRadar();
   // Snapshot taken automatically on open; screen, print and CSV all read this one object.
   const [snap, setSnap] = useState<SponsorReportProjection | null>(() => (state ? buildSponsorReport(state) : null));
@@ -188,7 +192,7 @@ function SponsorReport({ onClose }: { onClose: () => void }) {
               <SponsorTable p={snap} />
 
               <p className="foot">
-                {INCREMENTALITY_NOTE} Bugetul angajat include rezervări pentru vouchere încă nerăscumpărate; traficul simulat nu cheltuie bugetul.
+                {incrementalityNote(hasControl)} Bugetul angajat include rezervări pentru vouchere încă nerăscumpărate; traficul simulat nu cheltuie bugetul.
               </p>
             </>
           )}
@@ -202,6 +206,7 @@ function SponsorReport({ onClose }: { onClose: () => void }) {
 function SponsorTable({ p, ops }: { p: SponsorReportProjection; ops?: boolean }) {
   return (
     <>
+      <div className="spr-table-wrap" role="region" aria-label="Sponsori: buget și scanări" tabIndex={0}>
       <table className={ops ? 'ops-table' : undefined}>
         <thead>
           <tr>
@@ -253,6 +258,7 @@ function SponsorTable({ p, ops }: { p: SponsorReportProjection; ops?: boolean })
           ))}
         </tbody>
       </table>
+      </div>
       {!p.sponsorRowsReconciled && (
         <p className="spr-warn">
           Rândurile pe sponsor însumează {fmtInt(p.sponsorObservedSum)} scanări reale din voucherele listate; totalul
@@ -268,6 +274,8 @@ function SponsorTable({ p, ops }: { p: SponsorReportProjection; ops?: boolean })
 export function SponsorRoiPanel() {
   const { state } = useRadar();
   const [reportOpen, setReportOpen] = useState(false);
+  const [hasControl, setHasControl] = useState(false);
+  const onControlData = useCallback((has: boolean) => setHasControl(has), []);
   const p = useMemo(() => (state ? buildSponsorReport(state) : null), [state]);
 
   return (
@@ -301,6 +309,7 @@ export function SponsorRoiPanel() {
             campaignId={state?.activeCampaign?.campaignId ?? state?.proposedCampaign?.campaignId ?? 'active'}
             demoMode={typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname)}
             refreshTick={state ? Math.floor(state.tick / 15) : undefined}
+            onControlData={onControlData}
           />
           <ConflictReviewPanel refreshTick={state ? Math.floor(state.tick / 15) : undefined} />
           <p className="spr-meta">
@@ -330,10 +339,10 @@ export function SponsorRoiPanel() {
             </div>
           ))}
 
-          <EstimatNote>{INCREMENTALITY_NOTE}</EstimatNote>
+          <EstimatNote>{incrementalityNote(hasControl)}</EstimatNote>
         </>
       )}
-      {reportOpen && <SponsorReport onClose={() => setReportOpen(false)} />}
+      {reportOpen && <SponsorReport onClose={() => setReportOpen(false)} hasControl={hasControl} />}
     </div>
   );
 }

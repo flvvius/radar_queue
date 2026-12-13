@@ -24,7 +24,8 @@
 .tl-mark.is-past{background:var(--muted);box-shadow:none}
 .tl-mark.is-next{background:var(--ink);box-shadow:none}
 .tl-head{position:absolute;top:50%;width:3px;height:1.6em;margin:-.8em 0 0 -1.5px;border-radius:2px;background:var(--ink)}
-.tl-empty{position:absolute;left:0;right:0;top:calc(50% + 6px);color:var(--body);font-size:.78em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-empty{color:var(--body);font-size:.78em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-track.is-empty{display:flex;align-items:center;height:auto;min-height:2.3em}
 .tl-skip{flex:1 1 9em;min-width:0;display:inline-flex;align-items:center;gap:.45em;height:2.3em;max-width:18em;padding:0 .85em;font-size:.88em;font-weight:650}
 .tl-skip-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 /* Crowd totals: full numbers with their units, stacked figure over label; never clipped (#31). */

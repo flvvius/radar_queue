@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play, SkipForward } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
-import { nounRo } from '@/lib/ro-plural';
 import { DemoTape } from '@/components/DemoTape';
 import './TimelineBar.css';
 
@@ -18,19 +17,16 @@ function fmtClock(totalMin: number): string {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 
-const nf = new Intl.NumberFormat('ro-RO');
-
 /**
- * Simulated timeline for the ops twin: clock, speed, pause, the schedule's marks on a
+ * Simulated timeline for the ops twin: speed, pause, the schedule's marks on a
  * track and a skip to the next mark. Everything here drives the simulator, not a real feed.
  */
 export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
   const { state, setSimSpeed, skipSim } = useRadar();
   const sim = state?.sim;
-  const crowd = state?.crowd;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  // Compact by default: clock, play/pause and speed; the track, skip and feed totals fold away.
+  // Compact by default: play/pause and speed; the track and skip fold away (crowd totals live on the twin).
   const [details, setDetails] = useState(false);
   const barRef = useRef<HTMLElement | null>(null);
   const shown = !!sim;
@@ -73,10 +69,9 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
 
   return (
     <section ref={barRef} className={`tl-bar surface-sheet ${details ? '' : 'is-compact'}`} aria-label="Cronologie simulată">
+      {/* The clock is in the /ops headline and the speed on its button below: only the state here. */}
       <div className="tl-clock">
-        <span className="tl-tag">Simulat</span>
-        <span className="tl-time num">{sim.clockLabel}</span>
-        <span className="tl-speed num">{sim.paused ? 'pauză' : `${sim.speed}×`}</span>
+        <span className="tl-tag">{sim.paused ? 'Simulat · pauză' : 'Simulat'}</span>
       </div>
 
       <DemoTape inline label="simulator" className="tl-controls">
@@ -105,13 +100,18 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
         aria-expanded={details}
         aria-controls="tl-details"
         aria-label={details ? 'Ascunde detaliile cronologiei' : 'Arată detaliile cronologiei'}
-        title={details ? 'Ascunde detaliile' : 'Detalii: marcaje, salt, oameni, ping-uri, camere'}
+        title={details ? 'Ascunde detaliile' : 'Detalii: marcaje și salt la următorul'}
         onClick={() => setDetails((d) => !d)}
       >
         {details ? <ChevronLeft size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
       </button>
 
       <div className="tl-details" id="tl-details" hidden={!details}>
+        {sim.marks.length === 0 ? (
+          <div className="tl-track is-empty">
+            <span className="tl-empty">Fără concerte în acest scenariu · niciun val programat</span>
+          </div>
+        ) : (
         <div className="tl-track" role="img" aria-label={`Ora simulată ${sim.clockLabel}; ${sim.marks.length} marcaje`}>
           <div className="tl-rail" />
           <div className="tl-fill" style={{ width: pct(view.now) }} />
@@ -127,8 +127,8 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
             );
           })}
           <span className="tl-head" style={{ left: pct(view.now) }} />
-          {sim.marks.length === 0 && <span className="tl-empty">Fără concerte în acest scenariu · niciun val programat</span>}
         </div>
+        )}
 
         <DemoTape inline label="salt" className="tl-skip-tape">
           <button
@@ -151,24 +151,6 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
           </button>
         </DemoTape>
 
-        {crowd ? (
-          <dl className="tl-feed" aria-label="Flux mulțime simulat: ping-uri de telefon și camere fixe fuzionate într-o grilă de densitate">
-            <div>
-              <dt>oameni</dt>
-              <dd className="num">{nf.format(crowd.peopleTotal)}</dd>
-            </div>
-            <div>
-              <dt>ping-uri/min</dt>
-              <dd className="num">{nf.format(crowd.phonePingsPerMin)}</dd>
-            </div>
-            <div>
-              <dt>{nounRo(crowd.cameras.length, 'cameră', 'camere')}</dt>
-              <dd className="num">{nf.format(crowd.cameras.length)}</dd>
-            </div>
-          </dl>
-        ) : (
-          <span className="tl-feed-off">Flux mulțime oprit</span>
-        )}
       </div>
       {err && (
         <span className="tl-err" role="alert">

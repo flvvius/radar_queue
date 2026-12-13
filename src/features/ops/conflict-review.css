@@ -1,7 +1,10 @@
 /* Scoped to ConflictReviewPanel (.crv). Flat Board UI — opaque surfaces, 1px rules, tabular figures. */
 
 .crv {
-  margin-top: 22px;
+  /* sits mid-way down the Sponsori tab: a rule above makes it findable as its own section */
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
 }
 
 .crv .crv-head {

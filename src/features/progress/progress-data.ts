@@ -401,7 +401,8 @@ export const FEATURES: Feature[] = [
     have: [
       'The /ops header no longer carries the fan-app QR card; title and controls use the freed width',
       'Slim status header and compact KPI tiles with an inline trend: the top area is 152 px instead of 254 px at 1366×768 (197 px instead of 324 px at 1920×1080); the scenario note moved to a tooltip',
-      'Fold the side panel from the header (the map takes its column; tab, drafts and what-if survive), the timeline to clock, play and speed, and the density card to its title',
+      'Fold the side panel from the header (the map takes its column; tab, drafts and what-if survive), the timeline to play and speed, and the density card to its title',
+      'Each thing is said once: the clock sits in the headline, crowd totals on the density card, offline in the side panel; the panel tabs wrap instead of hiding Copilot and Cameră, and the full-screen panel covers the what-if badge',
       'Open the side panel on the full screen («Ecran complet», Esc goes back): each tab gets a wider layout (Plan AI card beside its bars, vouchers and activations as card grids, what-if chart beside its sliders, sponsor tables two by two, copilot in one readable column, camera cards side by side)',
     ],
     missing: [],
@@ -418,6 +419,7 @@ export const FEATURES: Feature[] = [
       'Switch the density layer between fused, phones, cameras or off, with a legend in people/m² (1 busy, 2 dense, 4 crush)',
       'See each simulated camera, its view cone and how many people it counts',
       'People dots follow the phone pings',
+      'The peak density reads the layer you picked (phones, cameras or fused); place and camera labels on the 2D map no longer pile up, and the legend opens only when asked',
       'The density card keeps title, "date simulate", the four layer buttons, the scale, its 0 / 1 / 2 / 4 / 5+ ticks on their colour stops and the four named bands apart; folded it still shows the layer and the peak band, open it lists people, peak, cameras and pings in full',
     ],
     missing: ['All crowd data is simulated; no real phone or camera feed is connected'],
@@ -931,6 +933,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['ops-compact-layout', 'ops-crowd-heatmap', 'campaign-approval', 'surge-suggestions', 'copilot', 'sponsor-report', 'incrementality', 'what-if', 'scheduled-offers', 'offer-review', 'flash-activations'],
+    text: 'Ops reads one honest status per campaign (expired or capped, not «activă»), Romanian reasons and names instead of English and slugs, one offline note, tables that scroll in the side panel and a full-screen panel that covers the what-if badge.',
+  },
   {
     date: '2026-12-13',
     features: ['social-hub', 'squad-rally', 'fan-chat', 'fan-offline'],

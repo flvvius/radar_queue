@@ -3,6 +3,8 @@
 .fa .fa-card {
   background: var(--raised); border: 1px solid var(--rule); border-radius: var(--r-md);
   padding: 12px 14px; margin-bottom: 10px; display: grid; gap: 8px;
+  /* the stats grid follows the card's width (side panel or phone), not the viewport */
+  container-type: inline-size;
 }
 .fa .fa-suggest { border-color: var(--rule-strong); }
 .fa .fa-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -20,4 +22,5 @@
 .fa .fa-field { display: grid; gap: 4px; font-size: 13px; color: var(--body); font-weight: 600; }
 .fa .fa-field .field { width: 100%; min-height: 44px; font-size: 16px; }
 .fa .qr-btn { justify-self: start; padding: 0 16px; }
-@media (max-width: 420px) { .fa .fa-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fa .fa-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@container (max-width: 560px) { .fa .fa-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

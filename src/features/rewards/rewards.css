@@ -427,6 +427,8 @@
 /* ---------- RewardsSummary (SponsorRoiPanel) ---------- */
 
 .rw-summary {
+  /* the summary grid follows this card's width (side panel or phone), not the viewport */
+  container-type: inline-size;
   margin-top: 18px;
   padding: 14px;
   display: flex;
@@ -483,7 +485,7 @@
   color: var(--ink);
 }
 
-@media (max-width: 520px) {
+@container (max-width: 560px) {
   .rw-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
