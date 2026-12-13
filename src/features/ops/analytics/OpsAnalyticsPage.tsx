@@ -510,10 +510,10 @@ export default function OpsAnalyticsPage() {
                     <td>{b.waitForecastMin === null ? '–' : fmt1(b.waitForecastMin)}</td>
                     <td>{b.densityPeak === null ? 'lipsă' : fmt1(b.densityPeak)}</td>
                     <td>
-                      {b.claimsObserved} / {b.claimsSimulated}
+                      {fmtInt(b.claimsObserved)} / {fmtInt(b.claimsSimulated)}
                     </td>
                     <td>
-                      {b.redeemedObserved} / {b.redeemedSimulated}
+                      {fmtInt(b.redeemedObserved)} / {fmtInt(b.redeemedSimulated)}
                     </td>
                     <td>{b.redeemedReview}</td>
                     <td>
