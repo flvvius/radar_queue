@@ -1,3 +1,4 @@
+import { currentFestivalDay, DEFAULT_FESTIVAL_DAY, festivalDayOf } from '@/engine/festival-day';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { StationRewards } from '@/features/rewards/Rewards';
@@ -97,6 +98,8 @@ interface Flash {
   verifyMs: number;
   keyFp: string;
   method: Method;
+  /** The server looked it up (a typed code online); otherwise the phone checked the signed token. */
+  serverChecked?: boolean;
 }
 
 type Verdict = FlashKind | 'busy';
@@ -135,9 +138,10 @@ function reviewLabel(code?: string): string {
 /** Outbox errors that mean the staff session must log in again (the item stays queued). */
 const AUTH_ERRORS = new Set(['HTTP_401', 'HTTP_403', 'NO_SESSION', 'FORBIDDEN', 'VENUE_FORBIDDEN']);
 
+// Festival time, whatever zone the staff phone is set to.
+const CLOCK_FMT = new Intl.DateTimeFormat('ro-RO', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 function fmtClock(ms: number): string {
-  const d = new Date(ms);
-  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+  return CLOCK_FMT.format(ms);
 }
 
 function fmtMs(ms: number): string {
@@ -632,7 +636,10 @@ export default function StaffPad() {
     setFlash(null);
     const back = flashReturnRef.current;
     flashReturnRef.current = null;
-    if (back && back.isConnected && back !== document.body) window.setTimeout(() => back.focus(), 0);
+    // No saved element = a camera scan: leave focus alone.
+    if (!back || !back.isConnected || back === document.body) return;
+    // «Verifică» is disabled once the code is cleared: fall back to a keypad key (the text field would open the phone keyboard).
+    window.setTimeout(() => ((back as HTMLButtonElement).disabled ? document.querySelector<HTMLButtonElement>('.sp-key:not(:disabled)') : back)?.focus(), 0);
   }, []);
   useEffect(() => {
     if (!flash) return;
@@ -813,6 +820,7 @@ export default function StaffPad() {
           verifyMs: performance.now() - t0,
           keyFp,
           method: 'cod' as Method,
+          serverChecked: true,
           venueName: v ? (VENUE_BY_ID[v.venueId]?.name ?? null) : null,
           discountPct: v?.discountPct ?? null,
           sponsor: v ? sponsorFor(v.voucherId, v.venueId) : null,
@@ -858,6 +866,20 @@ export default function StaffPad() {
         // Only a code the server looked up and didn't find counts toward the lockout;
         // anything else (a 500, an error we don't know) means nothing was decided.
         if (r.error === 'NOT_FOUND' || r.error === 'MISSING_VOUCHER') return 'unknown';
+        // Final refusals: retrying won't change them, so say so instead of «server down».
+        if (r.error === 'SYNC_WINDOW_CLOSED') {
+          showFlash({ ...base, kind: 'expired', word: 'Expirat', reason: 'Voucherul a expirat de mult. Nu aplica reducerea.' });
+          return 'expired';
+        }
+        if (r.error === 'ALREADY_REDEEMED') {
+          const at = v?.redeemedAtMs ?? null;
+          showFlash({ ...base, kind: 'replay', word: 'Deja folosit', reason: at ? `Folosit la ${fmtClock(at)}. Un voucher merge o singură dată.` : 'Un voucher merge o singură dată.' });
+          return 'replay';
+        }
+        if (r.outcome === 'rejected' && r.error) {
+          showFlash({ ...base, kind: 'bad', word: 'Refuzat', reason: r.error === 'BAD_SCAN_TIME' ? 'Ora scanării nu se potrivește cu voucherul. Nu aplica reducerea.' : 'Serverul a refuzat voucherul. Nu aplica reducerea.' });
+          return 'bad';
+        }
         return 'unavailable';
       } finally {
         verifyingRef.current = false;
@@ -1310,6 +1332,16 @@ export default function StaffPad() {
 
   // On-screen keypad (wet hands: big keys instead of the tiny native keyboard).
   const [pad, setPad] = useState<'123' | 'ABC'>('123');
+  // The 4th key disables the whole keypad, focused key included: hand focus to «Verifică».
+  const submitRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (code.length !== 4) return;
+    const id = requestAnimationFrame(() => {
+      const a = document.activeElement as HTMLButtonElement | null;
+      if (!a || a === document.body || (a.classList.contains('sp-key') && a.disabled)) submitRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [code]);
   const typeKey = useCallback(
     (ch: string) => {
       if (locked) return;
@@ -1340,7 +1372,15 @@ export default function StaffPad() {
     );
   }
   const showConn = task === (place?.vouchers ? 'scan' : 'activity');
-  const myScans = ledger.filter((r) => r.venueId === bar);
+  // Tonight's vouchers at this place: the phone keeps older nights and refused scans too.
+  const today = currentFestivalDay(Date.now(), DEFAULT_FESTIVAL_DAY);
+  const myScans = ledger.filter(
+    (r) =>
+      r.venueId === bar &&
+      r.status !== 'rejected' &&
+      r.status !== 'conflict' &&
+      festivalDayOf(r.redeemedAtMs, DEFAULT_FESTIVAL_DAY) === today,
+  );
   return (
     <div className="sp-root" role="main">
       <style>{SCOPED_CSS}</style>
@@ -1351,9 +1391,14 @@ export default function StaffPad() {
             <span className="sp-title-sub">Staff</span>
             <span className="sp-title-main">{barName}</span>
           </h1>
-          <a className="sp-btn" href={`/staff/stats?venue=${encodeURIComponent(bar)}`} style={{ marginLeft: 'auto', textDecoration: 'none' }}>
-            Statistici
-          </a>
+          {/* the stats page covers bars only */}
+          {place?.kind === 'bar' ? (
+            <a className="sp-btn" href={`/staff/stats?venue=${encodeURIComponent(bar)}`} style={{ marginLeft: 'auto', textDecoration: 'none' }}>
+              Statistici
+            </a>
+          ) : (
+            <span style={{ marginLeft: 'auto' }} />
+          )}
           <ConnBadge offline={offline} airplane={airplane} netOnline={netOnline} />
         </div>
 
@@ -1715,6 +1760,7 @@ export default function StaffPad() {
             </div>
 
             <button
+              ref={submitRef}
               type="submit"
               className="sp-btn qr-btn qr-btn-accent sp-submit"
               disabled={locked || codeBusy || code.length !== 4}
@@ -1948,7 +1994,7 @@ function FlashOverlay({ flash, onClose }: { flash: Flash; onClose: () => void })
   const vars: VarStyle = { '--sp-c': tone.c, '--sp-tint': tone.tint, '--sp-fill': tone.fill };
   const rows: Array<[string, string]> = [];
   // QR codes are checked on this phone with no network; manual codes are always looked up by the server.
-  const checkedBy = flash.method === 'cod' ? 'de server' : 'pe telefon, offline';
+  const checkedBy = flash.serverChecked ? 'de server' : 'pe telefon, offline';
   if (flash.kind === 'ok') {
     if (flash.sponsor) rows.push(['Sponsor', flash.sponsor]);
   } else if (flash.venueName && flash.kind === 'wrongbar') {

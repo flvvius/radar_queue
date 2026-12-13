@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
 import { cachedSessionView } from '@/features/session/session-client';
@@ -112,11 +112,15 @@ export default function StaffStatsPage() {
   const [report, setReport] = useState<StaffStatsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const venueRef = useRef(venue);
+  venueRef.current = venue;
   const load = useCallback(async () => {
     if (!venue) return;
     try {
       const res = await fetch(`/api/staff/stats?venue=${encodeURIComponent(venue)}`, { credentials: 'same-origin', cache: 'no-store' });
       const body = (await res.json()) as { ok: boolean; report?: StaffStatsReport; error?: string };
+      // a reply for the bar the staffer just switched away from must not land on the new one
+      if (venueRef.current !== venue) return;
       if (!body.ok || !body.report) {
         setError(body.error === 'VENUE_FORBIDDEN' ? 'Nu ai acces la acest bar.' : body.error === 'NO_SESSION' ? 'Intră în cont ca staff.' : 'Nu am putut citi statisticile.');
         setReport(null);
@@ -125,6 +129,7 @@ export default function StaffStatsPage() {
       setError(null);
       setReport(body.report);
     } catch {
+      if (venueRef.current !== venue) return;
       setError('Fără conexiune. Arăt ultimele date primite.');
     }
   }, [venue]);
@@ -164,7 +169,11 @@ export default function StaffStatsPage() {
       )}
 
       {error && <p className="ss-err" role="alert">{error}</p>}
-      {!r && !error && <p className="ss-note">Se încarcă…</p>}
+      {!venue ? (
+        <p className="ss-note">Statisticile sunt doar pentru baruri. Contul tău nu are niciun bar.</p>
+      ) : (
+        !r && !error && <p className="ss-note">Se încarcă…</p>
+      )}
 
       {r && feed && (
         <>

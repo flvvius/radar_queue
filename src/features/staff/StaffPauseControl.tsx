@@ -38,9 +38,10 @@ const CSS = `
 .spp-msg { margin: 0 4px 8px; font-size: 13px; font-weight: 600; color: var(--build); }
 `;
 
+// Festival time, whatever zone the staff phone is set to.
+const HM_FMT = new Intl.DateTimeFormat('ro-RO', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 function fmtHm(ms: number): string {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return HM_FMT.format(ms);
 }
 
 function fmtMinSec(ms: number): string {

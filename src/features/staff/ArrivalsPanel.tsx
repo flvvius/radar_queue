@@ -28,7 +28,7 @@ interface Props {
 const POLL_MS = 15_000;
 const STALE_MS = 60_000;
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
+const clock = (ms: number) => new Date(ms).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' });
 const mins = (ms: number) => Math.max(0, Math.round(ms / 60_000));
 const ago = (ms: number) => {
   const m = mins(ms);
