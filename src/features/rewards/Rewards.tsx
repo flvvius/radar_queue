@@ -626,8 +626,8 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
           <span>
             <strong>{t.L('Bonus grup:', 'Squad bonus:')}</strong>{' '}
             {t.L(
-              'într-un grup de 3+ din tab-ul Grup, fiecare primește €0,50 când toți și-au folosit voucherul.',
-              'in a squad of 3+ from the Squad tab, everyone gets €0.50 once all have used their voucher.',
+              'într-un grup de 3+ din tab-ul Social, fiecare primește €0,50 când toți și-au folosit voucherul.',
+              'in a squad of 3+ from the Social tab, everyone gets €0.50 once all have used their voucher.',
             )}
           </span>
         </div>
