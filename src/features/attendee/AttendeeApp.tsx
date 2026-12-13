@@ -308,7 +308,7 @@ export default function AttendeeApp() {
   const [rallyVenueId, setRallyVenueId] = useState<string | null>(null);
   const [category, setCategory] = useState<'all' | VenueKind>('all');
   const [claiming, setClaiming] = useState(false);
-  const [notice, setNotice] = useState<{ id: string; title: string; body: string; venueId?: string } | null>(
+  const [notice, setNotice] = useState<{ id: string; title: string; body: string; venueId?: string; tab?: Tab } | null>(
     null,
   );
   const [userZoneId, setUserZoneId] = useState<string | null>(
@@ -829,16 +829,21 @@ export default function AttendeeApp() {
       const body = 'Deschide Grup sau scanează posterul din zona ta ca să confirmi manual unde ești.';
       // The host gets its message as before; the in-app fallback follows the fan's language.
       if (!postToHost({ type: 'qr:notify-request', payload: { kind: 'squad_ping', title, body } })) {
-        showNotice(
-          tr(title, `${p.fromName} is looking for you`),
-          tr(body, 'Open Squad or scan the poster in your area to confirm where you are.'),
-        );
+        // Tapping it opens Squad, where the fan confirms the zone.
+        setNotice({
+          id: p.id,
+          title: tr(title, `${p.fromName} is looking for you`),
+          body: tr(body, 'Open Squad or scan the poster in your area to confirm where you are.'),
+          tab: 'squad',
+        });
       }
     }
   }, [state, activeSquad, deviceId, effectiveNowMs, showNotice]);
 
   // ---- Toasts: server voucher push wins over local notices ----
   const toast = activeToast ?? notice;
+  /** A local notice may open a tab when tapped (a friend's ping opens Squad). */
+  const toastTab = !activeToast ? notice?.tab : undefined;
   // A server push replaces any local notice; otherwise the old notice would come back once the push is dismissed.
   useEffect(() => {
     if (activeToast) setNotice(null);
@@ -1500,6 +1505,7 @@ export default function AttendeeApp() {
               type="button"
               onClick={() => {
                 if (toast.venueId) openVenue(toast.venueId);
+                else if (toastTab) setTab(toastTab);
                 closeToast();
               }}
               style={{
@@ -1512,7 +1518,7 @@ export default function AttendeeApp() {
                 padding: '12px 4px 12px 16px',
                 color: 'inherit',
                 font: 'inherit',
-                cursor: toast.venueId ? 'pointer' : 'default',
+                cursor: toast.venueId || toastTab ? 'pointer' : 'default',
               }}
             >
               <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--ink)' }}>
