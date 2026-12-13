@@ -1,7 +1,8 @@
 /**
  * Offline landmark pack (#53): the junction images live in their own Cache Storage bucket, downloaded
  * only when the fan taps it (never precached for everyone), and read straight from that cache so the
- * cards show them with zero network requests in a dead zone. Without the pack: text cues only.
+ * cards show them with zero network requests in a dead zone. Without the pack the cards load the
+ * images from the site when it answers (#57); with neither: text cues only.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { manifestUrls, type ConditionChoice, type LandmarkManifest } from './junction-landmarks';
@@ -116,12 +117,43 @@ export function useLandmarkPack(): PackState {
   return useSyncExternalStore(subscribe, () => state, () => state);
 }
 
-/** One image read from the pack cache as a blob URL; null when the pack doesn't have it (no network). */
-export function useCachedImage(url: string | null): string | null {
-  const [src, setSrc] = useState<string | null>(null);
+/**
+ * The manifest straight from the site (not the pack), fetched once per load: lets the cards show
+ * images and offer the download whenever the static files answer, even with the live API down (#57).
+ */
+let netManifest: LandmarkManifest | null = null;
+let netTried = false;
+export async function fetchNetManifest(fetcher: typeof fetch = fetch): Promise<LandmarkManifest | null> {
+  try {
+    const r = await fetcher(MANIFEST_URL);
+    if (r.ok) netManifest = (await r.json()) as LandmarkManifest;
+  } catch {
+    // offline: the pack (or text cues) it is
+  }
+  listeners.forEach((l) => l());
+  return netManifest;
+}
+export function useNetManifest(): LandmarkManifest | null {
   useEffect(() => {
-    setSrc(null);
-    if (!url || !hasCaches()) return;
+    if (netTried) return;
+    netTried = true;
+    void fetchNetManifest();
+  }, []);
+  return useSyncExternalStore(subscribe, () => netManifest, () => netManifest);
+}
+
+/**
+ * One image read from the pack cache as a blob URL: undefined while looking, null when the pack
+ * doesn't have it (the caller may then try the network URL).
+ */
+export function useCachedImage(url: string | null): string | null | undefined {
+  const [found, setFound] = useState<{ url: string; src: string | null } | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    if (!hasCaches()) {
+      setFound({ url, src: null });
+      return;
+    }
     let live = true;
     let made: string | null = null;
     void caches
@@ -129,17 +161,18 @@ export function useCachedImage(url: string | null): string | null {
       .then((c) => c.match(url))
       .then((r) => (r ? r.blob() : null))
       .then((b) => {
-        if (!b || !live) return;
-        made = URL.createObjectURL(b);
-        setSrc(made);
+        if (!live) return;
+        if (b) made = URL.createObjectURL(b);
+        setFound({ url, src: made });
       })
-      .catch(() => undefined);
+      .catch(() => live && setFound({ url, src: null }));
     return () => {
       live = false;
       if (made) URL.revokeObjectURL(made);
     };
   }, [url]);
-  return src;
+  if (!url) return null;
+  return found?.url === url ? found.src : undefined;
 }
 
 /* ------------------------------------------------- light override (Setări, demos) */

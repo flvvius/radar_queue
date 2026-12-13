@@ -89,8 +89,10 @@ export const FEATURES: Feature[] = [
     have: [
       'One shared catalog of 25 Nibiru junctions (every venue plus path crossings), each named after a tall landmark seen over a crowd (stage truss, arch, tower, wheel, domes, signs), in Romanian and English',
       'Repere pe drum in the walk card lists the 2–4 junctions still ahead plus the destination, with how far, the turn and which side the landmark is on; Confirmă — sunt aici moves the walk there once (time never does)',
-      'With weak, lost, denied or simulated-bad GPS, Ce vezi? shows the nearest landmarks; tapping one re-anchors the walk and reroutes when it is off the line; Sunt lângă stays',
-      'Setări › Repere offline downloads, verifies or clears the picture pack (75 small images, about 100 KB) into its own phone cache; cards read only from that cache, so no network is used offline, and show text cues when the pack is missing (no broken images)',
+      'Whenever live GPS is not tracking (weak, lost, denied, simulated-bad, or the last position was picked by hand), Ce vezi? shows the nearest landmarks and Sunt lângă stays visible and shows the place picked',
+      'Tapping any landmark picture opens it large, with Confirmă — văd acest reper / sunt aici and which way to go with the landmark in front of you (right, left, past it or back), toward the next landmark, with the metres left or arrival',
+      'Pictures show straight from the site when it answers; Setări › Repere offline or the walk card downloads, verifies or clears the picture pack (75 small images, about 100 KB) into its own phone cache, read with no network offline; with neither, a plain placeholder and text cues (no broken images)',
+      'Junction cards in Repere pe drum line up: same height, same picture size, Confirm buttons on one line',
       'Pictures follow the light: day, dusk or night from the phone clock, or forced in Setări; a missing variant falls back to the nearest light',
       'Confirmed positions stay on the phone, like GPS',
     ],
@@ -99,7 +101,7 @@ export const FEATURES: Feature[] = [
       'No junction strip on the route preview before Start drum',
     ],
     updated: '2026-12-13',
-    where: ['src/features/attendee/junction-landmarks.ts', 'src/features/attendee/junction-pack.ts', 'src/features/attendee/JunctionGuide.tsx', 'public/landmarks/', 'scripts/render-junction-landmarks.mjs', 'docs/junction-landmarks.md', 'tests/junction-landmarks.test.ts'],
+    where: ['src/features/attendee/junction-landmarks.ts', 'src/features/attendee/junction-facing.ts', 'src/features/attendee/junction-pack.ts', 'src/features/attendee/JunctionGuide.tsx', 'public/landmarks/', 'scripts/render-junction-landmarks.mjs', 'docs/junction-landmarks.md', 'tests/junction-landmarks.test.ts'],
   },
   {
     id: 'venue-entrances',
@@ -901,6 +903,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['junction-landmarks'],
+    text: 'Fans see landmark pictures without downloading first, tap one to see it large, confirm it and read which way to go facing it; Sunt lângă no longer vanishes for 30 s after a pick.',
+  },
   {
     date: '2026-12-13',
     features: ['ops-compact-layout', 'scheduled-offers'],

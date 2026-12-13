@@ -170,6 +170,9 @@ export function WalkNavCard({
     );
     warn = true;
   }
+  // Manual re-localisation ("Sunt lângă", "Ce vezi?") stays put unless accurate live GPS is tracking:
+  // a manual zone / landmark fix is not GPS, so it no longer hides the controls for STALE_MS (#57).
+  const gpsTracking = signal === 'live' && geo === 'ok' && nav.lastFixKind === 'gps' && !vague && !simBad;
   if (!isOnline && signal !== 'live') note += t.L(' Fără internet: traseul merge offline.', ' No internet: the route works offline.');
   if (simBad) note = t.L('Simulare semnal slab. ', 'Weak signal simulation. ') + note;
 
@@ -191,12 +194,12 @@ export function WalkNavCard({
       <p className="wn-note" data-tone={warn ? 'warn' : undefined}>
         {note}
       </p>
-      <JunctionGuide nav={nav} weak={signal !== 'live' || vague || simBad} isOnline={isOnline} onConfirm={landmarkFix} />
-      {(signal !== 'live' || vague) && (
+      <JunctionGuide nav={nav} weak={!gpsTracking} isOnline={isOnline} onConfirm={landmarkFix} />
+      {!gpsTracking && (
         <label className="wn-zone">
           <span>{t.L('Sunt lângă', 'I am near')}</span>
           <select
-            value=""
+            value={nav.lastFixKind === 'zone' ? nav.originZoneId : ''}
             onChange={(e) => {
               if (!e.target.value) return;
               zoneFix(e.target.value);

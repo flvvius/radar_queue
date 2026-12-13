@@ -13,6 +13,7 @@ import {
   type LandmarkManifest,
 } from '../src/features/attendee/junction-landmarks';
 import { applyNavFix, startNav, type PathFor } from '../src/features/attendee/walk-nav';
+import { facingDirection, facingGuide } from '../src/features/attendee/junction-facing';
 
 const site = JSON.parse(readFileSync('public/site/nibiru-site.json', 'utf8')) as SiteModel;
 const manifest = JSON.parse(readFileSync('public/landmarks/manifest.json', 'utf8')) as LandmarkManifest;
@@ -102,5 +103,37 @@ describe('junction landmarks (#53)', () => {
     const d = JUNCTION_BY_ID.central;
     const arrived = applyNavFix(nav, { kind: 'landmark', junctionId: d.id, atMs: T0 + 2 }, pathFor);
     expect(arrived.status).toBe('arrived');
+  });
+
+  it('reads the way out relative to facing the landmark (#57)', () => {
+    // Site frame: x east, z south. Facing north (landmark at z -10).
+    const at = { x: 0, z: 0 };
+    const look = { x: 0, z: -10 };
+    expect(facingDirection(at, look, { x: 10, z: 0 })).toBe('right');
+    expect(facingDirection(at, look, { x: -10, z: 0 })).toBe('left');
+    expect(facingDirection(at, look, { x: 3, z: -20 })).toBe('ahead');
+    expect(facingDirection(at, look, { x: -2, z: 15 })).toBe('behind');
+    expect(facingDirection(at, look, { x: 10, z: -10 })).toBe('right');
+    // No usable facing or no way out: no guess.
+    expect(facingDirection(at, undefined, { x: 10, z: 0 })).toBeNull();
+    expect(facingDirection(at, { x: 1, z: 0 }, { x: 10, z: 0 })).toBeNull();
+    expect(facingDirection(at, look, null)).toBeNull();
+  });
+
+  it('facing guide: next step after confirming, without moving the walk; arrival at the destination landmark', () => {
+    const nav = startNav({ fromZoneId: 'bar-nord', destId: 'center-stage', pathFor, nowMs: T0 })!;
+    const [first] = junctionsAlongRoute(nav.route, nav.cumM, 'center-stage');
+    const g = facingGuide(nav, first.junction.id, pathFor)!;
+    expect(g.arrived).toBe(false);
+    if (g.arrived) return;
+    expect(['ahead', 'right', 'left', 'behind']).toContain(g.dir);
+    expect(g.remainingM).toBe(applyNavFix(nav, { kind: 'landmark', junctionId: first.junction.id, atMs: T0 }, pathFor).remainingM);
+    expect(g.next?.junction.id).not.toBe(first.junction.id);
+    expect(nav.lastFixKind).toBeNull();
+    // Off the line: the guide plans from the landmark, as the confirm would.
+    const off = facingGuide(nav, 'wheel-path', pathFor)!;
+    expect(!off.arrived && off.remainingM > nav.remainingM).toBe(true);
+    expect(facingGuide(nav, 'central', pathFor)).toEqual({ arrived: true });
+    expect(facingGuide(nav, 'nope', pathFor)).toBeNull();
   });
 });
