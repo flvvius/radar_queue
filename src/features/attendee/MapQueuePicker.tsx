@@ -6,6 +6,7 @@ import { estimatePlaceWait, type MapPlace } from './place-queues';
 import { buildQueueCatalog } from './queue-catalog';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './map-queue-picker.css';
+import { placeLabel } from '@/engine/place-label';
 
 /**
  * "Cozi pe hartă": every queue on the site, measured venues and every vendor, grouped by kind.
@@ -59,9 +60,9 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
       .map((g) => {
         const rows: Row[] = g.entries.map((e) => {
           const meta = en ? e.metaEn : e.meta;
-          if (e.source === 'venue') return { id: e.id, name: e.name, meta, wait: liveWait(live[e.id], en), measured: true };
+          if (e.source === 'venue') return { id: e.id, name: placeLabel(e.name, en ? 'en' : 'ro'), meta, wait: liveWait(live[e.id], en), measured: true };
           const est = estimatePlaceWait(e.place, live);
-          return { id: e.id, name: e.name, meta, wait: est ? `~${est.waitMin} min` : '–', measured: false };
+          return { id: e.id, name: placeLabel(e.name, en ? 'en' : 'ro'), meta, wait: est ? `~${est.waitMin} min` : '–', measured: false };
         });
         return { ...g, rows };
       })
@@ -138,7 +139,8 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
             {groups.map((g) => {
               const rows = searching ? g.rows.filter((r) => fold(r.name).includes(q)) : g.rows;
               if (!rows.length) return null;
-              const ids = g.rows.map((r) => r.id);
+              // while searching, «Hide all» and the count cover the matches only
+              const ids = rows.map((r) => r.id);
               const on = ids.filter((id) => visibility.isShown(id)).length;
               const allOn = on === ids.length;
               const isOpen = searching || expanded.has(g.key);
