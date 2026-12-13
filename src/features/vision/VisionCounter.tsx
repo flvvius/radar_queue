@@ -706,6 +706,16 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
     dragRef.current = null;
   };
 
+  // «Oprește» disappears with the source it stops: keep keyboard focus in the counter.
+  const cardRef = useRef<HTMLElement>(null);
+  const stopAndKeepFocus = () => {
+    stopSource();
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (!a || a === document.body) cardRef.current?.focus({ preventScroll: true });
+    });
+  };
+
   const submitManual = (raw: number) => {
     const value = Math.round(raw);
     // Same cap as the server (QUEUE_COUNT_MAX = 400).
@@ -805,7 +815,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
   );
 
   return (
-    <section className="vc-card" aria-label="Numărător coadă cu cameră">
+    <section ref={cardRef} tabIndex={-1} className="vc-card" aria-label="Numărător coadă cu cameră" style={{ outline: 'none' }}>
       {/* Demo mode: the one demo warning is the tag on the video. */}
       {(!embedded || !isDemoMode) && (
         <header className="vc-head">
@@ -917,7 +927,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
                   {clipEnded ? 'Reia clipul' : 'Reia'}
                 </button>
               )}
-              <button type="button" className="vc-btn" onClick={() => stopSource()}>
+              <button type="button" className="vc-btn" onClick={stopAndKeepFocus}>
                 Oprește
               </button>
             </div>
@@ -1020,7 +1030,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
           <div className="vc-row">
             {sourcePicker}
             {activeOrStarting && (
-              <button type="button" className="vc-btn" onClick={() => stopSource()}>
+              <button type="button" className="vc-btn" onClick={stopAndKeepFocus}>
                 Oprește
               </button>
             )}
