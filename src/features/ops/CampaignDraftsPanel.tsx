@@ -156,6 +156,9 @@ export function CampaignDraftsPanel() {
         </div>
       )}
 
+      {data?.ok && !editing && open.length === 0 && past.length === 0 && (
+        <p className="ops-note">Nicio ofertă pregătită. Apasă „Ofertă nouă” ca să programezi una pentru valul de după set.</p>
+      )}
       {open.length > 0 && <div className="kicker cd-head">Ciorne și programate</div>}
       {open.map((d) => (
         <DraftRow
