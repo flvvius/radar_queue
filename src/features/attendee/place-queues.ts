@@ -64,12 +64,16 @@ const GENERIC_NAME_EN: Record<string, string> = {
   'Intrare festival': 'Festival entrance',
   Poliție: 'Police',
   'Bar festival': 'Festival bar',
+  Poarta: 'Gate',
 };
 
 /** Generic place names (first aid, gates, police) in the fan's language; real names stay as they are. */
 export function placeName(name: string, t: { locale: 'ro' | 'en' }): string {
   if (t.locale !== 'en') return name;
-  return GENERIC_NAME_EN[name] ?? name.replace(/^Poarta\s+/, 'Gate ');
+  // Numbered twins keep their number: «Bar festival 7» → «Festival bar 7», «Poarta 2» → «Gate 2».
+  const m = /^(.*?)((?:\s+\d+)?)$/.exec(name);
+  const base = m?.[1] ?? name;
+  return (GENERIC_NAME_EN[base] ?? base) + (m?.[2] ?? '');
 }
 
 export const PLACE_KIND_LABEL_EN: Record<PlaceKind, string> = {

@@ -43,8 +43,9 @@ import { allocationDiscount, claimableAllocations, displayWait, formatAge } from
 import { TripPlanner } from './TripPlanner';
 import { resolveUserZoneId, userLocationFor } from './user-location';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
+import { RowSep, rowSepContainer } from './RowSep';
 import { useSiteModel } from '@/lib/use-site-model';
-import { buildMapPlaces, estimatePlaceWait, type PlaceEstimate } from './place-queues';
+import { buildMapPlaces, estimatePlaceWait, placeName, type PlaceEstimate } from './place-queues';
 import { placeRoute } from './map-route';
 import { QUEUE_GROUPS, buildQueueCatalog, type QueueGroupKey } from './queue-catalog';
 import { useLiveActivations } from './use-live-activations';
@@ -646,15 +647,20 @@ export function QueueListTab({
                   <span className="num">{t.dist(walkM)}</span>
                   {badge && (
                     <span className="tp-row-tag num" data-rec={badge.rec}>
-                      · {badge.text}
+                      <RowSep />
+                      {badge.text}
                     </span>
                   )}
                   {alloc ? (
                     <span className="num" style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
-                      · {voucherLine(alloc)}
+                      <RowSep />
+                      {voucherLine(alloc)}
                     </span>
                   ) : v.kind === 'water' ? (
-                    <span>· {t.L('gratuit', 'free')}</span>
+                    <span>
+                      <RowSep />
+                      {t.L('gratuit', 'free')}
+                    </span>
                   ) : null}
                 </>
               }
@@ -692,7 +698,8 @@ export function QueueListTab({
                 </span>
                 {badge && (
                   <span className="tp-row-tag num" data-rec={badge.rec}>
-                    · {badge.text}
+                    <RowSep />
+                    {badge.text}
                   </span>
                 )}
                 </>
@@ -711,7 +718,7 @@ export function QueueListTab({
           {shownPlaces.map((r) => (
             <PlaceRow
               key={r.id}
-              name={r.name}
+              name={placeName(r.name, t)}
               est={r.est}
               meta={`${t.dist(r.walkM)} · ${r.meta}`}
               onClick={() => onSelectPlaceOnMap?.(r.id)}
@@ -875,7 +882,8 @@ function QueueRow({
             marginTop: 3,
             display: 'flex',
             flexWrap: 'wrap',
-            gap: '0 4px',
+            rowGap: 0,
+            ...rowSepContainer,
             lineHeight: 1.35,
           }}
         >
