@@ -445,12 +445,16 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
   }, [connected, visible, online, refresh]);
 
   // Keep expiry status fresh while an active, uncompleted challenge is shown.
+  // Keyed on the values, not the object: each 10 s poll builds a new one, which restarted the 30 s timer before it fired.
   const activeChallenge = data?.challenge ?? null;
+  const tickExpiry = Boolean(activeChallenge && !activeChallenge.completed);
+  const activeExpiresAtMs = activeChallenge?.expiresAtMs;
   useEffect(() => {
-    if (!activeChallenge || activeChallenge.completed) return;
+    if (!tickExpiry) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
     return () => window.clearInterval(id);
-  }, [activeChallenge]);
+  }, [tickExpiry, activeExpiresAtMs]);
 
   const handleEnroll = async () => {
     if (enrolling) return;
@@ -615,7 +619,8 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         </button>
       )}
 
-      {enrollErr && (
+      {/* Only next to the button: once a later refresh shows the code (a timed-out enroll that did go through), it has nothing to retry. */}
+      {enrollErr && canEnroll && (
         <p className="rw-notice rw-notice--err" role="alert">
           <CircleX size={16} aria-hidden="true" />
           <span>{enrollErr(t)}</span>

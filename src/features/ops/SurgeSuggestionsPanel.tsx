@@ -4,6 +4,7 @@ import {
   revalidateSuggestion,
   suggestSurgeCampaigns,
   surgeInputFromWorld,
+  unseenSuggestions,
   type SurgeBranch,
   type SurgeResult,
   type SurgeSuggestion,
@@ -267,6 +268,9 @@ function AttendanceLine({ a }: { a: NonNullable<RadarWorldState['attendance']> }
   );
 }
 
+/** «Ignoră» hides the opportunity (wave × bar) while its verdict holds; a few % more crowd keeps it hidden. */
+const dismissKey = (s: SurgeSuggestion) => `${s.key}|${s.status}`;
+
 export function SurgeSuggestionsPanel({
   state,
   onSchedule,
@@ -301,20 +305,20 @@ export function SurgeSuggestionsPanel({
       const a = document.activeElement;
       if (!a || a === document.body) headRef.current?.focus({ preventScroll: true });
     });
-  // Fingerprints already shown: an unchanged opportunity is announced ("nou") only once.
-  const [seen, setSeen] = useState<Set<string>>(() => new Set());
+  // Fingerprints already shown: an unchanged opportunity is announced ("nou") only once, and the
+  // chip goes with the next run (a «no_gain» card is never new, as in the engine's unseenSuggestions).
+  const seenRef = useRef<Set<string>>(new Set());
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     if (!result) return;
-    const unseen = result.suggestions.filter((s) => !seen.has(s.fingerprint)).map((s) => s.fingerprint);
-    if (!unseen.length) return;
-    setFresh(new Set(unseen));
-    setSeen((prev) => new Set([...prev, ...unseen]));
-  }, [result, seen]);
+    const unseen = unseenSuggestions(result, seenRef.current).map((s) => s.fingerprint);
+    for (const f of unseen) seenRef.current.add(f);
+    setFresh((prev) => (!unseen.length && !prev.size ? prev : new Set(unseen)));
+  }, [result]);
 
   if (!state || !result) return null;
   const anchorMin = clockAnchor(state);
-  const visible = result.suggestions.filter((s) => !dismissed.has(s.fingerprint));
+  const visible = result.suggestions.filter((s) => !dismissed.has(dismissKey(s)));
   const hiddenCount = result.suggestions.length - visible.length;
 
   return (
@@ -336,7 +340,7 @@ export function SurgeSuggestionsPanel({
           latest={result}
           isNew={fresh.has(s.fingerprint)}
           onDismiss={() => {
-            setDismissed((d) => new Set([...d, s.fingerprint]));
+            setDismissed((d) => new Set([...d, dismissKey(s)]));
             keepFocus();
           }}
           onSchedule={onSchedule}

@@ -99,6 +99,9 @@ describe('walk-nav (Start drum)', () => {
     const n = applyNavFix(start(), { kind: 'zone', zoneId: 'water-center', atMs: T0 + 5_000 }, pathFor);
     expect(n.originZoneId).toBe('water-center');
     expect(n.remainingM).toBeCloseTo(walkMetersBetween('water-center', 'sunset-bar'));
+    // A manual pick with no GPS: later it says GPS is unavailable, not «signal lost».
+    expect(navSignal(n, 'unavailable', T0 + 5_000 + STALE_MS + 1)).toBe('unavailable');
+    expect(navSignal(n, 'pending', T0 + 5_000 + STALE_MS + 1)).toBe('waiting');
     const done = applyNavFix(n, { kind: 'zone', zoneId: 'sunset-bar', atMs: T0 + 9_000 }, pathFor);
     expect(done.status).toBe('arrived');
   });

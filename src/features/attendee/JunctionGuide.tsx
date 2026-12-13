@@ -350,7 +350,11 @@ function PackLine({ pack, reachable, t }: { pack: PackState; reachable: boolean;
   if (pack.status === 'downloading') {
     return (
       <p className="jg-pack" role="status">
-        {t.L('Se descarcă reperele', 'Downloading landmarks')} {pack.done}/{pack.total || '…'}
+        {t.L('Se descarcă reperele', 'Downloading landmarks')}{' '}
+        {/* the count moves once per file: read only the start, not «1/40, 2/40…» */}
+        <span aria-hidden="true">
+          {pack.done}/{pack.total || '…'}
+        </span>
       </p>
     );
   }

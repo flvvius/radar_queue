@@ -273,7 +273,12 @@ export function retargetNav(nav: WalkNav, destId: string, pathFor: PathFor, nowM
 
 export function navSignal(nav: WalkNav, geo: GeoState, nowMs: number): NavSignal {
   if (nav.lastFixMs === null) return geo === 'pending' || geo === 'ok' ? 'waiting' : geo;
-  if (nowMs - nav.lastFixMs > STALE_MS) return geo === 'denied' || geo === 'offsite' ? geo : 'stale';
+  if (nowMs - nav.lastFixMs > STALE_MS) {
+    if (geo === 'denied' || geo === 'offsite') return geo;
+    // The last position came from a tap and GPS never answered: no signal was "lost".
+    if (nav.lastFixKind !== 'gps' && geo !== 'ok') return geo === 'pending' ? 'waiting' : geo;
+    return 'stale';
+  }
   return 'live';
 }
 
