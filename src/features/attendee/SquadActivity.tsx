@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { MapPin, X } from 'lucide-react';
 import type { SquadGroup, SquadMember } from '@/engine/types';
 import { zoneOfVenue } from './fan-format';
-import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
+import { fanText, getFanPrefs, useFanPrefs, type FanText } from '@/lib/fan-prefs';
+import { recordNotification } from './notification-history';
 import './squad-activity.css';
 import { zoneText } from '@/engine/place-label';
 
@@ -399,6 +400,14 @@ export function SquadActivity({
         zoneName: resolvedZoneName,
         source: m.source,
         checkedInAtMs: ts,
+      });
+      const lt = fanText(getFanPrefs());
+      recordNotification({
+        id: `checkin-${eventKey}`,
+        kind: 'squad',
+        title: `${m.displayName} · ${zoneText(resolvedZoneName, lt.locale)}`,
+        body: `${lt.L('Check-in grup', 'Squad check-in')} · ${sourceLabel(m.source, lt)}`,
+        atMs: ts,
       });
     }
 

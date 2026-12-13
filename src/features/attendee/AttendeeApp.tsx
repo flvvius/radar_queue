@@ -44,6 +44,8 @@ import { FlashActivationCard } from './FlashActivationCard';
 import { useFlashAlert } from './use-flash-alert';
 import { ACTIVE_PASS_RO, activePassOf, isActivePass } from '@/engine/active-pass';
 import { SquadTab } from './SquadTab';
+import { SocialPanel, SocialSwitch, type SocialSection } from './SocialPanel';
+import { recordNotification, useNotificationHistory } from './notification-history';
 import { SettingsTab } from './SettingsTab';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { CheckinLanding } from './CheckinLanding';
@@ -64,7 +66,7 @@ const TABS: Array<{ id: Tab; label: string; en: string; Icon: typeof MapIcon }> 
   { id: 'map', label: 'Hartă', en: 'Map', Icon: MapIcon },
   { id: 'queues', label: 'Cozi', en: 'Queues', Icon: List },
   { id: 'vouchers', label: 'Vouchere', en: 'Vouchers', Icon: Ticket },
-  { id: 'squad', label: 'Grup', en: 'Squad', Icon: Users },
+  { id: 'squad', label: 'Social', en: 'Social', Icon: Users },
   { id: 'settings', label: 'Setări', en: 'Settings', Icon: Settings },
 ];
 
@@ -839,14 +841,21 @@ export default function AttendeeApp() {
       seenPingsRef.current.add(p.id);
       if (effectiveNowMs - p.sentAtMs > 60_000) continue;
       const title = `${p.fromName} te caută`;
-      const body = 'Deschide Grup sau scanează posterul din zona ta ca să confirmi manual unde ești.';
+      const body = 'Deschide Social sau scanează posterul din zona ta ca să confirmi manual unde ești.';
+      // Kept in Social → Notificări whether the host or Radar shows it.
+      recordNotification({
+        id: p.id,
+        kind: 'squad',
+        title: tr(title, `${p.fromName} is looking for you`),
+        body: tr(body, 'Open Social or scan the poster in your area to confirm where you are.'),
+      });
       // The host gets its message as before; the in-app fallback follows the fan's language.
       if (!postToHost({ type: 'qr:notify-request', payload: { kind: 'squad_ping', title, body } })) {
         // Tapping it opens Squad, where the fan confirms the zone.
         setNotice({
           id: p.id,
           title: tr(title, `${p.fromName} is looking for you`),
-          body: tr(body, 'Open Squad or scan the poster in your area to confirm where you are.'),
+          body: tr(body, 'Open Social or scan the poster in your area to confirm where you are.'),
           tab: 'squad',
         });
       }
@@ -874,6 +883,26 @@ export default function AttendeeApp() {
   useEffect(() => {
     if (activeToast) setNotice(null);
   }, [activeToast]);
+  // Every toast shown also lands in Social → Notificări, so it can be read again after it fades.
+  useEffect(() => {
+    if (!toast) return;
+    recordNotification({
+      id: activeToast ? `push-${toast.id}` : toast.id,
+      kind: activeToast ? 'voucher' : notice?.tab === 'squad' ? 'squad' : 'info',
+      title: toast.title,
+      body: toast.body,
+      venueId: toast.venueId,
+    });
+    // record once per toast id; the text is frozen while it is on screen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toast?.id]);
+  const notifications = useNotificationHistory();
+  const [socialSection, setSocialSection] = useState<SocialSection>('squad');
+  const [alertsSeenAt, setAlertsSeenAt] = useState(() => Date.now());
+  useEffect(() => {
+    if (tab === 'squad' && socialSection === 'alerts') setAlertsSeenAt(Date.now());
+  }, [tab, socialSection, notifications]);
+  const unreadAlerts = notifications.filter((n) => n.atMs > alertsSeenAt).length;
   const closeToast = useCallback(() => {
     if (activeToast) dismissToast();
     else setNotice(null);
@@ -1122,7 +1151,7 @@ export default function AttendeeApp() {
                   >
                     <ShieldCheck size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
                     <span>
-                      Partajare strict manuală, fără GPS. Revendicarea sau scanarea voucherelor nu publică unde ești. Poți opri partajarea oricând din tab-ul Grup.
+                      Partajare strict manuală, fără GPS. Revendicarea sau scanarea voucherelor nu publică unde ești. Poți opri partajarea oricând din tab-ul Social.
                     </span>
                   </div>
                 </div>
@@ -1327,9 +1356,17 @@ export default function AttendeeApp() {
                   }
                 />
               )}
-              {tab === 'squad' && (
+              {tab === 'squad' && socialSection !== 'squad' && (
+                <SocialPanel
+                  section={socialSection}
+                  onOpenVenue={openVenue}
+                  top={<SocialSwitch value={socialSection} onChange={setSocialSection} unread={unreadAlerts} />}
+                />
+              )}
+              {tab === 'squad' && socialSection === 'squad' && (
                 <>
                   <SquadTab
+                  top={<SocialSwitch value={socialSection} onChange={setSocialSection} unread={unreadAlerts} />}
                   squad={mySquad}
                   pings={state.pings}
                   live={live}
@@ -1511,7 +1548,10 @@ export default function AttendeeApp() {
               type="button"
               onClick={() => {
                 if (toast.venueId) openVenue(toast.venueId);
-                else if (toastTab) setTab(toastTab);
+                else if (toastTab) {
+                  setTab(toastTab);
+                  if (toastTab === 'squad') setSocialSection('squad');
+                }
                 closeToast();
               }}
               style={{

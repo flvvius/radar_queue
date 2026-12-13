@@ -275,7 +275,7 @@ export const FEATURES: Feature[] = [
     have: [
       'WebView message contract', '/bridge inspector with a live message log',
       'The festival app tab is named Radar (accessible name Queue Radar); Hartă stays the map inside it, and the wallet sheet returns to Radar',
-      'Inside the festival app (WebView or /bridge, both brands) there is one bottom bar, the host’s; Radar’s sections Hartă, Cozi, Vouchere, Grup and Setări sit in a compact switcher above the content with the voucher badge, and switching host tabs keeps the section and map',
+      'Inside the festival app (WebView or /bridge, both brands) there is one bottom bar, the host’s; Radar’s sections Hartă, Cozi, Vouchere, Social and Setări sit in a compact switcher above the content with the voucher badge, and switching host tabs keeps the section and map',
       'A host venue selection or push tap opens the venue on the map even from a QR check-in page',
       'In /bridge a QR check-in page keeps the simulator after a reload and on return; standalone links and the real WebView are unchanged',
     ],
@@ -285,6 +285,21 @@ export const FEATURES: Feature[] = [
   },
 
   /* ----------------------------------------------------------------- Squads */
+  {
+    id: 'social-hub',
+    area: 'Squads',
+    title: 'Social tab',
+    what: 'The fan tab once called Grup is Social: the squad, a history of every notification, and a squad chat.',
+    status: 'partial',
+    have: [
+      'The tab reads Social (RO and EN), with a Grup · Notificări · Chat switch at the top',
+      'Every toast shown (voucher push, notice, squad ping, friend check-in) is kept on the phone, newest first, last 50, with its festival time; a voucher notification opens its bar; a count shows new ones; "Șterge istoricul" clears it',
+      'Chat is a Demo-framed prototype: two simulated friends answer canned lines, nothing is sent',
+    ],
+    missing: ['A real squad chat over the server (the chat is a local mock)'],
+    updated: '2026-12-13',
+    where: ['src/features/attendee/SocialPanel.tsx', 'src/features/attendee/notification-history.ts', 'src/features/attendee/AttendeeApp.tsx'],
+  },
   {
     id: 'squad-rally',
     area: 'Squads',
@@ -904,6 +919,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['social-hub'],
+    text: 'The Grup tab is now Social: fans can reread every notification that popped up and try a demo squad chat.',
+  },
   {
     date: '2026-12-13',
     features: ['live-waits', 'flash-activations'],
