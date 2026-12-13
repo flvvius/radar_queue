@@ -23,6 +23,9 @@ describe('store: what-if, observations, sharing, offer terms', () => {
       expect(live.lastObservation).toEqual({ source: 'manual', observedAtMs: now - 1000, count: 0 });
       expect(store.observeQueue(obs)).toEqual({ ok: true, duplicate: true });
       expect(store.observeQueue({ ...obs, eventId: 'evt-0002', observedAtMs: now - 5000 }).error).toBe('OUT_OF_ORDER');
+      // a camera sample newer than a staff count does not make the staff count «out of order»
+      expect(store.observeQueue({ ...obs, eventId: 'cam-0001', source: 'camera', value: 4, observedAtMs: now })).toEqual({ ok: true });
+      expect(store.observeQueue({ ...obs, eventId: 'evt-0006', value: 3, observedAtMs: now - 500 })).toEqual({ ok: true });
       expect(store.observeQueue({ ...obs, eventId: 'evt-0003', observedAtMs: now - 3 * 60_000 }).error).toBe('STALE');
       expect(store.observeQueue({ ...obs, eventId: 'evt-0004', venueId: 'food-court' }).error).toBe('UNKNOWN_VENUE');
       expect(store.observeQueue({ ...obs, eventId: 'evt-0005', value: -1 }).error).toBe('BAD_VALUE');

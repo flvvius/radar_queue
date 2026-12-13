@@ -53,7 +53,12 @@ export function parseQueueObservation(input: unknown, nowMs: number, isBar: (ven
   };
 }
 
-/** Remembers accepted event IDs (dedupe) and the newest observation time per venue (ordering). */
+/**
+ * Remembers accepted event IDs (dedupe) and the newest observation time per venue and source
+ * (ordering). Per source: the camera feed (the demo's simulated rig included) reports every few
+ * seconds, so a staff count stamped a few seconds earlier (an outbox flush, a phone clock slightly
+ * behind) was dropped as out of order against it.
+ */
 export class ObservationTracker {
   private seen = new Map<string, number>();
   private newestByVenue = new Map<string, number>();
@@ -61,14 +66,14 @@ export class ObservationTracker {
   /** 'duplicate' for a retried eventId, 'out_of_order' if older than the venue's newest accepted count */
   check(obs: QueueObservation): 'new' | 'duplicate' | 'out_of_order' {
     if (this.seen.has(obs.eventId)) return 'duplicate';
-    const newest = this.newestByVenue.get(obs.venueId);
+    const newest = this.newestByVenue.get(`${obs.venueId}|${obs.source}`);
     if (newest !== undefined && obs.observedAtMs < newest) return 'out_of_order';
     return 'new';
   }
 
   commit(obs: QueueObservation, nowMs: number): void {
     this.seen.set(obs.eventId, nowMs);
-    this.newestByVenue.set(obs.venueId, obs.observedAtMs);
+    this.newestByVenue.set(`${obs.venueId}|${obs.source}`, obs.observedAtMs);
     // anything older than the age window can no longer be accepted, so its ID can go
     if (this.seen.size > 2000) {
       for (const [id, t] of this.seen) if (nowMs - t > 2 * OBSERVATION_MAX_AGE_MS) this.seen.delete(id);
