@@ -37,3 +37,6 @@
 .an-table th:first-child{text-align:left}
 .an-table thead th{position:sticky;top:0;background:var(--raised-2);font-weight:650;color:var(--body)}
 .an-table tr.is-gap td{color:var(--muted)}
+.an-day-btn{font:inherit;font-weight:650;min-height:44px;padding:0 4px;border:0;background:none;color:var(--accent-text);text-decoration:underline;cursor:pointer}
+.an-day-btn[aria-pressed="true"]{color:var(--ink);text-decoration:none}
+.an-table tr.is-picked th,.an-table tr.is-picked td{background:var(--fill)}

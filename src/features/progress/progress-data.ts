@@ -413,9 +413,10 @@ export const FEATURES: Feature[] = [
       'History is kept on the server for 8 days, so a reload or a restart keeps the story',
       'Redemptions count once per voucher at scan time; scans under review and staff tests stay out',
       'Longest-queue eligibility and sales at risk use the same #36 rules as the live header',
+      'Pick a festival day (opening to closing, across midnight) to see that day alone, plus a per-day table with each day\'s totals',
     ],
     missing: ['Density and most queue waits are simulated until real sensor and camera feeds connect'],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
     where: ['src/features/ops/analytics/OpsAnalyticsPage.tsx', 'server/ops-analytics.ts'],
   },
   {
@@ -898,6 +899,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['ops-analytics'],
+    text: 'On /ops/analytics operators pick a festival day, from opening to closing even past midnight, and a per-day table compares the totals of each festival day.',
+  },
   {
     date: '2026-12-13',
     features: ['live-waits'],

@@ -111,4 +111,25 @@ describe('ops analytics', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('festival day: the window runs opening to closing across midnight, and the day list carries the same totals', () => {
+    const db = new RadarDb(':memory:');
+    const a = new OpsAnalytics(db.db);
+    const cfg = { timeZone: 'UTC', opening: '18:00', closing: '06:00' };
+    const open = Date.UTC(2027, 0, 10, 18, 0);
+    a.sample(snap([venue('sunset-bar', 8)]), open + 6 * 60 * MIN + 15 * MIN); // 00:15 next calendar day
+    a.sample(snap([venue('sunset-bar', 30)]), open + 14 * 60 * MIN); // 08:00: outside the day
+    const now = open + 20 * 60 * MIN;
+    const r = a.report({ day: '2027-01-10' }, now, cfg);
+    expect(r).toMatchObject({ day: '2027-01-10', fromMs: open, toMs: open + 12 * 60 * MIN, stepMs: 15 * MIN });
+    expect(r.buckets).toHaveLength(48);
+    expect(r.totals).toMatchObject({ waitAvgMin: 8, waitMaxMin: 8 });
+    expect(r.days[0]).toMatchObject({ day: '2027-01-10', state: 'ended', totals: r.totals });
+    // the rolling view lists the same day with the same totals; empty older days are left out
+    const rolling = a.report({ range: '1h' }, now, cfg);
+    expect(rolling.day).toBeNull();
+    expect(rolling.days.map((d) => d.day)).toEqual(['2027-01-10']);
+    expect(rolling.days[0].totals).toEqual(r.totals);
+    db.close();
+  });
 });

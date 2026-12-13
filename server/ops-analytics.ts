@@ -15,6 +15,14 @@ import type { RadarWorldState } from '../src/engine/types.js';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '../src/engine/nibiru-venues.js';
 import { isKpiEligible, salesAtRiskEurPerHr } from '../src/engine/ops-kpis.js';
 import { sourceOfVoucher, type EventSource } from './settlement.js';
+import {
+  DEFAULT_FESTIVAL_DAY,
+  currentFestivalDay,
+  festivalDayState,
+  festivalDayWindow,
+  type FestivalDayConfig,
+  type FestivalDayState,
+} from '../src/engine/festival-day.js';
 
 const MIN = 60_000;
 const SITE = '_site';
@@ -28,6 +36,9 @@ const QUEUE_VENUES = new Set(NIBIRU_VENUES.filter((v) => v.kind === 'bar' || v.k
 export const ANALYTICS_RANGES = { '1h': 3600_000, '6h': 6 * 3600_000, '24h': 24 * 3600_000, '7d': 7 * 24 * 3600_000 } as const;
 export type AnalyticsRange = keyof typeof ANALYTICS_RANGES;
 const STEP_FOR: Record<AnalyticsRange, number> = { '1h': MIN, '6h': 5 * MIN, '24h': 15 * MIN, '7d': 60 * MIN };
+/** #56: a festival day (opening → closing, across midnight) is read in 15-min intervals */
+const DAY_STEP = 15 * MIN;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type SeriesSource = 'observed' | 'simulated' | 'mixed';
 
@@ -69,8 +80,21 @@ export interface AnalyticsTotals {
   atRiskAvgEurPerHr: number | null;
 }
 
+/** One festival operating day with its totals (#56) */
+export interface AnalyticsDaySummary {
+  day: string;
+  startMs: number;
+  endMs: number;
+  state: FestivalDayState;
+  totals: AnalyticsTotals;
+}
+
 export interface AnalyticsReport {
   range: AnalyticsRange;
+  /** Festival day shown (YYYY-MM-DD) instead of a rolling range; null = rolling range */
+  day: string | null;
+  /** Local opening and closing of a festival day, e.g. 12:00 → 06:00 */
+  dayHours: { opening: string; closing: string; timeZone: string };
   fromMs: number;
   toMs: number;
   stepMs: number;
@@ -84,10 +108,14 @@ export interface AnalyticsReport {
   totals: AnalyticsTotals;
   venues: Array<{ id: string; name: string }>;
   campaigns: Array<{ id: string; label: string }>;
+  /** Festival days kept (8 days), newest first, each with the same totals; filters apply */
+  days: AnalyticsDaySummary[];
 }
 
 export interface AnalyticsQuery {
   range?: string;
+  /** YYYY-MM-DD festival day; overrides `range` */
+  day?: string;
   venueId?: string;
   campaignId?: string;
 }
@@ -158,13 +186,55 @@ export class OpsAnalytics {
     }
   }
 
-  report(q: AnalyticsQuery, nowMs: number): AnalyticsReport {
+  report(q: AnalyticsQuery, nowMs: number, dayConfig: FestivalDayConfig = DEFAULT_FESTIVAL_DAY): AnalyticsReport {
     const range: AnalyticsRange = q.range && Object.hasOwn(ANALYTICS_RANGES, q.range) ? (q.range as AnalyticsRange) : '1h';
-    const stepMs = STEP_FOR[range];
-    const toMs = Math.floor(nowMs / stepMs) * stepMs + stepMs; // end of the current interval
-    const fromMs = toMs - ANALYTICS_RANGES[range];
+    const win = q.day && DAY_RE.test(q.day) ? festivalDayWindow(q.day, dayConfig) : null;
+    const stepMs = win ? DAY_STEP : STEP_FOR[range];
+    const toMs = win ? Math.ceil(win.endMs / stepMs) * stepMs : Math.floor(nowMs / stepMs) * stepMs + stepMs; // end of the current interval
+    const fromMs = win ? Math.floor(win.startMs / stepMs) * stepMs : toMs - ANALYTICS_RANGES[range];
     const venueId = q.venueId && QUEUE_VENUES.has(q.venueId) ? q.venueId : null;
     const campaignId = q.campaignId ? q.campaignId.slice(0, 80) : null;
+    const { buckets, totals, lastEventMs, sampled } = this.compute(fromMs, toMs, stepMs, venueId, campaignId);
+    const idx = (t: number) => Math.floor((t - fromMs) / stepMs);
+    const last = this.db.prepare('SELECT MAX(bucket_ms) AS m FROM analytics_minutes WHERE n > 0').get() as { m: number | null } | undefined;
+    const lastSampleMs = last?.m != null ? Math.min(nowMs, Number(last.m) + MIN) : null;
+
+    // #56: every festival day still kept, newest first; days with nothing recorded are left out, today stays
+    const today = currentFestivalDay(nowMs, dayConfig);
+    const days: AnalyticsDaySummary[] = [];
+    for (let back = 0; back <= 8; back += 1) {
+      const [y, m, d] = today.split('-').map(Number);
+      const w = festivalDayWindow(new Date(Date.UTC(y, m - 1, d - back)).toISOString().slice(0, 10), dayConfig);
+      if (w.endMs <= nowMs - KEEP_MS) break;
+      const c = w.day === win?.day ? { totals, sampled, lastEventMs } : this.compute(Math.floor(w.startMs / DAY_STEP) * DAY_STEP, Math.ceil(w.endMs / DAY_STEP) * DAY_STEP, DAY_STEP, venueId, campaignId);
+      if (back > 0 && c.sampled === 0 && c.lastEventMs === null) continue;
+      days.push({ day: w.day, startMs: w.startMs, endMs: w.endMs, state: festivalDayState(w, nowMs), totals: c.totals });
+    }
+
+    const campaigns = this.campaignList();
+    return {
+      range,
+      day: win?.day ?? null,
+      dayHours: { opening: dayConfig.opening, closing: dayConfig.closing, timeZone: dayConfig.timeZone },
+      fromMs,
+      toMs,
+      stepMs,
+      venueId,
+      campaignId,
+      generatedAtMs: nowMs,
+      lastSampleMs,
+      lastEventMs,
+      coverage: { sampledBuckets: sampled, totalBuckets: Math.max(1, idx(Math.min(nowMs, toMs - 1)) + 1) },
+      buckets,
+      totals,
+      venues: NIBIRU_VENUES.filter((v) => QUEUE_VENUES.has(v.id)).map((v) => ({ id: v.id, name: v.shortName })),
+      campaigns,
+      days,
+    };
+  }
+
+  /** Buckets and totals for [fromMs, toMs) in `stepMs` intervals; one rule for the charts, the table and the day list */
+  private compute(fromMs: number, toMs: number, stepMs: number, venueId: string | null, campaignId: string | null) {
     const n = Math.round((toMs - fromMs) / stepMs);
     const idx = (t: number) => Math.floor((t - fromMs) / stepMs);
     const buckets: AnalyticsBucket[] = Array.from({ length: n }, (_, i) => ({
@@ -228,8 +298,6 @@ export class OpsAnalytics {
       b.waitSource = a.nobs === 0 ? 'simulated' : a.nobs === a.n ? 'observed' : 'mixed';
       b.atRiskEurPerHr = a.arSeen ? Math.round(a.ar) : null;
     });
-    const last = this.db.prepare('SELECT MAX(bucket_ms) AS m FROM analytics_minutes WHERE n > 0').get() as { m: number | null } | undefined;
-    const lastSampleMs = last?.m != null ? Math.min(nowMs, Number(last.m) + MIN) : null;
 
     // ---- events: claims at issue time, redemptions at scan time (one per voucher)
     const keep = (campaign: string, venue: string, source: EventSource) =>
@@ -303,8 +371,11 @@ export class OpsAnalytics {
       densityPeak: dens.length ? Math.max(...dens.map((b) => b.densityPeak!)) : null,
       atRiskAvgEurPerHr: risks.length ? Math.round(risks.reduce((s, b) => s + b.atRiskEurPerHr!, 0) / risks.length) : null,
     };
+    return { buckets, totals, lastEventMs, sampled: waits.length };
+  }
 
-    const campaigns = (this.db.prepare('SELECT campaign_id, json FROM campaigns ORDER BY created_at_ms DESC LIMIT 50').all() as Array<{
+  private campaignList(): Array<{ id: string; label: string }> {
+    return (this.db.prepare('SELECT campaign_id, json FROM campaigns ORDER BY created_at_ms DESC LIMIT 50').all() as Array<{
       campaign_id: string;
       json: string;
     }>)
@@ -320,22 +391,5 @@ export class OpsAnalytics {
         }
         return { id: c.campaign_id, label };
       });
-
-    return {
-      range,
-      fromMs,
-      toMs,
-      stepMs,
-      venueId,
-      campaignId,
-      generatedAtMs: nowMs,
-      lastSampleMs,
-      lastEventMs,
-      coverage: { sampledBuckets: waits.length, totalBuckets: Math.max(1, idx(Math.min(nowMs, toMs - 1)) + 1) },
-      buckets,
-      totals,
-      venues: NIBIRU_VENUES.filter((v) => QUEUE_VENUES.has(v.id)).map((v) => ({ id: v.id, name: v.shortName })),
-      campaigns,
-    };
   }
 }

@@ -58,7 +58,8 @@ export async function buildApp(
   const flash = new FlashActivations(store);
   const campaignDrafts = new CampaignDrafts(store);
   const sessions = createSessionManager({ env: opts.env });
-  const staffStats = new StaffStats(store.db.db, festivalDayConfigFromEnv(opts.env ?? process.env));
+  const festivalDay = festivalDayConfigFromEnv(opts.env ?? process.env);
+  const staffStats = new StaffStats(store.db.db, festivalDay);
   const tickets = new RealtimeTickets();
   const allowedOrigins = new Set(((opts.env ?? process.env).RADAR_WEB_ORIGINS ?? 'https://queues.live')
     .split(',').map((s) => s.trim()).filter(Boolean));
@@ -530,7 +531,8 @@ export async function buildApp(
     const g = grantsOf(req);
     if (!isOps(g)) return deny(reply, g);
     const q = (req.query ?? {}) as Record<string, unknown>;
-    return { ok: true, report: store.analytics.report({ range: str(q.range), venueId: str(q.venue), campaignId: str(q.campaign) }, Date.now()) };
+    const report = store.analytics.report({ range: str(q.range), day: str(q.day), venueId: str(q.venue), campaignId: str(q.campaign) }, Date.now(), festivalDay);
+    return { ok: true, report };
   });
 
   app.get('/api/ops/reports', async (req, reply) => {

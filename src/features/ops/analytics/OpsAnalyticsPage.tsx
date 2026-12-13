@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
-import type { AnalyticsBucket, AnalyticsRange, AnalyticsReport } from '../../../../server/ops-analytics';
+import type { AnalyticsBucket, AnalyticsDaySummary, AnalyticsRange, AnalyticsReport } from '../../../../server/ops-analytics';
 import { fmt1, fmtEur, fmtInt } from '../ops-format';
 import './analytics.css';
 
@@ -19,13 +19,15 @@ const RANGES: Array<{ id: AnalyticsRange; label: string }> = [
 ];
 const STEP_LABEL: Record<number, string> = { 60_000: '1 min', 300_000: '5 min', 900_000: '15 min', 3_600_000: '1 h' };
 
-type Filters = { range: AnalyticsRange; venue: string; campaign: string };
+/** `day` (YYYY-MM-DD) shows one festival day, opening → closing, instead of the rolling range (#56) */
+type Filters = { range: AnalyticsRange; day: string; venue: string; campaign: string };
 
 function readFilters(): Filters {
   const p = new URLSearchParams(window.location.search);
   const r = p.get('range');
   return {
     range: RANGES.some((x) => x.id === r) ? (r as AnalyticsRange) : '1h',
+    day: /^\d{4}-\d{2}-\d{2}$/.test(p.get('day') ?? '') ? p.get('day')! : '',
     venue: p.get('venue') ?? '',
     campaign: p.get('campaign') ?? '',
   };
@@ -33,7 +35,8 @@ function readFilters(): Filters {
 
 function writeFilters(f: Filters) {
   const p = new URLSearchParams();
-  if (f.range !== '1h') p.set('range', f.range);
+  if (f.day) p.set('day', f.day);
+  else if (f.range !== '1h') p.set('range', f.range);
   if (f.venue) p.set('venue', f.venue);
   if (f.campaign) p.set('campaign', f.campaign);
   const qs = p.toString();
@@ -46,6 +49,11 @@ const hhmm = (ms: number, withDay = false) =>
     hour: '2-digit',
     minute: '2-digit',
   });
+
+/** "sâm. 12 dec." for festival day "2026-12-12" (the opening's local date) */
+const dayLabel = (day: string) =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString('ro-RO', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const DAY_STATE_RO = { 'in-progress': 'în desfășurare', ended: 'încheiată', upcoming: 'urmează' } as const;
 
 const SOURCE_RO = { observed: 'observat', simulated: 'simulat', mixed: 'mixt' } as const;
 
@@ -267,7 +275,7 @@ export default function OpsAnalyticsPage() {
     const my = ++seq.current;
     setLoading(true);
     try {
-      const p = new URLSearchParams({ range: f.range });
+      const p = new URLSearchParams(f.day ? { day: f.day } : { range: f.range });
       if (f.venue) p.set('venue', f.venue);
       if (f.campaign) p.set('campaign', f.campaign);
       const res = await fetch(`/api/ops/analytics?${p}`, { credentials: 'same-origin', cache: 'no-store' });
@@ -286,7 +294,7 @@ export default function OpsAnalyticsPage() {
   useEffect(() => {
     writeFilters(filters);
     void load(filters);
-    const every = filters.range === '1h' ? 15_000 : 60_000;
+    const every = filters.range === '1h' && !filters.day ? 15_000 : 60_000;
     const t = window.setInterval(() => void load(filters), every);
     return () => window.clearInterval(t);
   }, [filters, load]);
@@ -300,7 +308,9 @@ export default function OpsAnalyticsPage() {
 
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
   const r = report;
-  const withDay = r ? r.range === '7d' || r.range === '24h' : false;
+  const withDay = r ? !!r.day || r.range === '7d' || r.range === '24h' : false;
+  const hours = r ? `${r.dayHours.opening}–${r.dayHours.closing}` : '';
+  const dayOptions = r ? (r.day && !r.days.some((d) => d.day === r.day) ? [r.day, ...r.days.map((d) => d.day)] : r.days.map((d) => d.day)) : [];
   const past = useMemo(() => (r ? r.buckets.filter((b) => b.t <= r.generatedAtMs) : []), [r]);
   const venueName = r?.venues.find((v) => v.id === r.venueId)?.name;
   const scope = [venueName ?? 'toate barurile și standurile de mâncare', r?.campaignId ? 'o campanie' : 'toate campaniile'].join(' · ');
@@ -322,11 +332,22 @@ export default function OpsAnalyticsPage() {
       <section className="an-filters" aria-label="Filtre">
         <div className="seg" role="group" aria-label="Interval">
           {RANGES.map((x) => (
-            <button key={x.id} type="button" aria-pressed={filters.range === x.id} onClick={() => set({ range: x.id })}>
+            <button key={x.id} type="button" aria-pressed={!filters.day && filters.range === x.id} onClick={() => set({ range: x.id, day: '' })}>
               {x.label}
             </button>
           ))}
         </div>
+        <label className="an-field">
+          <span>Zi festival</span>
+          <select value={filters.day} onChange={(e) => set({ day: e.target.value })}>
+            <option value="">Interval mobil</option>
+            {dayOptions.map((d) => (
+              <option key={d} value={d}>
+                {dayLabel(d)} · {hours}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="an-field">
           <span>Loc</span>
           <select value={filters.venue} onChange={(e) => set({ venue: e.target.value })}>
@@ -381,7 +402,10 @@ export default function OpsAnalyticsPage() {
             />
             <Stat label="Densitate maximă" value={tot.densityPeak === null ? '–' : `${fmt1(tot.densityPeak)}`} foot="oameni/m² · simulat, tot situl" />
           </section>
-          <p className="an-scope">Arată: {scope}. Totalurile, graficele și tabelul folosesc aceleași intervale.</p>
+          <p className="an-scope">
+            Arată: {r.day ? `ziua de festival ${dayLabel(r.day)}, ${hhmm(r.fromMs, true)} → ${hhmm(r.toMs, true)} · ` : ''}
+            {scope}. Totalurile, graficele și tabelul folosesc aceleași intervale.
+          </p>
 
           <div className="an-grid-charts">
             <Chart
@@ -454,6 +478,8 @@ export default function OpsAnalyticsPage() {
             />
           </div>
 
+          <DayTable days={r.days} hours={hours} selected={r.day} onPick={(day) => set({ day })} />
+
           <section className="an-table-wrap" aria-label="Date exacte" tabIndex={0}>
             <table className="an-table">
               <caption>
@@ -502,6 +528,58 @@ export default function OpsAnalyticsPage() {
         </>
       )}
     </main>
+  );
+}
+
+/** #56: one row per festival day (opening → closing), same totals as the cards; tap a day to open it */
+function DayTable({ days, hours, selected, onPick }: { days: AnalyticsDaySummary[]; hours: string; selected: string | null; onPick: (day: string) => void }) {
+  if (days.length === 0) return null;
+  return (
+    <section className="an-table-wrap" aria-label="Pe zile de festival" tabIndex={0}>
+      <table className="an-table">
+        <caption>Pe zile de festival · fiecare zi de la deschidere la închidere ({hours}), aceleași filtre</caption>
+        <thead>
+          <tr>
+            <th scope="col">Ziua</th>
+            <th scope="col">Stare</th>
+            <th scope="col">Așteptare medie (min)</th>
+            <th scope="col">Maxim (min)</th>
+            <th scope="col">Revendicări obs. / sim.</th>
+            <th scope="col">Răscumpărări obs. / sim.</th>
+            <th scope="col">În verificare</th>
+            <th scope="col">Cost obs. / sim.</th>
+            <th scope="col">În risc (€/h, model)</th>
+            <th scope="col">Densitate max.</th>
+          </tr>
+        </thead>
+        <tbody>
+          {days.map(({ day, state, totals: t }) => (
+            <tr key={day} className={day === selected ? 'is-picked' : undefined}>
+              <th scope="row">
+                <button type="button" className="an-day-btn" aria-pressed={day === selected} onClick={() => onPick(day)}>
+                  {dayLabel(day)}
+                </button>
+              </th>
+              <td>{DAY_STATE_RO[state]}</td>
+              <td>{t.waitAvgMin === null ? '–' : fmt1(t.waitAvgMin)}</td>
+              <td>{t.waitMaxMin === null ? '–' : fmt1(t.waitMaxMin)}</td>
+              <td>
+                {fmtInt(t.claimsObserved)} / {fmtInt(t.claimsSimulated)}
+              </td>
+              <td>
+                {fmtInt(t.redeemedObserved)} / {fmtInt(t.redeemedSimulated)}
+              </td>
+              <td>{fmtInt(t.redeemedReview)}</td>
+              <td>
+                {fmtEur(t.spendObservedEur, 2)} / {fmtEur(t.spendSimulatedEur, 2)}
+              </td>
+              <td>{t.atRiskAvgEurPerHr === null ? '–' : fmtInt(t.atRiskAvgEurPerHr)}</td>
+              <td>{t.densityPeak === null ? '–' : fmt1(t.densityPeak)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
