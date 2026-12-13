@@ -630,9 +630,12 @@ export function VenueBottomSheet({
                   fontWeight: 650,
                   letterSpacing: '-0.02em',
                   color: 'var(--ink)',
-                  whiteSpace: 'nowrap',
+                  // two lines before an ellipsis: «Water station · Gate 2 · 150 m» fits a 320 px phone
+                  display: '-webkit-box',
+                  WebkitBoxOrient: 'vertical',
+                  WebkitLineClamp: 2,
                   overflow: 'hidden',
-                  textOverflow: 'ellipsis',
+                  lineHeight: 1.2,
                 }}
               >
                 {peekTitle}
