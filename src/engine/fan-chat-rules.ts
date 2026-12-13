@@ -85,6 +85,11 @@ export function detectLocale(text: string): ChatLocale {
 /** Wait + walk there: the cost a fan actually pays. */
 const cost = (r: VenueRow) => r.waitMin + r.walkMin;
 
+/* A rules question names a place type in passing («aduc apă», «pay by card at the bar»)… */
+const GUIDE_INTENT = /(?<!\p{L})(?:(?:am |e |este )?voie|pot (?:s[aă] )?aduc|aduc|interzis|allowed|bring|banned|prohibit|card(?!\p{L})|cash|numerar|pl[aă]t|pay(?!\p{L}))/iu;
+/* …unless it also asks where or how long («unde plătesc cu cardul la cel mai apropiat bar?»). */
+const PLACE_ASK = /(?<!\p{L})(?:unde|where|nearest|closest|apropiat|aproape|coad|queue|wait|near(?!\p{L}))/iu;
+
 export function rulesAnswer(
   rows: VenueRow[],
   question: string,
@@ -148,8 +153,10 @@ export function rulesAnswer(
     };
   }
   // General festival questions (gates, entry, payment, bags, transport) answer from the guide
-  // …but never over a place the fan asked for («a glass of water» is not the bag rules)
-  const guide = kind ? null : guideAnswer(question, locale);
+  // …but never over a place the fan asked for («a glass of water» is not the bag rules),
+  // unless it is plainly a rules question («Pot să aduc apă?», «Can I pay by card at the bar?»).
+  const rulesAsk = GUIDE_INTENT.test(question) && !PLACE_ASK.test(question);
+  const guide = kind && !rulesAsk ? null : guideAnswer(question, locale);
   if (guide) return { reply: guide, venueIds: [] };
   const pool = rows.filter((r) => r.open && (kind ? r.kind === kind : r.kind !== 'stage'));
   if (!pool.length) {

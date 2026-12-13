@@ -290,7 +290,7 @@ function PassCard({
             gap: 12,
           }}
         >
-          <PassField label={t.L('Plafon', 'Cap')} value={`${capRon ? ronFor(capRon, t.locale) : "—"} RON`} />
+          <PassField label={t.L('Plafon', 'Cap')} value={capRon && !free ? `${ronFor(capRon, t.locale)} RON` : '—'} />
           <PassField label={t.L('Coadă acum', 'Queue now')} value={`${displayWait(live[voucher.venueId])} min`} />
           <PassField label={t.L('Pe jos', 'Walk')} value={`${walkMinBetween(userZoneId ?? 'bar-nord', voucher.venueId)} min`} />
         </div>

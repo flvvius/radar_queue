@@ -654,6 +654,8 @@ export default function AttendeeApp() {
   const openSquadRally = useCallback((venueId: string) => {
     setRallyVenueId(VENUE_BY_ID[venueId] ? venueId : null);
     setTab('squad');
+    // The rally lives in the Grup section; Chat or Notificări would hide it.
+    setSocialSection('squad');
   }, []);
 
   const walletOpen = useCallback(

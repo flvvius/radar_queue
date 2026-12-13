@@ -22,6 +22,15 @@ describe('fan chat', () => {
     expect(rulesAnswer(rows, 'The heat is killing me', 'bar-nord', 'en').reply).toMatch(/for water/);
   });
 
+  it('answers rules questions that name a place type from the guide, and «where» questions with places', () => {
+    const rows = venueTable({ venues }, 'bar-nord');
+    expect(rulesAnswer(rows, 'Can I bring food?', 'bar-nord', 'en').venueIds).toEqual([]);
+    expect(rulesAnswer(rows, 'Pot să aduc apă?', 'bar-nord').venueIds).toEqual([]);
+    expect(rulesAnswer(rows, 'Can I pay by card at the bar?', 'bar-nord', 'en').venueIds).toEqual([]);
+    expect(rulesAnswer(rows, 'where is the nearest bar?', 'bar-nord', 'en').venueIds.length).toBeGreaterThan(0);
+    expect(rulesAnswer(rows, 'a glass of water please', 'bar-nord', 'en').venueIds.length).toBeGreaterThan(0);
+  });
+
   it('never says «you are here» when the phone does not know where the fan is, and uses their unit', () => {
     const rows = venueTable({ venues }, 'bar-nord');
     const r = rulesAnswer(rows, 'where is the shortest bar queue?', 'bar-nord', 'en', { knownFrom: false, dist: (m) => `${m * 3} ft` });

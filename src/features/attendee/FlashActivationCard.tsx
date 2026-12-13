@@ -212,7 +212,9 @@ export function FlashActivationCard({
                       <>
                         {' '}·{' '}
                         <Footprints size={13} strokeWidth={2.2} aria-hidden="true" style={{ verticalAlign: '-2px' }} />{' '}
-                        <span aria-label={t.L(`${walkMin} min pe jos`, `${walkMin} min walk`)}>{walkMin} min</span>
+                        <span>
+                          {walkMin} min<span className="sr-only">{t.L(' pe jos', ' walk')}</span>
+                        </span>
                       </>
                     )}
                   </div>

@@ -202,7 +202,11 @@ export function useSwipeCarousel({
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
-    if (d.axis !== 'x') return;
+    // A tap that caught the spring mid-way: finish the trip to centre.
+    if (d.axis !== 'x') {
+      if (d.axis === null && offset.current !== 0) settle(0, d.width, 0);
+      return;
+    }
     // Speed over the last ~100 ms of movement, so a pause before letting go reads as no throw.
     const recent = d.samples.filter((s) => e.timeStamp - s.t < 100);
     const first = recent[0] ?? d.samples[d.samples.length - 1];

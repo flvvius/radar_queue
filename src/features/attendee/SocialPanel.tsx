@@ -4,6 +4,7 @@ import { DemoTape } from '@/components/DemoTape';
 import { fmtFestivalTime } from '@/engine/campaign-drafts';
 import { zoneText } from '@/engine/place-label';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import { zoneOfVenue } from './fan-format';
 import { clearNotificationHistory, useNotificationHistory, type NotificationEntry } from './notification-history';
 import './social.css';
@@ -18,10 +19,19 @@ export function SocialSwitch({ value, onChange, unread }: { value: SocialSection
     { id: 'alerts', label: t.L('Notificări', 'Notifications') },
     { id: 'chat', label: 'Chat' },
   ];
+  // Each section mounts its own switch: keep focus on the pressed button across the swap.
+  const pressedRef = useRef<HTMLButtonElement>(null);
+  useFocusIfLost(pressedRef, [value]);
   return (
     <div className="seg social-seg" role="group" aria-label={t.L('Secțiuni Social', 'Social sections')}>
       {items.map((it) => (
-        <button key={it.id} type="button" aria-pressed={value === it.id} onClick={() => onChange(it.id)}>
+        <button
+          key={it.id}
+          ref={value === it.id ? pressedRef : undefined}
+          type="button"
+          aria-pressed={value === it.id}
+          onClick={() => onChange(it.id)}
+        >
           {it.label}
           {it.id === 'alerts' && !!unread && value !== 'alerts' && (
             <span className="social-unread num" aria-label={`${unread} ${t.L('noi', 'new')}`}>
@@ -72,9 +82,12 @@ function kindIcon(kind: NotificationEntry['kind']) {
 
 function NotificationHistory({ t, onOpenVenue }: { t: FanText; onOpenVenue: (venueId: string) => void }) {
   const items = useNotificationHistory();
+  // «Șterge istoricul» disappears with the list: land on the empty note instead of <body>.
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+  useFocusIfLost(emptyRef, [items.length === 0]);
   if (items.length === 0) {
     return (
-      <p className="social-empty">
+      <p ref={emptyRef} tabIndex={-1} className="social-empty" style={{ outline: 'none' }}>
         {t.L(
           'Nicio notificare încă. Ce apare sus pe ecran (vouchere, prieteni, avertizări) rămâne aici ca să o poți reciti.',
           'No notifications yet. Anything that pops up (vouchers, friends, alerts) stays here so you can read it again.',
