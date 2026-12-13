@@ -394,7 +394,7 @@ export function QueueListTab({
             type="button"
             onClick={onOpenDemoQrCheckin}
             className="qr-btn qr-btn-quiet"
-            style={{ height: 40, minHeight: 40, padding: '0 14px 0 12px', fontSize: 14, flexShrink: 0 }}
+            style={{ height: 44, minHeight: 44, padding: '0 14px 0 12px', fontSize: 14, flexShrink: 0 }}
           >
             <QrCode size={17} strokeWidth={2.2} aria-hidden="true" />
             {t.L('Scanează QR', 'Scan QR')}
@@ -578,7 +578,7 @@ export function QueueListTab({
                       width: 60,
                       height: 52,
                       borderRadius: 'var(--r-sm)',
-                      background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
+                      background: 'color-mix(in srgb, var(--accent) 12%, var(--raised))',
                       color: 'var(--accent-text)',
                       display: 'flex',
                       flexDirection: 'column',
@@ -588,7 +588,7 @@ export function QueueListTab({
                     }}
                   >
                     <span className="figure" style={{ fontSize: 22, lineHeight: 1 }}>{minLeft}</span>
-                    <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1 }}>{t.L('min rămase', 'min left')}</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, lineHeight: 1 }}>{t.L('min rămase', 'min left')}</span>
                   </span>
                   <span style={{ minWidth: 0 }}>
                     <span style={{ display: 'block', fontSize: 17, fontWeight: 650, color: 'var(--ink)' }}>{flashTitle(a.titleRo, t)}</span>
@@ -1038,7 +1038,7 @@ function PlaceRow({
           }}
         >
           <span className="figure" style={{ fontSize: 22, lineHeight: 1 }}>~{est.waitMin}</span>
-          <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1 }}>min</span>
+          <span style={{ fontSize: 12, fontWeight: 700, lineHeight: 1 }}>min</span>
         </span>
       ) : (
         <NoDataBlock />

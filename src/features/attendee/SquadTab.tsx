@@ -550,7 +550,7 @@ export function SquadTab({
         height: 44,
         padding: 0,
         flexShrink: 0,
-        color: justPinged ? 'var(--clear)' : 'var(--accent)',
+        color: justPinged ? 'var(--clear)' : 'var(--accent-text)',
       }}
     >
       {justPinged ? <Check size={17} strokeWidth={2.5} /> : <Bell size={16} />}

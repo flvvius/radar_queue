@@ -31,13 +31,14 @@
   color: var(--muted);
 }
 .ra-field select {
-  height: 40px;
+  min-height: 44px;
   border-radius: 10px;
   padding: 0 10px;
-  font-size: 15px;
+  /* 16px stops iOS Safari zooming on focus. */
+  font-size: 16px;
   color: var(--ink);
   background: var(--raised);
-  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  border: 1px solid var(--rule-strong);
 }
 .ra-actions {
   display: flex;
@@ -68,6 +69,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.ra-note.ra-prose {
+  display: block;
 }
 .ra-warn {
   color: var(--jam);
@@ -101,7 +105,7 @@
   font-size: 15px;
   color: var(--ink);
   background: var(--raised);
-  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  border: 1px solid var(--rule-strong);
   cursor: pointer;
 }
 .ra-vote-opt.is-mine {

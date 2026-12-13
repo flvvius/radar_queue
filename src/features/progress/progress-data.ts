@@ -128,7 +128,7 @@ export const FEATURES: Feature[] = [
     title: 'Voucher offers and passes',
     what: 'A fan at a jammed bar gets a capped discount at a quieter bar and a pass with a QR and short code.',
     status: 'done',
-    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', 'Validity = walk from the fan\'s verified spot to the bar issued + 10 min at the bar (farthest walk when the start is unknown), shown before the claim; expiry returns the slot', 'The sheet suggests another bar only when it saves at least 3 min from where the fan stands, with each queue forecast for when they get there; "Câștigi N min" shows that same figure, never a negative one', 'Both collapsed and expanded redirect sheet states separate each venue name from its labeled queue wait with units, prioritize the recommended bar, show walk distance and time separately, and label real available discounts as "Reducere N%" (omitted when unavailable)', 'One active pass per fan across Vouchers, Squad Rally and flash passes: other offers and alerts hide on every tab and point to the pass until it is scanned or expires', 'Offers only send fans to a venue that sells the same thing as the jammed one (drinks to drinks)'],
+    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', 'Validity = walk from the fan\'s verified spot to the bar issued + 10 min at the bar (farthest walk when the start is unknown), shown before the claim; expiry returns the slot', 'The sheet suggests another bar only when it saves at least 3 min from where the fan stands, with each queue forecast for when they get there; "Câștigi N min" shows that same figure, never a negative one', 'Both collapsed and expanded redirect sheet states separate each venue name from its labeled queue wait with units, prioritize the recommended bar, show walk distance and time separately, and label real available discounts as "Reducere N%" (omitted when unavailable)', 'One active pass per fan across Vouchers, Squad Rally and flash passes: other offers and alerts hide on every tab and point to the pass until it is scanned or expires', 'Offers only send fans to a venue that sells the same thing as the jammed one (drinks to drinks)', 'Readable pass: a Squad Rally meeting window sits under the tear line so it never cuts the fields; food passes say "La orice produs"; the side sections and the sponsor game stand out from the page; the sponsor game goes offline with weak-signal simulation'],
     missing: [],
     updated: '2026-12-13',
     where: ['src/features/attendee/VenueBottomSheet.tsx', 'src/features/attendee/VoucherPassTab.tsx', 'src/engine/redirect-estimate.ts', 'src/engine/active-pass.ts', 'src/engine/redemption-window.ts'],
@@ -923,6 +923,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['voucher-claims', 'squad-rally', 'voucher-arrival-pause'],
+    text: 'Fans see a clean Squad Rally pass (tear line clear of the text), a real button to pause the timer, readable ping and stamp icons, and a sponsor game that respects weak-signal simulation.',
+  },
   {
     date: '2026-12-13',
     features: ['protected-controls', 'demo-conductor', 'private-data', 'offline-scanner'],

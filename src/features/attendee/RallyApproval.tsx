@@ -457,8 +457,8 @@ export function RallyApproval({
           )}
         </p>
       ) : incoming ? (
-        <p className="ra-note">
-          <strong>{t.L('Invitație primită:', 'Invite received:')}</strong>&nbsp;
+        <p className="ra-note ra-prose">
+          <strong>{t.L('Invitație primită:', 'Invite received:')}</strong>{' '}
           {t.L(`un membru al grupului propune ${barName}.`, `a squad member suggests ${barName}.`)}
         </p>
       ) : null}

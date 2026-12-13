@@ -139,8 +139,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
           display: 'inline-flex',
           alignItems: 'center',
           borderRadius: 'var(--r-xs)',
-          background: 'color-mix(in srgb, currentColor 12%, transparent)',
-          boxShadow: 'inset 0 0 0 0.5px color-mix(in srgb, currentColor 35%, transparent)',
+          boxShadow: 'inset 0 0 0 1px currentColor',
           fontSize: 12,
           fontWeight: 600,
           whiteSpace: 'nowrap',
@@ -291,8 +290,8 @@ export function VoucherPassTab({
         inset: 0,
         display: 'flex',
         flexDirection: 'column',
-        // One step off the page colour so the white pass keeps its edge in sun mode.
-        background: 'var(--raised)',
+        // Page colour, so .group / .card surfaces stand out; the pass keeps its edge via its own rule.
+        background: 'var(--bg)',
         overflowY: 'auto',
         WebkitOverflowScrolling: 'touch',
         padding: 'calc(var(--head-h) + 16px) 16px calc(var(--dock-h) + 24px)',
@@ -481,16 +480,11 @@ export function VoucherPassTab({
                 position: 'relative',
                 zIndex: stackedOthers.length + 1,
                 overflow: 'hidden',
+                boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
                 ['--notch-y' as string]: `${NOTCH_Y}px`,
               }}
             >
               <PassBand voucher={currentVoucher} nowSec={nowSec} />
-              {isLive && currentVoucher.rallyArrival && nowSec * 1000 < currentVoucher.rallyArrival.endMs && (
-                <div style={{ padding: '12px 18px 0', color: 'var(--paper-ink)', fontSize: 14 }}>
-                  <strong>{t.L('Întâlnire la', 'Meet at')} {currentVoucher.venueName} · {meetingTime.format(currentVoucher.rallyArrival.startMs)}–{meetingTime.format(currentVoucher.rallyArrival.endMs)}</strong>
-                  <div>{t.L('Interval sugerat după cel mai lung drum din grup.', 'Time window set by the longest walk in the group.')}</div>
-                </div>
-              )}
 
               {/* Front of the pass: offer + fields. Height ends exactly on the tear line. */}
               <div
@@ -519,7 +513,9 @@ export function VoucherPassTab({
                   }}
                 >
                   <strong style={{ color: 'var(--paper-ink)', fontWeight: 600 }}>
-                    {t.L('La orice băutură', 'On any drink')}
+                    {VENUE_BY_ID[currentVoucher.venueId]?.kind === 'food'
+                      ? t.L('La orice produs', 'On any item')
+                      : t.L('La orice băutură', 'On any drink')}
                   </strong>
                   {isLive
                     ? t.L('. Arată ecranul la casă sau spune codul.', '. Show this screen at the till or say the code.')
@@ -556,6 +552,14 @@ export function VoucherPassTab({
                   alignItems: 'center',
                 }}
               >
+                {/* Squad Rally meeting window: below the tear line, so the fixed-height front
+                    keeps the perforation and side notches on its seam. */}
+                {isLive && currentVoucher.rallyArrival && nowSec * 1000 < currentVoucher.rallyArrival.endMs && (
+                  <div style={{ alignSelf: 'stretch', marginBottom: 16, color: 'var(--paper-ink)', fontSize: 14, lineHeight: 1.35 }}>
+                    <strong>{t.L('Întâlnire la', 'Meet at')} {currentVoucher.venueName} · {meetingTime.format(currentVoucher.rallyArrival.startMs)}–{meetingTime.format(currentVoucher.rallyArrival.endMs)}</strong>
+                    <div style={{ color: 'var(--paper-body)' }}>{t.L('Interval sugerat după cel mai lung drum din grup.', 'Time window set by the longest walk in the group.')}</div>
+                  </div>
+                )}
                 <div
                   style={{
                     padding: 14,
@@ -630,8 +634,8 @@ export function VoucherPassTab({
                       transformOrigin: 'left center',
                       transform: `scaleX(${(isLive ? progressPct : 0) / 100})`,
                       background: urgent
-                        ? 'color-mix(in srgb, var(--jam) 22%, transparent)'
-                        : 'color-mix(in srgb, var(--accent) 16%, transparent)',
+                        ? 'color-mix(in srgb, var(--jam) 22%, var(--paper))'
+                        : 'color-mix(in srgb, var(--accent) 16%, var(--paper))',
                       transition: 'transform 1000ms linear, background-color 300ms ease',
                     }}
                   />
@@ -858,7 +862,7 @@ export function VoucherPassTab({
           />
         </button>
       </div>
-      {showRewards && <FanRewards />}
+      {showRewards && <FanRewards isOnline={isOnline} />}
     </div>
   );
 }

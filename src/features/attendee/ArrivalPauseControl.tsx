@@ -154,7 +154,19 @@ export function ArrivalPauseControl({
           type="button"
           onClick={check.start}
           className="qr-btn"
-          style={{ width: '100%', minHeight: 44, fontSize: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+          style={{
+            width: '100%',
+            minHeight: 44,
+            fontSize: 14,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            // Sits on the always-white pass: paper tokens, not the theme's.
+            background: 'var(--paper-raised)',
+            color: 'var(--paper-ink)',
+            boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
+          }}
         >
           <MapPin size={16} />
           {t.L('Oprește timpul când ajung la casă', 'Stop the clock when I reach the counter')}
