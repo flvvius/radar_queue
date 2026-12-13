@@ -120,6 +120,16 @@ describe('manual voucher campaigns', () => {
     three.store.close();
   });
 
+  it('on the night clocks go back, a typed 03:10 is the first 03:10 still ahead', () => {
+    // 25 Oct 2026, 02:50 summer time (23:50Z): the first 03:10 is 20 min away, not 80
+    const now = Date.UTC(2026, 9, 24, 23, 50);
+    expect(festivalTimeToMs('03:10', now)).toBe(Date.UTC(2026, 9, 25, 0, 10));
+    // after the first 03:10 has passed (03:30 summer time = 00:30Z), the repeated one is next
+    expect(festivalTimeToMs('03:10', Date.UTC(2026, 9, 25, 0, 30))).toBe(Date.UTC(2026, 9, 25, 1, 10));
+    // an ordinary night is unchanged
+    expect(fmtFestivalTime(festivalTimeToMs('03:10', T0)!)).toBe('03:10');
+  });
+
   it('cancel before opening releases the reservation and never starts', () => {
     const { store, drafts, clock } = setup();
     const before = store.sponsorAvailableCents('Festival');

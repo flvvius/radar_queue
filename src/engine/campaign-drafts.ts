@@ -319,6 +319,9 @@ export function festivalTimeToMs(hhmm: string, nowMs: number): number | null {
     const next = new Date(Date.UTC(p.y, p.m - 1, p.d + 1));
     ms = zonedMs(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), h, mi);
   }
+  // the night clocks go back, 03:00–03:59 happens twice: the earlier one still ahead wins
+  const earlier = ms - 3_600_000;
+  if (earlier >= nowMs - 60_000 && fmtFestivalTime(earlier) === fmtFestivalTime(ms)) ms = earlier;
   return ms;
 }
 
