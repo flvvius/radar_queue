@@ -8,6 +8,8 @@ import { VENUE_BY_ID, funderLineRo, walkMetersBetween, walkMinBetween } from '@/
 import { QrSvg } from '@/components/QrSvg';
 import { effectiveExpiresAtSec, isPausedAt } from '@/engine/arrival-pause';
 import { ArrivalPauseControl, useArrivalCheck, withArrivalPause } from './ArrivalPauseControl';
+import { voucherBrand } from './voucher-brand';
+import { useSwipeCarousel } from './use-swipe-carousel';
 import type { HostContext } from '@/lib/host-bridge';
 import {
   allocationDiscount,
@@ -41,8 +43,8 @@ export interface VoucherPassTabProps {
 /* Pass geometry. The notch (tokens.css --notch-y) sits on the tear line between stub and QR. */
 const BAND_H = 64;
 const NOTCH_Y = 300;
-/* How much of each stacked pass peeks out above the selected one (Wallet stack). */
-const PEEK_VISIBLE = 50;
+/* Space between passes in the swipe track; with the page's 16px gutter the next pass peeks 6px. */
+const SLIDE_GAP = 10;
 
 /* Text on the always-white pass: darken system colours so they stay legible in both themes. */
 const onPaper = (token: string) => `color-mix(in srgb, var(${token}) 72%, var(--paper-ink))`;
@@ -69,8 +71,8 @@ function getStateMeta(voucher: IssuedVoucher, nowSec: number, t: FanText): { lab
   return { label: t.L('Revendicat', 'Claimed'), tone: 'active' };
 }
 
-/* Header band per state: accent while live (accent-ink text), deep green once used, grey when expired. */
-function bandStyle(tone: PassTone): CSSProperties {
+/* Header band per state: sponsor brand while live, deep green once used, grey when expired. */
+function bandStyle(tone: PassTone, sponsorName?: string): CSSProperties {
   if (tone === 'redeemed') {
     return {
       background: 'color-mix(in srgb, var(--clear) 64%, var(--paper-ink))',
@@ -83,9 +85,11 @@ function bandStyle(tone: PassTone): CSSProperties {
       color: 'var(--paper)',
     };
   }
+  const brand = voucherBrand(sponsorName);
   return {
-    background: 'var(--accent)',
-    color: 'var(--accent-ink)',
+    background: brand.band,
+    color: brand.ink,
+    boxShadow: `inset 0 -4px 0 ${brand.stripe}`,
   };
 }
 
@@ -109,7 +113,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 12,
-        ...bandStyle(meta.tone),
+        ...bandStyle(meta.tone, voucher.sponsorName),
       }}
     >
       <div style={{ minWidth: 0 }}>
@@ -171,6 +175,70 @@ function PassField({ label, value }: { label: string; value: string }) {
         }}
       >
         {value}
+      </div>
+    </div>
+  );
+}
+
+/* A neighbouring pass in the swipe track: the same top half as the full pass, read-only, so the
+   one sliding in already looks like what lands. Countdown and actions appear once it is selected. */
+function PassPreview({
+  voucher,
+  nowSec,
+  live,
+  userZoneId,
+}: {
+  voucher: IssuedVoucher;
+  nowSec: number;
+  live: Record<string, VenueLiveState>;
+  userZoneId: string | null;
+}) {
+  const t = useFanPrefs();
+  const isLive = voucherPhase(voucher, nowSec) === 'claimed';
+  const capRon = voucherDiscount(voucher).capRon;
+  return (
+    <div
+      className="paper-ticket"
+      style={{ overflow: 'hidden', boxShadow: 'inset 0 0 0 1px var(--paper-rule)', ['--notch-y' as string]: `${NOTCH_Y}px` }}
+    >
+      <PassBand voucher={voucher} nowSec={nowSec} />
+      <div style={{ height: NOTCH_Y - BAND_H, padding: '18px 20px 22px', display: 'flex', flexDirection: 'column' }}>
+        <div
+          className="text-display num"
+          style={{ fontSize: 76, color: isLive ? voucherBrand(voucher.sponsorName).figure : 'var(--paper-ink)' }}
+        >
+          −{voucher.discountPct}%
+        </div>
+        <div style={{ marginTop: 8, fontSize: 15, lineHeight: 1.35, color: 'var(--paper-body)' }}>
+          <strong style={{ color: 'var(--paper-ink)', fontWeight: 600 }}>
+            {VENUE_BY_ID[voucher.venueId]?.kind === 'food' ? t.L('La orice produs', 'On any item') : t.L('La orice băutură', 'On any drink')}
+          </strong>
+        </div>
+        <div style={{ marginTop: 'auto', display: 'grid', gridTemplateColumns: 'repeat(3, auto)', justifyContent: 'space-between', gap: 12 }}>
+          <PassField label={t.L('Plafon', 'Cap')} value={`${capRon ? ronFor(capRon, t.locale) : '—'} RON`} />
+          <PassField label={t.L('Coadă acum', 'Queue now')} value={`${displayWait(live[voucher.venueId])} min`} />
+          <PassField label={t.L('Pe jos', 'Walk')} value={`${walkMinBetween(userZoneId ?? 'bar-nord', voucher.venueId)} min`} />
+        </div>
+      </div>
+      <div className="paper-ticket-perf" />
+      <div style={{ padding: '26px 20px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+        <div
+          style={{
+            padding: 14,
+            borderRadius: 'var(--r-lg)',
+            boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
+            color: 'var(--paper-ink)',
+            opacity: isLive ? 1 : 0.35,
+          }}
+        >
+          <QrSvg value={voucher.qrPayload} size={172} fg="currentColor" bg="transparent" label="" />
+        </div>
+        <div
+          className="font-code"
+          style={{ marginTop: 14, fontSize: 24, fontWeight: 600, letterSpacing: '0.12em', color: 'var(--paper-ink)', lineHeight: 1.1 }}
+        >
+          {voucher.shortCode}
+        </div>
       </div>
     </div>
   );
@@ -278,9 +346,13 @@ export function VoucherPassTab({
 
   const urgent = isLive && remainingSec < 120;
   const venueWait = displayWait(venueInfo?.st);
-  const stackedOthers = vouchers
-    .map((v, idx) => ({ v, idx }))
-    .filter(({ idx }) => idx !== selectedIdx);
+  // After a swipe the new pass is already in place: no entrance slide.
+  const swipedRef = useRef(false);
+  const pick = (i: number) => {
+    swipedRef.current = true;
+    setSelectedIdx(i);
+  };
+  const carousel = useSwipeCarousel({ index: selectedIdx, count: vouchers.length, gap: SLIDE_GAP, onIndexChange: pick });
 
   return (
     <div
@@ -441,44 +513,36 @@ export function VoucherPassTab({
         </div>
       ) : (
         <>
-          {/* Wallet stack: the other passes peek out above the selected one */}
-          <div style={{ marginTop: 20 }}>
-            {stackedOthers.map(({ v, idx }, i) => (
-              <button
-                key={v.voucherId}
-                type="button"
-                onClick={() => setSelectedIdx(idx)}
-                aria-label={`${t.L('Arată voucherul', 'Show voucher')} ${v.shortCode} · ${VENUE_BY_ID[v.venueId]?.shortName ?? v.venueName}`}
-                style={{
-                  position: 'relative',
-                  zIndex: i,
-                  display: 'block',
-                  width: '100%',
-                  height: BAND_H,
-                  marginBottom: PEEK_VISIBLE - BAND_H,
-                  padding: 0,
-                  border: 0,
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  overflow: 'hidden',
-                  borderRadius: 'var(--r-xl) var(--r-xl) 0 0',
-                  boxShadow: '0 -1px 0 var(--rule-strong)',
-                  transform: `scale(${1 - (stackedOthers.length - i) * 0.02})`,
-                  transformOrigin: 'bottom center',
-                  transition: 'transform 220ms var(--ease-spring)',
-                }}
-              >
-                <PassBand voucher={v} nowSec={nowSec} />
-              </button>
-            ))}
-
+          {/* Swipe between passes: the track follows the finger, then springs onto the nearest one. */}
+          <div
+            {...carousel.viewportProps}
+            role="region"
+            aria-roledescription="carousel"
+            aria-label={t.L('Voucherele tale', 'Your vouchers')}
+            style={{
+              margin: '20px -16px 0',
+              padding: '0 16px',
+              overflow: 'hidden',
+              touchAction: 'pan-y',
+              userSelect: vouchers.length > 1 ? 'none' : undefined,
+            }}
+          >
+            <div
+              ref={carousel.trackRef}
+              style={{ display: 'flex', alignItems: 'flex-start', gap: SLIDE_GAP, transform: carousel.initialTransform, willChange: 'transform' }}
+            >
+            <div aria-hidden="true" style={{ flex: '0 0 100%' }}>
+              {vouchers[selectedIdx - 1] && <PassPreview voucher={vouchers[selectedIdx - 1]} nowSec={nowSec} live={live} userZoneId={userZoneId} />}
+            </div>
             <article
               key={currentVoucher.voucherId}
-              className="paper-ticket animate-sheet-in"
-              aria-label={`Voucher ${currentVoucher.shortCode}`}
+              className={swipedRef.current ? 'paper-ticket' : 'paper-ticket animate-sheet-in'}
+              aria-roledescription={vouchers.length > 1 ? t.L('voucher', 'voucher') : undefined}
+              aria-label={`Voucher ${currentVoucher.shortCode}${vouchers.length > 1 ? ` · ${selectedIdx + 1} ${t.L('din', 'of')} ${vouchers.length}` : ''}`}
               style={{
                 position: 'relative',
-                zIndex: stackedOthers.length + 1,
+                flex: '0 0 100%',
+                minWidth: 0,
                 overflow: 'hidden',
                 boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
                 ['--notch-y' as string]: `${NOTCH_Y}px`,
@@ -499,7 +563,7 @@ export function VoucherPassTab({
                   className="text-display num"
                   style={{
                     fontSize: 76,
-                    color: 'var(--paper-ink)',
+                    color: isLive ? voucherBrand(currentVoucher.sponsorName).figure : 'var(--paper-ink)',
                   }}
                 >
                   −{currentVoucher.discountPct}%
@@ -712,7 +776,36 @@ export function VoucherPassTab({
                 </div>
               )}
             </article>
+            <div aria-hidden="true" style={{ flex: '0 0 100%' }}>
+              {vouchers[selectedIdx + 1] && <PassPreview voucher={vouchers[selectedIdx + 1]} nowSec={nowSec} live={live} userZoneId={userZoneId} />}
+            </div>
+            </div>
           </div>
+          {vouchers.length > 1 && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 4, marginBottom: -12 }}>
+              {vouchers.map((v, i) => (
+                <button
+                  key={v.voucherId}
+                  type="button"
+                  aria-current={i === selectedIdx ? 'true' : undefined}
+                  aria-label={`${t.L('Arată voucherul', 'Show voucher')} ${i + 1} · ${VENUE_BY_ID[v.venueId]?.shortName ?? v.venueName}`}
+                  onClick={() => (Math.abs(i - selectedIdx) === 1 ? carousel.go(i > selectedIdx ? 1 : -1) : pick(i))}
+                  style={{ width: 28, height: 44, padding: 0, border: 0, background: 'transparent', display: 'grid', placeItems: 'center', cursor: 'pointer' }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: i === selectedIdx ? 'var(--ink)' : 'var(--rule-strong)',
+                      transition: 'background-color 120ms ease',
+                    }}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Primary action: walk there */}
           {venueInfo && (
