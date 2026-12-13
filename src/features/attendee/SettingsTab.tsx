@@ -10,7 +10,16 @@ import './settings-tab.css';
  * radar client's toggle; language and distance use the shared fan-prefs store (#24).
  * Every choice applies at once and is restored after a reload (localStorage).
  */
-export function SettingsTab({ theme, onToggleTheme }: { theme: 'night' | 'paper'; onToggleTheme: () => void }) {
+export function SettingsTab({
+  theme,
+  onToggleTheme,
+  offlineStatus,
+}: {
+  theme: 'night' | 'paper';
+  onToggleTheme: () => void;
+  /** The offline-readiness panel (#60): lives here, not on the main tabs. */
+  offlineStatus?: ReactNode;
+}) {
   const t = useFanPrefs();
   const simBad = useSimBadSignal();
   const pack = useLandmarkPack();
@@ -119,6 +128,23 @@ export function SettingsTab({ theme, onToggleTheme }: { theme: 'night' | 'paper'
         />
         <p className="st-note">{t.L('Lumina pozelor: Auto urmează ora telefonului.', "Picture lighting: Auto follows the phone's clock.")}</p>
       </Row>
+
+      {offlineStatus && (
+        <section className="st-row" aria-labelledby="st-offline">
+          <div className="st-head">
+            <h2 id="st-offline" className="st-title">
+              {t.L('Pregătire offline', 'Offline readiness')}
+            </h2>
+          </div>
+          {offlineStatus}
+          <p className="st-note">
+            {t.L(
+              'Arată dacă aplicația merge și fără semnal. „Pregătit” = aplicația, harta și permisele tale sunt salvate pe telefon. „Parțial” = încă lipsește ceva (apasă pe bară să vezi ce); se rezolvă de obicei singur după câteva secunde online. Fără semnal vezi cozile estimate din ultima sincronizare, dar nu poți lua permise noi.',
+              'Shows whether the app works with no signal. “Ready” = the app, map and your passes are saved on this phone. “Partly” = something is still missing (tap the bar to see what); it usually fixes itself after a few seconds online. With no signal you see waits estimated from the last sync, but can’t claim new passes.',
+            )}
+          </p>
+        </section>
+      )}
 
       <Row id="st-sim-signal" title={t.L('Simulare semnal slab', 'Weak signal simulation')} value={simBad ? t.L('Pornită', 'On') : t.L('Oprită', 'Off')}>
         <Seg<'off' | 'on'>

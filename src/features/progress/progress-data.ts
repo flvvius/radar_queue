@@ -208,10 +208,11 @@ export const FEATURES: Feature[] = [
       'Queue check-ins offline and block new reservations',
       'Estimate waits from the last festival clock and scheduled set times',
       'Show offline readiness checklist and live data age across fan, staff and ops screens',
+      'Fans find the offline readiness check in Settings, with a plain note on what Ready and Partly mean',
     ],
     missing: [],
-    updated: '2026-12-12',
-    where: ['src/lib/outbox-db.ts', 'src/engine/offline-forecast.ts', 'src/components/OfflineReadinessBanner.tsx'],
+    updated: '2026-12-13',
+    where: ['src/lib/outbox-db.ts', 'src/engine/offline-forecast.ts', 'src/components/OfflineReadinessBanner.tsx', 'src/features/attendee/SettingsTab.tsx'],
   },
   {
     id: 'fan-language-units',
@@ -903,6 +904,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['fan-offline'],
+    text: 'The «Partly ready offline» bar left the Queues, Passes and Squad screens; fans find it in Settings with a short note on what it means.',
+  },
   {
     date: '2026-12-13',
     features: ['junction-landmarks'],

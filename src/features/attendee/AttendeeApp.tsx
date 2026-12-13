@@ -1243,15 +1243,6 @@ export default function AttendeeApp() {
                 <>
                   <QueueListTab
                   top={<>
-                    <OfflineReadinessBanner
-                      surface="fan"
-                      offline={!isOnline}
-                      lastSyncMs={state ? Date.now() - offlineAgeSec * 1000 : null}
-                      cachedPassCount={myVouchers.length}
-                      pendingCount={pendingOutboxCount}
-                      estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
-                      compact
-                    />
                     <FlashActivationCard userZoneId={userZoneId} isOnline={isOnline} heldPass={heldPass} />
                   </>}
                   live={live}
@@ -1279,15 +1270,6 @@ export default function AttendeeApp() {
                   <VoucherPassTab
                   clockSkewMs={adjustedServerTimeMs > 0 ? Math.round((effectiveNowMs - Date.now()) / 1000) * 1000 : 0}
                   top={<>
-                    <OfflineReadinessBanner
-                      surface="fan"
-                      offline={!isOnline}
-                      lastSyncMs={state ? Date.now() - offlineAgeSec * 1000 : null}
-                      cachedPassCount={myVouchers.length}
-                      pendingCount={pendingOutboxCount}
-                      estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
-                      compact
-                    />
                     <FlashActivationCard userZoneId={userZoneId} isOnline={isOnline} heldPass={heldPass} />
                     {/* Only this fan's passes: a demo/ops session also receives everyone else's alerts. */}
                     {(state.affectedPassAlerts ?? []).filter((al) => myVouchers.some((v) => v.voucherId === al.voucherId)).map((al) => (
@@ -1323,11 +1305,11 @@ export default function AttendeeApp() {
                 />
                 </>
               )}
-              {tab === 'settings' && <SettingsTab theme={theme} onToggleTheme={toggleTheme} />}
-              {tab === 'squad' && (
-                <>
-                  <SquadTab
-                  top={<>
+              {tab === 'settings' && (
+                <SettingsTab
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  offlineStatus={
                     <OfflineReadinessBanner
                       surface="fan"
                       offline={!isOnline}
@@ -1337,7 +1319,12 @@ export default function AttendeeApp() {
                       estimatedFromSchedule={Object.values(live).some((v) => v.isOfflineEstimate)}
                       compact
                     />
-                  </>}
+                  }
+                />
+              )}
+              {tab === 'squad' && (
+                <>
+                  <SquadTab
                   squad={mySquad}
                   pings={state.pings}
                   live={live}
