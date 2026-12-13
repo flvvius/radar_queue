@@ -149,12 +149,11 @@ export function VenueBottomSheet({
   useFocusIfLost(headingRef, [selectedVenueId, openRequest]);
   // Expand / collapse swaps the whole body, pressed button included: keep keyboard focus in the sheet.
   const grabberRef = useRef<HTMLDivElement>(null);
-  const collapseMounted = useRef(false);
+  // Only after the fan worked the sheet: an automatic collapse (load, new pick) must not grab focus.
+  const sheetUsed = useRef(false);
   useEffect(() => {
-    if (!collapseMounted.current) {
-      collapseMounted.current = true;
-      return;
-    }
+    if (!sheetUsed.current) return;
+    sheetUsed.current = false;
     const id = requestAnimationFrame(() => {
       const a = document.activeElement;
       if (a && a !== document.body) return;
@@ -434,6 +433,8 @@ export function VenueBottomSheet({
       aria-label={t.L('Detalii punct selectat', 'Selected place details')}
       className="surface-sheet animate-sheet-in no-scrollbar"
       onPointerDown={onGrabDown}
+      onPointerDownCapture={() => (sheetUsed.current = true)}
+      onKeyDownCapture={() => (sheetUsed.current = true)}
       onPointerMove={onGrabMove}
       onPointerUp={onGrabUp}
       onPointerCancel={onGrabUp}
