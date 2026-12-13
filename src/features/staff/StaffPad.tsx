@@ -1116,6 +1116,19 @@ export default function StaffPad() {
       return;
     }
     streamRef.current = stream;
+    // The OS can take the camera away (another app, permission pulled, cable out): say so
+    // instead of leaving a frozen picture that looks live.
+    for (const track of stream.getVideoTracks()) {
+      track.addEventListener(
+        'ended',
+        () => {
+          if (session !== sessionRef.current) return;
+          stopCamera();
+          setCamError('Camera s-a oprit (altă aplicație sau permisiune retrasă). Pornește-o din nou sau folosește codul.');
+        },
+        { once: true },
+      );
+    }
     const video = videoRef.current;
     if (!video) {
       stopCamera();
