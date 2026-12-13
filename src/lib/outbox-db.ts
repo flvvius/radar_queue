@@ -142,6 +142,28 @@ async function openDbOrNull(): Promise<IDBDatabase | null> {
 function lsOutbox(): OutboxAction[] {
   return JSON.parse(localStorage.getItem('qr_outbox_fallback') || '[]') as OutboxAction[];
 }
+/**
+ * Items queued in the localStorage fallback while IndexedDB failed for a moment: listed next to
+ * the IndexedDB ones once it works again, and dropped from there when they settle.
+ */
+function lsOutboxSafe(): OutboxAction[] {
+  try {
+    return lsOutbox();
+  } catch {
+    return [];
+  }
+}
+function updateLsOutbox(fn: (list: OutboxAction[]) => OutboxAction[]): void {
+  try {
+    const list = lsOutbox();
+    if (!list.length) return;
+    const next = fn(list);
+    if (next.length) localStorage.setItem('qr_outbox_fallback', JSON.stringify(next));
+    else localStorage.removeItem('qr_outbox_fallback');
+  } catch {
+    /* storage blocked or unreadable */
+  }
+}
 function lsRedeemed(): Record<string, LocalRedeemedRecord> {
   return JSON.parse(localStorage.getItem('qr_redeemed_vids') || '{}') as Record<string, LocalRedeemedRecord>;
 }
@@ -242,11 +264,15 @@ export async function listOutboxActions(): Promise<OutboxAction[]> {
     return await new Promise((resolve) => {
       const tx = db.transaction('outbox', 'readonly');
       const req = tx.objectStore('outbox').getAll();
-      req.onsuccess = () => resolve((req.result as OutboxAction[]) ?? []);
-      req.onerror = () => resolve([]);
+      req.onsuccess = () => {
+        const fromDb = (req.result as OutboxAction[]) ?? [];
+        const ids = new Set(fromDb.map((x) => x.id));
+        resolve([...fromDb, ...lsOutboxSafe().filter((x) => !ids.has(x.id))]);
+      };
+      req.onerror = () => resolve(lsOutboxSafe());
     });
   } catch {
-    return lsOutbox();
+    return lsOutboxSafe();
   }
 }
 
@@ -257,6 +283,7 @@ export async function removeOutboxAction(id: string): Promise<void> {
     const done = txDone(tx);
     tx.objectStore('outbox').delete(id);
     await done;
+    updateLsOutbox((list) => list.filter((x) => x.id !== id));
   } else {
     localStorage.setItem('qr_outbox_fallback', JSON.stringify(lsOutbox().filter((x) => x.id !== id)));
   }
@@ -276,6 +303,7 @@ export async function markOutboxAttempt(id: string, error: string): Promise<void
       if (it) store.put({ ...it, attempts: (it.attempts ?? 0) + 1, lastError: error });
     };
     await done;
+    updateLsOutbox((list) => list.map((x) => (x.id === id ? { ...x, attempts: (x.attempts ?? 0) + 1, lastError: error } : x)));
   } else {
     const list = lsOutbox().map((x) => (x.id === id ? { ...x, attempts: (x.attempts ?? 0) + 1, lastError: error } : x));
     localStorage.setItem('qr_outbox_fallback', JSON.stringify(list));
@@ -560,6 +588,7 @@ export async function markOutboxResult(id: string, status: OutboxResultStatus, r
     }
   };
   await done;
+  updateLsOutbox((list) => list.filter((x) => x.id !== id));
   notifyOutboxChanged();
 }
 
