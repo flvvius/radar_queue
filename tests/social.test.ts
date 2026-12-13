@@ -97,7 +97,8 @@ describe('social isolation', () => {
     const view = await call('bob', 'GET', `/squads/${squadId}`);
     expect(view.body.squad.members.find((m: any) => m.pseudonym === 'Ana').zoneId).toBeNull();
     const inbox = await call('bob', 'GET', '/inbox?after=0');
-    expect(inbox.body.entries.map((e: any) => e.kind)).toEqual(['checkin', 'removal']);
+    // turning sharing off also takes Ana's earlier zone out of Bob's inbox
+    expect(inbox.body.entries.map((e: any) => e.kind)).toEqual(['removal']);
 
     // Leaving also revokes and removes the leaver's visibility.
     await call('bob', 'DELETE', `/squads/${squadId}/me`);
@@ -118,6 +119,13 @@ describe('social isolation', () => {
     const inbox = await call('bob', 'GET', '/inbox?after=0');
     expect(inbox.body.entries).toHaveLength(1);
     expect(inbox.body.entries[0]).toMatchObject({ zoneId: null, toast: false });
+  });
+
+  it('cleans display names: no control or format characters, emoji not split', async () => {
+    const a = await call('ana', 'POST', '/squads', { pseudonym: '\u200B\u202E\u0007' });
+    expect(a.body.squad.me.pseudonym).toBe('Prieten');
+    const b = await call('bob', 'POST', '/squads', { pseudonym: 'a' + '🎉'.repeat(20) });
+    expect(b.body.squad.me.pseudonym).toBe('a' + '🎉'.repeat(15));
   });
 
   it('rejects non-fan sessions', async () => {

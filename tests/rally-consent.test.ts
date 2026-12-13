@@ -46,6 +46,17 @@ describe('RallyConsent', () => {
     expect(rc.confirm(sq, 'a', full, { venueId: 'sunset-bar' }, after)).toMatchObject({ ok: true, state: 'pending', venueId: 'sunset-bar' });
   });
 
+  it('a winner first read after the window plus a minute (phones asleep) still shows', () => {
+    const rc = new RallyConsent();
+    const sq = squad('a', 'b', 'c');
+    const v0 = rc.confirm(sq, 'a', camp, { venueId: 'sunset-bar', vote: true }, T0);
+    rc.vote(sq, 'a', camp, { quoteId: v0.quoteId!, venueId: 'beer-garden' }, T0 + 1);
+    rc.vote(sq, 'b', camp, { quoteId: v0.quoteId!, venueId: 'beer-garden' }, T0 + 1);
+    const late = rc.view(sq, 'a', camp, T0 + RALLY_VOTE_WINDOW_MS + 61_000);
+    expect(late).toMatchObject({ state: 'pending', venueId: 'beer-garden' });
+    expect(late.vote?.outcome).toBe('winner');
+  });
+
   it('tells a non-member nothing about the squad, even after a claim', () => {
     const rc = new RallyConsent();
     const sq = { ...squad('a', 'b'), activeRally: { targetVenueId: 'sunset-bar', targetVenueName: 'Sunset', expiresAtSec: T0 / 1000 + 900 } } as unknown as SquadGroup;

@@ -120,15 +120,13 @@ export class RallyConsent {
     const p = this.proposals.get(squad.squadId);
     if (!p) return null;
     const valid =
-      p.expiresAtMs > nowMs &&
-      campaignLive(campaign, nowMs) &&
-      campaign.campaignId === p.campaignId &&
-      p.rosterKey === rosterKeyOf(squad);
-    if (!valid) {
+      campaignLive(campaign, nowMs) && campaign.campaignId === p.campaignId && p.rosterKey === rosterKeyOf(squad);
+    // close an open vote first: a winner read late (phones asleep) still gets its quote window from the close
+    if (valid && p.vote?.outcome === 'open') this.maybeClose(squad, p, nowMs);
+    if (!valid || p.expiresAtMs <= nowMs) {
       this.proposals.delete(squad.squadId);
       return null;
     }
-    if (p.vote?.outcome === 'open') this.maybeClose(squad, p, nowMs);
     return p;
   }
 

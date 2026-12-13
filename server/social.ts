@@ -271,6 +271,10 @@ export class SocialService {
     );
     const eventId = `rm:${m.member_key}:${m.epoch}`;
     for (const r of recipients) ins.run(eventId, r.subject_id, m.squad_id, m.member_key, m.pseudonym, nowMs, nowMs);
+    // a member who stopped sharing or left: their earlier zones leave the others' inboxes too
+    this.db
+      .prepare("DELETE FROM social_inbox WHERE squad_id = ? AND member_key = ? AND kind = 'checkin'")
+      .run(m.squad_id, m.member_key);
   }
 
   updateMe(subjectId: string, squadId: string, patch: { sharing?: boolean; muted?: boolean }) {
@@ -338,11 +342,11 @@ export class SocialService {
           this.zones.has(String(it.zoneId)),
         );
         out[i] = { eventId, status };
-        if (status !== 'accepted' && status !== 'superseded') continue;
+        // only accepted rows are kept: a superseded retry is classed superseded again, and old batches can't grow the table
+        if (status !== 'accepted') continue;
         this.db
           .prepare('INSERT INTO social_checkins (subject_id, event_id, squad_id, zone_id, observed_ms, received_ms, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
           .run(subjectId, eventId, m!.squad_id, it.zoneId, observedAtMs, nowMs, status);
-        if (status === 'superseded') continue;
         this.db
           .prepare('UPDATE social_members SET zone_id = ?, observed_ms = ? WHERE squad_id = ? AND subject_id = ?')
           .run(it.zoneId, observedAtMs, m!.squad_id, subjectId);
@@ -445,7 +449,9 @@ export class SocialService {
 }
 
 function cleanPseudonym(p: unknown): string {
-  const s = typeof p === 'string' ? p.trim().replace(/\s+/g, ' ').slice(0, 16) : '';
+  // drop control and format characters (zero-width, RTL override), cut by code point so an emoji isn't split
+  const raw = typeof p === 'string' ? p.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().replace(/\s+/g, ' ') : '';
+  const s = [...raw].slice(0, 16).join('').trim();
   return s || 'Prieten';
 }
 
