@@ -306,6 +306,10 @@ export class RallyConsent {
 
     // a finished vote with no winner: a new invite replaces it
     if (p && !params.quoteId && (p.vote?.outcome === 'tie' || p.vote?.outcome === 'no_votes')) p = null;
+    // the winner filled up or was withdrawn since the vote: nobody could ever confirm it, so a new
+    // invite replaces it instead of locking the squad until the result expires
+    const winnerVenueId = p?.vote?.outcome === 'winner' ? p.venueId : null;
+    if (winnerVenueId && !campaign.allocations.some((a) => a.venueId === winnerVenueId && destinationOpen(a))) p = null;
     if (p?.vote?.outcome === 'open') return fail('VOTE_OPEN');
     if (p && p.vote && p.vote.outcome !== 'winner') return fail('VOTE_CLOSED');
 
@@ -338,8 +342,8 @@ export class RallyConsent {
         consents: new Map(),
         vote: withVote
           ? {
-              // the proposed bar first, then every other bar this Campaign funds
-              options: [venueId, ...campaign.allocations.map((a) => a.venueId).filter((id) => id !== venueId)],
+              // the proposed bar first, then every other bar this Campaign funds that still has places
+              options: [venueId, ...campaign.allocations.filter(destinationOpen).map((a) => a.venueId).filter((id) => id !== venueId)],
               proposedVenueId: venueId,
               closesAtMs: Math.min(nowMs + RALLY_VOTE_WINDOW_MS, campaign.expiresAtMs),
               ballots: new Map(),

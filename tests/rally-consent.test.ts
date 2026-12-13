@@ -31,6 +31,21 @@ describe('RallyConsent', () => {
     expect(rc.ready(sq, camp, 'sunset-bar', T0 + 181_000)).toBe(false);
   });
 
+  it('vote options skip full bars; a winner that fills up no longer locks the squad', () => {
+    const rc = new RallyConsent();
+    const sq = squad('a', 'b');
+    const three = { ...camp, allocations: [{ venueId: 'sunset-bar' }, { venueId: 'beer-garden' }, { venueId: 'wc-est', cap: 2, claimed: 2 }] } as unknown as VoucherCampaign;
+    const v0 = rc.confirm(sq, 'a', three, { venueId: 'sunset-bar', vote: true }, T0);
+    expect(v0.vote!.options.map((o) => o.venueId)).toEqual(['sunset-bar', 'beer-garden']);
+    rc.vote(sq, 'a', three, { quoteId: v0.quoteId!, venueId: 'beer-garden' }, T0 + 1);
+    rc.vote(sq, 'b', three, { quoteId: v0.quoteId!, venueId: 'beer-garden' }, T0 + 1);
+    const after = T0 + RALLY_VOTE_WINDOW_MS + 1;
+    expect(rc.view(sq, 'a', three, after).vote?.outcome).toBe('winner');
+    // beer-garden sells out before anyone confirms: a fresh invite elsewhere is accepted
+    const full = { ...three, allocations: [{ venueId: 'sunset-bar' }, { venueId: 'beer-garden', cap: 1, claimed: 1 }] } as unknown as VoucherCampaign;
+    expect(rc.confirm(sq, 'a', full, { venueId: 'sunset-bar' }, after)).toMatchObject({ ok: true, state: 'pending', venueId: 'sunset-bar' });
+  });
+
   it('tells a non-member nothing about the squad, even after a claim', () => {
     const rc = new RallyConsent();
     const sq = { ...squad('a', 'b'), activeRally: { targetVenueId: 'sunset-bar', targetVenueName: 'Sunset', expiresAtSec: T0 / 1000 + 900 } } as unknown as SquadGroup;
