@@ -102,7 +102,8 @@ interface Flash {
   serverChecked?: boolean;
 }
 
-type Verdict = FlashKind | 'busy';
+// 'unsaved': the phone could not store the scan; nothing was decided, so the same code may be tried again.
+type Verdict = FlashKind | 'busy' | 'unsaved';
 
 interface BarcodeDetectorLike {
   detect: (src: CanvasImageSource) => Promise<Array<{ rawValue: string }>>;
@@ -160,7 +161,9 @@ const WAIT_BANDS = [
 
 function normaliseShortCode(input: string): string {
   let s = input.toUpperCase().replace(/[^0-9A-Z]/g, '');
-  if (s.startsWith('NIB')) s = s.slice(3);
+  // Typed key by key, «NIB» has already become «N1B» by the 4th key: strip that form too once
+  // the text is longer than a code (a real code like N1B7 typed alone is kept).
+  if (s.startsWith('NIB') || (s.length > 4 && /^N[I1L]B/.test(s))) s = s.slice(3);
   return s
     .replace(/O/g, '0')
     .replace(/[IL]/g, '1')
@@ -484,6 +487,14 @@ type VarStyle = React.CSSProperties & Record<`--${string}`, string>;
 export default function StaffPad() {
   const radar = useRadar();
   const state = radar.state;
+  // Phone clock vs server clock, measured when a snapshot arrives (offline age counted for a
+  // cached one). Offline pass expiry is judged on server time, so a phone whose clock is off by
+  // minutes neither refuses a valid pass nor accepts an expired one.
+  const clockSkewRef = useRef<{ serverMs: number; skewMs: number } | null>(null);
+  const snapServerMs = state?.serverTimeMs ?? 0;
+  if (snapServerMs > 0 && clockSkewRef.current?.serverMs !== snapServerMs) {
+    clockSkewRef.current = { serverMs: snapServerMs, skewMs: snapServerMs + radar.offlineAgeSec * 1000 - Date.now() };
+  }
 
   // ── Bar + connectivity ────────────────────────────────────────────────────
   // The server session decides which bars this phone may scan: a staff login for one bar
@@ -688,9 +699,10 @@ export default function StaffPad() {
       verifyingRef.current = true;
       try {
         const t0 = performance.now();
+        const srvNowMs = Date.now() + (clockSkewRef.current?.skewMs ?? 0);
         let res: OfflineVerifyResult;
         try {
-          res = verifyVoucherOffline(token, bar, pubKeyHex);
+          res = verifyVoucherOffline(token, bar, pubKeyHex, Math.floor(srvNowMs / 1000));
         } catch {
           res = { valid: false, code: 'BAD_FORMAT', messageRo: 'INVALID · Cod QR ilizibil' };
         }
@@ -699,7 +711,7 @@ export default function StaffPad() {
         const paused = res.code === 'EXPIRED' && res.payload
           ? state?.vouchers.find((v) => v.voucherId === res.payload!.voucherId)
           : undefined;
-        if (paused?.arrivalPause && res.payload && effectiveExpiresAtSec(paused, Date.now()) * 1000 > Date.now()) {
+        if (paused?.arrivalPause && res.payload && effectiveExpiresAtSec(paused, srvNowMs) * 1000 > srvNowMs) {
           res = verifyVoucherOffline(token, bar, pubKeyHex, res.payload.expiresAtSec);
         }
         const verifyMs = performance.now() - t0;
@@ -773,7 +785,7 @@ export default function StaffPad() {
             word: 'Nesalvat',
             reason: 'Telefonul nu a putut salva scanarea. NU aplica reducerea. Reîncearcă.',
           });
-          return 'bad';
+          return 'unsaved';
         }
         patchMeta(p.voucherId, { method });
         void refreshLedger();
@@ -1045,7 +1057,7 @@ export default function StaffPad() {
     setCodeMsg(null);
     const verdict = await redeemToken(token, 'cod', full);
     if (verdict === 'bad') registerFail(`${full} nu a trecut verificarea.`);
-    if (verdict !== 'busy') setCode('');
+    if (verdict !== 'busy' && verdict !== 'unsaved') setCode('');
   }, [locked, codeBusy, code, state, registerFail, redeemToken, redeemShortCodeOnline]);
 
   useEffect(() => {
@@ -1138,6 +1150,7 @@ export default function StaffPad() {
     video.muted = true;
     video.setAttribute('playsinline', 'true');
     await video.play().catch(() => {});
+    if (session !== sessionRef.current) return;
 
     // Pick a decoder.
     let decode: ((v: HTMLVideoElement) => Promise<string | null>) | null = null;
@@ -1145,6 +1158,7 @@ export default function StaffPad() {
     if (BD) {
       try {
         const formats = (await BD.getSupportedFormats?.()) ?? ['qr_code'];
+        if (session !== sessionRef.current) return;
         if (formats.includes('qr_code')) {
           const det = new BD({ formats: ['qr_code'] });
           decode = async (v) => (await det.detect(v))[0]?.rawValue ?? null;
@@ -1175,6 +1189,10 @@ export default function StaffPad() {
         } catch {
           worker = null;
         }
+        if (worker && session !== sessionRef.current) {
+          worker.terminate();
+          return;
+        }
         if (worker) {
           stopQrWorker();
           qrWorkerRef.current = worker;
@@ -1201,6 +1219,7 @@ export default function StaffPad() {
             });
         } else {
           const jsQR = (await import('jsqr')).default;
+          if (session !== sessionRef.current) return;
           decode = async (v) => {
             const img = grab(v);
             return jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
@@ -1241,7 +1260,7 @@ export default function StaffPad() {
         }
         lastScanRef.current = { text, at: t };
         const verdict = await redeemRef.current(text, 'qr');
-        if (verdict === 'busy') lastScanRef.current = { text: '', at: 0 };
+        if (verdict === 'busy' || verdict === 'unsaved') lastScanRef.current = { text: '', at: 0 };
       }
     };
     void loop();
