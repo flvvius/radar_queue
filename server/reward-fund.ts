@@ -200,6 +200,9 @@ export class Rewards {
     }
     if (roster.length < RALLY_MIN_MEMBERS) return false;
     const heldCents = roster.length * RALLY_BONUS_CENTS;
+    // Holds past their window still count until the store's periodic expire: free them first,
+    // so a nearly-empty fund doesn't refuse a bonus that it can actually pay.
+    this.expireRows(nowMs);
     if (this.totals().availableCents < heldCents) return false;
 
     const holdUntil = Math.max(...roster.map((m) => m.expiresAtMs)) + RALLY_GRACE_MS;
