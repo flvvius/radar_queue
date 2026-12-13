@@ -32,4 +32,17 @@ describe('fan chat', () => {
     const bad = await app.inject({ method: 'POST', url: '/api/fan/chat', payload: { messages: [] } });
     expect(bad.statusCode).toBe(400);
   });
+
+  it('answers general festival questions from the guide, but live waits still pick the place', () => {
+    const rows = venueTable({ venues }, 'bar-nord');
+    const gates = rulesAnswer(rows, 'La ce oră se deschid porțile?', 'bar-nord');
+    expect(gates.reply).toContain('16:00');
+    expect(gates.venueIds).toEqual([]);
+    expect(rulesAnswer(rows, 'Can I bring a backpack?', 'bar-nord', 'en').reply).toContain('29×21×12');
+    expect(rulesAnswer(rows, 'where is the nearest water station?', 'bar-nord', 'en').reply).not.toContain('DN39');
+    const when = rulesAnswer(rows, 'when is the best time to grab a drink?', 'bar-nord', 'en');
+    expect(when.reply).toMatch(/^Shortest queues for bars[\s\S]*\nTip: /);
+    expect(when.venueIds[0]).toBe('sunset-bar');
+    expect(when.venueIds).not.toContain('beer-garden');
+  });
 });

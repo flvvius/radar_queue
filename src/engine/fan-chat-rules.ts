@@ -5,6 +5,7 @@
 import type { VenueKind, VenueLiveState } from './types.js';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween } from './nibiru-venues.js';
 import { placeLabel, zoneText } from './place-label.js';
+import { guideAnswer, isHeat, tipFor } from './festival-guide.js';
 
 export type ChatLocale = 'ro' | 'en';
 
@@ -98,7 +99,7 @@ export function rulesAnswer(
       venueIds: [],
     };
   }
-  const kind = detectKind(question);
+  const kind = detectKind(question) ?? (isHeat(question) ? 'water' : null);
   // Names in the answer's language (Water station, Toilets); matching below still uses the Romanian ones.
   const nm = (s: string) => placeLabel(s, en ? 'en' : 'ro');
   const fromName = nm(VENUE_BY_ID[fromVenueId]?.shortName ?? VENUE_BY_ID[DEFAULT_FROM]!.shortName);
@@ -123,6 +124,9 @@ export function rulesAnswer(
       venueIds: [named.id],
     };
   }
+  // General festival questions (gates, entry, payment, bags, transport) answer from the guide
+  const guide = guideAnswer(question, locale);
+  if (guide) return { reply: guide, venueIds: [] };
   const pool = rows.filter((r) => r.open && (kind ? r.kind === kind : r.kind !== 'stage'));
   if (!pool.length) {
     const reply = en
@@ -145,7 +149,9 @@ export function rulesAnswer(
     ? kind === 'stage' ? `Stages, nearest first, from ${fromName}:` : kind ? `Shortest queues for ${KIND_PL_EN[kind]}, from ${fromName}:` : `Free spots now, from ${fromName}:`
     : kind === 'stage' ? `Scenele, cea mai apropiată întâi, de la ${fromName}:` : kind ? `Cele mai scurte cozi la ${KIND_PL_RO[kind]}, de la ${fromName}:` : `Locuri libere acum, de la ${fromName}:`;
   const tail = en ? 'Tap a name to see the route.' : 'Apasă pe un nume ca să vezi traseul.';
-  return { reply: `${head}\n${lines.join('\n')}\n${tail}`, venueIds: best.map((r) => r.id) };
+  // a timing or heat tip goes with the live list, never instead of it
+  const tip = tipFor(question, kind, locale);
+  return { reply: `${head}\n${lines.join('\n')}\n${tail}${tip ? `\n${tip}` : ''}`, venueIds: best.map((r) => r.id) };
 }
 
 /** Venues the reply names, in order of appearance (max 3), for "show on map" buttons. */

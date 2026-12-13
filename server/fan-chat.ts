@@ -24,6 +24,7 @@ import {
   type ChatLocale,
   type VenueRow,
 } from '../src/engine/fan-chat-rules.js';
+import { guidePromptBlock } from '../src/engine/festival-guide.js';
 
 const MODEL = 'claude-haiku-5-5';
 const BASE_URL = process.env.OPENCCODE_BASE_URL || 'https://opencode.ai/zen';
@@ -44,13 +45,16 @@ function systemPrompt(rows: VenueRow[], fromVenueId: string, locale: ChatLocale)
   const sets = STAGE_SCHEDULE.map((s) => `${VENUE_BY_ID[s.stageId]?.name}: ${s.artist}, se termină la ${s.endClock}`).join('\n');
   return [
     'Ești asistentul Queue Radar pentru fanii festivalului Nibiru (Costinești, pe plajă).',
-    'Ajuți cu: unde e cel mai apropiat bar/mâncare/apă/toaletă liber, cât e coada, cum ajungi pe jos.',
+    'Ajuți cu: unde e cel mai apropiat bar/mâncare/apă/toaletă liber, cât e coada, cum ajungi pe jos, plus întrebări generale despre festival (program, acces, plată, ce ai voie să aduci, transport).',
     `Fanul este acum lângă: ${fromName}. Distanțele de mai jos sunt pe căile reale de pe hartă, de la el.`,
     'Locuri (nume | tip | zonă | stare | coadă | distanță | pe jos):',
     table,
     'Program scene:',
     sets,
+    guidePromptBlock(),
     'Reguli: folosește doar cifrele din tabel, copiate exact; nu inventa locuri, prețuri sau orare.',
+    'Pentru cozi, deschis/închis și distanțe tabelul live are mereu prioritate față de ghid și sfaturi; sfaturile despre ore sunt generale, nu date live.',
+    'La întrebări generale răspunzi din ghid; ce nu e în ghid spui că nu știi și trimiți la beach-please.ro sau nibiru.net.',
     'Când recomanzi, cântărește coada + drumul și scrie numele locului exact ca în tabel.',
     'Ca alternativă propui doar un loc de același tip cu ce caută fanul (bar pentru băutură, mâncare pentru mâncare); nu trimite pe cineva care vrea mâncare la un bar sau invers.',
     'Pentru direcții dă zona și distanța; harta din aplicație arată traseul când fanul apasă pe nume.',

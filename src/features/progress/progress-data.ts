@@ -246,10 +246,11 @@ export const FEATURES: Feature[] = [
       'Romanian and English, with a one-tap language switch',
       'With no signal it answers from the waits saved on the phone, marked as offline',
       'Alternatives stay in the category the fan asked for (food for food, bar for drinks)',
+      'Answers general festival questions (gates, entry and age, cashless wristband, what to bring, getting there) and adds off-peak and hydration tips, also offline; live waits still pick the place',
     ],
     missing: [],
-    updated: '2026-12-12',
-    where: ['src/features/attendee/FanChat.tsx', 'server/fan-chat.ts', 'src/engine/fan-chat-rules.ts'],
+    updated: '2026-12-13',
+    where: ['src/features/attendee/FanChat.tsx', 'server/fan-chat.ts', 'src/engine/fan-chat-rules.ts', 'src/engine/festival-guide.ts'],
   },
   {
     id: 'alcohol-age-gate',
@@ -919,6 +920,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['fan-chat'],
+    text: 'Fans can ask the chat when gates open, what they may bring, how to pay or get to Nibiru, and get tips on when bars and food are quietest, without it overriding live queues.',
+  },
   {
     date: '2026-12-13',
     features: ['social-hub'],
