@@ -211,6 +211,7 @@ export function OpsCopilotDrawer() {
   const runSuggested = async () => {
     const a = answer?.suggestedAction;
     if (!a) return;
+    setError(null);
     setActionState('running');
     try {
       if (a.type === 'APPROVE_CAMPAIGN') {
@@ -298,7 +299,7 @@ export function OpsCopilotDrawer() {
         ))}
       </div>
 
-      {error && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {error}</p>}
+      {error && <p className="ops-note" role="alert" style={{ color: 'var(--build)' }}>▲ {error}</p>}
       {busy && !answer && (
         <p className="ops-note ops-answer-q">
           <LoaderCircle size="1.05em" strokeWidth={2.2} aria-hidden="true" className="animate-spin" />
@@ -339,7 +340,15 @@ export function OpsCopilotDrawer() {
                 type="button"
                 className="qr-btn qr-btn-accent ops-btn-sm"
                 onClick={() => void runSuggested()}
-                disabled={!isOnline || !connected || busy || actionState === 'running' || actionState === 'done'}
+                disabled={
+                  !isOnline ||
+                  !connected ||
+                  busy ||
+                  actionState === 'running' ||
+                  actionState === 'done' ||
+                  // an offer that changed or went away since the answer can only fail
+                  (answer?.suggestedAction?.type === 'APPROVE_CAMPAIGN' && (!proposalKey || proposalKey !== reviewedProposal.current))
+                }
               >
                 {actionState === 'done' ? t.approved : actionState === 'running' ? '…' : t.approve}
               </button>

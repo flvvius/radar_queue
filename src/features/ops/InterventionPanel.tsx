@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import type { RadarWorldState } from '@/engine/types';
 import { useRadar } from '@/lib/radar-client';
 import {
@@ -42,6 +43,9 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
   const [applying, setApplying] = useState(false);
   const [applyMsg, setApplyMsg] = useState<{ text: string; failed: boolean } | null>(null);
   const [reviewTier, setReviewTier] = useState<0 | 1 | 2 | 3 | null>(null);
+  // the approve button unmounts with its block on success: land on the result line
+  const msgRef = useRef<HTMLDivElement>(null);
+  useFocusIfLost(msgRef, [applyMsg]);
   const a = useMemo(() => ({ responseUplift: uplift, targetWaitMin: target }), [uplift, target]);
   const ev = useMemo(() => evaluateInterventions(state, a), [state, a]);
   const sens = useMemo(() => interventionSensitivity(state, a), [state, a]);
@@ -125,6 +129,8 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
         {/* outside the 'proposed' block: after a successful approval that block unmounts */}
         {applyMsg && (
           <div
+            ref={msgRef}
+            tabIndex={-1}
             className="iv-dim"
             role={applyMsg.failed ? 'alert' : 'status'}
             style={{ marginTop: 8, ...(applyMsg.failed ? { color: 'var(--jam)', fontWeight: 600 } : {}) }}

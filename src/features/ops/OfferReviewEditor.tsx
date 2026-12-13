@@ -199,8 +199,8 @@ export function OfferReviewEditor({
                 <b>{name}</b>
                 {off && <span className="ops-flag">✕ indisponibil</span>}
               </span>
+              <span role="cell" className="orv-cell">
               <input
-                role="cell"
                 aria-label={`${name}: vouchere`}
                 className="field num"
                 type="number"
@@ -209,8 +209,9 @@ export function OfferReviewEditor({
                 value={Number.isFinite(x.cap) ? x.cap : ''}
                 onChange={(e) => editTarget(x.venueId, { cap: num(e.target.value) })}
               />
+              </span>
+              <span role="cell" className="orv-cell">
               <input
-                role="cell"
                 aria-label={`${name}: reducere procent`}
                 className="field num"
                 type="number"
@@ -219,8 +220,9 @@ export function OfferReviewEditor({
                 value={Number.isFinite(x.discountPct) ? x.discountPct : ''}
                 onChange={(e) => editTarget(x.venueId, { discountPct: num(e.target.value) })}
               />
+              </span>
+              <span role="cell" className="orv-cell">
               <input
-                role="cell"
                 aria-label={`${name}: plafon reducere în euro`}
                 className="field num"
                 type="number"
@@ -230,8 +232,9 @@ export function OfferReviewEditor({
                 value={Number.isFinite(x.discountCapEur) ? x.discountCapEur : ''}
                 onChange={(e) => editTarget(x.venueId, { discountCapEur: num(e.target.value) })}
               />
+              </span>
+              <span role="cell" className="orv-cell">
               <select
-                role="cell"
                 aria-label={`${name}: finanțator`}
                 className="field"
                 value={x.sponsorName}
@@ -243,6 +246,7 @@ export function OfferReviewEditor({
                   </option>
                 ))}
               </select>
+              </span>
               <span role="cell" className="num orv-after">
                 {fmtMin(now)} → <b>{x.cap > 0 ? fmtMin(after) : '–'}</b>
               </span>
@@ -372,7 +376,7 @@ export function OfferReviewEditor({
 
       <label className="orv-check orv-confirm">
         <input type="checkbox" checked={confirmed} disabled={stale || errors.length > 0} onChange={(e) => setConfirmed(e.target.checked)} />
-        Am verificat versiunea finală: {fmtInt(total)} vouchere, max {fmtEur(need, 2)}, {terms.validityMin} min.
+        Am verificat versiunea finală: {fmtInt(total)} vouchere, max {fmtEur(need, 2)}, {fmtMin(terms.validityMin)}.
       </label>
       <div className="orv-actions">
         <button type="button" className="qr-btn qr-btn-accent" disabled={!canApprove} onClick={() => void approve()}>
@@ -383,7 +387,8 @@ export function OfferReviewEditor({
           className="qr-btn"
           disabled={busy || changes.length === 0}
           onClick={() => {
-            setDraft(base);
+            // back to what this editor opened with (an Intervention tier stays a tier), not the AI's raw plan
+            setDraft(start);
             setBudgetAuto(true);
             setConfirmed(false);
           }}
