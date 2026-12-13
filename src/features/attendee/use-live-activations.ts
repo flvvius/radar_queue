@@ -24,7 +24,8 @@ export function useLiveActivations(isOnline: boolean): { items: LiveActivation[]
   useEffect(() => {
     let alive = true;
     const refresh = async () => {
-      if (!isOnline) return;
+      // Screen-only data: a locked phone or a background tab doesn't spend battery or data on it.
+      if (!isOnline || document.visibilityState === 'hidden') return;
       try {
         const res = await fetch('/api/flash');
         const d = (await res.json()) as { ok: boolean; serverTimeMs?: number; activations?: LiveActivation[] };
@@ -35,13 +36,20 @@ export function useLiveActivations(isOnline: boolean): { items: LiveActivation[]
         // offline or server down: keep the last list
       }
     };
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      setNow(Date.now());
+      void refresh();
+    };
     void refresh();
     const t = setInterval(() => void refresh(), 10_000);
     const c = setInterval(() => setNow(Date.now()), 15_000);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       alive = false;
       clearInterval(t);
       clearInterval(c);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [isOnline]);
 

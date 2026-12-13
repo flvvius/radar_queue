@@ -122,13 +122,20 @@ export function FlashActivationCard({
 
   useEffect(() => {
     if (isOnline) void refresh();
+    // Screen-only data: skip polls while the phone is locked or the app is in the background,
+    // and catch up the moment it is visible again.
     const poll = setInterval(() => {
-      if (isOnline) void refresh();
+      if (isOnline && document.visibilityState !== 'hidden') void refresh();
     }, 5000);
     const c = setInterval(() => setNow(Date.now()), 1000);
+    const onVisible = () => {
+      if (isOnline && document.visibilityState === 'visible') void refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(poll);
       clearInterval(c);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [isOnline, refresh]);
 
