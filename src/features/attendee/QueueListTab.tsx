@@ -501,8 +501,12 @@ export function QueueListTab({
       ) : filter === 'activation' ? null : serviceVenues.length > 0 ? (
         <div className="card" style={{ marginTop: 20, padding: 16, fontSize: 15, color: 'var(--body)' }}>
           {avoidNext15.length > 0
-            ? t.L(`Toate cozile din ${filterLabel} sunt mari acum. Le vezi mai jos, la „De evitat”.`, `Every ${filterLabel} queue is long right now. See them below, under “Avoid”.`)
-            : t.L(`Nicio coadă măsurată acum în ${filterLabel}.`, `No measured queue in ${filterLabel} right now.`)}
+            ? filter === 'all'
+              ? t.L('Toate cozile sunt mari acum. Le vezi mai jos, la „De evitat”.', 'Every queue is long right now. See them below, under “Avoid”.')
+              : t.L(`Toate cozile din ${filterLabel} sunt mari acum. Le vezi mai jos, la „De evitat”.`, `Every queue under ${filterLabel} is long right now. See them below, under “Avoid”.`)
+            : filter === 'all'
+              ? t.L('Nicio coadă măsurată acum.', 'No measured queue right now.')
+              : t.L(`Nicio coadă măsurată acum în ${filterLabel}.`, `No measured queue under ${filterLabel} right now.`)}
         </div>
       ) : (
         <p style={{ margin: '20px 2px 0', fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
@@ -691,6 +695,10 @@ export function QueueListTab({
                 <span className="num">
                   {v.id === 'bar-nord' && nextStageEnd
                     ? t.L(`Scena principală · ${t.dist(walkM)} · val la ${nextStageEnd.endClock}`, `Main stage · ${t.dist(walkM)} · rush at ${nextStageEnd.endClock}`)
+                    : st?.opStatus === 'closed'
+                      ? `${t.dist(walkM)} · ${t.L('închis', 'closed')}`
+                      : st?.opStatus === 'paused_manual'
+                        ? `${t.dist(walkM)} · ${t.L('pauză', 'paused')}`
                     : st?.opStatus === 'paused_ice'
                       ? `${t.dist(walkM)} · ${t.L('pauză reîncărcare gheață', 'ice restock pause')}`
                       : st?.opStatus === 'paused_pos'
@@ -849,7 +857,7 @@ function QueueRow({
           }}
         >
           {off ? (
-            <span style={{ fontSize: 13, fontWeight: 700 }}>{sev === 'paused' ? t.L('Pauză', 'Paused') : t.L('Defect', 'Down')}</span>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{st?.opStatus === 'closed' ? t.L('Închis', 'Closed') : sev === 'paused' ? t.L('Pauză', 'Paused') : t.L('Defect', 'Down')}</span>
           ) : (
             <>
               <span className="figure" style={{ fontSize: 26, lineHeight: 1 }}>
