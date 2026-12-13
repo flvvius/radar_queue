@@ -379,10 +379,11 @@ export const FEATURES: Feature[] = [
       'The /ops header no longer carries the fan-app QR card; title and controls use the freed width',
       'Slim status header and compact KPI tiles with an inline trend: the top area is 152 px instead of 254 px at 1366×768 (197 px instead of 324 px at 1920×1080); the scenario note moved to a tooltip',
       'Fold the side panel from the header (the map takes its column; tab, drafts and what-if survive), the timeline to clock, play and speed, and the density card to its title',
+      'Open the side panel on the full screen («Ecran complet», Esc goes back): each tab gets a wider layout (Plan AI card beside its bars, vouchers and activations as card grids, what-if chart beside its sliders, sponsor tables two by two, copilot in one readable column, camera cards side by side)',
     ],
     missing: [],
     updated: '2026-12-13',
-    where: ['src/features/ops/OpsDashboard.tsx', 'src/features/ops/TimelineBar.tsx', 'src/features/ops/NibiruCrowdTwin3D.tsx'],
+    where: ['src/features/ops/OpsDashboard.tsx', 'src/features/ops/TimelineBar.tsx', 'src/features/ops/NibiruCrowdTwin3D.tsx', 'src/features/ops/ops-panel-wide.css'],
   },
   {
     id: 'ops-crowd-heatmap',
@@ -447,7 +448,7 @@ export const FEATURES: Feature[] = [
       'Suggested flash activations open into the launch form with the changes listed, then launch the edited version',
     ],
     missing: [
-      'Scheduled (future) offers: the draft/schedule API (#39, tab "Oferte") is on main, this review does not use it yet',
+      'Scheduled (future) offers: the draft/schedule API (#39, tab "Vouchers") is on main, this review does not use it yet',
       'Origin, eligibility and redemption window are shown as fixed policy, not editable',
       'Forecast surge suggestions (#40) start in the future, so their edit button waits for scheduling (#39)',
     ],
@@ -461,8 +462,9 @@ export const FEATURES: Feature[] = [
     what: 'Ops draft a voucher offer before a predicted rush without waiting for Plan AI, see its exact terms and maximum cost, then launch it now or at a set festival time (also after midnight).',
     status: 'partial',
     have: [
-      'Ops tab "Oferte": blank draft with origin bar, target bars and passes per bar, percent or fixed discount, cap, funder, budget, fan text, start time and duration',
+      'Ops tab "Vouchers": blank draft with origin bar, target bars and passes per bar, percent or fixed discount, cap, funder, budget, fan text, start time and duration',
       'Live preview of the exact terms and the maximum cost, with every problem approval would hit',
+      'The editor is four numbered steps (where, discount and payer, when, fan text); editing opens the side panel full screen with the terms summary beside the steps, and closes it again when done',
       'List of drafts, scheduled and live offers with edit, cancel and explicit approval; kept across restarts',
       'Server checks open bars, eligible targets and funder, 18+ rule, overlap with a live campaign or another offer, bar capacity and sponsor budget when approving and again at start',
       'A scheduled offer reserves its maximum cost; cancel or a failed start frees it; start is idempotent on retry and restart; no pass before start',
@@ -494,7 +496,7 @@ export const FEATURES: Feature[] = [
       'Inspect a suggestion and see it marked stale when demand, bar availability or budget changes; dismiss it; an unchanged idea is marked new only once',
       'Suggestions never issue vouchers, commit spend or change the live forecast',
     ],
-    missing: ['Edit and schedule a suggestion: the draft/schedule editor (#39, tab "Oferte") is on main, not yet wired to suggestions'],
+    missing: ['Edit and schedule a suggestion: the draft/schedule editor (#39, tab "Vouchers") is on main, not yet wired to suggestions'],
     updated: '2026-12-12',
     where: ['src/engine/surge-suggestions.ts', 'src/features/ops/SurgeSuggestionsPanel.tsx', 'tests/surge-suggestions.test.ts'],
   },
@@ -899,6 +901,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['ops-compact-layout', 'scheduled-offers'],
+    text: 'On /ops the «Oferte» tab is now «Vouchers», the side panel opens on the full screen with a wider layout for every tab, and editing vouchers opens it full screen with the form in four numbered steps beside its terms.',
+  },
   {
     date: '2026-12-13',
     features: ['ops-analytics'],

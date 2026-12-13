@@ -47,7 +47,7 @@ function inputOf(d: CampaignDraft): CampaignDraftInput {
   return { originVenueId, targets, benefitType, benefitValue, discountCapEur, funder, budgetEur, fanCopyRo, startAtMs, durationMin };
 }
 
-export function CampaignDraftsPanel() {
+export function CampaignDraftsPanel({ onEditingChange }: { onEditingChange?: (editing: boolean) => void } = {}) {
   const { isOnline } = useRadar();
   const [data, setData] = useState<Reply | null>(null);
   const [skew, setSkew] = useState(0);
@@ -57,6 +57,13 @@ export function CampaignDraftsPanel() {
   /** The list could not be read (network or server); null once a reply arrived. */
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const preview = useDraftPreview(editing?.value ?? blankDraftInput(), editing?.id);
+  // The dashboard opens the panel full screen while a voucher is edited.
+  const isEditing = editing !== null;
+  useEffect(() => {
+    if (!isEditing) return;
+    onEditingChange?.(true);
+    return () => onEditingChange?.(false);
+  }, [isEditing, onEditingChange]);
 
   const refresh = useCallback(async () => {
     try {
@@ -116,8 +123,8 @@ export function CampaignDraftsPanel() {
 
   return (
     <div className="ops-panel-scroll cd">
-      <h2 className="ops-h2 text-display">Oferte programate</h2>
-      <p className="ops-lede">Pregătește o ofertă înainte de valul de după set. Lanseaz-o acum sau la o oră. Nu se emite niciun pas până pornește.</p>
+      <h2 className="ops-h2 text-display">Vouchers</h2>
+      <p className="ops-lede">Pregătește vouchere înainte de valul de după set. Lansează-le acum sau la o oră. Nu se emite niciun pas până pornește.</p>
       {!data && (
         <p className="ops-note" role={loadErr ? 'alert' : 'status'}>
           {loadErr ?? 'Se încarcă ofertele…'}
@@ -125,8 +132,8 @@ export function CampaignDraftsPanel() {
       )}
 
       {editing && options ? (
-        <section className="cd-card">
-          <div className="kicker">{editing.id ? 'Modifică oferta' : 'Ofertă nouă'}</div>
+        <section className="cd-card cd-editor">
+          <div className="kicker">{editing.id ? 'Modifică voucherele' : 'Vouchere noi'}</div>
           <CampaignDraftEditor key={editing.id ?? 'new'} value={editing.value} onChange={(value) => setEditing({ ...editing, value })} options={options} preview={preview} serverNowMs={serverNow} disabled={busy} />
           <div className="cd-actions">
             <button type="button" className="qr-btn qr-btn-primary" disabled={busy || !isOnline} onClick={() => void save()}>
@@ -139,7 +146,7 @@ export function CampaignDraftsPanel() {
         </section>
       ) : (
         <button type="button" className="qr-btn qr-btn-primary" disabled={!options || !isOnline} onClick={() => setEditing({ value: blankDraftInput() })}>
-          Ofertă nouă
+          Vouchere noi
         </button>
       )}
 
@@ -157,7 +164,7 @@ export function CampaignDraftsPanel() {
       )}
 
       {data?.ok && !editing && open.length === 0 && past.length === 0 && (
-        <p className="ops-note">Nicio ofertă pregătită. Apasă „Ofertă nouă” ca să programezi una pentru valul de după set.</p>
+        <p className="ops-note">Niciun voucher pregătit. Apasă „Vouchere noi” ca să programezi pentru valul de după set.</p>
       )}
       {open.length > 0 && <div className="kicker cd-head">Ciorne și programate</div>}
       {open.map((d) => (

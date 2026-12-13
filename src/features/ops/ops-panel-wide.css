@@ -1,0 +1,70 @@
+/*
+ * /ops side panel on full screen (data-panel-size="wide"): the panel covers map, KPIs and alerts.
+ * The compact layouts of each tab stay as they are; these rules only spread them over the space.
+ */
+@media (min-width: 901px) {
+  .ops-root[data-panel-size="wide"] .ops-right { grid-column: 1 / -1; grid-row: 2 / 5; z-index: 3; }
+  .ops-root[data-panel-size="wide"] :is(.ops-kpis, .ops-ribbon, .ops-timeline) { visibility: hidden; }
+  .ops-root[data-panel-size="wide"] .ops-tabs { max-width: 980px; }
+  .ops-root[data-panel-size="wide"] .ops-panel-scroll { padding: 1em 1.6em 2em; }
+
+  /* Plan AI: campaign card beside its per-bar plan, approve and edit side by side.
+     Flex, not grid: a <table> as a grid item overlapped the rows after it in Chromium. */
+  .ops-root[data-panel-size="wide"] [data-tab="plan"] > .ops-panel-scroll {
+    display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; column-gap: 1.6em;
+  }
+  .ops-root[data-panel-size="wide"] [data-tab="plan"] > .ops-panel-scroll > * { flex: 0 0 100%; min-width: 0; }
+  .ops-root[data-panel-size="wide"] [data-tab="plan"] > .ops-panel-scroll > .ops-flight { flex: 1 1 0; }
+  .ops-root[data-panel-size="wide"] [data-tab="plan"] > .ops-panel-scroll > :is(.ops-plan, .ops-table) { flex: 1.25 1 0; margin-top: 0 !important; }
+  .ops-root[data-panel-size="wide"] [data-tab="plan"] > .ops-panel-scroll > .ops-approve { flex: 1 1 0; }
+
+  /* Vouchers: offers as a card grid; the editor puts its steps beside a sticky terms summary */
+  .ops-root[data-panel-size="wide"] [data-tab="offers"] > .cd {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); column-gap: 14px; align-content: start;
+  }
+  .ops-root[data-panel-size="wide"] [data-tab="offers"] > .cd > :is(:not(.cd-card), .cd-editor) { grid-column: 1 / -1; }
+  .ops-root[data-panel-size="wide"] [data-tab="offers"] > .cd > .qr-btn { justify-self: start; }
+  .ops-root[data-panel-size="wide"] .cd-editor { padding: 18px 22px; }
+  .ops-root[data-panel-size="wide"] .cd-editor .cd-form {
+    grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); column-gap: 28px; align-items: start;
+  }
+  .ops-root[data-panel-size="wide"] .cd-editor .cd-side {
+    position: sticky; top: 0; padding-left: 24px; border-left: 1px solid var(--rule);
+  }
+  .ops-root[data-panel-size="wide"] .cd-editor .cd-terms { border-top: 0; padding-top: 0; }
+  .ops-root[data-panel-size="wide"] .cd-editor .cd-targets { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  .ops-root[data-panel-size="wide"] .cd-editor .cd-actions { padding-top: 6px; }
+
+  /* Plan AI review editor: wider grid for its fields */
+  .ops-root[data-panel-size="wide"] .orv { padding: 18px 22px; }
+
+  /* Activations: live, draft and past activations as a card grid */
+  .ops-root[data-panel-size="wide"] [data-tab="flash"] > .fa {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); column-gap: 14px; align-content: start;
+  }
+  .ops-root[data-panel-size="wide"] [data-tab="flash"] > .fa > :not(.fa-card) { grid-column: 1 / -1; }
+
+  /* What-if: chart beside its sliders */
+  .ops-root[data-panel-size="wide"] [data-tab="whatif"] > .ops-panel-scroll {
+    display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; column-gap: 1.6em;
+  }
+  .ops-root[data-panel-size="wide"] [data-tab="whatif"] > .ops-panel-scroll > * { flex: 0 0 100%; min-width: 0; }
+  .ops-root[data-panel-size="wide"] [data-tab="whatif"] > .ops-panel-scroll > .ops-chart { flex: 1.6 1 0; }
+  .ops-root[data-panel-size="wide"] [data-tab="whatif"] > .ops-panel-scroll > .ops-controls { flex: 1 1 320px; margin-top: 0; }
+
+  /* Sponsor ROI: the per-section line tables two by two */
+  .ops-root[data-panel-size="wide"] [data-tab="roi"] > .ops-panel-scroll {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.6em; align-content: start;
+  }
+  .ops-root[data-panel-size="wide"] [data-tab="roi"] > .ops-panel-scroll > * { grid-column: 1 / -1; }
+  .ops-root[data-panel-size="wide"] [data-tab="roi"] > .ops-panel-scroll > div:has(> .spr-sec-title) { grid-column: auto; }
+
+  /* Copilot: one readable column in the middle */
+  .ops-root[data-panel-size="wide"] [data-tab="copilot"] > .ops-copilot { padding-inline: max(1.6em, calc((100% - 900px) / 2)); }
+
+  /* Camera: bar picker, photo and manual count side by side */
+  .ops-root[data-panel-size="wide"] [data-tab="camera"] > .vis-root {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-content: start;
+  }
+  .ops-root[data-panel-size="wide"] [data-tab="camera"] > .vis-root > :not(.vis-card) { grid-column: 1 / -1; }
+}

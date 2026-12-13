@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, BadgeEuro, Footprints, PanelRightClose, PanelRightOpen, Settings2, Timer, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ArrowRight, BadgeEuro, Footprints, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Settings2, Timer, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { OperatingMode, RadarWorldState, VenueLiveState } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { longestQueue } from '@/engine/ops-kpis';
@@ -19,6 +19,7 @@ import { TimelineBar } from './TimelineBar';
 import { fmtEurK, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 import { nounRo } from '@/lib/ro-plural';
 import { OfferReviewEditor } from './OfferReviewEditor';
+import './ops-panel-wide.css';
 
 /*
  * Ops command center for the 16:9 stage projector (1920×1080 and 1280×720).
@@ -30,7 +31,7 @@ type ConductorAction = Parameters<RadarContextValue['runConductor']>[0];
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Plan AI' },
-  { id: 'offers', label: 'Oferte' },
+  { id: 'offers', label: 'Vouchers' },
   { id: 'flash', label: 'Activări' },
   { id: 'whatif', label: 'What-if' },
   { id: 'roi', label: 'Sponsor ROI' },
@@ -273,12 +274,17 @@ function BigMin({ v }: { v: number | null | undefined }) {
 
 /* ---------------------------------------------------------------- Plan AI */
 
-function PlanPanel() {
+function PlanPanel({ onEditingChange }: { onEditingChange?: (editing: boolean) => void }) {
   const { state, approveCampaign, isOnline, connected } = useRadar();
   const offline = !isOnline || !connected;
   const [approving, setApproving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  useEffect(() => {
+    if (!reviewing) return;
+    onEditingChange?.(true);
+    return () => onEditingChange?.(false);
+  }, [reviewing, onEditingChange]);
   const proposed = state?.proposedCampaign ?? null;
   const active = state?.activeCampaign ?? null;
   const camp = proposed ?? active;
@@ -520,6 +526,25 @@ export default function OpsDashboard() {
   const [conductorOpen, setConductorOpen] = useState(false);
   // Collapsing only hides the panel: it stays mounted, so tab, drafts and what-if keep their state.
   const [panelOpen, setPanelOpen] = useState(true);
+  // Full screen: the side panel covers map, KPIs and alerts. Voucher editing opens it on its own
+  // and closes it again when done, unless the operator had already chosen full screen.
+  const [panelWide, setPanelWide] = useState(false);
+  const autoWide = useRef(false);
+  const onEditingChange = useCallback((editing: boolean) => {
+    if (editing) {
+      setPanelWide((w) => {
+        if (!w) autoWide.current = true;
+        return true;
+      });
+    } else if (autoWide.current) {
+      autoWide.current = false;
+      setPanelWide(false);
+    }
+  }, []);
+  const toggleWide = useCallback(() => {
+    autoWide.current = false;
+    setPanelWide((w) => !w);
+  }, []);
   const [conductorLast, setConductorLast] = useState<string | null>(null);
   const [modeBusy, setModeBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -596,7 +621,13 @@ export default function OpsDashboard() {
         return;
       }
       if (e.key === 'Escape') {
-        setConductorOpen(false);
+        if (conductorOpen || settingsOpen) {
+          setConductorOpen(false);
+          setSettingsOpen(false);
+          return;
+        }
+        autoWide.current = false;
+        setPanelWide(false);
         setSettingsOpen(false);
         return;
       }
@@ -615,7 +646,7 @@ export default function OpsDashboard() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [conductorOpen, fireConductor, toggleTheme, toggleView, view]);
+  }, [conductorOpen, settingsOpen, fireConductor, toggleTheme, toggleView, view]);
 
   // Settings menu closes on any press outside it
   useEffect(() => {
@@ -687,7 +718,13 @@ export default function OpsDashboard() {
   const toneVar = (tone: Alert['tone']) => (tone === 'jam' ? 'jam' : tone === 'build' ? 'build' : null);
 
   return (
-    <div className="ops-root" data-mode={mode} data-panel={panelOpen ? 'open' : 'closed'} ref={rootRef}>
+    <div
+      className="ops-root"
+      data-mode={mode}
+      data-panel={panelOpen ? 'open' : 'closed'}
+      data-panel-size={panelOpen && panelWide ? 'wide' : 'compact'}
+      ref={rootRef}
+    >
       <style>{OPS_CSS}</style>
 
       {/* ------------------------------------------------- content: the twin */}
@@ -877,9 +914,21 @@ export default function OpsDashboard() {
               compact
             />
           </div>
-          <a className="ops-analytics-link" href="/ops/analytics">
-            Analiză în timp: cozi, vouchere, costuri <ArrowRight size={14} aria-hidden="true" />
-          </a>
+          <div className="ops-panel-bar">
+            <button
+              type="button"
+              className="ops-wide-toggle"
+              aria-pressed={panelWide}
+              onClick={toggleWide}
+              title={panelWide ? 'Înapoi la panoul compact (Esc)' : 'Panoul pe tot ecranul'}
+            >
+              {panelWide ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+              <span>{panelWide ? 'Compact' : 'Ecran complet'}</span>
+            </button>
+            <a className="ops-analytics-link" href="/ops/analytics">
+              Analiză în timp: cozi, vouchere, costuri <ArrowRight size={14} aria-hidden="true" />
+            </a>
+          </div>
           <nav
             className="seg ops-tabs"
             role="tablist"
@@ -916,9 +965,9 @@ export default function OpsDashboard() {
               </button>
             ))}
           </nav>
-          <div className="ops-tabpanel" role="tabpanel" id="ops-tabpanel" aria-labelledby={`ops-tab-${tab}`}>
-            {tab === 'plan' && <PlanPanel />}
-            {tab === 'offers' && <CampaignDraftsPanel />}
+          <div className="ops-tabpanel" role="tabpanel" id="ops-tabpanel" data-tab={tab} aria-labelledby={`ops-tab-${tab}`}>
+            {tab === 'plan' && <PlanPanel onEditingChange={onEditingChange} />}
+            {tab === 'offers' && <CampaignDraftsPanel onEditingChange={onEditingChange} />}
             {tab === 'flash' && <FlashActivationPanel />}
             {tab === 'whatif' && <ForecastWhatIfPanel key={whatIfKey} onPreview={onPreview} />}
             {tab === 'roi' && <SponsorRoiPanel />}
@@ -1059,7 +1108,12 @@ const OPS_CSS = `
 .ops-root .seg>button:disabled{cursor:progress}
 
 /* ---- KPI tiles (Fitness-style summary) */
-.ops-analytics-link{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--body);text-decoration:none}
+.ops-panel-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.ops-wide-toggle{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:0;border-radius:var(--r-sm);
+  background:transparent;color:var(--body);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.ops-wide-toggle[aria-pressed="true"]{background:var(--ops-seg-on);color:var(--ink)}
+.ops-wide-toggle:hover{color:var(--ink)}
+.ops-analytics-link{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--body);text-decoration:none;min-width:0}
 .ops-analytics-link:hover{color:var(--ink)}
 .ops-kpis{grid-column:1;grid-row:2;align-self:start;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ops-gutter);min-width:0}
 .ops-kpi{border-radius:var(--r-lg);padding:.45em .85em .45em;min-width:0;display:flex;flex-direction:column}
@@ -1269,5 +1323,6 @@ const OPS_CSS = `
   .ops-ribbon-text{white-space:normal}
   .ops-preview-badge{position:fixed;top:auto;bottom:16px;left:16px;right:16px;max-width:none;flex-wrap:wrap;border-radius:var(--r-xl)}
   .ops-conductor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ops-wide-toggle{display:none}
 }
 `;

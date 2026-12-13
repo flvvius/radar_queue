@@ -33,3 +33,14 @@
 .cd .cd-table td { padding: 4px 0; border-bottom: 1px solid var(--rule); }
 .cd .cd-table td:not(:first-child) { text-align: right; }
 .cd .cd-total td { font-weight: 700; color: var(--ink); border-bottom: 0; }
+/* Editor: numbered steps, then the terms summary (beside the steps when the panel is full screen) */
+.cd .cd-steps { display: grid; gap: 14px; min-width: 0; }
+.cd .cd-step { display: grid; gap: 10px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--rule); }
+.cd .cd-step:first-child { border-top: 0; padding-top: 0; }
+.cd .cd-step-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); }
+.cd .cd-step-n {
+  display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--fill); color: var(--ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.cd .cd-targets { display: grid; min-width: 0; }
+.cd .cd-side { display: grid; gap: 8px; align-content: start; min-width: 0; }
