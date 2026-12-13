@@ -543,7 +543,9 @@ export function SquadActivity({
           {current.displayName} · {zoneText(current.zoneName, t.locale)}
         </span>
         <span className="sa-toast-meta num">
-          {sourceLabel(current.source, t)} · {formatCheckinAge(ageMs, t)}
+          {sourceLabel(current.source, t)} ·{' '}
+          {/* ticks every second inside sonner's live region: not re-read each time */}
+          <span aria-hidden="true">{formatCheckinAge(ageMs, t)}</span>
         </span>
       </span>
     </>

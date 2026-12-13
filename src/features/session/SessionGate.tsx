@@ -80,7 +80,13 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
   const [error, setError] = useState<string | null>(null);
 
   // Realtime connections keep the grants they opened with: reload to reconnect with the new role.
-  const done = (r: { ok: boolean; error?: string }) => {
+  const done = (r: { ok: boolean; error?: string; session?: SessionView | null }) => {
+    // A valid code for another role (a staff code on /ops): reloading would show this same form again.
+    if (r.ok && r.session && !allowed(route, r.session)) {
+      setBusy(false);
+      setError(route === 'ops' ? 'Codul e de personal, nu de operator. Folosește codul de operator.' : 'Codul nu dă acces la niciun loc. Verifică locul ales.');
+      return;
+    }
     if (r.ok) window.location.reload();
     else {
       setBusy(false);
@@ -169,6 +175,8 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
  * small pill in the bottom-right corner that fits inside the side panel's bottom padding.
  */
 function RoleChip({ session, placement }: { session: SessionView; placement: 'flow' | 'corner' }) {
+  const [leaving, setLeaving] = useState(false);
+  const [leaveFailed, setLeaveFailed] = useState(false);
   const venues = session.venues.includes('*')
     ? 'toate locurile'
     : session.venues.map((id) => VENUE_BY_ID[id]?.shortName ?? id).join(', ');
@@ -204,16 +212,30 @@ function RoleChip({ session, placement }: { session: SessionView; placement: 'fl
         fontFamily: 'var(--sans, system-ui)',
       }}
     >
-      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+      <span
+        role={leaveFailed ? 'alert' : undefined}
+        style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: leaveFailed ? 'var(--jam)' : undefined }}
+      >
+        {/* no signal: the cookie still holds the role, so say so instead of reloading into it */}
+        {leaveFailed ? 'Nu am putut ieși. Reîncearcă cu semnal.' : label}
+      </span>
       <button
         type="button"
         style={{ ...ghost, flex: 'none', minHeight: placement === 'corner' ? 26 : 36, padding: '0 12px', fontSize: 'inherit' }}
+        disabled={leaving}
         onClick={async () => {
-          await logoutRoles();
-          window.location.reload();
+          if (leaving) return;
+          setLeaving(true);
+          setLeaveFailed(false);
+          if (await logoutRoles()) {
+            window.location.reload();
+            return;
+          }
+          setLeaving(false);
+          setLeaveFailed(true);
         }}
       >
-        Ieși
+        {leaving ? 'Ies…' : 'Ieși'}
       </button>
     </div>
   );

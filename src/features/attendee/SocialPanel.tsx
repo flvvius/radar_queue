@@ -42,7 +42,7 @@ export function SocialSwitch({ value, onChange, unread }: { value: SocialSection
         >
           {it.label}
           {it.id === 'alerts' && !!unread && value !== 'alerts' && (
-            <span className="social-unread num" aria-label={`${unread} ${t.L('noi', 'new')}`}>
+            <span className="social-unread num" aria-label={t.count(unread, ['alertă nouă', 'alerte noi'], ['new alert', 'new alerts'])}>
               {unread}
             </span>
           )}

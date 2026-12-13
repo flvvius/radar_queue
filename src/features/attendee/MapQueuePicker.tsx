@@ -5,6 +5,7 @@ import type { QueueVisibility } from './queue-visibility';
 import { estimatePlaceWait, type MapPlace } from './place-queues';
 import { buildQueueCatalog } from './queue-catalog';
 import { useFanPrefs } from '@/lib/fan-prefs';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import './map-queue-picker.css';
 import { placeLabel } from '@/engine/place-label';
 
@@ -50,6 +51,13 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const rootRef = useRef<HTMLDivElement>(null);
+  // Focus goes into the panel when it opens and back to «Cozi» when it closes (X, Escape).
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) panelRef.current?.focus({ preventScroll: true });
+  }, [open]);
+  useFocusIfLost(triggerRef, [open], () => !open);
   // Same catalog as the Cozi tab: one list of queues, one set of categories.
   const catalog = useMemo(() => buildQueueCatalog(places), [places]);
   const allIds = useMemo(() => catalog.flatMap((g) => g.entries.map((e) => e.id)), [catalog]);
@@ -102,6 +110,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
   return (
     <div ref={rootRef} className="mqp" style={style} onPointerDown={(e) => e.stopPropagation()}>
       <button
+        ref={triggerRef}
         type="button"
         className="qr-btn qr-btn-float mqp-trigger"
         aria-expanded={open}
@@ -118,7 +127,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
       </button>
 
       {open && (
-        <div id="mqp-panel" className="mqp-panel" role="dialog" aria-label={t.L('Alege cozile afișate pe hartă', 'Choose which queues show on the map')}>
+        <div ref={panelRef} tabIndex={-1} id="mqp-panel" className="mqp-panel" style={{ outline: 'none' }} role="dialog" aria-label={t.L('Alege cozile afișate pe hartă', 'Choose which queues show on the map')}>
           <div className="mqp-head">
             <div>
               <div className="mqp-title">{t.L('Cozi pe hartă', 'Queues on the map')}</div>
@@ -191,7 +200,14 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
           </div>
 
           <div className="mqp-foot">
-            <button type="button" className="qr-btn qr-btn-quiet" disabled={!some} onClick={() => visibility.setMany(allIds, true)}>
+            {/* aria-disabled, not disabled: a button that disables itself on click drops focus to the page */}
+            <button
+              type="button"
+              className="qr-btn qr-btn-quiet"
+              aria-disabled={!some}
+              style={some ? undefined : { opacity: 0.5, cursor: 'default' }}
+              onClick={() => some && visibility.setMany(allIds, true)}
+            >
               {t.L('Arată toate', 'Show all')}
             </button>
           </div>

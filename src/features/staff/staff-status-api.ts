@@ -1,3 +1,5 @@
+import { timeoutSignal } from '@/lib/timeout-signal';
+
 /** No answer in this long: the button unlocks instead of waiting out a stalled festival network (#82). */
 export const STAFF_STATUS_TIMEOUT_MS = 10_000;
 
@@ -14,11 +16,13 @@ export async function postStaffStatus(body: Record<string, unknown>): Promise<{ 
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(STAFF_STATUS_TIMEOUT_MS),
+      signal: timeoutSignal(STAFF_STATUS_TIMEOUT_MS),
     });
     j = await res.json().catch(() => null);
   } catch (err) {
-    if ((err as DOMException | null)?.name === 'TimeoutError') {
+    // the iOS < 16 fallback aborts with AbortError, not TimeoutError
+    const name = (err as DOMException | null)?.name;
+    if (name === 'TimeoutError' || name === 'AbortError') {
       return { ok: false, message: 'Ops nu a răspuns în 10 s. Poate NU s-a aplicat: verifică starea afișată și reîncearcă.' };
     }
     return { ok: false, message: 'Fără semnal: schimbarea NU a ajuns la Ops. Reîncearcă când revine semnalul.' };

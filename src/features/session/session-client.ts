@@ -168,11 +168,11 @@ export async function bootstrapSession(timeoutMs = 2500): Promise<BootResult> {
   return { session, demoAvailable, loginConfigured: !!info.loginConfigured, deviceChanged };
 }
 
-export async function loginWithCode(code: string, venueId: string): Promise<{ ok: boolean; error?: string }> {
+export async function loginWithCode(code: string, venueId: string): Promise<{ ok: boolean; error?: string; session?: SessionView | null }> {
   try {
     const r = await call<SessionReply>('/api/session/login', { code, venueId: venueId || undefined, deviceId: readLocalDeviceId() });
     if (r.data.session) await syncDevice(r.data.session);
-    return { ok: !!r.data.ok, error: r.data.error };
+    return { ok: !!r.data.ok, error: r.data.error, session: r.data.session };
   } catch {
     return { ok: false, error: 'NETWORK' };
   }
@@ -189,12 +189,14 @@ export async function enterLocalDemo(): Promise<{ ok: boolean; error?: string }>
   }
 }
 
-export async function logoutRoles(): Promise<void> {
+/** false when the server could not be reached: the cookie still holds the role. */
+export async function logoutRoles(): Promise<boolean> {
   try {
     const r = await call<SessionReply>('/api/session/logout', {});
     if (r.data.session) await syncDevice(r.data.session);
     setDemoOptOut(true);
+    return true;
   } catch {
-    // offline: nothing to drop server-side yet
+    return false;
   }
 }
