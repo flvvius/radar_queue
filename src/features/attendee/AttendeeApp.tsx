@@ -20,6 +20,7 @@ import { VENUE_BY_ID, isMinorForAlcohol, servesAlcohol, walkMetersBetween } from
 import { fetchDemoPosterPath } from './demo-poster';
 import { displayWait, FAN_ZONES, formatAge, ronFor, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
 import { placeLabel } from '@/engine/place-label';
+import { flashTitle } from './flash-text';
 import { useRadar } from '@/lib/radar-client';
 import {
   detectHostContext,
@@ -61,6 +62,11 @@ import { fanText, getFanPrefs, useFanPrefs } from '@/lib/fan-prefs';
 
 /** Text for event handlers: reads the language at the moment the alert shows. */
 const tr = (ro: string, en: string) => fanText(getFanPrefs()).L(ro, en);
+/** A held pass's name in English: a flash title («Degustare gratuită · …») or a plain bar name. */
+const heldPassNameEn = (name: string) => {
+  const flash = flashTitle(name, fanText({ ...getFanPrefs(), locale: 'en' }));
+  return flash !== name ? flash : placeLabel(name, 'en');
+};
 
 type Tab = 'map' | 'queues' | 'vouchers' | 'squad' | 'settings';
 
@@ -468,7 +474,7 @@ export default function AttendeeApp() {
       tr(
         // the title already says it: the body names the pass and what to do
         `${heldPass.venueName} · cod ${heldPass.shortCode}. Folosește-l sau lasă-l să expire, apoi poți lua altul.`,
-        `${heldPass.venueName} · code ${heldPass.shortCode}. Use it or let it expire, then you can take another.`,
+        `${heldPassNameEn(heldPass.venueName)} · code ${heldPass.shortCode}. Use it or let it expire, then you can take another.`,
       ),
       heldPass.venueId,
     );

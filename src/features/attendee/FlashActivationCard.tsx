@@ -153,7 +153,7 @@ export function FlashActivationCard({
       else if (d.ok && d.pass) {
         merge([d.pass]);
         // the button that was pressed is replaced by the pass: say what happened
-        setAnnounce(t.L(`Oferta e rezervată la ${d.pass.venueName}. Cod ${d.pass.shortCode}.`, `Offer reserved at ${d.pass.venueName}. Code ${d.pass.shortCode}.`));
+        setAnnounce(t.L(`Oferta e rezervată: ${d.pass.venueName}. Cod ${d.pass.shortCode}.`, `Offer reserved: ${flashTitle(d.pass.venueName, t)}. Code ${d.pass.shortCode}.`));
       }
       else setError(flashClaimError(d, t) ?? t.L('Nu s-a putut rezerva oferta.', 'Could not reserve the offer.'));
     } catch {
@@ -235,7 +235,7 @@ export function FlashActivationCard({
               <PassView pass={pass} serverNow={serverNow} isOnline={isOnline} perkRo={flashPerk(a.perkRo, t)} />
             ) : held ? (
               <p className="fac-note">
-                {t.L(`Ai deja un voucher activ la ${held.venueName} (cod `, `You already have an active voucher at ${held.venueName} (code `)}
+                {t.L(`Ai deja un voucher activ: ${held.venueName} (cod `, `You already have an active voucher: ${flashTitle(held.venueName, t)} (code `)}
                 <span className="font-code">{held.shortCode}</span>
                 {t.L(
                   '). Folosește-l sau lasă-l să expire, apoi poți rezerva această ofertă.',
@@ -276,7 +276,7 @@ export function FlashActivationCard({
         );
       })}
       {orphanPasses.map((p) => (
-        <section key={p.voucherId} className="fac" aria-label={`${t.L('Voucher activare', 'Activation voucher')}: ${p.venueName}`}>
+        <section key={p.voucherId} className="fac" aria-label={`${t.L('Voucher activare', 'Activation voucher')}: ${flashTitle(p.venueName, t)}`}>
           <div className="kicker">{t.L('Rezervarea ta', 'Your reservation')} · {p.sponsorName}</div>
           <PassView pass={p} serverNow={serverNow} isOnline={isOnline} />
         </section>
@@ -305,7 +305,7 @@ function PassView({ pass, serverNow, isOnline, perkRo }: { pass: IssuedVoucher; 
   if (pass.status === 'redeemed') {
     return (
       <p className="fac-done" role="status">
-        ✓ {t.L('Folosit la', 'Used at')} {pass.venueName}
+        ✓ {t.L('Folosit', 'Used')}: {flashTitle(pass.venueName, t)}
         {pass.redeemedVia === 'offline' ? t.L(' (scanat fără semnal)', ' (scanned offline)') : ''}. {t.L('Distracție plăcută!', 'Have fun!')}
       </p>
     );
@@ -332,7 +332,7 @@ function PassView({ pass, serverNow, isOnline, perkRo }: { pass: IssuedVoucher; 
     <div className="fac-pass">
       <QrSvg value={pass.qrPayload} size={132} label={`${t.L('Cod', 'Code')} ${pass.shortCode}`} />
       <div className="fac-pass-text">
-        <div className="fac-venue">{pass.venueName}</div>
+        <div className="fac-venue">{flashTitle(pass.venueName, t)}</div>
         {perkRo && <div className="fac-sub">{perkRo}</div>}
         <div className="fac-code font-code">{pass.shortCode}</div>
         <div className="fac-sub num" aria-label={t.L(
