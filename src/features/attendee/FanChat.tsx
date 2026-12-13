@@ -17,7 +17,7 @@ interface Msg {
 const T = {
   ro: {
     suggestions: ['Unde e cel mai liber bar?', 'Cea mai apropiată toaletă', 'Unde găsesc apă?', 'Cum ajung la Central Stage?'],
-    greeting: 'Salut! Întreabă-mă unde e coadă mică sau cum ajungi undeva. Văd cozile live.',
+    greeting: 'Salut! Întreabă-mă unde e coadă mică sau cum ajungi undeva. Văd cozile live și le țin minte pentru când n-ai semnal.',
     title: 'Întreabă',
     near: (n: string) => `Ești lângă ${n}`,
     sub: 'Cozi live · direcții pe jos',
@@ -36,7 +36,7 @@ const T = {
   },
   en: {
     suggestions: ['Where is the shortest bar queue?', 'Nearest toilet', 'Where can I get water?', 'How do I get to Central Stage?'],
-    greeting: 'Hi! Ask me where the queues are short or how to get somewhere. I see the live queues.',
+    greeting: 'Hi! Ask me where the queues are short or how to get somewhere. I see the live queues and keep them for when you lose signal.',
     title: 'Ask',
     near: (n: string) => `You are near ${n}`,
     sub: 'Live queues · walking directions',
