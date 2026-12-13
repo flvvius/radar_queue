@@ -138,6 +138,18 @@ export function FlashActivationCard({
     };
   }, [hasClock]);
 
+  // Reserve is replaced by the pass: move focus onto that pass (before the tab's heading takes it).
+  // Module-level: the first pass can switch the tab's layout and remount this card.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusClaim || Date.now() - focusClaim.at > 3000) return;
+    const el = wrapRef.current?.querySelector<HTMLElement>(`[data-flash-id="${CSS.escape(focusClaim.id)}"]`);
+    if (!el) return;
+    focusClaim = null;
+    const a = document.activeElement;
+    if (!a || a === document.body || (a instanceof HTMLButtonElement && a.disabled)) el.focus({ preventScroll: true });
+  });
+
   const claim = async (id: string) => {
     setBusy(id);
     setError(null);
@@ -152,6 +164,7 @@ export function FlashActivationCard({
       if (!d) setError(t.L('Serverul nu răspunde acum. Încearcă din nou.', 'The server is not responding. Try again.'));
       else if (d.ok && d.pass) {
         merge([d.pass]);
+        focusClaim = { id, at: Date.now() };
         // the button that was pressed is replaced by the pass: say what happened
         setAnnounce(t.L(`Oferta e rezervată: ${d.pass.venueName}. Cod ${d.pass.shortCode}.`, `Offer reserved: ${flashTitle(d.pass.venueName, t)}. Code ${d.pass.shortCode}.`));
       }
@@ -174,7 +187,7 @@ export function FlashActivationCard({
   const held = heldPass ?? activePassOf(passes, serverNow) ?? null;
 
   return (
-    <div className="fac-wrap">
+    <div className="fac-wrap" ref={wrapRef}>
       <p className="sr-only" role="status">
         {announce}
       </p>
@@ -196,7 +209,7 @@ export function FlashActivationCard({
         const unitMany = spec?.unitManyRo ?? 'bucăți';
         const en = KIND_EN[a.kind];
         return (
-          <section key={a.id} className="fac" data-flash-id={a.id} aria-label={`${t.L('Activare flash', 'Flash activation')}: ${flashTitle(a.titleRo, t)}`}>
+          <section key={a.id} className="fac" data-flash-id={a.id} tabIndex={-1} aria-label={`${t.L('Activare flash', 'Flash activation')}: ${flashTitle(a.titleRo, t)}`}>
             {pass ? (
               /* After the claim only the pass matters: venue, code and its own deadline. No offer clock. */
               <div className="kicker">{t.L('Rezervarea ta', 'Your reservation')} · {a.sponsorName}</div>
@@ -289,6 +302,8 @@ export function FlashActivationCard({
     </div>
   );
 }
+
+let focusClaim: { id: string; at: number } | null = null;
 
 // Festival time, whatever zone the phone is set to.
 const CLOCK_FMT = new Intl.DateTimeFormat('ro-RO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' });
