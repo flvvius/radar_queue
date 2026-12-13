@@ -32,6 +32,12 @@ export interface Grants {
   /** venue IDs this session may scan/manage; '*' = all */
   venues: string[];
   demo: boolean;
+  /**
+   * Internal: the shift end (unix s) and privilege key read from the cookie. Re-issuing the
+   * cookie with the same rights keeps this end, so a refresh can't extend a 16 h shift.
+   */
+  privExpSec?: number;
+  privKeyAt?: string;
 }
 
 /** What the client may see about its own session (never the token itself). */
@@ -145,7 +151,9 @@ export function createSessionManager(opts: SessionManagerOptions = {}) {
     if (g.demo) t.d = 1;
     if ((g.ops || g.venues.length) && !g.demo) {
       t.k = privKey(g.ops, g.venues);
-      t.pe = Math.floor(now() / 1000) + PRIV_MAX_AGE_SEC;
+      // same rights as the cookie it came from: same shift end; new rights (a login): a new shift
+      const keep = g.privKeyAt === t.k && typeof g.privExpSec === 'number' && g.privExpSec * 1000 > now();
+      t.pe = keep ? g.privExpSec! : Math.floor(now() / 1000) + PRIV_MAX_AGE_SEC;
     }
     const body = b64u(JSON.stringify(t));
     return `${body}.${mac(body)}`;
@@ -162,12 +170,16 @@ export function createSessionManager(opts: SessionManagerOptions = {}) {
       if (t.v !== 1 || typeof t.f !== 'string' || !t.f || t.exp * 1000 < now()) return null;
       let ops = t.o === 1;
       let venues = Array.isArray(t.s) ? t.s.filter((x) => typeof x === 'string') : [];
+      // demo login switched off: demo cookies from before keep the fan, lose every right
+      if (t.d === 1 && !demoLoginEnabled) return { fanId: t.f, ops: false, venues: [], demo: false };
       if ((ops || venues.length) && t.d !== 1) {
         const stale = t.k !== privKey(ops, venues) || typeof t.pe !== 'number' || t.pe * 1000 < now();
         if (stale) {
           // the fan identity survives; only the staff/ops rights end
           ops = false;
           venues = [];
+        } else {
+          return { fanId: t.f, ops, venues, demo: false, privExpSec: t.pe, privKeyAt: t.k };
         }
       }
       return { fanId: t.f, ops, venues, demo: t.d === 1 };

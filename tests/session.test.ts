@@ -211,4 +211,22 @@ describe('staff and ops session lifetime', () => {
     t += 17 * 3600_000;
     expect(a.read({ cookie: staff })).toMatchObject({ fanId: 'fan-abcdef', venues: [] });
   });
+
+  it('re-issuing a cookie keeps the shift end; demo cookies lose their rights once demo login is off', () => {
+    let t = Date.UTC(2026, 6, 10, 20, 0, 0);
+    const env = { RADAR_SESSION_SECRET: 'test-secret', RADAR_STAFF_CODES: 'sunset-bar:1111' } as NodeJS.ProcessEnv;
+    const a = createSessionManager({ env, now: () => t });
+    const cookie = (g: Grants) => a.cookie(g, false).split(';')[0];
+    // a boot refresh every 15 h re-sends the decoded grants: the shift still ends 16 h after login
+    let c = cookie({ fanId: 'fan-abcdef', ops: false, venues: ['sunset-bar'], demo: false });
+    t += 15 * 3600_000;
+    c = cookie(a.read({ cookie: c })!);
+    t += 2 * 3600_000;
+    expect(a.read({ cookie: c })).toMatchObject({ fanId: 'fan-abcdef', venues: [] });
+    // demo entry while it was allowed; later RADAR_DEMO_LOGIN=off
+    const demo = cookie({ fanId: 'fan-demo01', ops: true, venues: ['*'], demo: true });
+    const off = createSessionManager({ env: { ...env, RADAR_DEMO_LOGIN: 'off' }, now: () => t });
+    expect(off.read({ cookie: demo })).toEqual({ fanId: 'fan-demo01', ops: false, venues: [], demo: false });
+    expect(off.canDemo(off.read({ cookie: demo }))).toBe(false);
+  });
 });
