@@ -5,13 +5,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
-import { VENUE_BY_ID, funderLineRo, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
+import { ORGANIZER_FUNDER, VENUE_BY_ID, funderLineRo, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { QrSvg } from '@/components/QrSvg';
 import { effectiveExpiresAtSec, isPausedAt } from '@/engine/arrival-pause';
 import { ArrivalPauseControl, useArrivalCheck, withArrivalPause } from './ArrivalPauseControl';
 import { voucherBrand } from './voucher-brand';
 import { flashTitle } from './flash-text';
 import { useSwipeCarousel } from './use-swipe-carousel';
+import './voucher-pass.css';
 import type { HostContext } from '@/lib/host-bridge';
 import {
   allocationDiscount,
@@ -44,8 +45,7 @@ export interface VoucherPassTabProps {
 }
 
 /* Pass geometry. The notch (tokens.css --notch-y) sits on the tear line between stub and QR. */
-const BAND_H = 64;
-const NOTCH_Y = 300;
+const BAND_H = 52;
 /* Space between passes in the swipe track; with the page's 16px gutter the next pass peeks 6px. */
 const SLIDE_GAP = 10;
 
@@ -107,11 +107,12 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
   const t = useFanPrefs();
   const meta = getStateMeta(voucher, nowSec, t);
   const venueName = VENUE_BY_ID[voucher.venueId]?.shortName ?? voucher.venueName;
+  const funder = funderLineRo(voucher.sponsorName || ORGANIZER_FUNDER, t.locale);
   return (
     <div
       style={{
         height: BAND_H,
-        padding: '0 20px',
+        padding: '0 14px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -121,6 +122,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
     >
       <div style={{ minWidth: 0 }}>
         <div
+          title={funder}
           style={{
             fontSize: 17,
             fontWeight: 700,
@@ -131,7 +133,7 @@ function PassBand({ voucher, nowSec }: { voucher: IssuedVoucher; nowSec: number 
             textOverflow: 'ellipsis',
           }}
         >
-          {funderLineRo(voucher.sponsorName, t.locale)}
+          {voucher.sponsorName && voucher.sponsorName !== ORGANIZER_FUNDER ? voucher.sponsorName : funder}
         </div>
         {/* full white: at 85% it fell to 3.9:1 on the blue header */}
         <div style={{ fontSize: 13, fontWeight: 500, marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -239,7 +241,7 @@ function PassCard({
         minWidth: 0,
         overflow: 'hidden',
         boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
-        ['--notch-y' as string]: `${NOTCH_Y}px`,
+        ['--notch-y' as string]: 'clamp(154px, 26svh, 224px)',
       }}
     >
       <PassBand voucher={voucher} nowSec={nowSec} />
@@ -247,16 +249,18 @@ function PassCard({
       {/* Front of the pass: offer + fields. Height ends exactly on the tear line. */}
       <div
         style={{
-          height: NOTCH_Y - BAND_H,
-          padding: '18px 20px 22px',
-          display: 'flex',
-          flexDirection: 'column',
+          height: `calc(var(--notch-y) - ${BAND_H}px)`,
+          padding: '4px 16px 8px',
+          display: 'grid',
+          gridTemplateColumns: 'auto 1fr',
+          columnGap: 12,
+          alignItems: 'center',
         }}
       >
         <div
           className="text-display num"
           style={{
-            fontSize: free ? 60 : 76,
+            fontSize: free ? 'clamp(32px, 9vw, 40px)' : 'clamp(40px, 6.5svh, 56px)',
             color: isLive ? voucherBrand(voucher.sponsorName).figure : 'var(--paper-ink)',
           }}
         >
@@ -264,7 +268,6 @@ function PassCard({
         </div>
         <div
           style={{
-            marginTop: 8,
             fontSize: 15,
             lineHeight: 1.35,
             color: 'var(--paper-body)',
@@ -282,7 +285,8 @@ function PassCard({
 
         <div
           style={{
-            marginTop: 'auto',
+            gridColumn: '1 / -1',
+            lineHeight: 1.2,
             display: 'grid',
             // Sized to content: equal thirds cut "7,5 RON" on 320 px phones.
             gridTemplateColumns: 'repeat(3, auto)',
@@ -302,68 +306,42 @@ function PassCard({
       {/* Back of the pass: signed QR + Crockford code + live countdown */}
       <div
         style={{
-          padding: '26px 20px 20px',
+          padding: 'var(--pass-gap) 12px',
+          lineHeight: 1.3,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
         }}
       >
-        {/* Squad Rally meeting window: below the tear line, so the fixed-height front
-            keeps the perforation and side notches on its seam. */}
-        {isLive && voucher.rallyArrival && nowSec * 1000 < voucher.rallyArrival.endMs && (
-          <div style={{ alignSelf: 'stretch', marginBottom: 16, color: 'var(--paper-ink)', fontSize: 14, lineHeight: 1.35 }}>
-            <strong>{t.L('Întâlnire la', 'Meet at')} {voucher.venueName} · {meetingTime.format(voucher.rallyArrival.startMs)}–{meetingTime.format(voucher.rallyArrival.endMs)}</strong>
-            <div style={{ color: 'var(--paper-body)' }}>{t.L('Interval sugerat după cel mai lung drum din grup.', 'Time window set by the longest walk in the group.')}</div>
-          </div>
-        )}
-        <div
-          style={{
-            padding: 14,
-            borderRadius: 'var(--r-lg)',
-            background: 'var(--paper)',
-            color: 'var(--paper-ink)',
-            boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
-            opacity: isLive ? 1 : 0.35,
-            transition: 'opacity 300ms ease',
-          }}
-        >
-          <QrSvg
-            value={voucher.qrPayload}
-            size={172}
-            fg="currentColor"
-            bg="transparent"
-            label={`${t.L('Cod QR voucher', 'Voucher QR code')} ${voucher.shortCode}`}
-          />
-        </div>
-
-        <div
-          className="font-code"
-          style={{
-            marginTop: 14,
-            fontSize: 24,
-            fontWeight: 600,
-            letterSpacing: '0.12em',
-            color: 'var(--paper-ink)',
-            lineHeight: 1.1,
-          }}
-        >
-          {voucher.shortCode}
-        </div>
-        <div
-          style={{
-            marginTop: 6,
-            fontSize: 13,
-            lineHeight: 1.4,
-            color: 'var(--paper-muted)',
-            textAlign: 'center',
-            maxWidth: 280,
-          }}
-        >
-          {isLive &&
-            t.L(
-              'Merge și fără internet. Casierul scanează QR-ul sau tastează codul la casă.',
-              'Works without internet too. The cashier scans the QR or types the code at the till.',
+        <div className="voucher-scan">
+          <div className="voucher-qr">
+            <QrSvg
+              value={voucher.qrPayload}
+              size={172}
+              fg="currentColor"
+              bg="transparent"
+              label={`${t.L('Cod QR voucher', 'Voucher QR code')} ${voucher.shortCode}`}
+            />
+            {!isLive && (
+              <span aria-hidden="true" style={{ color: isExpired ? onPaper('--jam') : onPaper('--clear') }}>
+                {isExpired ? t.L('Expirat', 'Expired') : t.L('Folosit', 'Used')}
+              </span>
             )}
+          </div>
+          <div>
+            <div className="font-code">{voucher.shortCode}</div>
+            {isLive && (
+              <div style={{ marginTop: 6, fontSize: 13, lineHeight: 1.35, color: 'var(--paper-muted)' }}>
+                {voucher.rallyArrival && nowSec * 1000 < voucher.rallyArrival.endMs && (
+                  <div style={{ color: 'var(--paper-ink)', marginBottom: 6 }}>
+                    <strong>{t.L('Întâlnire la', 'Meet at')} {voucher.venueName} · {meetingTime.format(voucher.rallyArrival.startMs)}–{meetingTime.format(voucher.rallyArrival.endMs)}</strong>
+                    <div>{t.L('După cel mai lung drum din grup.', 'Based on the longest walk in the group.')}</div>
+                  </div>
+                )}
+                {t.L('Arată QR-ul sau codul la casă, chiar și offline.', 'Show the QR or code at the till, even offline.')}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Live-Activity style countdown: a capsule that drains as time runs out */}
@@ -372,8 +350,8 @@ function PassCard({
           style={{
             position: 'relative',
             alignSelf: 'stretch',
-            marginTop: 18,
-            height: 52,
+            marginTop: 'var(--pass-gap)',
+            height: 'clamp(36px, 6svh, 44px)',
             borderRadius: 'var(--r-sm)',
             background: 'var(--paper-raised)',
             overflow: 'hidden',
@@ -438,34 +416,6 @@ function PassCard({
         </div>
         {isLive && <ArrivalPauseControl check={arrival} voucher={voucher} nowMs={nowSec * 1000} />}
       </div>
-
-      {!isLive && (
-        <div
-          aria-hidden="true"
-          style={{
-            // Over the faded QR, like a void stamp: next to the discount it
-            // covered the "−10%" on narrow phones.
-            position: 'absolute',
-            left: '50%',
-            top: NOTCH_Y + 26 + 100,
-            transform: 'translate(-50%, -50%) rotate(-8deg)',
-            padding: '6px 14px',
-            borderRadius: 'var(--r-sm)',
-            background: 'var(--paper)',
-            boxShadow: `inset 0 0 0 2.5px ${isExpired ? onPaper('--jam') : onPaper('--clear')}`,
-            color: isExpired ? onPaper('--jam') : onPaper('--clear'),
-            fontFamily: 'var(--display)',
-            fontWeight: 800,
-            fontSize: 24,
-            letterSpacing: '-0.02em',
-            lineHeight: 1,
-            opacity: 0.9,
-            pointerEvents: 'none',
-          }}
-        >
-          {isExpired ? t.L('Expirat', 'Expired') : t.L('Folosit', 'Used')}
-        </div>
-      )}
     </article>
   );
 }
@@ -582,12 +532,14 @@ export function VoucherPassTab({
   const carousel = useSwipeCarousel({ index: selectedIdx, count: vouchers.length, gap: SLIDE_GAP, onIndexChange: pick });
   // Every pass shares one height: slots stretch to the tallest on the track, and the track keeps
   // the tallest height seen so far, so swiping never makes the page below jump.
-  const tallest = useRef({ count: 0, px: 0 });
+  const tallest = useRef({ count: 0, width: 0, height: 0, px: 0 });
   useLayoutEffect(() => {
     const el = carousel.trackRef.current;
     if (!el) return;
-    if (tallest.current.count !== vouchers.length) {
-      tallest.current = { count: vouchers.length, px: 0 };
+    const width = el.clientWidth;
+    const height = window.innerHeight;
+    if (tallest.current.count !== vouchers.length || tallest.current.width !== width || tallest.current.height !== height) {
+      tallest.current = { count: vouchers.length, width, height, px: 0 };
       el.style.minHeight = '';
     }
     const px = el.offsetHeight;
@@ -599,7 +551,7 @@ export function VoucherPassTab({
 
   return (
     <div
-      className="no-scrollbar qa-scroll"
+      className="no-scrollbar qa-scroll voucher-tab"
       style={{
         position: 'absolute',
         inset: 0,
@@ -609,29 +561,19 @@ export function VoucherPassTab({
         background: 'var(--bg)',
         overflowY: 'auto',
         WebkitOverflowScrolling: 'touch',
-        padding: 'calc(var(--head-h) + 16px) 16px calc(var(--dock-h) + 24px)',
+        padding: 'calc(var(--head-h) + var(--pass-gap)) 16px calc(var(--dock-h) + 24px)',
       }}
     >
-      {top ? <div style={{ marginBottom: 12 }}>{top}</div> : null}
-      {/* Large title row */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-end',
-          justifyContent: 'space-between',
-          gap: 12,
-        }}
-      >
-        <div style={{ minWidth: 0 }}>
-          <h1 ref={titleRef} tabIndex={-1} className="text-title" style={{ margin: 0, color: 'var(--ink)', outline: 'none' }}>
-            {t.L('Vouchere', 'Vouchers')}
-          </h1>
-          {vouchers.length > 0 && (
-            <div className="num" style={{ fontSize: 15, color: 'var(--body)', marginTop: 6 }}>
-              {`${selectedIdx + 1} ${t.L('din', 'of')} ${vouchers.length} · ${isLive ? t.L('activ', 'active') : isExpired ? t.L('expirat', 'expired') : t.L('folosit', 'used')}`}
-            </div>
-          )}
-        </div>
+      {top ? <div className="voucher-alerts">{top}</div> : null}
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <h1 ref={titleRef} tabIndex={-1} className="text-title" style={{ margin: 0, color: 'var(--ink)', outline: 'none' }}>
+          {t.L('Vouchere', 'Vouchers')}
+        </h1>
+        {vouchers.length > 0 && (
+          <div className="num" style={{ fontSize: 15, color: 'var(--body)' }}>
+            {`${selectedIdx + 1} ${t.L('din', 'of')} ${vouchers.length} · ${isLive ? t.L('activ', 'active') : isExpired ? t.L('expirat', 'expired') : t.L('folosit', 'used')}`}
+          </div>
+        )}
       </div>
 
       {!currentVoucher ? (
@@ -765,7 +707,8 @@ export function VoucherPassTab({
             aria-roledescription="carousel"
             aria-label={t.L('Voucherele tale', 'Your vouchers')}
             style={{
-              margin: '20px -16px 0',
+              margin: 'var(--pass-gap) -16px 0',
+              flexShrink: 0,
               padding: '0 16px',
               overflow: 'hidden',
               touchAction: 'pan-y',
