@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronLeft, ChevronRight, CloudOff, Loader2, MapPin, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, CloudOff, Loader2, MapPin, ShieldAlert } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween, walkMinBetween } from '@/engine/nibiru-venues';
 import { WaitBadge } from '@/components/WaitBadge';
 import { useRadar } from '@/lib/radar-client';
@@ -7,6 +7,10 @@ import { postToHost } from '@/lib/host-bridge';
 import { formatAge } from './fan-format';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import { zoneText } from '@/engine/place-label';
+import { placeName } from './place-queues';
+
+/** zoneLabel carries a walk from BAR 13, not from the fan: drop it. */
+const dropDistance = (label: string) => label.split(' · ').filter((p) => !/^\d+ m$/.test(p)).join(' · ');
 
 export interface CheckinLandingProps {
   zoneId: string;
@@ -179,10 +183,10 @@ export function CheckinLanding({
         style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', padding: '24px 0 0' }}
       >
         <div className="kicker">
-          {venue ? `${t.L('Check-in la poster', 'Poster check-in')} · ${zoneText(venue.zoneLabel, t.locale)}` : t.L('Check-in la poster', 'Poster check-in')}
+          {venue ? `${t.L('Check-in la poster', 'Poster check-in')} · ${zoneText(dropDistance(venue.zoneLabel), t.locale)}` : t.L('Check-in la poster', 'Poster check-in')}
         </div>
         <h1 className="text-display" style={{ margin: '6px 0 0', fontSize: 40, color: 'var(--ink)', textWrap: 'balance' }}>
-          {venue ? venue.shortName : t.L('Zonă necunoscută', 'Unknown zone')}
+          {venue ? placeName(venue.shortName, t) : t.L('Zonă necunoscută', 'Unknown zone')}
         </h1>
         {statusLine.text && (
           <div
@@ -264,7 +268,7 @@ export function CheckinLanding({
                 <div className="kicker" style={{ marginBottom: 3 }}>
                   {venue.kind === 'stage' ? t.L('Cel mai liber bar din apropiere', 'Least busy bar nearby') : t.L('Cea mai liberă alternativă', 'Least busy alternative')}
                 </div>
-                <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>{alternative.venue.shortName}</div>
+                <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>{placeName(alternative.venue.shortName, t)}</div>
                 <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
                   {t.dist(alternative.walkM)} · {alternative.walkMin} min {t.L('pe jos', 'walk')}
                 </div>
@@ -302,8 +306,8 @@ export function CheckinLanding({
         onClick={() => (fromQueues ? onBack() : onShowOnMap(alternative?.venue.id ?? venue?.id))}
         style={{ width: '100%', height: 52, fontSize: 17, flexShrink: 0 }}
       >
+        <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
         {fromQueues ? t.L('Înapoi la Cozi', 'Back to Queues') : t.L('Înapoi la hartă', 'Back to the map')}
-        <ArrowRight size={18} strokeWidth={2.4} aria-hidden="true" />
       </button>
     </div>
   );

@@ -34,6 +34,7 @@ import {
   type PersonalScheduleState,
 } from '@/engine/personal-schedule';
 import { useFanPrefs } from '@/lib/fan-prefs';
+import { placeLabel } from '@/engine/place-label';
 import { buildTripVerdict } from './trip-verdict';
 import { isDepartureAction } from './attendee-navigation';
 import { readCachedStageSets, useStageSets } from './use-stage-sets';
@@ -116,6 +117,15 @@ function recGlyph(rec: VenueTripPlan['recommendation']): string {
 }
 
 const REMINDER_KEY = 'qr_trip_reminder_end';
+/** The venue the reminder was set for: switching the compared place must not rename it. */
+const REMINDER_VENUE_KEY = 'qr_trip_reminder_venue';
+function readReminderVenue(): string | null {
+  try {
+    return localStorage.getItem(REMINDER_VENUE_KEY);
+  } catch {
+    return null;
+  }
+}
 function readReminderEnd(): number | null {
   try {
     const v = Number(localStorage.getItem(REMINDER_KEY));
@@ -146,14 +156,17 @@ export function TripPlanner({
   const [reminderEndMs, setReminderEndMs] = useState<number | null>(() => readReminderEnd());
   const [reminderLeftSec, setReminderLeftSec] = useState<number>(0);
   const [reminderDone, setReminderDone] = useState(false);
+  const [reminderVenue, setReminderVenue] = useState<string | null>(() => readReminderVenue());
   useEffect(() => {
     try {
       if (reminderEndMs === null) localStorage.removeItem(REMINDER_KEY);
       else localStorage.setItem(REMINDER_KEY, String(reminderEndMs));
+      if (reminderVenue === null) localStorage.removeItem(REMINDER_VENUE_KEY);
+      else localStorage.setItem(REMINDER_VENUE_KEY, reminderVenue);
     } catch {
       /* storage blocked: the reminder simply lives as long as this view */
     }
-  }, [reminderEndMs]);
+  }, [reminderEndMs, reminderVenue]);
 
   // Device-local personal timetable ("Programul meu"), persisted only on this phone.
   // Stage sets from the server (cached on the phone; bundled demo list offline or when empty).
@@ -360,8 +373,8 @@ export function TripPlanner({
   }, [simClockLabel, stageSets]);
 
   const autoZoneLabel = userZoneId && VENUE_BY_ID[userZoneId]
-    ? `${t.L('Zona mea', 'My zone')} · ${VENUE_BY_ID[userZoneId].shortName}`
-    : `Auto · ${VENUE_BY_ID[resolvedFromZoneId]?.shortName ?? 'Nibiru Arena'}`;
+    ? `${t.L('Zona mea', 'My zone')} · ${placeLabel(VENUE_BY_ID[userZoneId].shortName, t.locale)}`
+    : `Auto · ${placeLabel(VENUE_BY_ID[resolvedFromZoneId]?.shortName ?? 'Nibiru Arena', t.locale)}`;
 
   const cycleBuffer = () => {
     const idx = BUFFER_OPTIONS.indexOf(prefs.safetyBufferMin as (typeof BUFFER_OPTIONS)[number]);
@@ -378,9 +391,11 @@ export function TripPlanner({
     if (reminderEndMs !== null) {
       setReminderEndMs(null);
       setReminderDone(false);
+      setReminderVenue(null);
       return;
     }
     setReminderDone(false);
+    setReminderVenue(activePlan?.venue.shortName ?? null);
     setReminderEndMs(Date.now() + prefs.songDurationMin * 60_000);
   };
 
@@ -488,8 +503,8 @@ export function TripPlanner({
       : `${stageLabel} · ${nextSetInMin} min`;
   const fromLabel =
     prefs.fromZoneId !== 'auto' && VENUE_BY_ID[prefs.fromZoneId]
-      ? VENUE_BY_ID[prefs.fromZoneId].shortName
-      : (VENUE_BY_ID[resolvedFromZoneId]?.shortName ?? 'Nibiru Arena');
+      ? placeLabel(VENUE_BY_ID[prefs.fromZoneId].shortName, t.locale)
+      : placeLabel(VENUE_BY_ID[resolvedFromZoneId]?.shortName ?? 'Nibiru Arena', t.locale);
 
   if (step !== 'result') {
     const q = t.L(QUESTIONS[step].ro, QUESTIONS[step].en);
@@ -572,14 +587,9 @@ export function TripPlanner({
                       <span className="tp-wz-big figure">{slot.clock}</span>
                       <span className="tp-wz-label">
                         {slot.label}
-                        {(slot.demo !== false || (st.minutesUntil !== null && st.minutesUntil > 0)) && (
+                        {st.minutesUntil !== null && st.minutesUntil > 0 && (
                           <small className="num">
-                            {[
-                              st.minutesUntil !== null && st.minutesUntil > 0 ? t.L(`în ${st.minutesUntil} min`, `in ${st.minutesUntil} min`) : null,
-                              slot.demo !== false ? t.L('program demo', 'demo schedule') : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
+                            {t.L(`în ${st.minutesUntil} min`, `in ${st.minutesUntil} min`)}
                           </small>
                         )}
                       </span>
@@ -660,7 +670,7 @@ export function TripPlanner({
                   aria-pressed={prefs.fromZoneId === z.id}
                   onClick={() => pickFrom(z.id)}
                 >
-                  {z.shortName}
+                  {placeLabel(z.shortName, t.locale)}
                 </button>
               ))}
               <button
@@ -670,7 +680,7 @@ export function TripPlanner({
                 aria-pressed={prefs.fromZoneId === 'auto'}
                 onClick={() => pickFrom('auto')}
               >
-                {userZoneId ? autoZoneLabel : t.L('Nu știu · scanează un QR pe hartă', 'Not sure · scan a QR on the map')}
+                {userZoneId ? autoZoneLabel : t.L('Nu știu · alege automat', 'Not sure · pick for me')}
               </button>
             </div>
           )}
@@ -780,7 +790,7 @@ export function TripPlanner({
             {/* the countdown ticks every second: only the fixed text is announced */}
             {reminderEndMs !== null ? (
               <span>
-                {t.L('Te anunț când să pleci spre', 'I’ll tell you when to leave for')} {activePlan.venue.shortName}:{' '}
+                {t.L('Te anunț când să pleci spre', 'I’ll tell you when to leave for')} {placeLabel(reminderVenue ?? activePlan.venue.shortName, t.locale)}:{' '}
                 <span aria-hidden="true">{formatCountdownSec(reminderLeftSec)}</span>. {t.L('Nu rezervă loc.', 'It doesn’t hold a spot.')}
               </span>
             ) : (
@@ -793,6 +803,7 @@ export function TripPlanner({
               onClick={() => {
                 setReminderEndMs(null);
                 setReminderDone(false);
+                setReminderVenue(null);
               }}
             >
               {t.L('Închide', 'Close')}
@@ -872,10 +883,14 @@ export function TripPlanner({
                     <span className="tp-row-tag" data-rec={p.recommendation} aria-hidden="true">
                       {recGlyph(p.recommendation)}
                     </span>
-                    <span className="tp-wz-label">{p.venue.shortName}</span>
+                    <span className="tp-wz-label">{placeLabel(p.venue.shortName, t.locale)}</span>
                     <span className="tp-wz-meta">
                       {!p.available
-                        ? t.L('închis', 'closed')
+                        ? p.unavailableReason === 'outage'
+                          ? t.L('casa nu merge', 'till down')
+                          : p.unavailableReason === 'paused'
+                            ? t.L('pauză', 'paused')
+                            : t.L('fără date', 'no data')
                         : p.recommendation === 'skip'
                           ? t.L('nu încapi', 'no time')
                           : t.L(

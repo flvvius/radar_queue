@@ -354,7 +354,8 @@ export function VenueBottomSheet({
   let peekBadge: React.ReactNode = null;
   if (single) {
     peekKicker = KIND_KICKER[single.venue.kind];
-    peekTitle = <PlaceWithDistance name={placeName(single.venue.shortName, t)} walkM={single.walkM} t={t} />;
+    // same rule as the expanded header: 0 m from the default spot only means we don't know where the fan is
+    peekTitle = <PlaceWithDistance name={placeName(single.venue.shortName, t)} walkM={single.walkM > 0 || userZoneId ? single.walkM : null} t={t} />;
     if (singleLive && single.venue.kind !== 'stage') {
       peekBadge = (
         <WaitBadge
@@ -367,7 +368,7 @@ export function VenueBottomSheet({
     }
   } else if (decision.mode === 'calm' && decision.nearby[0]) {
     const n = decision.nearby[0];
-    peekTitle = <PlaceWithDistance name={placeName(n.venue.shortName, t)} walkM={n.walkM} t={t} />;
+    peekTitle = <PlaceWithDistance name={placeName(n.venue.shortName, t)} walkM={n.walkM > 0 || userZoneId ? n.walkM : null} t={t} />;
     peekBadge = (
       <WaitBadge
         waitMin={n.wait}
@@ -400,7 +401,7 @@ export function VenueBottomSheet({
           single.venue.kind === 'stage'
             ? t.L(`${single.venue.capacityPersons.toLocaleString('ro-RO')} pers.`, `${single.venue.capacityPersons.toLocaleString('en-GB')} people`)
             : single.venue.kind === 'water'
-              ? t.L('gratuit', 'free')
+              ? null // the kicker already says the water is free
               : singleLive?.isOfflineEstimate
                 ? t.L('fără conexiune', 'offline')
                 : singleLive
@@ -409,7 +410,7 @@ export function VenueBottomSheet({
         ]
           .filter(Boolean)
           .join(' · ')
-      : t.L('Lângă tine · fără aglomerație', 'Near you · no crowds');
+      : null; // the title already says „near you”
 
   return (
     <section
@@ -874,7 +875,7 @@ export function VenueBottomSheet({
                 value={
                   <Figure
                     n={savedMin !== null ? String(savedMin) : '–'}
-                    unit="min"
+                    unit={savedMin !== null ? 'min' : undefined}
                     color={savedMin !== null ? 'var(--clear)' : 'var(--ink)'}
                   />
                 }
@@ -938,14 +939,16 @@ export function VenueBottomSheet({
 }
 
 /** Place name with its walking distance in a muted tabular suffix. */
-function PlaceWithDistance({ name, walkM, t }: { name: string; walkM: number; t: FanText }) {
+function PlaceWithDistance({ name, walkM, t }: { name: string; walkM: number | null; t: FanText }) {
   return (
     <>
       {name}
-      <span className="num" style={{ color: 'var(--muted)', fontWeight: 500 }}>
-        {' '}
-        · {t.dist(walkM)}
-      </span>
+      {walkM !== null && (
+        <span className="num" style={{ color: 'var(--muted)', fontWeight: 500 }}>
+          {' '}
+          · {t.dist(walkM)}
+        </span>
+      )}
     </>
   );
 }

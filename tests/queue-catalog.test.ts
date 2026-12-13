@@ -10,7 +10,7 @@ const site = JSON.parse(readFileSync('public/site/nibiru-site.json', 'utf8')) as
 describe('queue catalog (shared by the map picker and the Cozi tab)', () => {
   it('keeps the category order the fan sees', () => {
     expect(QUEUE_GROUPS.map((g) => g.label)).toEqual([
-      'Drinks', 'Mâncare', 'Apă', 'Toalete',
+      'Băuturi', 'Mâncare', 'Apă', 'Toalete',
       'Cafea', 'Distracție', 'Activități', 'Magazine', 'Beauty', 'Top-up', 'Intrări',
     ]);
   });

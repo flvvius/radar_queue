@@ -32,7 +32,7 @@ export interface QueueGroup {
 
 /** Order the fan sees: the everyday four first, then the rest of the map. */
 export const QUEUE_GROUPS: QueueGroup[] = [
-  { key: 'bar', label: 'Drinks', en: 'Drinks', venueKinds: ['bar'], placeKinds: ['bar'] },
+  { key: 'bar', label: 'Băuturi', en: 'Drinks', venueKinds: ['bar'], placeKinds: ['bar'] },
   { key: 'food', label: 'Mâncare', en: 'Food', venueKinds: ['food'], placeKinds: ['food'] },
   { key: 'water', label: 'Apă', en: 'Water', venueKinds: ['water'], placeKinds: [] },
   { key: 'toilet', label: 'Toalete', en: 'Toilets', venueKinds: ['toilet'], placeKinds: ['wc'] },

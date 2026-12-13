@@ -29,6 +29,9 @@ function liveWait(st: VenueLiveState | undefined, en: boolean): string {
   return `${Math.round(st.effectiveWaitMin)} min`;
 }
 
+/** zoneLabel carries a walk from BAR 13, not from the fan: drop it. */
+const dropDistance = (label: string) => label.split(' · ').filter((p) => !/^\d+ m$/.test(p)).join(' · ');
+
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export interface MapQueuePickerProps {
@@ -59,7 +62,8 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
     return catalog
       .map((g) => {
         const rows: Row[] = g.entries.map((e) => {
-          const meta = en ? e.metaEn : e.meta;
+          // A vendor's meta is its kind, already the group header: leave it out.
+          const meta = e.source === 'venue' ? dropDistance(en ? e.metaEn : e.meta) : '';
           if (e.source === 'venue') return { id: e.id, name: placeLabel(e.name, en ? 'en' : 'ro'), meta, wait: liveWait(live[e.id], en), measured: true };
           const est = estimatePlaceWait(e.place, live);
           return { id: e.id, name: placeLabel(e.name, en ? 'en' : 'ro'), meta, wait: est ? `~${est.waitMin} min` : '–', measured: false };
@@ -71,6 +75,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
 
   const q = fold(query.trim());
   const searching = q.length > 0;
+  const noMatch = searching && !groups.some((g) => g.rows.some((r) => fold(r.name).includes(q)));
 
   useEffect(() => {
     if (!open) return;
@@ -136,6 +141,7 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
           </p>
 
           <div className="mqp-list">
+            {noMatch && <p className="mqp-empty">{t.L('Niciun loc găsit.', 'No place found.')}</p>}
             {groups.map((g) => {
               const rows = searching ? g.rows.filter((r) => fold(r.name).includes(q)) : g.rows;
               if (!rows.length) return null;
@@ -171,7 +177,8 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
                           <span className="mqp-name">
                             {r.name}
                             <span className="mqp-meta num">
-                              {shownRow ? r.wait : t.L('ascunsă', 'hidden')} · {r.meta}
+                              {shownRow ? r.wait : t.L('ascunsă', 'hidden')}
+                              {r.meta ? ` · ${r.meta}` : ''}
                             </span>
                           </span>
                           <input type="checkbox" checked={shownRow} onChange={() => visibility.toggle(r.id)} />

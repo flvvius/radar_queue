@@ -79,7 +79,7 @@ describe('trip verdict: origin vs next-set stage (issue #14)', () => {
     expect(verdict.title).toBe('Mergi direct la Central Stage');
     expect(verdict.title).not.toMatch(/Rămâi/);
     expect(verdict.sub).toMatch(/prinzi începutul/);
-    expect(verdict.cta).toEqual({ venueId: 'center-stage', label: 'Mergi direct la Central Stage', primary: true });
+    expect(verdict.cta).toEqual({ venueId: 'center-stage', label: 'Traseu spre Central Stage', primary: true });
   });
 
   it('warns when even the direct walk misses the margin or the start', () => {

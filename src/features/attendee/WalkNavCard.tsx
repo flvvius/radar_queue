@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import { Check, Navigation, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
@@ -48,6 +48,8 @@ export function WalkNavCard({
   }, [walking, onWalkingChange]);
   useEffect(() => () => onWalkingChange?.(false), [onWalkingChange]);
   const bottom = `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)`;
+  // --wn-inset lets the max-height subtract the sheet below, so the card's top never slides under the hud.
+  const cardStyle = { bottom, '--wn-inset': `${bottomInsetPx}px` } as CSSProperties;
   const target = routeTargetVenueId ? VENUE_BY_ID[routeTargetVenueId] : null;
   const preview = useMemo(
     () => (target ? venueRoute(site, target, userLocationFor(userZoneId)) : null),
@@ -67,7 +69,7 @@ export function WalkNavCard({
         ref={cardRef}
         tabIndex={-1}
         className="wn-card wn-preview"
-        style={{ bottom }}
+        style={cardStyle}
         aria-label={t.L(`Traseu spre ${target.name}`, `Route to ${placeLabel(target.name, 'en')}`)}
       >
         <div className="wn-head wn-preview-head" data-has-start={canStart ? '1' : '0'}>
@@ -110,7 +112,7 @@ export function WalkNavCard({
   const dest = VENUE_BY_ID[nav.destId];
   if (nav.status === 'arrived') {
     return (
-      <section ref={cardRef} tabIndex={-1} className="wn-card" style={{ bottom }} aria-label={t.L('Navigare', 'Navigation')}>
+      <section ref={cardRef} tabIndex={-1} className="wn-card" style={cardStyle} aria-label={t.L('Navigare', 'Navigation')}>
         <div className="wn-head" role="status">
           <Check size={22} strokeWidth={2.6} aria-hidden="true" style={{ color: 'var(--clear)' }} />
           <div className="wn-main">
@@ -185,7 +187,7 @@ export function WalkNavCard({
   if (simBad) note = t.L('Simulare semnal slab. ', 'Weak signal simulation. ') + note;
 
   return (
-    <section ref={cardRef} tabIndex={-1} className="wn-card" style={{ bottom }} aria-label={t.L(`Navigare spre ${dest?.name ?? ''}`, `Navigating to ${dest ? placeLabel(dest.name, 'en') : ''}`)}>
+    <section ref={cardRef} tabIndex={-1} className="wn-card" style={cardStyle} aria-label={t.L(`Navigare spre ${dest?.name ?? ''}`, `Navigating to ${dest ? placeLabel(dest.name, 'en') : ''}`)}>
       <div className="wn-head">
         <Navigation size={20} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
         <div className="wn-main">

@@ -1104,6 +1104,8 @@ export function NibiruMap2D({
             position: 'absolute',
             left: 12,
             top: 'calc(var(--head-h) + 8px)',
+            // clears the 44px chat button at the top right (12 + 44 + 8 gap + 12)
+            maxWidth: 'calc(100% - 76px)',
             zIndex: 5,
             height: 30,
             padding: '0 12px',
@@ -1117,10 +1119,12 @@ export function NibiruMap2D({
             pointerEvents: 'none',
           }}
         >
-          <WifiOff size={13} strokeWidth={2.4} />
-          {t.L('Fără conexiune · date de acum', 'Offline · data from')}{' '}
-          {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
-          {t.L('', ' ago')}
+          <WifiOff size={13} strokeWidth={2.4} style={{ flexShrink: 0 }} />
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {t.L('Fără conexiune · date de acum', 'Offline · data from')}{' '}
+            {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
+            {t.L('', ' ago')}
+          </span>
         </div>
       )}
 

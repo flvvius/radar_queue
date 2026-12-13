@@ -116,3 +116,16 @@
   margin-top: 12px;
   gap: 8px;
 }
+.place-card-est {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.place-card-routed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}

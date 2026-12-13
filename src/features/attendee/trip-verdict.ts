@@ -7,6 +7,7 @@
  * the direct walk misses the safety margin or the start.
  */
 import { displayMinutes, type DirectStagePlan, type VenueTripPlan } from '@/engine/trip-planner';
+import { placeLabel } from '@/engine/place-label';
 
 export interface TripVerdictInput {
   activePlan: VenueTripPlan | null;
@@ -114,26 +115,27 @@ export function buildTripVerdict({
     };
   }
 
-  const vName = activePlan.venue.shortName;
+  const vName = placeLabel(activePlan.venue.shortName, locale);
+  const altName = (alt: VenueTripPlan): string => placeLabel(alt.venue.shortName, locale);
   // "înapoi" only for someone who left the stage; everyone else arrives there.
   const arrive = direct.atStage ? L('Te întorci la', 'Back at') : L('Ajungi la', 'At');
   const arriveLower = direct.atStage ? L('te întorci la', 'you are back at') : L('ajungi la', 'you reach');
 
   const altCta = (alt: VenueTripPlan): TripVerdictCta => ({
     venueId: alt.venue.id,
-    label: L(`Mergi la ${alt.venue.shortName}`, `Go to ${alt.venue.shortName}`),
+    label: L(`Mergi la ${altName(alt)}`, `Go to ${altName(alt)}`),
     primary: true,
   });
   const directCta: TripVerdictCta = {
     venueId: stageId,
-    label: L(`Mergi direct la ${stageName}`, `Go straight to ${stageName}`),
+    label: L(`Traseu spre ${stageName}`, `Route to ${stageName}`),
     primary: true,
   };
   const deadline = activePlan.nextSetInMin;
   const venueKey = (plan: VenueTripPlan, opt: VenueTripPlan['now']): TripVerdictKey =>
     buildKey(
       plan.venue.id,
-      plan.venue.shortName,
+      placeLabel(plan.venue.shortName, locale),
       `${arrive} ${stageName}`,
       opt.backMin,
       opt.slackMin,
@@ -214,8 +216,8 @@ export function buildTripVerdict({
       return {
         title,
         sub: L(
-          `Încearcă ${alt.venue.shortName} — ${arriveLower} ${stageName} în ${altBack} min.`,
-          `Try ${alt.venue.shortName} — ${arriveLower} ${stageName} in ${altBack} min.`,
+          `Încearcă ${altName(alt)} — ${arriveLower} ${stageName} în ${altBack} min.`,
+          `Try ${altName(alt)} — ${arriveLower} ${stageName} in ${altBack} min.`,
         ),
         cta: altCta(alt),
         key: venueKey(alt, alt.recommendedOption),
@@ -237,10 +239,10 @@ export function buildTripVerdict({
 
   if (alt) {
     return {
-      title: L(`Mergi la ${alt.venue.shortName} în loc`, `Go to ${alt.venue.shortName} instead`),
+      title: L(`Mergi la ${altName(alt)} în loc`, `Go to ${altName(alt)} instead`),
       sub: L(
-        `La ${vName} lipsesc ${shortBy} min (necesar ${needed} min). Prin ${alt.venue.shortName} ${arriveLower} ${stageName} în ${altBack} min.`,
-        `${vName} is ${shortBy} min short (needs ${needed} min). Via ${alt.venue.shortName} ${arriveLower} ${stageName} in ${altBack} min.`,
+        `La ${vName} lipsesc ${shortBy} min (necesar ${needed} min). Prin ${altName(alt)} ${arriveLower} ${stageName} în ${altBack} min.`,
+        `${vName} is ${shortBy} min short (needs ${needed} min). Via ${altName(alt)} ${arriveLower} ${stageName} in ${altBack} min.`,
       ),
       cta: altCta(alt),
       key: venueKey(alt, alt.recommendedOption),

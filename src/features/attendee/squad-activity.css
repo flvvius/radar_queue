@@ -18,6 +18,11 @@
   gap: 8px;
 }
 
+/* On the map the hud (chat button, heatwave / install chip) holds that row: start below it. */
+.qa-root:has(.qa-hud) .sa-toast-layer {
+  top: calc(var(--head-h, 76px) + 56px);
+}
+
 /* A voucher toast already sits at the top and its height varies (1–3 lines):
    show friend check-ins at the bottom, above the tab bar, so the two never overlap. */
 .qa-root:has(.qa-toast) .sa-toast-layer {

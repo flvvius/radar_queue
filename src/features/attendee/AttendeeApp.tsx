@@ -159,8 +159,10 @@ const LAYOUT_CSS = `
 .qa-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 44px; min-height: 44px; padding: 0 14px;
   border-radius: var(--r-sm); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .qa-chip > span { overflow: hidden; text-overflow: ellipsis; }
-.qa-hint { height: auto; min-height: 44px; padding: 4px 4px 4px 14px; white-space: normal; line-height: 1.3; font-weight: 500; color: var(--body);
+.qa-hint { height: 44px; padding: 2px 2px 2px 12px; white-space: normal; font-size: 12px; line-height: 1.25; font-weight: 500; color: var(--body);
   box-shadow: inset 0 0 0 1px var(--rule-strong); }
+/* At most two lines so the hud stays 44px tall and never runs into the queue picker below it. */
+.qa-hint > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .qa-round { width: 44px; height: 44px; min-height: 44px; padding: 0; flex-shrink: 0; margin-left: auto; border-radius: 50%; }
 /* Status bar band so page content never scrolls under the clock. */
 .qa-statusbar { position: fixed; z-index: 14; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); pointer-events: none; }
