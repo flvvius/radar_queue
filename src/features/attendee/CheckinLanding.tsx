@@ -54,13 +54,20 @@ export function CheckinLanding({
   const sigValid = Boolean(venue && posterId && sig && /^[A-Za-z0-9_-]{6,}$/.test(sig));
   const [rec, setRec] = useState<RecordState>(sigValid ? 'idle' : 'invalid');
   const sentRef = useRef<string | null>(null);
+  // «Încearcă din nou» after a failure bumps this, so the same poster is sent once more.
+  const [attempt, setAttempt] = useState(0);
+  // Why a check-in was queued, fixed when it happened: the network coming back later must not
+  // turn «no connection» into «server busy».
+  const onlineRef = useRef(isOnline);
+  onlineRef.current = isOnline;
+  const [queuedOnline, setQueuedOnline] = useState(false);
 
   useEffect(() => {
     if (!sigValid || !posterId || !sig) {
       setRec('invalid');
       return;
     }
-    const key = `${zoneId}|${posterId}|${sig}`;
+    const key = `${zoneId}|${posterId}|${sig}|${attempt}`;
     if (sentRef.current === key) return;
     sentRef.current = key;
     setRec('sending');
@@ -70,12 +77,13 @@ export function CheckinLanding({
           setRec(res.error === 'BAD_SIGNATURE' ? 'invalid' : 'failed');
           return;
         }
+        setQueuedOnline(onlineRef.current);
         setRec(res.queuedOffline ? 'queued' : 'recorded');
         onCheckedIn(zoneId);
         postToHost({ type: 'qr:checkin', payload: { zoneId, source: 'qr_poster', ts: Date.now() } });
       })
       .catch(() => setRec('failed'));
-  }, [sigValid, zoneId, posterId, sig, squadId, sendCheckin, onCheckedIn]);
+  }, [sigValid, zoneId, posterId, sig, squadId, sendCheckin, onCheckedIn, attempt]);
 
   const live = state?.venues ?? {};
   const here = venue ? live[venue.id] : undefined;
@@ -124,7 +132,7 @@ export function CheckinLanding({
           Icon: CloudOff,
           spin: false,
           // Online but the server refused (busy, 5xx) lands in the same outbox: don't blame the signal.
-          text: isOnline
+          text: queuedOnline
             ? t.L('Serverul e ocupat · check-in salvat, se trimite singur', 'Server busy · check-in saved, it goes out by itself')
             : t.L('Fără conexiune · check-in salvat, se trimite când revine rețeaua', 'No connection · check-in saved, it goes out when you are back online'),
           color: 'var(--build)',
@@ -207,6 +215,11 @@ export function CheckinLanding({
             <HeroIcon size={18} strokeWidth={2.4} aria-hidden="true" style={{ flexShrink: 0 }} className={statusLine.spin ? 'animate-spin' : undefined} />
             {statusLine.text}
           </div>
+        )}
+        {rec === 'failed' && (
+          <button type="button" className="qr-btn qr-btn-quiet" style={{ marginTop: 10, height: 44 }} onClick={() => setAttempt((n) => n + 1)}>
+            {t.L('Încearcă din nou', 'Try again')}
+          </button>
         )}
       </div>
 

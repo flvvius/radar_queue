@@ -33,7 +33,7 @@ import {
   writePersonalSchedule,
   type PersonalScheduleState,
 } from '@/engine/personal-schedule';
-import { useFanPrefs } from '@/lib/fan-prefs';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { placeLabel } from '@/engine/place-label';
 import { buildTripVerdict } from './trip-verdict';
 import { isDepartureAction } from './attendee-navigation';
@@ -134,6 +134,12 @@ function readReminderEnd(): number | null {
   } catch {
     return null;
   }
+}
+
+/* The bundled timetable names two sets in Romanian; English fans get them in English. */
+function timetableLabel(label: string, t: FanText): string {
+  if (t.locale !== 'en') return label;
+  return label.replace(/^Set următor(?= ·|$)/, 'Next set').replace(/^Bis \/ Headliner(?= ·|$)/, 'Encore / Headliner');
 }
 
 export function TripPlanner({
@@ -526,7 +532,7 @@ export function TripPlanner({
             </span>
           )}
           {!editing && questionOrder.length > 1 && (
-            <span className="tp-wz-dots" aria-label={t.L(`Întrebarea ${at + 1} din ${questionOrder.length}`, `Question ${at + 1} of ${questionOrder.length}`)}>
+            <span className="tp-wz-dots" role="img" aria-label={t.L(`Întrebarea ${at + 1} din ${questionOrder.length}`, `Question ${at + 1} of ${questionOrder.length}`)}>
               {questionOrder.map((id, i) => (
                 <span key={id} data-on={i <= at ? 'true' : 'false'} />
               ))}
@@ -586,7 +592,7 @@ export function TripPlanner({
                     >
                       <span className="tp-wz-big figure">{slot.clock}</span>
                       <span className="tp-wz-label">
-                        {slot.label}
+                        {timetableLabel(slot.label, t)}
                         {st.minutesUntil !== null && st.minutesUntil > 0 && (
                           <small className="num">
                             {t.L(`în ${st.minutesUntil} min`, `in ${st.minutesUntil} min`)}
@@ -599,7 +605,7 @@ export function TripPlanner({
                       type="button"
                       className="tp-wz-star"
                       aria-pressed={fav}
-                      aria-label={`${fav ? t.L('Scoate din programul meu', 'Remove from my schedule') : t.L('Pune în programul meu', 'Add to my schedule')}: ${slot.label} ${slot.clock}`}
+                      aria-label={`${fav ? t.L('Scoate din programul meu', 'Remove from my schedule') : t.L('Pune în programul meu', 'Add to my schedule')}: ${timetableLabel(slot.label, t)} ${slot.clock}`}
                       onClick={() => handleToggleSlot(slot.id)}
                     >
                       <Star size={18} strokeWidth={2.2} fill={fav ? 'currentColor' : 'none'} />
@@ -804,6 +810,11 @@ export function TripPlanner({
                 setReminderEndMs(null);
                 setReminderDone(false);
                 setReminderVenue(null);
+                // The banner (and this button) goes away: hand focus to the verdict above.
+                requestAnimationFrame(() => {
+                  const a = document.activeElement;
+                  if (!a || a === document.body) questionRef.current?.focus({ preventScroll: true });
+                });
               }}
             >
               {t.L('Închide', 'Close')}
