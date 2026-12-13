@@ -111,6 +111,22 @@ const ALERT_REASON_RO: Record<Exclude<VenueOperationalStatus, 'open'>, string> =
   unknown: 'nu mai trimite date despre coadă',
 };
 
+const ALERT_REASON_EN: Record<Exclude<VenueOperationalStatus, 'open'>, string> = {
+  paused: 'is paused',
+  closed: 'is closed',
+  suspected_fault: 'may have a till fault',
+  unknown: 'stopped sending queue data',
+};
+
+/** The fan-facing alert in the fan's language (the stored `message` is Romanian). */
+export function affectedPassText(shortCode: string, status: Exclude<VenueOperationalStatus, 'open'>, locale: 'ro' | 'en'): string {
+  return locale === 'en'
+    ? `The bar for pass ${shortCode} ${ALERT_REASON_EN[status] ?? 'is unavailable'} and can't serve it right now. ` +
+        `The pass stays valid on your phone until it expires; we'll tell you when the bar reopens.`
+    : `Barul pentru pass-ul ${shortCode} ${ALERT_REASON_RO[status] ?? 'nu e disponibil'} și nu îl poate servi acum. ` +
+        `Pass-ul rămâne valabil în telefonul tău până la expirare; te anunțăm când barul se redeschide.`;
+}
+
 /** Statuses treated as "held, not yet redeemed" (store uses 'claimed'; 'active' kept for callers). */
 const ACTIVE_VOUCHER_STATUSES = new Set(['active', 'claimed']);
 

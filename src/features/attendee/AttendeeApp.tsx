@@ -19,14 +19,16 @@ import type { SquadGroup, VenueKind, VenueLiveState } from '@/engine/types';
 import { VENUE_BY_ID, isMinorForAlcohol, servesAlcohol, walkMetersBetween } from '@/engine/nibiru-venues';
 import { fetchDemoPosterPath } from './demo-poster';
 import { displayWait, FAN_ZONES, formatAge, ronFor, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
-import { placeLabel } from '@/engine/place-label';
+import { placeLabel, zoneText } from '@/engine/place-label';
 import { flashTitle } from './flash-text';
 import { useTripReminderWatch } from './trip-reminder';
+import { affectedPassText } from '@/engine/venue-health';
 import { useRadar } from '@/lib/radar-client';
 import {
   detectHostContext,
   postToHost,
   registerNibiruHostHooks,
+  type HostAgeBand,
   type HostContext,
 } from '@/lib/host-bridge';
 import { NibiruMap2D, type SquadZoneBadge, type UserLocation } from './NibiruMap2D';
@@ -47,7 +49,7 @@ import { useFlashAlert } from './use-flash-alert';
 import { activePassOf, isActivePass } from '@/engine/active-pass';
 import { SquadTab } from './SquadTab';
 import { SocialPanel, SocialSwitch, type SocialSection } from './SocialPanel';
-import { recordNotification, useNotificationHistory } from './notification-history';
+import { getNotificationHistory, recordNotification, useNotificationHistory } from './notification-history';
 import { toast as sonnerToast } from 'sonner';
 import { Toaster } from '@/components/ui/sonner';
 import { SettingsTab } from './SettingsTab';
@@ -314,6 +316,16 @@ export default function AttendeeApp() {
     if (t === 'trip') return 'queues';
     return t === 'queues' || t === 'vouchers' || t === 'squad' || t === 'settings' ? t : 'map';
   });
+  // ?tab= / ?join= are read once above: drop them from the address, or every reload (iOS reloads
+  // closed tabs) reopens that tab with the old invite code over wherever the fan was.
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has('tab') && !u.searchParams.has('join')) return;
+    u.searchParams.delete('tab');
+    u.searchParams.delete('join');
+    window.history.replaceState(window.history.state, '', `${u.pathname}${u.search}${u.hash}`);
+    setSearch(u.search);
+  }, []);
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   /** A map-only vendor the Cozi tab asked the map to open. */
   const [focusPlaceId, setFocusPlaceId] = useState<string | null>(null);
@@ -333,12 +345,13 @@ export default function AttendeeApp() {
   const [userZoneId, setUserZoneId] = useState<string | null>(
     () => hostContext.injectedZoneId ?? readZone(),
   );
-  const [selfDeclared16, setSelfDeclared16] = useState(() => {
+  const [selfAge, setSelfAge] = useState<'16+' | 'under16' | null>(() => {
     try {
       // Kept across launches, like the squad itself: an installed PWA starts a new session each time.
-      return (localStorage.getItem(AGE_KEY) ?? sessionStorage.getItem(AGE_KEY)) === '16+';
+      const v = localStorage.getItem(AGE_KEY) ?? sessionStorage.getItem(AGE_KEY);
+      return v === '16+' || v === 'under16' ? v : null;
     } catch {
-      return false;
+      return null;
     }
   });
   const [sheetPx, setSheetPx] = useState(96);
@@ -409,8 +422,12 @@ export default function AttendeeApp() {
 
   // 16+: the host app's age band inside the festival app, or a one-tap self-declaration in the plain PWA.
   const squadAllowed =
-    hostContext.ageBand === '16+' || hostContext.ageBand === '16-17' || (hostContext.ageBand === 'unknown' && selfDeclared16);
-  const onAgeAttest = useCallback((band: '16+' | 'under16') => setSelfDeclared16(band === '16+'), []);
+    hostContext.ageBand === '16+' || hostContext.ageBand === '16-17' || (hostContext.ageBand === 'unknown' && selfAge === '16+');
+  const onAgeAttest = useCallback((band: '16+' | 'under16') => setSelfAge(band), []);
+  // The band every claim uses: the host's, or in the plain PWA a fan who said «under 16» in Social
+  // (without it, «unknown» let them claim bar vouchers).
+  const ageBand: HostAgeBand = hostContext.ageBand === 'unknown' && selfAge === 'under16' ? 'under16' : hostContext.ageBand;
+  const passHostContext = useMemo(() => (ageBand === hostContext.ageBand ? hostContext : { ...hostContext, ageBand }), [hostContext, ageBand]);
   const activeSquad = squadAllowed ? mySquad : null;
 
   // Friends are shown per Zone (several Venues), never per exact bar.
@@ -571,12 +588,12 @@ export default function AttendeeApp() {
 
   const claim = useCallback(
     async (venueId?: string) => {
-      if (hostContext.ageBand === 'under16') {
+      if (ageBand === 'under16') {
         showNotice(tr('Indisponibil', 'Unavailable'), tr('Voucherele pentru baruri nu sunt disponibile sub 16 ani.', 'Bar vouchers are not available under 16.'));
         return;
       }
       // 16-17: no voucher where alcohol is served, but the free route still works
-      if (isMinorForAlcohol(hostContext.ageBand) && (venueId ? servesAlcohol(venueId) : true)) {
+      if (isMinorForAlcohol(ageBand) && (venueId ? servesAlcohol(venueId) : true)) {
         showNotice(tr('Doar 18+', '18+ only'), claimReason('AGE_GATE_18', getFanPrefs().locale) ?? '', venueId);
         if (venueId) routeOnly(venueId);
         return;
@@ -591,7 +608,7 @@ export default function AttendeeApp() {
       }
       setClaiming(true);
       try {
-        const res = await radar.claimVoucher(venueId, hostContext.ageBand);
+        const res = await radar.claimVoucher(venueId, ageBand);
         if (res.ok && res.voucher) {
           const v = res.voucher;
           postToHost({
@@ -619,7 +636,7 @@ export default function AttendeeApp() {
         setClaiming(false);
       }
     },
-    [hostContext.ageBand, isOnline, radar, showNotice, routeOnly, showHeldPass],
+    [ageBand, isOnline, radar, showNotice, routeOnly, showHeldPass],
   );
 
   const claimRally = useCallback(
@@ -635,7 +652,7 @@ export default function AttendeeApp() {
       setClaiming(true);
       let res: Awaited<ReturnType<typeof radar.claimSquadRally>>;
       try {
-        res = await radar.claimSquadRally(squadId, venueId, hostContext.ageBand);
+        res = await radar.claimSquadRally(squadId, venueId, ageBand);
       } catch (err) {
         if (serverBusy(err)) showNotice(tr('Serverul e ocupat', 'Server busy'), tr('Nu s-a revendicat nimic. Reîncearcă în câteva secunde.', 'Nothing was claimed. Try again in a few seconds.'));
         else showNotice(tr('Fără conexiune', 'No connection'), tr('Conectează-te ca să revendici pentru grup.', 'Go online to claim for the squad.'));
@@ -665,7 +682,7 @@ export default function AttendeeApp() {
       );
       throw new Error(res.reason ?? 'CLAIM_FAILED');
     },
-    [hostContext.ageBand, isOnline, radar, showNotice, squadAllowed, showHeldPass],
+    [ageBand, isOnline, radar, showNotice, squadAllowed, showHeldPass],
   );
 
   const openSquadRally = useCallback((venueId: string) => {
@@ -795,6 +812,9 @@ export default function AttendeeApp() {
   // ---- Host bridge wiring ----
   const selectVenueRef = useRef(openVenue);
   selectVenueRef.current = openVenue;
+  // A tab toast tapped on a poster check-in page must leave that page, not only switch the hidden tab.
+  const goTabRef = useRef((to: Tab) => setTab(to));
+  goTabRef.current = (to: Tab) => (zonePath ? leaveCheckin(to) : setTab(to));
   useEffect(() => {
     // The handshake goes out once per page, even under StrictMode's double effect.
     const w = window as Window & { __qrReadySent?: boolean };
@@ -876,6 +896,8 @@ export default function AttendeeApp() {
       if (seenPingsRef.current.has(p.id)) continue;
       seenPingsRef.current.add(p.id);
       if (effectiveNowMs - p.sentAtMs > 60_000) continue;
+      // already shown before a reload or relaunch: the history kept it, so don't pop it again
+      if (getNotificationHistory().some((n) => n.id === p.id)) continue;
       // In the fan's language for the host push and the in-app fallback; the history keeps both.
       const ro = {
         title: `${p.fromName} te caută`,
@@ -969,9 +991,10 @@ export default function AttendeeApp() {
             type="button"
             onClick={() => {
               const cur = toastRef.current;
-              if (cur.toast?.venueId) openVenue(cur.toast.venueId);
+              // through refs: the toast outlives the render that made it (a poster page opened since)
+              if (cur.toast?.venueId) selectVenueRef.current(cur.toast.venueId);
               else if (cur.toastTab) {
-                setTab(cur.toastTab);
+                goTabRef.current(cur.toastTab);
                 if (cur.toastTab === 'squad') setSocialSection('squad');
               }
               closeToastRef.current();
@@ -1184,13 +1207,13 @@ export default function AttendeeApp() {
                 {/* Gate layout (DESIGN.md rule 9): left-aligned facts, no decorative icon */}
                 <div className="animate-fade-up" style={{ padding: '20px 0 0' }}>
                   <div className="kicker">
-                    {t.L('Cod QR de check-in', 'Check-in QR code')} · {checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}
+                    {t.L('Cod QR de check-in', 'Check-in QR code')} · {zoneText(checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath ?? '', t.locale)}
                   </div>
                   <h1
                     className="text-display"
                     style={{ margin: '6px 0 0', fontSize: 36, color: 'var(--ink)', textWrap: 'balance' }}
                   >
-                    {checkinVenue?.shortName ?? zonePath}
+                    {checkinVenue ? placeLabel(checkinVenue.shortName, t.locale) : zonePath}
                   </h1>
                   <p style={{ margin: '10px 0 0', maxWidth: 360, fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
                     {awaitingSquadCheck
@@ -1235,7 +1258,7 @@ export default function AttendeeApp() {
                         {activeSquad
                           ? t.L(
                               `Se trimite doar zona „${checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}” (nu barul exact), vizibilă 30 min.`,
-                              `Only the zone “${checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}” is sent (not the exact bar), visible for 30 min.`,
+                              `Only the zone “${zoneText(checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath ?? '', 'en')}” is sent (not the exact bar), visible for 30 min.`,
                             )
                           : t.L('Nu ești într-un grup activ; check-in-ul rămâne privat.', 'You are not in an active group; the check-in stays private.')}
                       </div>
@@ -1353,7 +1376,7 @@ export default function AttendeeApp() {
                     heatwaveActive={state.heatwaveActive}
                     ambientTempC={state.ambientTempC}
                     squad={squadAllowed ? mySquad : null}
-                    ageBand={hostContext.ageBand}
+                    ageBand={ageBand}
                     isOnline={isOnline}
                     claiming={claiming}
                     onHeightChange={onSheetHeight}
@@ -1427,7 +1450,7 @@ export default function AttendeeApp() {
                           fontWeight: 600,
                         }}
                       >
-                        ▲ {al.message}
+                        ▲ {affectedPassText(al.shortCode, al.venueStatus, t.locale)}
                       </div>
                     ))}
                   </>}
@@ -1435,7 +1458,7 @@ export default function AttendeeApp() {
                   live={live}
                   activeCampaign={heldPass && !myVouchers.includes(heldPass) ? null : activeCampaign}
                   userZoneId={userZoneId}
-                  hostContext={hostContext}
+                  hostContext={passHostContext}
                   isOnline={isOnline}
                   claiming={claiming}
                   onClaimQuickVoucher={(id) => void claim(id)}
