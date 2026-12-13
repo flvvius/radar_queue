@@ -10,7 +10,7 @@ import {
 } from '@/engine/surge-suggestions';
 import { fmtEur, fmtInt, fmtMin } from './ops-format';
 import './surge-suggestions.css';
-import { countRo } from '@/lib/ro-plural';
+import { countRo, nounRo } from '@/lib/ro-plural';
 import { blankDraftInput, DRAFT_MAX_DURATION_MIN, DRAFT_MIN_DURATION_MIN, type CampaignDraftInput } from '@/engine/campaign-drafts';
 
 /*
@@ -159,13 +159,13 @@ function SuggestionCard({
           <ol className="sg-waves">
             {shown.preWave.waves.map((w) => (
               <li key={w.offsetMin}>
-                <b>T−{w.offsetMin}</b> ({clock(w.atMinute, anchorMin)}): {fmtInt(w.people)} fani →{' '}
+                <b>T−{w.offsetMin}</b> ({clock(w.atMinute, anchorMin)}): {fmtInt(w.people)} {nounRo(w.people, 'fan', 'fani')} →{' '}
                 {w.venues.map((v) => `${v.venueName} ${fmtInt(v.people)}`).join(', ')}
               </li>
             ))}
           </ol>
           <p className="sg-note">
-            Fiecare val ≤ {fmtInt(shown.preWave.spareCapacityPerWave)} fani (capacitatea liberă până la {shown.preWave.targetWaitMin} min). Vârf
+            Fiecare val ≤ {fmtInt(shown.preWave.spareCapacityPerWave)} {nounRo(shown.preWave.spareCapacityPerWave, 'fan', 'fani')} (capacitatea liberă până la {shown.preWave.targetWaitMin} min). Vârf
             după set: {fmtMin(shown.preWave.noActionPeakWaitMin)} fără acțiune vs. {fmtMin(shown.preWave.preWavePeakWaitMin)} cu valuri. Modelat.
           </p>
           <p className="sg-copy">Mesaj pentru fani: „{shown.preWave.copyRo}”</p>
@@ -176,7 +176,7 @@ function SuggestionCard({
           {shown.allocations.map((a, i) => (
             <span key={a.venueId}>
               {i > 0 && ', '}
-              <b>{a.venueName}</b> {fmtInt(a.people)} fani (vârf {fmtMin(a.predictedPeakWaitMin)} / plafon {fmtMin(a.capWaitMin)})
+              <b>{a.venueName}</b> {fmtInt(a.people)} {nounRo(a.people, 'fan', 'fani')} (vârf {fmtMin(a.predictedPeakWaitMin)} / plafon {fmtMin(a.capWaitMin)})
             </span>
           ))}
         </p>

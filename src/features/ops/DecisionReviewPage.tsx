@@ -169,6 +169,8 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
 export default function DecisionReviewPage() {
   const [day, setDay] = useState<string | null>(() => new URLSearchParams(window.location.search).get('day'));
   const [data, setData] = useState<Response | null>(null);
+  // The day the shown data was asked for (the server may answer an unknown ?day= with another day).
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [error, setError] = useState<'auth' | 'load' | null>(null);
 
   // Latest request wins: switching days aborts the old one, and a late reply never overwrites a newer day.
@@ -189,6 +191,7 @@ export default function DecisionReviewPage() {
       if (ctrl.signal.aborted) return;
       if (!res.ok || body.ok === false) throw new Error(String(res.status));
       setData(body);
+      setLoadedFor(day);
       setError(null);
     } catch {
       if (!ctrl.signal.aborted) setError('load');
@@ -231,11 +234,15 @@ export default function DecisionReviewPage() {
       </div>
       <p className="dr-lede">Ce am schimbat și ce s-a întâmplat după, pe zi de festival.</p>
       {error === 'auth' && (
-        <p className="dr-warn">
+        <p className="dr-warn" role="alert">
           Doar pentru operatori. <a href="/ops">Autentifică-te în Ops</a>, apoi revino aici.
         </p>
       )}
-      {error === 'load' && <p className="dr-warn">Nu s-a putut încărca. Reîncerc la 30 s.</p>}
+      {error === 'load' && (
+        <p className="dr-warn" role="alert">
+          Nu s-a putut încărca. Reîncerc la 30 s.
+        </p>
+      )}
       {!data && !error && (
         <p className="dr-subtle" role="status">
           Se încarcă deciziile…
@@ -246,7 +253,7 @@ export default function DecisionReviewPage() {
           <div className="dr-bar">
             <label>
               <span className="dr-kicker">Zi de festival</span>
-              <select value={rv.day} onChange={(e) => pick(e.target.value)}>
+              <select value={day ?? rv.day} onChange={(e) => pick(e.target.value)}>
                 {data.days.map((d) => (
                   <option key={d} value={d}>
                     {dayLabel(d)}
@@ -270,7 +277,12 @@ export default function DecisionReviewPage() {
                 : `${countRo(data.outOfHours, 'decizie', 'decizii')} au fost luate în afara programului și nu aparțin niciunei zile.`}
             </p>
           )}
-          {rv.decisions.length === 0 ? (
+          {day !== loadedFor ? (
+            // Another day was picked: never show the old day's decisions under the new day's name.
+            <p className="dr-subtle" role="status">
+              Se încarcă {day ? dayLabel(day) : 'ziua'}…
+            </p>
+          ) : rv.decisions.length === 0 ? (
             <p className="dr-empty">
               Nicio intervenție în această zi. Nu există nimic de atribuit; cozile din această zi au evoluat fără campanii.
             </p>

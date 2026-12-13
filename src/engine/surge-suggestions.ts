@@ -234,6 +234,12 @@ function availabilitySig(venues: SurgeVenueInput[]): string {
 }
 
 const fmtPeople = (n: number) => String(Math.round(n));
+/* «1 fan», «12 fani», «120 de fani» (no src/lib import here: the server compiles this file too). */
+const fansRo = (n: number) => {
+  const r = Math.round(n);
+  const lastTwo = Math.abs(r) % 100;
+  return r === 1 ? '1 fan' : r !== 0 && (lastTwo === 0 || lastTwo >= 20) ? `${r} de fani` : `${r} fani`;
+};
 const countWaves = (p: PreWavePlan) => p.waves.length;
 
 function worstPeak(peaks: Record<string, number | null>, ids: string[]): number | null {
@@ -460,7 +466,7 @@ export function suggestSurgeCampaigns(input: SurgeInput, options: Partial<SurgeO
       if (preWave) {
         status = 'early_nudge';
         recommended = 'early_departure_nudge';
-        reason = `${highOccupancy ? `site plin ${Math.round((input.occupancyRatio ?? 0) * 100)}% și ` : ''}toate barurile s-ar satura după set: ${countWaves(preWave)} valuri plafonate (${fmtPeople(preWave.totalPeople)} fani) înainte de final, ${Math.round(preWave.savedFanMinutes)} min-fan salvate`;
+        reason = `${highOccupancy ? `site plin ${Math.round((input.occupancyRatio ?? 0) * 100)}% și ` : ''}toate barurile s-ar satura după set: ${countWaves(preWave)} valuri plafonate (${fansRo(preWave.totalPeople)}) înainte de final, ${Math.round(preWave.savedFanMinutes)} min-fan salvate`;
       }
     }
 
@@ -508,7 +514,8 @@ export function suggestSurgeCampaigns(input: SurgeInput, options: Partial<SurgeO
         ? 'Decizia se schimbă la ±30% capacitate de servire sau la răspuns zero'
         : 'Decizia rezistă la ±30% capacitate de servire';
 
-    const startMinute = Math.max(input.nowMin, set.endMinute - o.leadMin);
+    // A pre-wave plan starts with its first wave (T−15), not at the usual lead before set end.
+    const startMinute = Math.max(input.nowMin, preWave?.waves[0]?.atMinute ?? set.endMinute - o.leadMin);
     const stopMinute = set.endMinute + DEPARTURE_CURVE.length;
     const key = `${set.stageId}@${Math.round(set.endMinute)}:${origin.id}`;
     const budget = recBranch.maximumLiabilityCents <= available ? 'covers' : 'short';

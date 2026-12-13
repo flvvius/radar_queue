@@ -44,8 +44,15 @@ function writeFilters(f: Filters) {
 }
 
 // Two shared formatters: toLocaleString with options builds a new Intl.DateTimeFormat per call.
-const FMT_TIME = new Intl.DateTimeFormat('ro-RO', { hour: '2-digit', minute: '2-digit' });
-const FMT_DAY_TIME = new Intl.DateTimeFormat('ro-RO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+// Festival clock, not the laptop's: an ops laptop on UTC would show every time 2 h early.
+const FMT_TIME = new Intl.DateTimeFormat('ro-RO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' });
+const FMT_DAY_TIME = new Intl.DateTimeFormat('ro-RO', {
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/Bucharest',
+});
 const hhmm = (ms: number, withDay = false) => (withDay ? FMT_DAY_TIME : FMT_TIME).format(ms);
 
 /** "sâm. 12 dec." for festival day "2026-12-12" (the opening's local date) */

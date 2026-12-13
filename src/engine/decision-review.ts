@@ -226,7 +226,9 @@ export function reviewDecision(
         : `Prea puține măsurători la ${r.originName} (înainte ${origin.samplesBefore}, după ${origin.samplesAfter}).`,
     );
   }
-  if (outcome && outcome.lateScans > 0) notes.push(`${outcome.lateScans} scanări sincronizate după expirare (case offline): incluse.`);
+  if (outcome && outcome.lateScans > 0) notes.push(
+      `${outcome.lateScans === 1 ? '1 scanare sincronizată' : `${outcome.lateScans}${outcome.lateScans % 100 >= 20 || outcome.lateScans % 100 === 0 ? ' de' : ''} scanări sincronizate`} după expirare (case offline): incluse.`,
+    );
   if (outcome && nowMs < outcome.syncClosesAtMs) notes.push('Scanările offline se mai pot sincroniza: revendicările și cheltuiala nu sunt finale.');
   if (!outcome) notes.push('Lipsesc datele campaniei (resetată sau ștearsă): fără revendicări și cheltuială.');
 

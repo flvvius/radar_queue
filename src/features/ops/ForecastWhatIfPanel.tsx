@@ -530,7 +530,11 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
         </div>
       )}
       {previewStale && !err && <p className="ops-note">Previzualizarea arată setările anterioare până răspunde simularea.</p>}
-      {err && <p className="ops-note" style={{ color: 'var(--build)' }}>▲ {err}</p>}
+      {err && (
+        <p className="ops-note" role="alert" style={{ color: 'var(--build)' }}>
+          ▲ {err}
+        </p>
+      )}
 
       <div className="ops-sec-head" style={{ marginTop: 22 }}>
         <h3 className="ops-h3 text-display">
