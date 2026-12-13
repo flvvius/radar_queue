@@ -65,7 +65,6 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
           </span>
           {d.state === 'unresolved' && <span className="dr-tag" data-state="unresolved">Rezultat nefinal</span>}
         </h2>
-        <span className="dr-subtle">{r.campaignId}</span>
       </header>
       <p className="dr-terms">
         {r.originName} → {r.targets.map((t) => `${t.venueName} (${t.cap})`).join(', ') || 'fără ținte'} · plafon {r.terms.totalCap} · −
@@ -123,6 +122,7 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
               )}
             </section>
           </div>
+          <div className="dr-table-wrap" tabIndex={0} role="region" aria-label="Locații înainte și după">
           <table className="dr-table">
             <thead>
               <tr>
@@ -141,6 +141,7 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
               ))}
             </tbody>
           </table>
+          </div>
           {d.flags.length > 0 && (
             <ul className="dr-flags">
               {d.flags.map((f) => (
@@ -209,7 +210,7 @@ export default function DecisionReviewPage() {
         </a>
         <h1 className="text-title">Revizuire decizii</h1>
       </div>
-      <p className="dr-lede">Ce am schimbat și ce s-a întâmplat după, pe zi de festival. Modelul și observațiile sunt separate.</p>
+      <p className="dr-lede">Ce am schimbat și ce s-a întâmplat după, pe zi de festival.</p>
       {error === 'auth' && (
         <p className="dr-warn">
           Doar pentru operatori. <a href="/ops">Autentifică-te în Ops</a>, apoi revino aici.
@@ -236,7 +237,7 @@ export default function DecisionReviewPage() {
               </select>
             </label>
             <span className="dr-subtle">
-              {dayLabel(rv.day)} {data.config.opening} → {data.config.closing} ({tz}) · {DAY_STATE[rv.state]} · {countRo(rv.counts.approved, 'aprobată', 'aprobate')},{' '}
+              {data.config.opening} → {data.config.closing} ({tz === 'Europe/Bucharest' ? 'ora României' : tz}) · {DAY_STATE[rv.state]} · {countRo(rv.counts.approved, 'aprobată', 'aprobate')},{' '}
               {countRo(rv.counts.preview, 'previzualizare', 'previzualizări')}, {countRo(rv.counts.abandoned, 'abandonată', 'abandonate')}
             </span>
             <button type="button" className="qr-btn qr-btn-quiet" onClick={() => void load()}>
@@ -244,7 +245,11 @@ export default function DecisionReviewPage() {
             </button>
           </div>
           {data.outOfHours > 0 && (
-            <p className="dr-subtle">{data.outOfHours} decizii au fost luate în afara programului și nu aparțin niciunei zile.</p>
+            <p className="dr-subtle">
+              {data.outOfHours === 1
+                ? 'O decizie a fost luată în afara programului și nu aparține niciunei zile.'
+                : `${countRo(data.outOfHours, 'decizie', 'decizii')} au fost luate în afara programului și nu aparțin niciunei zile.`}
+            </p>
           )}
           {rv.decisions.length === 0 ? (
             <p className="dr-empty">

@@ -21,14 +21,20 @@
 .an-chart-unit{font-size:13px;color:var(--body)}
 .an-legend{list-style:none;display:flex;flex-wrap:wrap;gap:4px 14px;padding:0;margin:6px 0;font-size:13px;color:var(--body)}
 .an-legend li{display:inline-flex;align-items:center;gap:4px}
-.an-plot{position:relative}
-.an-plot svg{display:block;width:100%;height:160px;overflow:visible;touch-action:pan-y}
+.an-plot{position:relative;padding-left:56px}
+.an-area{position:relative}
+.an-plot svg{display:block;width:100%;height:140px;overflow:visible;touch-action:pan-y}
+.an-yaxis{position:absolute;left:0;top:0;width:50px;height:140px}
+.an-yaxis .an-axis{position:absolute;right:0;transform:translateY(-50%);white-space:nowrap}
+.an-xaxis{position:relative;height:16px;margin-top:2px}
+.an-xaxis .an-axis{position:absolute;top:0;white-space:nowrap}
+.an-or{font-size:13px;color:var(--body)}
 .an-grid{stroke:var(--rule);stroke-width:1}
 .an-cross{stroke:var(--rule-strong);stroke-width:1}
 .an-gap{fill:var(--fill)}
-.an-axis{fill:var(--body);font-size:11px;font-variant-numeric:tabular-nums}
+.an-axis{color:var(--body);font-size:11px;line-height:1;font-variant-numeric:tabular-nums}
 .an-empty{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:var(--body);font-size:15px;pointer-events:none}
-.an-tip{position:absolute;top:0;transform:translateX(-50%);background:var(--raised-2);border:1px solid var(--rule-strong);border-radius:var(--r-sm);padding:6px 8px;font-size:13px;display:flex;flex-direction:column;gap:1px;white-space:nowrap;pointer-events:none;z-index:2;color:var(--ink)}
+.an-tip{position:absolute;top:0;background:var(--raised-2);border:1px solid var(--rule-strong);border-radius:var(--r-sm);padding:6px 8px;font-size:13px;display:flex;flex-direction:column;gap:1px;white-space:nowrap;pointer-events:none;z-index:2;color:var(--ink)}
 .an-note{font-size:13px;color:var(--body);margin:6px 0 0;line-height:1.4}
 .an-table-wrap{margin-top:24px;overflow-x:auto;border:1px solid var(--rule);border-radius:var(--r-md);max-height:480px}
 .an-table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}

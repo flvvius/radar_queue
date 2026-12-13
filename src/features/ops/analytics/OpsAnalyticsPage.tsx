@@ -65,12 +65,15 @@ type Series = {
   /** line: solid = observed-capable, dashed = simulated/modeled, dotted = forecast */
   style: 'solid' | 'dashed' | 'dotted' | 'bar' | 'bar-hatch';
   color: string;
+  /** stroke width for lines (default 2) */
+  width?: number;
 };
 
+/* The SVG stretches to the card (preserveAspectRatio="none"), so it draws only shapes; axis
+ * labels are HTML placed by percent so text never stretches (#76). */
 const W = 640;
-const H = 150;
-const PAD_L = 40;
-const PAD_B = 18;
+const H = 140;
+const PAD_B = 1;
 const PAD_T = 8;
 
 function Chart({
@@ -106,11 +109,14 @@ function Chart({
     max = Math.max(max, bars.reduce((s, x) => s + (val(b, x) ?? 0), 0));
     for (const l of lines) max = Math.max(max, val(b, l) ?? 0);
   }
-  const hasData = max > 0 || buckets.some((b) => series.some((s) => val(b, s) !== null && !s.style.startsWith('bar')));
+  // a count of 0 is data; only buckets with no value at all (null) are missing
+  const hasData = buckets.some((b) => series.some((s) => val(b, s) !== null));
   const top = niceMax(max);
-  const plotW = W - PAD_L;
+  // keep one tick per distinct label (integer charts at top = 1 would show 0, 1, 1)
+  const yTicks = [0, top / 2, top].filter((v, i, a) => !a.slice(i + 1).some((w) => fmt(w) === fmt(v)));
+  const plotW = W;
   const plotH = H - PAD_B - PAD_T;
-  const x = (i: number) => PAD_L + ((i + 0.5) / n) * plotW;
+  const x = (i: number) => ((i + 0.5) / n) * plotW;
   const y = (v: number) => PAD_T + plotH - (v / top) * plotH;
   const bw = Math.max(1, plotW / n - 2);
 
@@ -118,12 +124,16 @@ function Chart({
     const r = svgRef.current?.getBoundingClientRect();
     if (!r) return;
     const px = ((e.clientX - r.left) / r.width) * W;
-    const i = Math.floor(((px - PAD_L) / plotW) * n);
+    const i = Math.floor((px / plotW) * n);
     setHover(i >= 0 && i < n ? i : null);
   };
 
   const hb = hover !== null ? buckets[hover] : null;
   const ticks = [0, Math.floor(n / 2), n - 1].filter((v, i, a) => n > 0 && a.indexOf(v) === i);
+  const pct = (px: number) => `${(px / W) * 100}%`;
+  const hoverFrac = hover !== null ? x(hover) / W : 0;
+  // keep the tooltip inside the card on the first and last buckets
+  const tipShift = hoverFrac < 0.25 ? '0' : hoverFrac > 0.75 ? '-100%' : '-50%';
 
   return (
     <figure className="an-chart">
@@ -146,6 +156,14 @@ function Chart({
         ))}
       </ul>
       <div className="an-plot">
+        <div className="an-yaxis" aria-hidden="true">
+          {yTicks.map((v) => (
+            <span key={v} className="an-axis" style={{ top: `${(y(v) / H) * 100}%` }}>
+              {fmt(v)}
+            </span>
+          ))}
+        </div>
+        <div className="an-area">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
@@ -155,19 +173,14 @@ function Chart({
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}
         >
-          {[0, 0.5, 1].map((f) => (
-            <g key={f}>
-              <line x1={PAD_L} x2={W} y1={y(top * f)} y2={y(top * f)} className="an-grid" vectorEffect="non-scaling-stroke" />
-              <text x={PAD_L - 6} y={y(top * f) + 4} className="an-axis" textAnchor="end">
-                {fmt(top * f)}
-              </text>
-            </g>
+          {yTicks.map((v) => (
+            <line key={v} x1={0} x2={W} y1={y(v)} y2={y(v)} className="an-grid" vectorEffect="non-scaling-stroke" />
           ))}
           {/* gaps: intervals with no sample are shaded so missing data never reads as zero */}
           {lines.length > 0 &&
             buckets.map((b, i) =>
               lines.every((l) => val(b, l) === null) && b.t < Date.now() ? (
-                <rect key={`g${i}`} x={PAD_L + (i / n) * plotW} y={PAD_T} width={plotW / n} height={plotH} className="an-gap" />
+                <rect key={`g${i}`} x={(i / n) * plotW} y={PAD_T} width={plotW / n} height={plotH} className="an-gap" />
               ) : null,
             )}
           {bars.length > 0 &&
@@ -201,7 +214,7 @@ function Chart({
               d={linePath(buckets.map((b) => val(b, s)), x, y)}
               fill="none"
               stroke={s.color}
-              strokeWidth={2}
+              strokeWidth={s.width ?? 2}
               strokeDasharray={dash(s.style)}
               strokeLinejoin="round"
               strokeLinecap="round"
@@ -209,15 +222,10 @@ function Chart({
             />
           ))}
           {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={PAD_T} y2={PAD_T + plotH} className="an-cross" vectorEffect="non-scaling-stroke" />}
-          {ticks.map((i) => (
-            <text key={i} x={x(i)} y={H - 4} className="an-axis" textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}>
-              {hhmm(buckets[i].t, withDay)}
-            </text>
-          ))}
         </svg>
         {!hasData && <p className="an-empty">Fără date în acest interval.</p>}
         {hb && (
-          <div className="an-tip" style={{ left: `${(x(hover!) / W) * 100}%` }} role="status">
+          <div className="an-tip" style={{ left: pct(x(hover!)), transform: `translateX(${tipShift})` }} role="status">
             <b>{hhmm(hb.t, withDay)}</b>
             {series.map((s) => (
               <span key={String(s.key)}>
@@ -227,6 +235,14 @@ function Chart({
             {sourceOf?.(hb) && <span>sursă: {sourceOf(hb)}</span>}
           </div>
         )}
+        </div>
+        <div className="an-xaxis" aria-hidden="true">
+          {ticks.map((i) => (
+            <span key={i} className="an-axis" style={{ left: pct(x(i)), transform: `translateX(${i === 0 ? '0' : i === n - 1 ? '-100%' : '-50%'})` }}>
+              {hhmm(buckets[i].t, withDay)}
+            </span>
+          ))}
+        </div>
       </div>
       <p className="an-note">{note}</p>
     </figure>
@@ -337,10 +353,13 @@ export default function OpsAnalyticsPage() {
             </button>
           ))}
         </div>
+        <span className="an-or" aria-hidden="true">
+          sau
+        </span>
         <label className="an-field">
           <span>Zi festival</span>
           <select value={filters.day} onChange={(e) => set({ day: e.target.value })}>
-            <option value="">Interval mobil</option>
+            <option value="">Niciuna (ultimele {RANGES.find((x) => x.id === filters.range)?.label})</option>
             {dayOptions.map((d) => (
               <option key={d} value={d}>
                 {dayLabel(d)} · {hours}
@@ -400,11 +419,11 @@ export default function OpsAnalyticsPage() {
               value={tot.atRiskAvgEurPerHr === null ? '–' : `${fmtEur(tot.atRiskAvgEurPerHr)}/h`}
               foot="modelat, medie pe interval"
             />
-            <Stat label="Densitate maximă" value={tot.densityPeak === null ? '–' : `${fmt1(tot.densityPeak)}`} foot="oameni/m² · simulat, tot situl" />
+            <Stat label="Densitate maximă" value={tot.densityPeak === null ? '–' : `${fmt1(tot.densityPeak)}`} foot="pers/m² · simulat, tot situl" />
           </section>
           <p className="an-scope">
             Arată: {r.day ? `ziua de festival ${dayLabel(r.day)}, ${hhmm(r.fromMs, true)} → ${hhmm(r.toMs, true)} · ` : ''}
-            {scope}. Totalurile, graficele și tabelul folosesc aceleași intervale.
+            {scope}
           </p>
 
           <div className="an-grid-charts">
@@ -417,14 +436,14 @@ export default function OpsAnalyticsPage() {
               sourceOf={(b) => (b.waitSource ? SOURCE_RO[b.waitSource] : null)}
               series={[
                 { key: 'waitAvgMin', label: 'Medie (măsurat/simulat)', style: 'solid', color: 'var(--ink)' },
-                { key: 'waitMaxMin', label: 'Maxim', style: 'dashed', color: 'var(--body)' },
-                { key: 'waitForecastMin', label: 'Prognoză făcută cu 15 min înainte', style: 'dotted', color: 'var(--accent-text)' },
+                { key: 'waitMaxMin', label: 'Maxim (măsurat/simulat)', style: 'solid', color: 'var(--muted)', width: 1.25 },
+                { key: 'waitForecastMin', label: 'Prognoză fără campanie (cu 15 min înainte)', style: 'dotted', color: 'var(--accent-text)' },
               ]}
-              note="Sursă: estimatorul de coadă pentru barurile și standurile deschise (pauzele, închiderile și căderile POS nu intră, ca în antetul /ops). Observat = senzor real sau numărătoare manuală/cameră din ultimele 2 min; restul e simulat. Zonele gri = fără date."
+              note="Sursă: estimatorul de coadă pentru barurile și standurile deschise (fără pauze, închideri și căderi POS). Observat = senzor real sau numărătoare manuală/cameră din ultimele 2 min; restul e simulat. Prognoza presupune că nu rulează nicio campanie, deci cu o campanie activă așteptarea reală ar trebui să fie sub ea. Zonele gri = fără date."
             />
             <Chart
               title="Densitatea mulțimii"
-              unit="oameni/m², maxim"
+              unit="pers/m², maxim"
               buckets={r.buckets}
               withDay={withDay}
               fmt={(v) => (v === null ? '–' : fmt1(v))}
@@ -441,7 +460,7 @@ export default function OpsAnalyticsPage() {
                 { key: 'claimsObserved', label: 'Observate', style: 'bar', color: 'var(--accent)' },
                 { key: 'claimsSimulated', label: 'Simulate', style: 'bar-hatch', color: 'var(--accent)' },
               ]}
-              note="Sursă: voucherele emise, la ora revendicării. Tokenurile staff-demo nu intră."
+              note="Sursă: voucherele emise, la ora revendicării. Testele echipei nu intră."
             />
             <Chart
               title="Răscumpărări"
@@ -474,7 +493,7 @@ export default function OpsAnalyticsPage() {
               withDay={withDay}
               fmt={(v) => (v === null ? '–' : fmtEur(v))}
               series={[{ key: 'atRiskEurPerHr', label: 'Modelat', style: 'dashed', color: 'var(--ink)' }]}
-              note="Model (aceeași regulă ca antetul /ops): comenzi pe care casa le-ar servi × probabilitatea de a renunța la coada curentă × coș mediu presupus, la barurile și standurile deschise. Estimare, nu vânzări reale."
+              note="Model: comenzi pe care casa le-ar servi × probabilitatea de a renunța la coada curentă × coș mediu presupus, la barurile și standurile deschise. Estimare, nu vânzări reale."
             />
           </div>
 
@@ -491,8 +510,8 @@ export default function OpsAnalyticsPage() {
                   <th scope="col">Așteptare medie (min)</th>
                   <th scope="col">Maxim (min)</th>
                   <th scope="col">Sursă</th>
-                  <th scope="col">Prognoză (min)</th>
-                  <th scope="col">Densitate (oameni/m²)</th>
+                  <th scope="col">Prognoză fără campanie (min)</th>
+                  <th scope="col">Densitate (pers/m²)</th>
                   <th scope="col">Revendicări obs. / sim.</th>
                   <th scope="col">Răscumpărări obs. / sim.</th>
                   <th scope="col">În verificare</th>
@@ -537,7 +556,7 @@ function DayTable({ days, hours, selected, onPick }: { days: AnalyticsDaySummary
   return (
     <section className="an-table-wrap" aria-label="Pe zile de festival" tabIndex={0}>
       <table className="an-table">
-        <caption>Pe zile de festival · fiecare zi de la deschidere la închidere ({hours}), aceleași filtre</caption>
+        <caption>Pe zile de festival · de la deschidere la închidere ({hours})</caption>
         <thead>
           <tr>
             <th scope="col">Ziua</th>

@@ -70,7 +70,8 @@
 .dr .dr-split dt { color: var(--body); font-size: 13px; }
 .dr .dr-split dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
 .dr .dr-modelled { font-style: italic; }
-.dr .dr-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.dr .dr-table-wrap { overflow-x: auto; }
+.dr .dr-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .dr .dr-table th, .dr .dr-table td { padding: 6px 8px; border-top: 1px solid var(--rule); text-align: left; }
 .dr .dr-table th { color: var(--body); font-weight: 650; }
 .dr .dr-table .num { text-align: right; white-space: nowrap; }
@@ -82,5 +83,4 @@
 
 @media (max-width: 640px) {
   .dr .dr-split { grid-template-columns: 1fr; }
-  .dr .dr-table { display: block; overflow-x: auto; }
 }

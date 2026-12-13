@@ -437,6 +437,7 @@ export const FEATURES: Feature[] = [
       'Redemptions count once per voucher at scan time; scans under review and staff tests stay out',
       'Longest-queue eligibility and sales at risk use the same #36 rules as the live header',
       'Pick a festival day (opening to closing, across midnight) to see that day alone, plus a per-day table with each day\'s totals',
+      'Axis labels stay crisp at any width, Y labels and hover tips stay inside the card, no repeated ticks, and a range of zero claims or spend draws as zero instead of "no data"; the forecast line is named as the no-campaign forecast and "sau" shows a festival day replaces the rolling range',
     ],
     missing: ['Density and most queue waits are simulated until real sensor and camera feeds connect'],
     updated: '2026-12-13',
@@ -650,9 +651,9 @@ export const FEATURES: Feature[] = [
     title: 'Decision review by festival day',
     what: 'Operators pick a festival day and see each change they approved next to what happened afterward, with flags and a suggested adjustment for next time.',
     status: 'partial',
-    have: ['Ops-only page /ops/review with a festival-day selector (opening to closing in the festival time zone, across midnight; FESTIVAL_TZ / FESTIVAL_OPENING / FESTIVAL_CLOSING, default 12:00-06:00 Bucharest)', 'Every copilot suggestion is logged in SQLite as a preview, then approved (time, origin and target bars, cap, discount, budget, generated rationale, frozen T+15 forecast) or abandoned; kept across restarts', 'Per approved action: waits and queue length before/after at origin and targets, voucher uptake, observed vs simulated spend, frozen forecast vs observed and its error, kept in separate Observed and Model columns', 'Flags a queue moved to a target, poor uptake and a large forecast miss, with the numbers and a suggested cap or discount for next time (never applied)', 'Says insufficient evidence for overlapping actions, missing baseline or measurements; marks results unresolved while the after window or the offline scan sync window is open'],
+    have: ['Ops-only page /ops/review with a festival-day selector (opening to closing in the festival time zone, across midnight; FESTIVAL_TZ / FESTIVAL_OPENING / FESTIVAL_CLOSING, default 12:00-06:00 Bucharest)', 'Every copilot suggestion is logged in SQLite as a preview, then approved (time, origin and target bars, cap, discount, budget, generated rationale, frozen T+15 forecast) or abandoned; kept across restarts', 'Per approved action: waits and queue length before/after at origin and targets, voucher uptake, observed vs simulated spend, frozen forecast vs observed and its error, kept in separate Observed and Model columns', 'Flags a queue moved to a target, poor uptake and a large forecast miss, with the numbers and a suggested cap or discount for next time (never applied)', 'Says insufficient evidence for overlapping actions, missing baseline or measurements; marks results unresolved while the after window or the offline scan sync window is open', 'The before/after table scrolls sideways on narrow screens; no raw campaign ids or time zone names, correct Romanian plurals'],
     missing: ['Links to the trend charts of the analytics page (#37) once that page exists', 'Rationale typed by the operator at approval (today only the copilot rationale)'],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
     where: ['src/features/ops/DecisionReviewPage.tsx', 'server/decision-log.ts', 'src/engine/decision-review.ts', 'src/engine/festival-day.ts'],
   },
   {
@@ -928,6 +929,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['ops-analytics', 'decision-review'],
+    text: 'Ops analytics charts keep their labels crisp and inside the card, show zero as zero, name the no-campaign forecast, and the decision review table scrolls on narrow screens without raw ids.',
+  },
   {
     date: '2026-12-13',
     features: ['voucher-claims', 'voucher-arrival-pause', 'challenges'],
