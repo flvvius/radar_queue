@@ -1098,7 +1098,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       {detector === 'failed' && (
         <p className="vc-hint">Detectorul nu s-a putut încărca ({detectorError}). Folosește numărarea manuală.</p>
       )}
-      <p className="vc-hint" role="status" aria-live="polite" hidden={!note}>
+      <p className={note ? 'vc-hint' : undefined} role="status" aria-live="polite">
         {note}
       </p>
     </section>

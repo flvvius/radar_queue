@@ -342,11 +342,10 @@ export function FlashActivationPanel() {
         </button>
       </section>
 
-      {msg && (
-        <p className="ops-note" role="status">
-          {msg}
-        </p>
-      )}
+      {/* Always mounted: a live region that appears together with its text is often not read. */}
+      <p className={msg ? 'ops-note' : undefined} role="status">
+        {msg}
+      </p>
 
       {past.length > 0 && <div className="kicker fa-head">Încheiate</div>}
       {past.map((a) => (
