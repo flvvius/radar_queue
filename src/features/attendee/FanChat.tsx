@@ -6,6 +6,7 @@ import type { VenueLiveState } from '@/engine/types';
 import { getFanPrefs, setFanLocale, useFanPrefs } from '@/lib/fan-prefs';
 import './fan-chat.css';
 import { timeoutSignal } from '@/lib/timeout-signal';
+import { placeLabel } from '@/engine/place-label';
 
 interface Msg {
   role: 'user' | 'assistant';
@@ -168,7 +169,8 @@ export function FanChat({
     }
   };
 
-  const fromName = userZoneId ? VENUE_BY_ID[userZoneId]?.shortName : null;
+  const fromShort = userZoneId ? VENUE_BY_ID[userZoneId]?.shortName : null;
+  const fromName = fromShort ? placeLabel(fromShort, locale) : null;
 
   return (
     <div className="fc-backdrop" onClick={onClose}>
@@ -205,7 +207,7 @@ export function FanChat({
                   {m.venueIds.map((id) => (
                     <button key={id} type="button" className="fc-venue" onClick={() => onShowVenue(id)}>
                       <MapPin size={14} aria-hidden="true" />
-                      <span>{VENUE_BY_ID[id]?.shortName ?? id}</span>
+                      <span>{placeLabel(VENUE_BY_ID[id]?.shortName ?? id, locale)}</span>
                     </button>
                   ))}
                 </div>

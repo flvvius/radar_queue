@@ -30,6 +30,7 @@ import { ROW_SEP_W, RowSep } from './RowSep';
 import { allowanceCopyRo, redeemAllowance } from '@/engine/redemption-window';
 import type { HostAgeBand } from '@/lib/host-bridge';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
+import { placeName } from './place-queues';
 
 export interface VenueBottomSheetProps {
   selectedVenueId: string | null;
@@ -340,7 +341,7 @@ export function VenueBottomSheet({
   let peekBadge: React.ReactNode = null;
   if (single) {
     peekKicker = KIND_KICKER[single.venue.kind];
-    peekTitle = <PlaceWithDistance name={single.venue.shortName} walkM={single.walkM} t={t} />;
+    peekTitle = <PlaceWithDistance name={placeName(single.venue.shortName, t)} walkM={single.walkM} t={t} />;
     if (singleLive && single.venue.kind !== 'stage') {
       peekBadge = (
         <WaitBadge
@@ -353,7 +354,7 @@ export function VenueBottomSheet({
     }
   } else if (decision.mode === 'calm' && decision.nearby[0]) {
     const n = decision.nearby[0];
-    peekTitle = <PlaceWithDistance name={n.venue.shortName} walkM={n.walkM} t={t} />;
+    peekTitle = <PlaceWithDistance name={placeName(n.venue.shortName, t)} walkM={n.walkM} t={t} />;
     peekBadge = (
       <WaitBadge
         waitMin={n.wait}
@@ -366,9 +367,9 @@ export function VenueBottomSheet({
 
   // ---- Place card header ----
   const headTitle = redirect
-    ? redirect.target.shortName
+    ? placeName(redirect.target.shortName, t)
     : single
-      ? single.venue.name
+      ? placeName(single.venue.name, t)
       : t.L('Cele mai scurte cozi lângă tine', 'Shortest queues near you');
   const headSub = redirect
     ? redirectWalkLabel
@@ -502,7 +503,7 @@ export function VenueBottomSheet({
                   lineHeight: 1.25,
                 }}
               >
-                <span style={{ overflowWrap: 'anywhere' }}>{redirect.target.shortName}</span>
+                <span style={{ overflowWrap: 'anywhere' }}>{placeName(redirect.target.shortName, t)}</span>
                 <span className="num" style={{ color: sevColor(redirect.toSeverity), fontWeight: 750, whiteSpace: 'nowrap' }}>
                   <RowSep weight={500} />
                   <span aria-hidden="true">{sevGlyph(redirect.toSeverity)} </span>
@@ -523,7 +524,7 @@ export function VenueBottomSheet({
                 }}
               >
                 <span style={{ overflowWrap: 'anywhere' }}>
-                  {t.L('Față de', 'Vs')} {redirect.origin.shortName}
+                  {t.L('Față de', 'Vs')} {placeName(redirect.origin.shortName, t)}
                 </span>
                 <span className="num" style={{ color: sevColor(redirect.fromSeverity), fontWeight: 650, whiteSpace: 'nowrap' }}>
                   <RowSep weight={500} />
@@ -667,7 +668,7 @@ export function VenueBottomSheet({
                 }}
               >
                 <span style={{ fontSize: 15.5, fontWeight: 750, color: 'var(--ink)', overflowWrap: 'anywhere' }}>
-                  {redirect.target.shortName}
+                  {placeName(redirect.target.shortName, t)}
                 </span>
                 <span className="num" style={{ fontSize: 15, fontWeight: 750, color: sevColor(redirect.toSeverity), whiteSpace: 'nowrap' }}>
                   <span aria-hidden="true">{sevGlyph(redirect.toSeverity)} </span>
@@ -686,7 +687,7 @@ export function VenueBottomSheet({
                 }}
               >
                 <span style={{ fontSize: 14, fontWeight: 550, color: 'var(--body)', overflowWrap: 'anywhere' }}>
-                  {redirect.origin.shortName}
+                  {placeName(redirect.origin.shortName, t)}
                 </span>
                 <span className="num" style={{ fontSize: 14, fontWeight: 650, color: sevColor(redirect.fromSeverity), whiteSpace: 'nowrap' }}>
                   <span aria-hidden="true">{sevGlyph(redirect.fromSeverity)} </span>
@@ -762,8 +763,8 @@ export function VenueBottomSheet({
           {isUnder18AtBar && redirect?.alloc && (
             <p style={{ margin: '10px 0 0', fontSize: 14, color: 'var(--body)', lineHeight: 1.45 }}>
               {t.L(
-                `Voucherele la bar cer 18+ (se servește alcool). Traseul spre ${redirect.target.shortName} rămâne gratuit.`,
-                `Bar vouchers need 18+ (alcohol is served). The route to ${redirect.target.shortName} stays free.`,
+                `Voucherele la bar cer 18+ (se servește alcool). Traseul spre ${placeName(redirect.target.shortName, t)} rămâne gratuit.`,
+                `Bar vouchers need 18+ (alcohol is served). The route to ${placeName(redirect.target.shortName, t)} stays free.`,
               )}
             </p>
           )}
@@ -782,18 +783,18 @@ export function VenueBottomSheet({
                   />
                   <ActionTile
                     icon={<Navigation size={19} strokeWidth={2.2} />}
-                    label={t.L(`Traseu spre ${redirect.target.shortName}`, `Route to ${redirect.target.shortName}`)}
+                    label={t.L(`Traseu spre ${placeName(redirect.target.shortName, t)}`, `Route to ${placeName(redirect.target.shortName, t)}`)}
                     ariaLabel={t.L(
-                      `Doar traseul spre ${redirect.target.shortName}, alternativa sugerată (${t.dist(redirect.walkM)})`,
-                      `Just the route to ${redirect.target.shortName}, the suggested alternative (${t.dist(redirect.walkM)})`,
+                      `Doar traseul spre ${placeName(redirect.target.shortName, t)}, alternativa sugerată (${t.dist(redirect.walkM)})`,
+                      `Just the route to ${placeName(redirect.target.shortName, t)}, the suggested alternative (${t.dist(redirect.walkM)})`,
                     )}
                     onClick={() => onRouteOnly(redirect.target.id)}
                   />
                   {selectedVenueId !== redirect.target.id && (
                     <ActionTile
                       icon={<Navigation size={19} strokeWidth={2.2} />}
-                      label={t.L(`Tot la ${redirect.origin.shortName}`, `Stay at ${redirect.origin.shortName}`)}
-                      ariaLabel={t.L(`Traseu spre ${redirect.origin.shortName}, locul ales de tine`, `Route to ${redirect.origin.shortName}, your pick`)}
+                      label={t.L(`Tot la ${placeName(redirect.origin.shortName, t)}`, `Stay at ${placeName(redirect.origin.shortName, t)}`)}
+                      ariaLabel={t.L(`Traseu spre ${placeName(redirect.origin.shortName, t)}, locul ales de tine`, `Route to ${placeName(redirect.origin.shortName, t)}, your pick`)}
                       onClick={() => onRouteOnly(redirect.origin.id)}
                     />
                   )}
@@ -803,8 +804,8 @@ export function VenueBottomSheet({
                       label={isMultiMemberSquad ? t.L(`Propune grup · ${squadSeats}`, `Propose to squad · ${squadSeats}`) : t.L(`Voucher de grup · ${squadSeats}`, `Squad voucher · ${squadSeats}`)}
                       ariaLabel={
                         isMultiMemberSquad
-                          ? t.L(`Deschide aprobarea de grup · ${redirect.target.shortName} · ${squadSeats} membri`, `Open squad approval · ${redirect.target.shortName} · ${squadSeats} members`)
-                          : t.L(`Voucher de grup · ${redirect.target.shortName} · ${squadSeats} vouchere`, `Squad voucher · ${redirect.target.shortName} · ${squadSeats} vouchers`)
+                          ? t.L(`Deschide aprobarea de grup · ${placeName(redirect.target.shortName, t)} · ${squadSeats} membri`, `Open squad approval · ${placeName(redirect.target.shortName, t)} · ${squadSeats} members`)
+                          : t.L(`Voucher de grup · ${placeName(redirect.target.shortName, t)} · ${squadSeats} vouchere`, `Squad voucher · ${placeName(redirect.target.shortName, t)} · ${squadSeats} vouchers`)
                       }
                       disabled={!isMultiMemberSquad && claiming}
                       onClick={() => {
@@ -823,18 +824,18 @@ export function VenueBottomSheet({
                     primary
                     ink
                     icon={<Navigation size={19} strokeWidth={2.2} />}
-                    label={t.L(`Traseu spre ${redirect.target.shortName} · ${t.dist(redirect.walkM)}`, `Route to ${redirect.target.shortName} · ${t.dist(redirect.walkM)}`)}
+                    label={t.L(`Traseu spre ${placeName(redirect.target.shortName, t)} · ${t.dist(redirect.walkM)}`, `Route to ${placeName(redirect.target.shortName, t)} · ${t.dist(redirect.walkM)}`)}
                     ariaLabel={t.L(
-                      `Traseu spre ${redirect.target.shortName}, alternativa sugerată (${t.dist(redirect.walkM)})`,
-                      `Route to ${redirect.target.shortName}, the suggested alternative (${t.dist(redirect.walkM)})`,
+                      `Traseu spre ${placeName(redirect.target.shortName, t)}, alternativa sugerată (${t.dist(redirect.walkM)})`,
+                      `Route to ${placeName(redirect.target.shortName, t)}, the suggested alternative (${t.dist(redirect.walkM)})`,
                     )}
                     onClick={() => onRouteOnly(redirect.target.id)}
                   />
                   {selectedVenueId !== redirect.target.id && (
                     <ActionTile
                       icon={<Navigation size={19} strokeWidth={2.2} />}
-                      label={t.L(`Tot la ${redirect.origin.shortName}`, `Stay at ${redirect.origin.shortName}`)}
-                      ariaLabel={t.L(`Traseu spre ${redirect.origin.shortName}, locul ales de tine`, `Route to ${redirect.origin.shortName}, your pick`)}
+                      label={t.L(`Tot la ${placeName(redirect.origin.shortName, t)}`, `Stay at ${placeName(redirect.origin.shortName, t)}`)}
+                      ariaLabel={t.L(`Traseu spre ${placeName(redirect.origin.shortName, t)}, locul ales de tine`, `Route to ${placeName(redirect.origin.shortName, t)}, your pick`)}
                       onClick={() => onRouteOnly(redirect.origin.id)}
                     />
                   )}
@@ -904,7 +905,7 @@ export function VenueBottomSheet({
                   >
                     <span style={{ minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: 16, fontWeight: 650, color: 'var(--ink)' }}>
-                        {n.venue.shortName}
+                        {placeName(n.venue.shortName, t)}
                       </span>
                       <span className="num" style={{ fontSize: 13, fontWeight: 500, color: 'var(--body)' }}>
                         {KIND_KICKER[n.venue.kind]} · {t.dist(n.walkM)}

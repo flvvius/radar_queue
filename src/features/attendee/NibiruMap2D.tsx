@@ -11,7 +11,7 @@ import { CrowdLayer2D } from './CrowdLayer2D';
 import { MapQueuePicker } from './MapQueuePicker';
 import { useQueueVisibility } from './queue-visibility';
 import { ClusterCard, PlaceCard } from './PlaceCard';
-import { buildMapPlaces, type MapPlace } from './place-queues';
+import { buildMapPlaces, placeName, type MapPlace } from './place-queues';
 import { accessNote, placeRoute, routeDotMetrics, routeLabel, venueRoute } from './map-route';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import { resolveUserZoneId } from './user-location';
@@ -919,7 +919,7 @@ export function NibiruMap2D({
                 onClick={() => handleVenueTap(v.id)}
                 role="button"
                 tabIndex={0}
-                aria-label={t.L(`${v.name}, timp ascuns`, `${v.name}, wait hidden`)}
+                aria-label={t.L(`${v.name}, timp ascuns`, `${placeName(v.name, t)}, wait hidden`)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -945,7 +945,7 @@ export function NibiruMap2D({
                     strokeLinejoin: 'round',
                   }}
                 >
-                  {v.shortName}
+                  {placeName(v.shortName, t)}
                 </text>
               </g>
             );
@@ -984,7 +984,7 @@ export function NibiruMap2D({
               onClick={() => handleVenueTap(v.id)}
               role="button"
               tabIndex={0}
-              aria-label={`${v.name}, ${waitLabel}`}
+              aria-label={`${placeName(v.name, t)}, ${waitLabel}`}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -1081,7 +1081,7 @@ export function NibiruMap2D({
                   strokeLinejoin: 'round',
                 }}
               >
-                {v.shortName}
+                {placeName(v.shortName, t)}
               </text>
             </g>
           );

@@ -469,7 +469,7 @@ export function QueueListTab({
           <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginTop: 6 }}>
             <div style={{ minWidth: 0, paddingBottom: 4 }}>
               <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.15, color: 'var(--ink)' }}>
-                {best.v.name}
+                {placeName(best.v.name, t)}
               </div>
               <div className="num" style={{ marginTop: 4, fontSize: 15, color: 'var(--body)' }}>
                 {best.walkM > 0
@@ -639,7 +639,7 @@ export function QueueListTab({
             return (
             <QueueRow
               key={v.id}
-              name={v.name}
+              name={placeName(v.name, t)}
               st={st}
               onClick={() => onSelectVenueOnMap(v.id)}
               meta={
@@ -682,7 +682,7 @@ export function QueueListTab({
             return (
             <QueueRow
               key={v.id}
-              name={v.name}
+              name={placeName(v.name, t)}
               st={st}
               onClick={() => onSelectVenueOnMap(v.id)}
               meta={

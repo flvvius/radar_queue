@@ -3,6 +3,7 @@ import { NIBIRU_VENUES, WALK_SPEED_M_PER_SEC } from '@/engine/nibiru-venues';
 import { SITE_SVG_FRAME } from '@/engine/site-geo.generated';
 import { siteToSvg, type Flat, type SiteModel } from '@/lib/site-model';
 import { approachPoints, cellCenter, snapOpen, type AccessPoint, type WalkGrid } from './entrance-route';
+import { placeLabel } from '@/engine/place-label';
 
 /**
  * Every public place on the site for the fan map, with a rough wait for the ones without a sensor.
@@ -59,21 +60,9 @@ export const PLACE_KIND_LABEL: Record<PlaceKind, string> = {
   police: 'Poliție',
 };
 
-const GENERIC_NAME_EN: Record<string, string> = {
-  'Prim ajutor': 'First aid',
-  'Intrare festival': 'Festival entrance',
-  Poliție: 'Police',
-  'Bar festival': 'Festival bar',
-  Poarta: 'Gate',
-};
-
-/** Generic place names (first aid, gates, police) in the fan's language; real names stay as they are. */
+/** Generic place names (first aid, gates, water stations) in the fan's language; real names stay as they are. */
 export function placeName(name: string, t: { locale: 'ro' | 'en' }): string {
-  if (t.locale !== 'en') return name;
-  // Numbered twins keep their number: «Bar festival 7» → «Festival bar 7», «Poarta 2» → «Gate 2».
-  const m = /^(.*?)((?:\s+\d+)?)$/.exec(name);
-  const base = m?.[1] ?? name;
-  return (GENERIC_NAME_EN[base] ?? base) + (m?.[2] ?? '');
+  return placeLabel(name, t.locale);
 }
 
 export const PLACE_KIND_LABEL_EN: Record<PlaceKind, string> = {

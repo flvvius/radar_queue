@@ -4,6 +4,7 @@
  */
 import type { VenueKind, VenueLiveState } from './types.js';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween } from './nibiru-venues.js';
+import { placeLabel } from './place-label.js';
 
 export type ChatLocale = 'ro' | 'en';
 
@@ -98,7 +99,9 @@ export function rulesAnswer(
     };
   }
   const kind = detectKind(question);
-  const fromName = VENUE_BY_ID[fromVenueId]?.shortName ?? VENUE_BY_ID[DEFAULT_FROM]!.shortName;
+  // Names in the answer's language (Water station, Toilets); matching below still uses the Romanian ones.
+  const nm = (s: string) => placeLabel(s, en ? 'en' : 'ro');
+  const fromName = nm(VENUE_BY_ID[fromVenueId]?.shortName ?? VENUE_BY_ID[DEFAULT_FROM]!.shortName);
   // A named venue wins over a category ("cum ajung la Sunset Bar?")
   const q = question.toLowerCase();
   const named = rows.find((r) => q.includes(r.name.toLowerCase()) || q.includes((VENUE_BY_ID[r.id]?.shortName ?? '\0').toLowerCase()));
@@ -112,8 +115,8 @@ export function rulesAnswer(
     return {
       reply: en
         ? here
-          ? `${named.name} (${named.zone}): you are here · ${state}.`
-          : `${named.name} (${named.zone}): ${named.walkM} m from ${fromName}, ~${named.walkMin} min on foot · ${state}. Tap the name to see the route on the map.`
+          ? `${nm(named.name)} (${named.zone}): you are here · ${state}.`
+          : `${nm(named.name)} (${named.zone}): ${named.walkM} m from ${fromName}, ~${named.walkMin} min on foot · ${state}. Tap the name to see the route on the map.`
         : here
           ? `${named.name} (${named.zone}): ești aici · ${state}.`
           : `${named.name} (${named.zone}): ${named.walkM} m de la ${fromName}, ~${named.walkMin} min pe jos · ${state}. Apasă pe nume ca să vezi traseul pe hartă.`,
@@ -135,7 +138,7 @@ export function rulesAnswer(
       : en ? `${r.walkM} m (~${r.walkMin} min on foot)` : `${r.walkM} m (~${r.walkMin} min pe jos)`;
   const lines = best.map((r, i) =>
     en
-      ? `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `queue ~${r.waitMin} min · `}${walk(r)}`
+      ? `${i + 1}. ${nm(r.name)} — ${r.kind === 'stage' ? '' : `queue ~${r.waitMin} min · `}${walk(r)}`
       : `${i + 1}. ${r.name} — ${r.kind === 'stage' ? '' : `coadă ~${r.waitMin} min · `}${walk(r)}`,
   );
   const head = en
