@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { listOutboxActions, loadCachedPublicKeyHex, OUTBOX_CHANGED_EVENT } from '@/lib/outbox-db';
 import { currentSessionOwner, loadScopedSnapshot } from '@/lib/pass-cache';
 import { useFanPrefs } from '@/lib/fan-prefs';
+import { countRo } from '@/lib/ro-plural';
 import './offline-readiness.css';
 
 export type OfflineReadinessStatus = 'ready' | 'partial' | 'offline';
@@ -243,7 +244,7 @@ export function OfflineReadinessBanner({
         ? {
             text:
               typeof cachedPassCount === 'number'
-                ? `Chei active · ${cachedPassCount} scanări locale`
+                ? `Chei active · ${countRo(cachedPassCount, 'scanare locală', 'scanări locale')}`
                 : 'Chei verificare salvate',
             tone: 'ok',
           }
@@ -254,7 +255,7 @@ export function OfflineReadinessBanner({
               typeof cachedPassCount === 'number'
                 ? cachedPassCount === 1
                   ? L('1 voucher salvat', '1 voucher saved')
-                  : L(`${cachedPassCount} vouchere salvate`, `${cachedPassCount} vouchers saved`)
+                  : L(countRo(cachedPassCount, 'voucher salvat', 'vouchere salvate'), `${cachedPassCount} vouchers saved`)
                 : effectiveLastSyncMs !== null
                   ? L('Cache pregătit', 'Cache ready')
                   : L('0 vouchere salvate', '0 vouchers saved'),
@@ -276,7 +277,7 @@ export function OfflineReadinessBanner({
           text:
             effectivePending === 1
               ? L('1 eveniment în așteptare', '1 event waiting')
-              : L(`${effectivePending} evenimente în așteptare`, `${effectivePending} events waiting`),
+              : L(countRo(effectivePending, 'eveniment în așteptare', 'evenimente în așteptare'), `${effectivePending} events waiting`),
           tone: 'warn',
         }
       : { text: L('0 · sincronizat', '0 · synced'), tone: 'ok' };
@@ -314,11 +315,10 @@ export function OfflineReadinessBanner({
         </span>
       </button>
 
-      {offline && (
-        <div className="orb-offline-note" role="status">
-          <span>{offlineSurfaceNote}</span>
-        </div>
-      )}
+      {/* Always mounted (empty online): a live region added together with its text is often not read. */}
+      <div className={offline ? 'orb-offline-note' : undefined} role="status">
+        {offline && <span>{offlineSurfaceNote}</span>}
+      </div>
 
       {expanded && (
         <ul className="orb-checklist" aria-label={L('Listă verificare offline', 'Offline checklist')}>

@@ -92,7 +92,7 @@ export function WaitBadge({
           <span>{t.L('Defect', 'Down')}</span>
         ) : (
           <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 3 }}>
-            <span>{Math.round(waitMin)}</span>
+            <span>{Number.isFinite(waitMin) ? Math.max(0, Math.round(waitMin)) : '–'}</span>
             <small style={{ fontSize: compact ? 12 : 13, fontWeight: 700 }}>min</small>
           </span>
         )}

@@ -110,7 +110,8 @@ export function formatDistance(meters: number, units: DistanceUnit, locale: FanL
     if (ft === 0) return '0 ft';
     return `${Math.max(10, Math.round(ft / 10) * 10)} ft`;
   }
-  if (m >= 1000) return `${decimal(m / 1000, 1, locale)} km`;
+  // 999.6 m rounds to 1000: say «1 km», not «1000 m».
+  if (Math.round(m) >= 1000) return `${decimal(m / 1000, 1, locale)} km`;
   return `${Math.round(m)} m`;
 }
 
