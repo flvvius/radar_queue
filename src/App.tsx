@@ -165,12 +165,22 @@ export function App() {
     );
   }
 
+  // The decision review reads its own endpoints only: no live radar socket behind it.
+  if (route === 'ops-review') {
+    return (
+      <RouteErrorBoundary en={en}>
+        <Suspense fallback={<RouteFallback en={en} />}>
+          <DecisionReviewPage />
+        </Suspense>
+      </RouteErrorBoundary>
+    );
+  }
+
   return (
     <RadarProvider>
       <RouteErrorBoundary en={en}>
         <Suspense fallback={<RouteFallback en={en} />}>
           {route === 'ops' && <OpsDashboard />}
-          {route === 'ops-review' && <DecisionReviewPage />}
           {route === 'ops-analytics' && <OpsAnalyticsPage />}
           {route === 'staff' && <StaffPad />}
           {route === 'staff-stats' && <StaffStatsPage />}

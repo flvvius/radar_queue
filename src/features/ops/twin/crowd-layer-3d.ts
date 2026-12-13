@@ -25,11 +25,32 @@ export interface AnchoredLabel {
   below?: boolean;
 }
 
-/** Positions HTML labels over 3D points; hides those behind the camera or off screen. */
-export function placeLabels(labels: AnchoredLabel[], camera: THREE.Camera, w: number, h: number, tmp: THREE.Vector3) {
+const lastTransform = new WeakMap<HTMLElement, string>();
+
+/**
+ * Writes a label's position and opacity only when they changed (a still camera writes
+ * nothing). Returns true when it wrote, so the caller knows the labels moved.
+ */
+export function moveLabel(el: HTMLElement, transform: string | null, opacity: '0' | '1'): boolean {
+  let wrote = false;
+  if (transform !== null && lastTransform.get(el) !== transform) {
+    lastTransform.set(el, transform);
+    el.style.transform = transform;
+    wrote = true;
+  }
+  if (el.style.opacity !== opacity) {
+    el.style.opacity = opacity;
+    wrote = true;
+  }
+  return wrote;
+}
+
+/** Positions HTML labels over 3D points; hides those behind the camera or off screen. Returns true if any moved. */
+export function placeLabels(labels: AnchoredLabel[], camera: THREE.Camera, w: number, h: number, tmp: THREE.Vector3): boolean {
+  let moved = false;
   for (const l of labels) {
     if (!l.visible) {
-      if (l.el.style.opacity !== '0') l.el.style.opacity = '0';
+      if (moveLabel(l.el, null, '0')) moved = true;
       continue;
     }
     const near = l.maxDist === undefined || camera.position.distanceTo(l.at) < l.maxDist;
@@ -37,14 +58,16 @@ export function placeLabels(labels: AnchoredLabel[], camera: THREE.Camera, w: nu
     const lx = (tmp.x * 0.5 + 0.5) * w;
     const ly = (-tmp.y * 0.5 + 0.5) * h;
     const on = near && tmp.z < 1 && lx > -60 && lx < w + 60 && ly > -30 && ly < h + 40;
-    l.el.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) translate(-50%, ${l.below ? '6px' : '-100%'})`;
-    l.el.style.opacity = on ? '1' : '0';
+    if (moveLabel(l.el, `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) translate(-50%, ${l.below ? '6px' : '-100%'})`, on ? '1' : '0')) moved = true;
   }
+  return moved;
 }
 
 /**
  * Hides labels that would overlap one placed earlier. Pass them most important
- * first (bars before places before cameras); call after this frame's positions are set.
+ * first (bars before places before cameras). It reads layout, so call it before any
+ * style write in a frame (the previous frame's layout is then still clean) and only
+ * at a throttled cadence, never right after moving labels.
  */
 export function declutterLabels(els: HTMLElement[], blockers: (Element | null)[] = [], pad = 3) {
   // Opaque HUD cards over the map count as taken space: a label under one would only peek out.

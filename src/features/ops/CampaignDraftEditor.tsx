@@ -32,28 +32,41 @@ export interface DraftOptions {
 
 const name = (id: string) => VENUE_BY_ID[id]?.shortName ?? id;
 
-/** Live server preview of `value` (debounced); `id` excludes that draft from its own conflicts */
-export function useDraftPreview(value: CampaignDraftInput, id?: string): DraftPreview | null {
+/**
+ * Live server preview of `value` (debounced); `id` excludes that draft from its own conflicts.
+ * `enabled` false (no editor open) sends nothing and clears the preview.
+ */
+export function useDraftPreview(value: CampaignDraftInput, id?: string, enabled = true): DraftPreview | null {
   const [preview, setPreview] = useState<DraftPreview | null>(null);
   const seq = useRef(0);
   const key = JSON.stringify(value);
   useEffect(() => {
     const n = ++seq.current;
+    if (!enabled) {
+      setPreview(null);
+      return;
+    }
+    // A newer edit aborts the older request; only the latest reply is shown.
+    const ctrl = new AbortController();
     const t = setTimeout(async () => {
       try {
         const res = await fetch('/api/ops/campaign-drafts/preview', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ ...value, id }),
+          signal: ctrl.signal,
         });
         const d = (await res.json()) as { ok: boolean } & Partial<DraftPreview>;
-        if (n === seq.current && d.ok && d.terms) setPreview({ terms: d.terms, issues: d.issues ?? [] });
+        if (n === seq.current && !ctrl.signal.aborted && d.ok && d.terms) setPreview({ terms: d.terms, issues: d.issues ?? [] });
       } catch {
         // keep the last preview; the dashboard banner shows offline
       }
     }, 250);
-    return () => clearTimeout(t);
-  }, [key, id]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [key, id, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
   return preview;
 }
 

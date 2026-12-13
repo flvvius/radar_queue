@@ -367,8 +367,21 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
     [],
   );
 
+  // The scrubber is local; the parent (whole dashboard + map) hears a minute change only once
+  // the thumb rests ~150 ms. New preview data or a policy switch goes up at once.
+  const pushed = useRef<{ preview: PreviewData | null; policy: TwinPolicy } | null>(null);
   useEffect(() => {
-    onPreviewRef.current?.(preview ? { branches: preview.branches, minute, policy, brokenVenueId: preview.key.split('|')[2] || null } : null);
+    const send = () => {
+      pushed.current = { preview, policy };
+      onPreviewRef.current?.(preview ? { branches: preview.branches, minute, policy, brokenVenueId: preview.key.split('|')[2] || null } : null);
+    };
+    const p = pushed.current;
+    if (!p || p.preview !== preview || p.policy !== policy) {
+      send();
+      return;
+    }
+    const id = window.setTimeout(send, 150);
+    return () => window.clearTimeout(id);
   }, [preview, minute, policy]);
 
   const resetToLive = () => {

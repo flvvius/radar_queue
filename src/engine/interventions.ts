@@ -360,13 +360,17 @@ export interface SensitivityCase {
   changed: boolean;
 }
 
-/** Re-run the decision at ±30% demand / service and zero response. Flags cases where the pick changes. */
+/**
+ * Re-run the decision at ±30% demand / service and zero response. Flags cases where the pick changes.
+ * Pass `base` (evaluateInterventions with the same state and assumptions) to skip re-running it.
+ */
 export function interventionSensitivity(
   state: RadarWorldState,
   assumptions: Partial<InterventionAssumptions> = {},
+  base?: InterventionEvaluation | null,
 ): SensitivityCase[] {
   const a = { ...DEFAULT_INTERVENTION_ASSUMPTIONS, ...assumptions };
-  const pick = evaluateInterventions(state, a)?.selectedId ?? null;
+  const pick = (base === undefined ? evaluateInterventions(state, a) : base)?.selectedId ?? null;
   const cases: [string, Partial<InterventionAssumptions>][] = [
     ['Cerere −30%', { demandMult: a.demandMult * 0.7 }],
     ['Cerere +30%', { demandMult: a.demandMult * 1.3 }],

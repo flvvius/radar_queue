@@ -41,23 +41,34 @@ export class ParticleField {
   private feed: CrowdFeed | null = null;
   private ways: Walkways | null = null;
   private tmp = { x: 0, z: 0 };
+  /** route key -> polyline; routeEnds parses a string, so look each route up once per walkway table. */
+  private polys = new Map<string, Polyline | null>();
 
   /** The browser walkway table (from the loaded site model); null = draw at the server's points. */
   setWalkways(ways: Walkways | null): void {
     if (ways === this.ways) return;
     this.ways = ways;
+    this.polys.clear();
     for (const p of this.list) this.place(p);
   }
 
   private poly(route: string): Polyline | null {
     if (!this.ways) return null;
-    const e = routeEnds(route);
-    return e ? this.ways.poly(e[0], e[1]) : null;
+    let line = this.polys.get(route);
+    if (line === undefined) {
+      const e = routeEnds(route);
+      line = e ? this.ways.poly(e[0], e[1]) : null;
+      this.polys.set(route, line);
+    }
+    return line;
   }
 
   private place(p: Particle): void {
     const line = this.poly(p.route);
-    if (!line) return;
+    if (line) this.placeOn(p, line);
+  }
+
+  private placeOn(p: Particle, line: Polyline): void {
     placeOnPath(line, p.u * line.length, p.lat, this.tmp);
     p.x = this.tmp.x;
     p.z = this.tmp.z;
@@ -86,10 +97,11 @@ export class ParticleField {
       } else {
         p = { key, route, u: ping.u, t: ping.t ?? 0, lat: lateralOf(ping.id), green, x: ping.x_m, z: ping.z_m, on: ping.u < 1 };
       }
-      if (!this.poly(route)) {
+      const line = this.poly(route);
+      if (!line) {
         p.x = ping.x_m;
         p.z = ping.z_m;
-      } else this.place(p);
+      } else this.placeOn(p, line);
       seen.set(key, p);
       next.push(p);
     }
@@ -114,7 +126,7 @@ export class ParticleField {
         : (WALK_SPEED_M_PER_SEC * (slowAt ? slowAt(p.x, p.z) : 1) * simSec) / line.length;
       p.u = Math.min(1, p.u + du);
       if (p.u >= 1) p.on = false;
-      this.place(p);
+      this.placeOn(p, line);
     }
   }
 }

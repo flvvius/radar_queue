@@ -67,13 +67,18 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
   const [resolveError, setResolveError] = useState<string | null>(null);
 
   const loadSeq = useRef(0);
+  const loadCtrl = useRef<AbortController | null>(null);
   const loadConflicts = useCallback(async () => {
     const my = ++loadSeq.current; // an older load landing after a resolve must not bring the row back
+    loadCtrl.current?.abort(); // and it stops downloading
+    const ctrl = new AbortController();
+    loadCtrl.current = ctrl;
     setLoading(true);
     try {
       const res = await fetch('/api/ops/scan-conflicts', {
         credentials: 'include',
         cache: 'no-store',
+        signal: ctrl.signal,
       });
       const data = (await res.json().catch(() => null)) as
         | (Record<string, unknown> & { ok?: boolean; error?: string })
@@ -103,12 +108,38 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
     }
   }, []);
 
+  // A hidden tab skips the parent's refresh ticks and reads once when it is shown again.
+  const missedTick = useRef(false);
   useEffect(() => {
+    if (document.hidden && conflicts) {
+      missedTick.current = true;
+      return;
+    }
     void loadConflicts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadConflicts, refreshTick]);
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden || !missedTick.current) return;
+      missedTick.current = false;
+      void loadConflicts();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      loadSeq.current++;
+      loadCtrl.current?.abort();
+    };
+  }, [loadConflicts]);
 
+  // Synchronous lock: two fast taps can both see resolvingId === null before React re-renders.
+  const resolvingRef = useRef(false);
   const handleResolve = async (item: ScanConflictItem, resolution: ConflictResolution) => {
-    if (resolvingId) return;
+    if (resolvingId || resolvingRef.current) return;
+    resolvingRef.current = true;
+    // A poll already in flight was read before this decision.
+    loadSeq.current++;
+    loadCtrl.current?.abort();
     setResolvingId(item.id);
     setResolveError(null);
     try {
@@ -136,6 +167,7 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
       setResolveError(err instanceof Error ? err.message : 'Nu am putut salva rezoluția conflictului.');
       void loadConflicts();
     } finally {
+      resolvingRef.current = false;
       setResolvingId(null);
     }
   };

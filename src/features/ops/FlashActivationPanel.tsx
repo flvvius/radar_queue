@@ -94,10 +94,18 @@ export function FlashActivationPanel() {
     setSlots(x.slots);
   };
 
+  // Latest read wins; a poll that started before a deploy/stop landed is dropped.
+  const seqRef = useRef(0);
+  const ctrlRef = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
+    ctrlRef.current?.abort();
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    const n = ++seqRef.current;
     try {
-      const res = await fetch('/api/ops/flash');
+      const res = await fetch('/api/ops/flash', { signal: ctrl.signal });
       const d = (await res.json()) as OpsFlashReply;
+      if (ctrl.signal.aborted || n !== seqRef.current) return;
       // A failing poll keeps the last good view (live activations and their stop buttons);
       // only a real auth refusal replaces it.
       if (!res.ok && res.status !== 401 && res.status !== 403) return;
@@ -110,11 +118,24 @@ export function FlashActivationPanel() {
 
   useEffect(() => {
     void refresh();
-    const t = setInterval(() => void refresh(), 3000);
-    const c = setInterval(() => setNow(Date.now()), 1000);
+    // A hidden tab neither polls nor ticks; it refreshes once when shown again.
+    const t = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 3000);
+    const c = setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 1000);
+    const onVis = () => {
+      if (document.hidden) return;
+      setNow(Date.now());
+      void refresh();
+    };
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       clearInterval(t);
       clearInterval(c);
+      document.removeEventListener('visibilitychange', onVis);
+      ctrlRef.current?.abort();
     };
   }, [refresh]);
 
@@ -132,20 +153,34 @@ export function FlashActivationPanel() {
   );
   const spotId = spot && spots.some((s) => s.venueId === spot) ? spot : (spots[0]?.venueId ?? '');
 
-  const deploy = async (body: Record<string, unknown>) => {
+  // One mutation at a time: a double click never launches or stops twice.
+  const busyRef = useRef(false);
+  const mutate = async (url: string, body: Record<string, unknown>) => {
+    if (busyRef.current) return null;
+    busyRef.current = true;
     setBusy(true);
+    ctrlRef.current?.abort();
+    seqRef.current++;
+    try {
+      return await post(url, body);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const deploy = async (body: Record<string, unknown>) => {
     setMsg(null);
-    const r = await post('/api/ops/flash/deploy', body);
-    setBusy(false);
+    const r = await mutate('/api/ops/flash/deploy', body);
+    if (!r) return false;
     setMsg(r.ok ? 'Activare lansată. Fanii din apropiere o văd acum.' : errorRo(r, 'Nu s-a putut lansa. Încearcă din nou.'));
     void refresh();
     return r.ok;
   };
 
   const end = async (id: string) => {
-    setBusy(true);
-    const r = await post(`/api/ops/flash/${id}/end`, {});
-    setBusy(false);
+    const r = await mutate(`/api/ops/flash/${id}/end`, {});
+    if (!r) return;
     setMsg(r.ok ? 'Activare oprită. Pasele deja luate rămân valabile până expiră.' : errorRo(r, 'Nu s-a putut opri. Încearcă din nou.'));
     void refresh();
   };

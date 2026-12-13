@@ -43,12 +43,10 @@ function writeFilters(f: Filters) {
   window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
 }
 
-const hhmm = (ms: number, withDay = false) =>
-  new Date(ms).toLocaleString('ro-RO', {
-    ...(withDay ? { day: '2-digit', month: 'short' } : {}),
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+// Two shared formatters: toLocaleString with options builds a new Intl.DateTimeFormat per call.
+const FMT_TIME = new Intl.DateTimeFormat('ro-RO', { hour: '2-digit', minute: '2-digit' });
+const FMT_DAY_TIME = new Intl.DateTimeFormat('ro-RO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+const hhmm = (ms: number, withDay = false) => (withDay ? FMT_DAY_TIME : FMT_TIME).format(ms);
 
 /** "sâm. 12 dec." for festival day "2026-12-12" (the opening's local date) */
 const dayLabel = (day: string) =>
@@ -279,28 +277,44 @@ function linePath(vals: Array<number | null>, x: (i: number) => number, y: (v: n
 
 /* --------------------------------------------------------------- page */
 
-export default function OpsAnalyticsPage() {
+/**
+ * Reads the live link from RadarProvider in a leaf, so the page (6 charts + the table)
+ * renders only when `connected` flips, not on every live tick.
+ */
+function ConnectionWatch({ onChange }: { onChange: (connected: boolean) => void }) {
   const { connected } = useRadar();
+  useEffect(() => onChange(connected), [connected, onChange]);
+  return null;
+}
+
+export default function OpsAnalyticsPage() {
+  const [connected, setConnected] = useState(true);
   const [filters, setFilters] = useState<Filters>(readFilters);
   const [report, setReport] = useState<AnalyticsReport | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const seq = useRef(0);
+  const inflight = useRef<AbortController | null>(null);
 
   const load = useCallback(async (f: Filters) => {
     const my = ++seq.current;
+    // A newer filter or poll supersedes the old request instead of queueing behind it.
+    inflight.current?.abort();
+    const ctrl = new AbortController();
+    inflight.current = ctrl;
     setLoading(true);
     try {
       const p = new URLSearchParams(f.day ? { day: f.day } : { range: f.range });
       if (f.venue) p.set('venue', f.venue);
       if (f.campaign) p.set('campaign', f.campaign);
-      const res = await fetch(`/api/ops/analytics?${p}`, { credentials: 'same-origin', cache: 'no-store' });
+      const res = await fetch(`/api/ops/analytics?${p}`, { credentials: 'same-origin', cache: 'no-store', signal: ctrl.signal });
       const d = (await res.json().catch(() => null)) as { ok?: boolean; report?: AnalyticsReport; error?: string } | null;
       if (my !== seq.current) return;
       if (!res.ok || !d?.ok || !d.report) throw new Error(res.status === 401 || res.status === 403 ? 'Sesiunea de operator a expirat. Reîncarcă pagina.' : 'Serverul nu a răspuns.');
       setReport(d.report);
       setErr(null);
     } catch (e) {
+      if (ctrl.signal.aborted) return;
       if (my === seq.current) setErr(e instanceof Error ? e.message : 'Serverul nu a răspuns.');
     } finally {
       if (my === seq.current) setLoading(false);
@@ -311,9 +325,20 @@ export default function OpsAnalyticsPage() {
     writeFilters(filters);
     void load(filters);
     const every = filters.range === '1h' && !filters.day ? 15_000 : 60_000;
-    const t = window.setInterval(() => void load(filters), every);
-    return () => window.clearInterval(t);
+    // No polling in a hidden tab; coming back refreshes at once.
+    const t = window.setInterval(() => {
+      if (!document.hidden) void load(filters);
+    }, every);
+    const onVis = () => {
+      if (!document.hidden) void load(filters);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [filters, load]);
+  useEffect(() => () => inflight.current?.abort(), []);
 
   // reconnect: reload at once instead of waiting for the next poll
   const wasConnected = useRef(connected);
@@ -335,6 +360,7 @@ export default function OpsAnalyticsPage() {
 
   return (
     <main className="an-root">
+      <ConnectionWatch onChange={setConnected} />
       <header className="an-head">
         <a className="qr-btn qr-btn-quiet an-back" href="/ops">
           <ArrowLeft size={18} aria-hidden="true" /> Înapoi la hartă

@@ -23,7 +23,7 @@ import {
   peakDensity,
   type CrowdLayer,
 } from './twin/crowd-feed';
-import { createCrowdLayer3D, declutterLabels, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
+import { createCrowdLayer3D, declutterLabels, moveLabel, placeLabels, type AnchoredLabel } from './twin/crowd-layer-3d';
 import { sitePois, type SitePoi } from './twin/site-pois';
 import { crowdSpeedShare, densityAt, frameSeconds, simRate } from './twin/walkers';
 import { ParticleField } from './twin/particles';
@@ -300,9 +300,14 @@ interface SceneProps {
   /** Moving dots, owned by the parent so 2D and 3D share them */
   field: ParticleField;
   onFallback: (reason: TwinFallbackReason) => void;
+  /** An opaque panel covers the map (full-screen side panel on wide screens): stop rendering. */
+  covered?: boolean;
 }
 
-function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field, onFallback }: SceneProps) {
+/** Same breakpoint as ops-panel-wide.css: below it the wide panel does not cover the map. */
+const WIDE_PANEL_QUERY = '(min-width: 901px)';
+
+function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field, onFallback, covered = false }: SceneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
   const safeRef = useRef<HTMLDivElement | null>(null);
@@ -322,6 +327,12 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
   layerRef.current = layer;
   const fieldRef = useRef(field);
   fieldRef.current = field;
+  const coveredRef = useRef(covered);
+  coveredRef.current = covered;
+  const kickRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!covered) kickRef.current?.();
+  }, [covered]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -330,6 +341,7 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
     if (!host || !labelLayer) return;
 
     let failed = false;
+    let disposed = false;
     const fail = (reason: TwinFallbackReason) => {
       if (failed) return;
       failed = true;
@@ -388,7 +400,8 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
 
     let built: ReturnType<typeof buildSiteScene>;
     try {
-      built = buildSiteScene(site, { geo, mat, tex: (t) => textures.push(t) }, { shadows });
+      // The ortho photo loads async: if it lands after cleanup, free it at once.
+      built = buildSiteScene(site, { geo, mat, tex: (t) => (disposed ? t.dispose() : textures.push(t)) }, { shadows });
     } catch (err) {
       console.error('Site model could not be built; switching to 2D', err);
       renderer.dispose();
@@ -640,7 +653,6 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
 
     /* ---------- frame loop */
     let raf = 0;
-    let disposed = false;
     let last = performance.now();
     let fpsWinStart = last;
     let fpsFrames = 0;
@@ -659,10 +671,39 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
       resize();
     };
 
+    // Labels: positions are written only when they change; the overlap check reads layout,
+    // so it runs at the start of a frame (layout still clean from the last paint), throttled.
+    let labelsDirty = true;
+    let lastDeclutter = 0;
+    const wideMql = typeof window.matchMedia === 'function' ? window.matchMedia(WIDE_PANEL_QUERY) : null;
+    const isPaused = () => document.hidden || (coveredRef.current && (wideMql?.matches ?? true));
+    let particlesDirty = true;
+    let lastList: unknown = null;
+    let lastPeople = '';
+
     const frame = (now: number) => {
+      raf = 0;
       if (disposed || failed) return;
+      // Hidden tab or a full-screen panel over the map: stop until kick() restarts the loop.
+      if (isPaused()) return;
       raf = requestAnimationFrame(frame);
       try {
+        if ((labelsDirty && now - lastDeclutter > 120) || now - lastDeclutter > 1000) {
+          labelsDirty = false;
+          lastDeclutter = now;
+          // Most important first: bars, then food/minor venues, stages, gates and first aid, other places, cameras.
+          declutterLabels([
+            ...rigLabelOrder,
+            ...stageLabels.map((sl) => sl.el),
+            ...poiLabelOrder,
+            ...crowdLayer.cameraLabels.map((c) => c.el),
+          ], [
+            document.querySelector('.qrt-crowd'),
+            document.querySelector('.qrt-legend-panel:not([hidden])'),
+            document.querySelector('.qrt-legend-btn'),
+            ...document.querySelectorAll('.qrt-hud-top > *, .qrt-attrib, .qrt-presets, .ops-ribbon-item, .ops-preview-badge'),
+          ]);
+        }
         const gap = now - last;
         const dt = Math.min(0.05, gap / 1000);
         // Walkers use the real gap (any frame rate) but nothing after a pause/background.
@@ -785,8 +826,7 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
           const lx = (proj.x * 0.5 + 0.5) * w;
           const ly = (-proj.y * 0.5 + 0.5) * h;
           const visible = proj.z < 1 && lx > -80 && lx < w + 80 && ly > -40 && ly < h + 60;
-          r.label.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) translate(-50%, -100%)`;
-          r.label.style.opacity = visible ? '1' : '0';
+          if (moveLabel(r.label, `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) translate(-50%, -100%)`, visible ? '1' : '0')) labelsDirty = true;
 
           const alloc = camp?.allocations.find((a) => a.venueId === r.node.id);
           const isOrigin = camp?.originVenueId === r.node.id;
@@ -800,6 +840,7 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
           const text = `${vs?.severity}|${waitText(vs)}|${sub}`;
           if (text !== r.lastText) {
             r.lastText = text;
+            labelsDirty = true;
             r.glyphEl.textContent = stopped ? '✕' : severityGlyph(vs?.severity);
             r.waitEl.textContent = waitText(vs);
             const color = stopped ? 'var(--muted)' : severityVar(vs?.severity);
@@ -813,78 +854,77 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
         }
         // crowd feed: repaint the heatmap only when the data or the layer changed
         if (crowdRef.current !== appliedCrowd || layerRef.current !== appliedLayer) {
-          if (crowdRef.current !== appliedCrowd) setPings(crowdRef.current);
+          if (crowdRef.current !== appliedCrowd) {
+            setPings(crowdRef.current);
+            particlesDirty = true;
+          }
           appliedCrowd = crowdRef.current;
           appliedLayer = layerRef.current;
           crowdLayer.update(appliedCrowd, appliedLayer);
+          labelsDirty = true;
         }
-        placeLabels(crowdLayer.cameraLabels, camera, w, h, tmpV);
+        if (placeLabels(crowdLayer.cameraLabels, camera, w, h, tmpV)) labelsDirty = true;
         for (const p of pois) p.visible = !p.poi.festival || festivalOn;
-        placeLabels(pois, camera, w, h, tmpV);
+        if (placeLabels(pois, camera, w, h, tmpV)) labelsDirty = true;
 
         for (const sl of stageLabels) {
           const show = !sl.festival || festivalOn;
           proj.copy(sl.at).project(camera);
           const lx = (proj.x * 0.5 + 0.5) * w;
           const ly = (-proj.y * 0.5 + 0.5) * h;
-          sl.el.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) translate(-50%, -100%)`;
-          sl.el.style.opacity = show && proj.z < 1 ? '1' : '0';
+          if (moveLabel(sl.el, `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) translate(-50%, -100%)`, show && proj.z < 1 ? '1' : '0')) labelsDirty = true;
         }
-        // Most important first: bars, then food/minor venues, stages, gates and first aid, other places, cameras.
-        declutterLabels([
-          ...rigLabelOrder,
-          ...stageLabels.map((sl) => sl.el),
-          ...poiLabelOrder,
-          ...crowdLayer.cameraLabels.map((c) => c.el),
-        ], [
-          document.querySelector('.qrt-crowd'),
-          document.querySelector('.qrt-legend-panel:not([hidden])'),
-          document.querySelector('.qrt-legend-btn'),
-          ...document.querySelectorAll('.qrt-hud-top > *, .qrt-attrib, .qrt-presets, .ops-ribbon-item, .ops-preview-badge'),
-        ]);
 
-        // particles
-        crowdColor.set(sev.people);
-        peelColor.set(sev.peel);
-        for (let i = 0; i < STILL; i++) {
-          if (i >= pingCount) {
-            size[i] = 0;
-            continue;
-          }
-          const x = pingCur[i * 2];
-          const z = pingCur[i * 2 + 1];
-          pos[i * 3] = x;
-          pos[i * 3 + 1] = H(x, z) + 1.3;
-          pos[i * 3 + 2] = z;
-          col[i * 3] = crowdColor.r;
-          col[i * 3 + 1] = crowdColor.g;
-          col[i * 3 + 2] = crowdColor.b;
-          size[i] = 1.9;
-        }
-        // Moving people: one dot per simulated walker, gliding in sim time between server feeds.
+        // particles: refill and re-upload only when the feed, the walkers or the colours changed
         const fld = fieldRef.current;
         const feedNow = crowdRef.current;
         fld.sync(feedNow);
-        fld.step(reduced ? 0 : walkSec * simRate(s), (x, z) => crowdSpeedShare(densityAt(feedNow, x, z)));
-        for (let k = 0; k < N - STILL; k++) {
-          const i = STILL + k;
-          const p = fld.list[k];
-          if (!p || !p.on) {
-            size[i] = 0;
-            continue;
+        const stepSec = reduced ? 0 : walkSec * simRate(s);
+        fld.step(stepSec, (x, z) => crowdSpeedShare(densityAt(feedNow, x, z)));
+        const people = `${sev.people}|${sev.peel}`;
+        if (stepSec > 0 || fld.list !== lastList || people !== lastPeople) particlesDirty = true;
+        lastList = fld.list;
+        lastPeople = people;
+        if (particlesDirty) {
+          particlesDirty = false;
+          crowdColor.set(sev.people);
+          peelColor.set(sev.peel);
+          for (let i = 0; i < STILL; i++) {
+            if (i >= pingCount) {
+              size[i] = 0;
+              continue;
+            }
+            const x = pingCur[i * 2];
+            const z = pingCur[i * 2 + 1];
+            pos[i * 3] = x;
+            pos[i * 3 + 1] = H(x, z) + 1.3;
+            pos[i * 3 + 2] = z;
+            col[i * 3] = crowdColor.r;
+            col[i * 3 + 1] = crowdColor.g;
+            col[i * 3 + 2] = crowdColor.b;
+            size[i] = 1.9;
           }
-          pos[i * 3] = p.x;
-          pos[i * 3 + 1] = H(p.x, p.z) + 1.1;
-          pos[i * 3 + 2] = p.z;
-          const c = p.green ? peelColor : crowdColor;
-          col[i * 3] = c.r;
-          col[i * 3 + 1] = c.g;
-          col[i * 3 + 2] = c.b;
-          size[i] = p.green ? 2.8 : 2.1;
+          // Moving people: one dot per simulated walker, gliding in sim time between server feeds.
+          for (let k = 0; k < N - STILL; k++) {
+            const i = STILL + k;
+            const p = fld.list[k];
+            if (!p || !p.on) {
+              size[i] = 0;
+              continue;
+            }
+            pos[i * 3] = p.x;
+            pos[i * 3 + 1] = H(p.x, p.z) + 1.1;
+            pos[i * 3 + 2] = p.z;
+            const c = p.green ? peelColor : crowdColor;
+            col[i * 3] = c.r;
+            col[i * 3 + 1] = c.g;
+            col[i * 3 + 2] = c.b;
+            size[i] = p.green ? 2.8 : 2.1;
+          }
+          pGeo.attributes.position.needsUpdate = true;
+          pGeo.attributes.aColor.needsUpdate = true;
+          pGeo.attributes.aSize.needsUpdate = true;
         }
-        pGeo.attributes.position.needsUpdate = true;
-        pGeo.attributes.aColor.needsUpdate = true;
-        pGeo.attributes.aSize.needsUpdate = true;
 
         for (const a of arcs) {
           a.bead.position.copy(a.curve.getPoint(reduced ? 0.5 : (t * 0.25 + a.phase) % 1));
@@ -924,6 +964,13 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
     resize();
     applyTheme();
     raf = requestAnimationFrame(frame);
+    const kick = () => {
+      if (raf || disposed || failed || isPaused()) return;
+      raf = requestAnimationFrame(frame);
+    };
+    kickRef.current = kick;
+    document.addEventListener('visibilitychange', kick);
+    wideMql?.addEventListener?.('change', kick);
 
     const ro = new ResizeObserver(resize);
     ro.observe(host);
@@ -938,6 +985,9 @@ function TwinScene3D({ site, state, theme, palette, preset, crowd, layer, field,
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      kickRef.current = null;
+      document.removeEventListener('visibilitychange', kick);
+      wideMql?.removeEventListener?.('change', kick);
       ro.disconnect();
       controls.removeEventListener('start', onControlStart);
       controls.dispose();
@@ -991,15 +1041,39 @@ const ROT_DEG = (ROT * 180) / Math.PI;
 const rotPt = (x: number, z: number) => ({ x: x * Math.cos(ROT) - z * Math.sin(ROT), z: x * Math.sin(ROT) + z * Math.cos(ROT) });
 const VIEW = { u0: SITE_SVG_FRAME.cu - 330, v0: SITE_SVG_FRAME.cv - 350, w: 660, h: 700 };
 
-/** Heatmap as one image in site metres; repainted only when the layer's data changes. */
+/**
+ * Heatmap as one image in site metres; repainted only when the layer's data changes.
+ * Encoded off the render path (canvas.toBlob, async) into an object URL, not a sync data URL.
+ */
 const HeatImage2D = memo(function HeatImage2D({ feed, layer, sig }: { feed: CrowdFeed; layer: CrowdLayer; sig: string }) {
-  const href = useMemo(() => {
-    if (layer === 'off' || typeof document === 'undefined') return '';
+  const [href, setHref] = useState('');
+  const feedRef = useRef(feed);
+  feedRef.current = feed;
+  useEffect(() => {
+    if (layer === 'off' || typeof document === 'undefined') {
+      setHref('');
+      return;
+    }
+    let live = true;
+    let url = '';
     const cv = document.createElement('canvas');
-    return paintHeatmap(cv, feed, layer, 3) ? cv.toDataURL('image/png') : '';
+    if (!paintHeatmap(cv, feedRef.current, layer, 3)) return;
+    const done = (blob: Blob | null) => {
+      if (!live || !blob) return;
+      url = URL.createObjectURL(blob);
+      setHref(url);
+    };
+    if (typeof cv.toBlob === 'function') cv.toBlob(done, 'image/png');
+    else setHref(cv.toDataURL('image/png'));
+    return () => {
+      live = false;
+      // The next image replaces this one in the same commit; free it after that paint.
+      if (url) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
     // sig carries the data change; feed identity changes every tick
-  }, [sig]);
-  if (!href) return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, layer]);
+  if (!href || layer === 'off') return null;
   return (
     <image
       href={href}
@@ -1124,10 +1198,18 @@ function TwinSvg2D({ state, palette, site, crowd, layer, field, cam, onCam }: Sv
   onCamRef.current = onCam;
   const sizeRef = useRef(box);
   sizeRef.current = box;
+  // Drag, wheel and pinch fire many events per frame: keep the newest camera in a ref and
+  // hand it to the parent once per animation frame, so React renders at most at frame rate.
+  const camRaf = useRef(0);
   const apply = (next: Cam2D) => {
     camRef.current = next;
-    onCamRef.current(next);
+    if (camRaf.current) return;
+    camRaf.current = requestAnimationFrame(() => {
+      camRaf.current = 0;
+      onCamRef.current(camRef.current);
+    });
   };
+  useEffect(() => () => cancelAnimationFrame(camRaf.current), []);
   useLayoutEffect(() => {
     const el = boxRef.current;
     if (!el) return;
@@ -1237,8 +1319,12 @@ function TwinSvg2D({ state, palette, site, crowd, layer, field, cam, onCam }: Sv
       last = now;
       if (document.hidden) return;
       const { state: st, crowd: feed, field: f } = live.current;
+      const sec = frameSeconds(gap) * simRate(st);
+      // Paused (0×) or nothing walking: no dot moves, so skip the 600-dot re-render.
+      if (!(sec > 0)) return;
       f.sync(feed);
-      f.step(frameSeconds(gap) * simRate(st), (x, z) => crowdSpeedShare(densityAt(feed, x, z)));
+      if (!f.list.some((p) => p.on)) return;
+      f.step(sec, (x, z) => crowdSpeedShare(densityAt(feed, x, z)));
       setTick((n) => n + 1);
     }, 85);
     return () => window.clearInterval(id);
@@ -1375,6 +1461,8 @@ interface TwinProps {
   onPresetChange?: (n: number) => void;
   onFallback: (reason: TwinFallbackReason) => void;
   fallbackReason?: TwinFallbackReason | null;
+  /** An opaque full-screen panel covers the map: the 3D view stops rendering meanwhile. */
+  covered?: boolean;
 }
 
 const LABEL_CSS = `
@@ -1422,6 +1510,7 @@ const FALLBACK_TEXT: Record<Exclude<TwinFallbackReason, 'manual'>, string> = {
 };
 
 const LAYER_KEY = 'qr.ops.twin.crowdLayer';
+const FALLBACK_FEED_MS = 4000;
 
 function readLayer(): CrowdLayer {
   try {
@@ -1664,7 +1753,7 @@ function MapControls2D({ cam, onCam }: { cam: Cam2D; onCam: (c: Cam2D) => void }
   );
 }
 
-export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, onFallback, fallbackReason }: TwinProps) {
+export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, onFallback, fallbackReason, covered = false }: TwinProps) {
   const palette = useTwinPalette(theme);
   const [layer, setLayerState] = useState<CrowdLayer>(readLayer);
   const setLayer = (l: CrowdLayer) => {
@@ -1689,9 +1778,16 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
   // Kept here, not in the 2D view: refreshes and a 3D round trip keep the operator's framing.
   const [cam2d, setCam2d] = useState<Cam2D>(() => fitCam(VIEW));
   const lastServerFeed = useRef<CrowdFeed | null>(null);
+  // Local stand-in feed (no server crowd): 6k Gaussian cells + 600 samples. Recompute it at most
+  // every few seconds, not on every 1 s state tick; venue queues barely move in that time.
+  const fallbackFeed = useRef<{ at: number; mode: string | undefined; feed: CrowdFeed } | null>(null);
   const crowd = useMemo(() => {
+    const raw = (state as { crowd?: unknown } | null)?.crowd;
+    const prev = fallbackFeed.current;
+    if (!raw && !lastServerFeed.current && prev && prev.mode === state?.mode && Date.now() - prev.at < FALLBACK_FEED_MS) return prev.feed;
     const r = crowdFeedFor(state, lastServerFeed.current);
     if (r.fromServer) lastServerFeed.current = r.feed;
+    else fallbackFeed.current = { at: Date.now(), mode: state?.mode, feed: r.feed };
     return r.feed;
   }, [state]);
   const [site, setSite] = useState<SiteModel | null>(() => getLoadedSiteModel());
@@ -1729,7 +1825,7 @@ export function NibiruCrowdTwin3D({ state, theme, view, preset, onPresetChange, 
       {view === '3d' ? (
         site ? (
           <SceneBoundary onError={() => onFallback('webgl_error')}>
-            <TwinScene3D site={site} state={state} theme={theme} palette={palette} preset={preset} crowd={crowd} layer={layer} field={field} onFallback={onFallback} />
+            <TwinScene3D site={site} state={state} theme={theme} palette={palette} preset={preset} crowd={crowd} layer={layer} field={field} onFallback={onFallback} covered={covered} />
           </SceneBoundary>
         ) : (
           <div className="qrt-safe">

@@ -75,14 +75,19 @@ export function IncrementalityPanel({
   const [error, setError] = useState<string | null>(null);
 
   // Only the newest request may write: a slow answer for the previous campaign is dropped.
+  // A newer request aborts the older one, so rapid refreshes never queue heavy queries.
   const loadSeq = useRef(0);
+  const loadCtrl = useRef<AbortController | null>(null);
   const loadReport = useCallback(async () => {
     const seq = ++loadSeq.current;
+    loadCtrl.current?.abort();
+    const ctrl = new AbortController();
+    loadCtrl.current = ctrl;
     setLoading(true);
     try {
       const res = await fetch(
         `/api/v1/incrementality/${encodeURIComponent(targetCampaign)}`,
-        { credentials: 'include', cache: 'no-store' },
+        { credentials: 'include', cache: 'no-store', signal: ctrl.signal },
       );
       const data = (await res.json().catch(() => null)) as
         | (Record<string, unknown> & { ok?: boolean; error?: string })
@@ -110,12 +115,34 @@ export function IncrementalityPanel({
     }
   }, [targetCampaign]);
 
+  // A hidden tab skips the parent's refresh ticks and reads once when it is shown again.
+  const missedTick = useRef(false);
   useEffect(() => {
+    if (document.hidden && report) {
+      missedTick.current = true;
+      return;
+    }
     void loadReport();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadReport, refreshTick]);
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden || !missedTick.current) return;
+      missedTick.current = false;
+      void loadReport();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      loadSeq.current++;
+      loadCtrl.current?.abort();
+    };
+  }, [loadReport]);
 
+  const seedingRef = useRef(false);
   const handleDemoSeed = async () => {
-    if (seeding) return;
+    if (seedingRef.current) return;
+    seedingRef.current = true;
     setSeeding(true);
     setError(null);
     try {
@@ -139,6 +166,7 @@ export function IncrementalityPanel({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Nu am putut simula eșantionul A/B.');
     } finally {
+      seedingRef.current = false;
       setSeeding(false);
     }
   };

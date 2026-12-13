@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useDeferredValue, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import type { RadarWorldState } from '@/engine/types';
 import { useRadar } from '@/lib/radar-client';
@@ -23,6 +23,20 @@ import './interventions.css';
 
 const TARGETS = [8, 10, 12];
 
+/**
+ * Only what evaluateInterventions reads: the origin pick and each venue's queue inputs.
+ * The live snapshot is a new object every 1 s tick; the 7 queue simulations rerun only
+ * when one of these numbers changes.
+ */
+function decisionKey(state: RadarWorldState): string {
+  const camp = state.activeCampaign ?? state.proposedCampaign;
+  let k = camp?.originVenueId ?? '';
+  for (const [id, v] of Object.entries(state.venues)) {
+    k += `|${id}:${v.effectiveWaitMin},${v.serviceEfficiencyEta},${v.queueLengthEst},${v.arrivalRatePerMin},${v.incomingPrewarmUnder3m},${v.incomingPrewarmCount},${v.opStatus},${v.severity},${v.outageProb}`;
+  }
+  return k;
+}
+
 function costCell(o: InterventionOutcome) {
   if (o.id === 'none' || o.id === 'free') return '€0';
   if (o.id === 'reserve') return fmtEur(o.costEur);
@@ -46,9 +60,20 @@ export function InterventionPanel({ state }: { state: RadarWorldState }) {
   // the approve button unmounts with its block on success: land on the result line
   const msgRef = useRef<HTMLDivElement>(null);
   useFocusIfLost(msgRef, [applyMsg]);
-  const a = useMemo(() => ({ responseUplift: uplift, targetWaitMin: target }), [uplift, target]);
-  const ev = useMemo(() => evaluateInterventions(state, a), [state, a]);
-  const sens = useMemo(() => interventionSensitivity(state, a), [state, a]);
+  // Dragging the slider stays smooth; the heavy re-run follows at lower priority.
+  const deferredUplift = useDeferredValue(uplift);
+  const deferredTarget = useDeferredValue(target);
+  const a = useMemo(() => ({ responseUplift: deferredUplift, targetWaitMin: deferredTarget }), [deferredUplift, deferredTarget]);
+  const key = decisionKey(state);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const { ev, sens } = useMemo(() => {
+    const s = stateRef.current;
+    const ev = evaluateInterventions(s, a);
+    return { ev, sens: interventionSensitivity(s, a, ev) };
+    // key stands for every input the model reads from the snapshot
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, a]);
 
   if (!ev) return <div className="ops-empty">Niciun bar în snapshotul live.</div>;
   const pick = ev.outcomes.find((o) => o.id === ev.selectedId)!;

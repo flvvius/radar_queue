@@ -65,9 +65,18 @@ function inputKey(s: RadarWorldState): string {
     .join(',');
   const budget = Math.round(s.sponsorAuction.reduce((a, b) => a + b.budgetRemainingEur, 0) / 25);
   const camp = s.activeCampaign ? `${s.activeCampaign.campaignId}:${s.activeCampaign.status}` : '-';
-  const minute = Math.floor(s.sim?.simMinute ?? (s.simSec ?? 0) / 60);
-  return [s.planRevision ?? 0, minute, s.setEndSimSec ?? '-', s.simulatedOffline ? 1 : 0, budget, camp, venues].join('|');
+  return [s.planRevision ?? 0, s.setEndSimSec ?? '-', s.simulatedOffline ? 1 : 0, budget, camp, venues].join('|');
 }
+
+function minuteOf(s: RadarWorldState): number {
+  return Math.floor(s.sim?.simMinute ?? (s.simSec ?? 0) / 60);
+}
+
+/**
+ * Thousands of venue replays per run: a clock-only change (fast-forward ticks a sim minute
+ * every second) waits until this long after the previous run; anything else reruns at once.
+ */
+const CLOCK_ONLY_GAP_MS = 3000;
 
 function BranchRow({ b, picked }: { b: SurgeBranch; picked: boolean }) {
   const off = b.excluded.length > 0;
@@ -225,8 +234,22 @@ export function SurgeSuggestionsPanel({
 }) {
   const latestState = useRef(state);
   latestState.current = state;
-  const key = state ? inputKey(state) : '';
-  const result = useMemo(() => (latestState.current ? suggestSurgeCampaigns(surgeInputFromWorld(latestState.current)) : null), [key]);
+  const structural = state ? inputKey(state) : '';
+  const minute = state ? minuteOf(state) : -1;
+  // Runs after render (never inside it), throttled when only the sim clock moved.
+  const [result, setResult] = useState(() => (state ? suggestSurgeCampaigns(surgeInputFromWorld(state)) : null));
+  const lastRun = useRef({ structural, minute, at: performance.now() });
+  useEffect(() => {
+    const prev = lastRun.current;
+    if (prev.structural === structural && prev.minute === minute) return;
+    const wait = prev.structural !== structural ? 0 : Math.max(0, CLOCK_ONLY_GAP_MS - (performance.now() - prev.at));
+    const id = window.setTimeout(() => {
+      const s = latestState.current;
+      lastRun.current = { structural: s ? inputKey(s) : '', minute: s ? minuteOf(s) : -1, at: performance.now() };
+      setResult(s ? suggestSurgeCampaigns(surgeInputFromWorld(s)) : null);
+    }, wait);
+    return () => window.clearTimeout(id);
+  }, [structural, minute]);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   // Fingerprints already shown: an unchanged opportunity is announced ("nou") only once.
   const [seen, setSeen] = useState<Set<string>>(() => new Set());

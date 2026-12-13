@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play, SkipForward } from 'lucide-react';
 import { useRadar } from '@/lib/radar-client';
 import { DemoTape } from '@/components/DemoTape';
@@ -47,10 +47,39 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
     };
   }, [shown]);
 
-  const run = (p: Promise<void>) => {
+  // One command in flight at a time; clicks meanwhile keep only the latest, sent next.
+  // Every command sets an absolute value (speed, paused, minute), so the latest wins and
+  // the controls stay usable instead of freezing until a slow reply arrives.
+  const inflight = useRef(false);
+  const queued = useRef<(() => Promise<void>) | null>(null);
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+      queued.current = null;
+    },
+    [],
+  );
+  const run = (start: () => Promise<void>) => {
+    if (inflight.current) {
+      queued.current = start;
+      return;
+    }
+    inflight.current = true;
     setBusy(true);
     setErr(null);
-    p.catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Comanda nu a ajuns la server.')).finally(() => setBusy(false));
+    start()
+      .catch((e: unknown) => {
+        if (alive.current) setErr(e instanceof Error ? e.message : 'Comanda nu a ajuns la server.');
+      })
+      .finally(() => {
+        inflight.current = false;
+        const next = queued.current;
+        queued.current = null;
+        if (!alive.current) return;
+        if (next) run(next);
+        else setBusy(false);
+      });
   };
 
   const view = useMemo(() => {
@@ -64,11 +93,11 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
   }, [sim]);
 
   if (!sim || !view) return null;
-  const off = disabled || busy;
+  const off = disabled;
   const pct = (min: number) => `${Math.min(100, Math.max(0, (min / view.span) * 100))}%`;
 
   return (
-    <section ref={barRef} className={`tl-bar surface-sheet ${details ? '' : 'is-compact'}`} aria-label="Cronologie simulată">
+    <section ref={barRef} className={`tl-bar surface-sheet ${details ? '' : 'is-compact'}`} aria-label="Cronologie simulată" aria-busy={busy || undefined}>
       {/* The clock is in the /ops headline and the speed on its button below: only the state here. */}
       <div className="tl-clock">
         <span className="tl-tag">{sim.paused ? 'Simulat · pauză' : 'Simulat'}</span>
@@ -81,13 +110,16 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
           aria-label={sim.paused ? 'Pornește simularea' : 'Pune simularea pe pauză'}
           aria-pressed={sim.paused}
           disabled={off}
-          onClick={() => run(setSimSpeed(undefined, !sim.paused))}
+          onClick={() => {
+            const paused = !sim.paused;
+            run(() => setSimSpeed(undefined, paused));
+          }}
         >
           {sim.paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
         </button>
         <div className="seg tl-seg" role="group" aria-label="Viteză simulare">
           {SPEEDS.map((s) => (
-            <button key={s} type="button" aria-pressed={!sim.paused && sim.speed === s} disabled={off} onClick={() => run(setSimSpeed(s, false))}>
+            <button key={s} type="button" aria-pressed={!sim.paused && sim.speed === s} disabled={off} onClick={() => run(() => setSimSpeed(s, false))}>
               {s}×
             </button>
           ))}
@@ -135,7 +167,10 @@ export function TimelineBar({ disabled = false }: { disabled?: boolean }) {
             type="button"
             className="qr-btn tl-skip"
             disabled={off || !view.next}
-            onClick={() => view.next && run(skipSim(view.next.atSimMin))}
+            onClick={() => {
+              const at = view.next?.atSimMin;
+              if (at !== undefined) run(() => skipSim(at));
+            }}
             title={view.next ? `Sari la ${fmtClock(view.base + view.next.atSimMin)}` : undefined}
           >
             <SkipForward size={15} aria-hidden="true" />

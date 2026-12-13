@@ -580,6 +580,8 @@ export default function OpsDashboard() {
   const headerRef = useRef<HTMLElement | null>(null);
   const kpiRef = useRef<HTMLElement | null>(null);
 
+  // One request per conductor action at a time: a double-tapped hotkey must not fire it twice.
+  const conductorInFlight = useRef(new Set<string>());
   const fireConductor = useCallback(
     (key: string) => {
       const c = CONDUCTOR.find((x) => x.key === key);
@@ -588,13 +590,17 @@ export default function OpsDashboard() {
         setConductorLast(`${c.key} · ${c.label} · oprit offline`);
         return;
       }
+      if (conductorInFlight.current.has(c.key)) return;
+      conductorInFlight.current.add(c.key);
       setConductorLast(`${c.key} · ${c.label}`);
       setActionErr(null);
       if (c.action === 'approve_220') setTab('plan');
-      runConductor(c.action, c.extra).catch(() => {
-        setConductorLast(`${c.key} · ${c.label} · eșuat`);
-        setActionErr(`„${c.label}” nu a ajuns la server. Verifică conexiunea și încearcă din nou.`);
-      });
+      runConductor(c.action, c.extra)
+        .catch(() => {
+          setConductorLast(`${c.key} · ${c.label} · eșuat`);
+          setActionErr(`„${c.label}” nu a ajuns la server. Verifică conexiunea și încearcă din nou.`);
+        })
+        .finally(() => conductorInFlight.current.delete(c.key));
     },
     [runConductor, conductorBlocked],
   );
@@ -758,6 +764,7 @@ export default function OpsDashboard() {
           onPresetChange={setPreset}
           onFallback={onFallback}
           fallbackReason={fallbackReason}
+          covered={panelOpen && panelWide}
         />
       </section>
       {preview && (

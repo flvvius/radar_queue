@@ -66,6 +66,7 @@ const UI = {
     inputLabel: 'Întrebare pentru copilot',
     langLabel: 'Limba',
     ask: 'Întreabă',
+    cancel: 'Anulează',
     talk: 'Ține și vorbește',
     talkTitle: 'Ține apăsat și vorbește',
     listening: '● Ascult…',
@@ -85,6 +86,7 @@ const UI = {
     inputLabel: 'Question for the copilot',
     langLabel: 'Language',
     ask: 'Ask',
+    cancel: 'Cancel',
     talk: 'Hold to talk',
     talkTitle: 'Hold and speak',
     listening: '● Listening…',
@@ -137,12 +139,27 @@ export function OpsCopilotDrawer() {
   const canSpeak = typeof window !== 'undefined' && speechCtor() !== null;
   const t = UI[locale];
 
-  useEffect(() => () => recRef.current?.abort(), []);
+  // Each question gets a token; cancel, a newer question or unmount bumps it, so a late
+  // reply (or its background refine) never lands on screen. askCopilot takes no signal.
+  const askSeq = useRef(0);
+  useEffect(
+    () => () => {
+      askSeq.current++;
+      recRef.current?.abort();
+    },
+    [],
+  );
+  const cancelAsk = () => {
+    askSeq.current++;
+    setBusy(false);
+  };
 
   const ask = useCallback(
     async (q: string) => {
       const text = q.trim();
       if (!text || busy) return;
+      const n = ++askSeq.current;
+      const current = () => n === askSeq.current;
       setQuery(text);
       setBusy(true);
       setError(null);
@@ -152,22 +169,24 @@ export function OpsCopilotDrawer() {
       const t0 = performance.now();
       try {
         const res = await askCopilot(text, locale, 'fast');
+        if (!current()) return;
         if (!res || typeof res.headline !== 'string') throw new Error('bad response');
         setAnswer({ ...res, latencyMs: res.latencyMs || Math.round(performance.now() - t0) });
         reviewedProposal.current = askedAbout;
         // Haiku rewrite in the background; swap it in only if this question is still on screen.
         void askCopilot(text, locale, 'refine')
           .then((refined) => {
-            if (refined?.engineMode !== 'llm_tools' || typeof refined.headline !== 'string') return;
+            if (!current() || refined?.engineMode !== 'llm_tools' || typeof refined.headline !== 'string') return;
             setAnswer((cur) => (cur && cur.id === res.id ? { ...refined, id: res.id } : cur));
           })
           .catch(() => undefined);
       } catch {
+        if (!current()) return;
         // Don't leave an older answer (and its action button) under a question it didn't answer.
         setAnswer(null);
         setError(UI[locale].noAnswer);
       } finally {
-        setBusy(false);
+        if (current()) setBusy(false);
       }
     },
     [askCopilot, busy, locale, proposalKey],
@@ -210,7 +229,8 @@ export function OpsCopilotDrawer() {
 
   const runSuggested = async () => {
     const a = answer?.suggestedAction;
-    if (!a) return;
+    // No second mutation from a double tap while the first is in flight.
+    if (!a || actionState === 'running') return;
     setError(null);
     setActionState('running');
     try {
@@ -287,9 +307,15 @@ export function OpsCopilotDrawer() {
             {listening ? t.listening : t.talk}
           </button>
         )}
-        <button type="submit" className="qr-btn qr-btn-accent ops-btn-sm" disabled={busy || !query.trim()}>
-          {busy ? '…' : t.ask}
-        </button>
+        {busy ? (
+          <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={cancelAsk}>
+            {t.cancel}
+          </button>
+        ) : (
+          <button type="submit" className="qr-btn qr-btn-accent ops-btn-sm" disabled={!query.trim()}>
+            {t.ask}
+          </button>
+        )}
       </form>
 
       <div className="ops-quick">

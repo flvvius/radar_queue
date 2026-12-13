@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DecisionReviewResponse } from '../../../server/decision-log';
 import type { DecisionReview, DecisionStatus, VenueComparison } from '../../engine/decision-review';
 import { countRo } from '@/lib/ro-plural';
@@ -171,26 +171,45 @@ export default function DecisionReviewPage() {
   const [data, setData] = useState<Response | null>(null);
   const [error, setError] = useState<'auth' | 'load' | null>(null);
 
+  // Latest request wins: switching days aborts the old one, and a late reply never overwrites a newer day.
+  const ctrlRef = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    ctrlRef.current?.abort();
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
     try {
       const res = await fetch(`/api/ops/decision-review${day ? `?day=${encodeURIComponent(day)}` : ''}`, {
         credentials: 'same-origin',
         cache: 'no-store',
+        signal: ctrl.signal,
       });
+      if (ctrl.signal.aborted) return;
       if (res.status === 401 || res.status === 403) return setError('auth');
       const body = (await res.json()) as Response & { ok?: boolean };
+      if (ctrl.signal.aborted) return;
       if (!res.ok || body.ok === false) throw new Error(String(res.status));
       setData(body);
       setError(null);
     } catch {
-      setError('load');
+      if (!ctrl.signal.aborted) setError('load');
     }
   }, [day]);
 
   useEffect(() => {
     void load();
-    const t = window.setInterval(() => void load(), 30_000);
-    return () => window.clearInterval(t);
+    // No polling while the tab is hidden; refresh once when it comes back.
+    const t = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 30_000);
+    const onVis = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+      ctrlRef.current?.abort();
+    };
   }, [load]);
 
   const pick = (d: string) => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { blankDraftInput, fmtFestivalTime, type CampaignDraft, type CampaignDraftInput, type DraftIssue, type DraftTerms } from '@/engine/campaign-drafts';
 import { useRadar } from '@/lib/radar-client';
 import { CampaignDraftEditor, useDraftPreview, type DraftOptions } from './CampaignDraftEditor';
@@ -48,6 +48,8 @@ function errorRo(r: Reply, fallback = 'Nu s-a putut salva. Încearcă din nou.')
   return r.messageRo ?? fallback;
 }
 
+const BLANK = blankDraftInput();
+
 function inputOf(d: CampaignDraft): CampaignDraftInput {
   const { originVenueId, targets, benefitType, benefitValue, discountCapEur, funder, budgetEur, fanCopyRo, startAtMs, durationMin } = d;
   return { originVenueId, targets, benefitType, benefitValue, discountCapEur, funder, budgetEur, fanCopyRo, startAtMs, durationMin };
@@ -71,7 +73,7 @@ export function CampaignDraftsPanel({
   const [msg, setMsg] = useState<{ text: string; issues?: DraftIssue[] } | null>(null);
   /** The list could not be read (network or server); null once a reply arrived. */
   const [loadErr, setLoadErr] = useState<string | null>(null);
-  const preview = useDraftPreview(editing?.value ?? blankDraftInput(), editing?.id);
+  const preview = useDraftPreview(editing?.value ?? BLANK, editing?.id, editing !== null);
   // The dashboard opens the panel full screen while a voucher is edited.
   const isEditing = editing !== null;
   useEffect(() => {
@@ -87,10 +89,20 @@ export function CampaignDraftsPanel({
     onSeedUsed?.();
   }, [seed, hasOptions, onSeedUsed]);
 
+  // Latest read wins: each read and each finished mutation bumps the sequence, so a poll
+  // that started before an approve/cancel landed can never overwrite its result.
+  const seqRef = useRef(0);
+  const ctrlRef = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
+    ctrlRef.current?.abort();
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    const n = ++seqRef.current;
+    const stale = () => ctrl.signal.aborted || n !== seqRef.current;
     try {
-      const res = await fetch('/api/ops/campaign-drafts');
+      const res = await fetch('/api/ops/campaign-drafts', { signal: ctrl.signal });
       const d = (await res.json().catch(() => null)) as Reply | null;
+      if (stale()) return;
       if (!d || (!res.ok && res.status !== 401 && res.status !== 403)) {
         setLoadErr('Ofertele nu s-au putut încărca. Reîncerc automat.');
         return;
@@ -100,14 +112,25 @@ export function CampaignDraftsPanel({
       if (d.serverTimeMs) setSkew(d.serverTimeMs - Date.now());
     } catch {
       // keep the last view
-      setLoadErr('Serverul nu răspunde. Reîncerc automat.');
+      if (!stale()) setLoadErr('Serverul nu răspunde. Reîncerc automat.');
     }
   }, []);
 
   useEffect(() => {
     void refresh();
-    const t = setInterval(() => void refresh(), 4000);
-    return () => clearInterval(t);
+    // No polling in a hidden tab; one fresh read when it is shown again.
+    const t = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 4000);
+    const onVis = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+      ctrlRef.current?.abort();
+    };
   }, [refresh]);
 
   const serverNow = Date.now() + skew;
@@ -116,10 +139,18 @@ export function CampaignDraftsPanel({
   const open = list.filter((d) => d.status === 'draft' || d.status === 'scheduled' || d.status === 'active' || d.status === 'failed');
   const past = list.filter((d) => d.status === 'ended' || d.status === 'cancelled').slice(0, 4);
 
-  const run = async (p: Promise<Reply>, okText: string) => {
+  // One mutation at a time: a double click never sends a second approve/cancel/save.
+  const busyRef = useRef(false);
+  const run = async (start: () => Promise<Reply>, okText: string): Promise<Reply> => {
+    if (busyRef.current) return { ok: false };
+    busyRef.current = true;
     setBusy(true);
     setMsg(null);
-    const r = await p;
+    // Drop any poll already in flight: it was read before this change.
+    ctrlRef.current?.abort();
+    seqRef.current++;
+    const r = await start();
+    busyRef.current = false;
     setBusy(false);
     setMsg(r.ok ? { text: okText } : { text: errorRo(r), issues: r.issues });
     void refresh();
@@ -129,17 +160,17 @@ export function CampaignDraftsPanel({
   const save = async () => {
     if (!editing) return;
     const r = editing.id
-      ? await run(call(`/api/ops/campaign-drafts/${editing.id}`, 'PUT', { ...editing.value, revision: editing.revision }), 'Ciornă salvată. Aprob-o ca să pornească.')
-      : await run(call('/api/ops/campaign-drafts', 'POST', editing.value), 'Ciornă salvată. Aprob-o ca să pornească.');
+      ? await run(() => call(`/api/ops/campaign-drafts/${editing.id}`, 'PUT', { ...editing.value, revision: editing.revision }), 'Ciornă salvată. Aprob-o ca să pornească.')
+      : await run(() => call('/api/ops/campaign-drafts', 'POST', editing.value), 'Ciornă salvată. Aprob-o ca să pornească.');
     if (r.ok) setEditing(null);
   };
 
   const approve = (d: DraftView) =>
     run(
-      call(`/api/ops/campaign-drafts/${d.id}/approve`, 'POST', { revision: d.revision }),
+      () => call(`/api/ops/campaign-drafts/${d.id}/approve`, 'POST', { revision: d.revision }),
       d.startAtMs && d.startAtMs > serverNow ? `Programată pentru ${fmtFestivalTime(d.startAtMs)}. Bugetul e rezervat.` : 'Oferta a pornit. Fanii o văd acum.',
     );
-  const cancel = (d: DraftView) => run(call(`/api/ops/campaign-drafts/${d.id}/cancel`, 'POST', { revision: d.revision }), 'Oferta a fost anulată. Bugetul rezervat e eliberat.');
+  const cancel = (d: DraftView) => run(() => call(`/api/ops/campaign-drafts/${d.id}/cancel`, 'POST', { revision: d.revision }), 'Oferta a fost anulată. Bugetul rezervat e eliberat.');
 
   if (data && !data.ok) return <p className="ops-note" role="alert">{errorRo(data, 'Ofertele nu s-au putut încărca. Încearcă din nou.')}</p>;
 

@@ -86,8 +86,8 @@ function downloadCsv(r: CampaignReport) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal });
   const data = (await res.json().catch(() => null)) as (T & { ok?: boolean; error?: string }) | null;
   if (!res.ok || !data || data.ok === false) {
     throw new Error(
@@ -213,31 +213,60 @@ export function ReportArchive() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<CampaignReport | null>(null);
 
+  // Latest list read wins (manual reload, poll); opening a report aborts the previous open.
+  const listCtrl = useRef<AbortController | null>(null);
+  const showCtrl = useRef<AbortController | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const load = useCallback(async () => {
+    listCtrl.current?.abort();
+    const ctrl = new AbortController();
+    listCtrl.current = ctrl;
     try {
-      const d = await getJson<{ reports: CampaignReportSummary[] }>('/api/ops/reports');
+      const d = await getJson<{ reports: CampaignReportSummary[] }>('/api/ops/reports', ctrl.signal);
+      if (ctrl.signal.aborted) return;
       setReports(d.reports);
       setError(null);
     } catch {
-      setError('Arhiva nu s-a putut încărca. Reîncerc automat la 30 s.');
+      if (!ctrl.signal.aborted) setError('Arhiva nu s-a putut încărca. Reîncerc automat la 30 s.');
     }
   }, []);
 
   useEffect(() => {
     void load();
-    const t = window.setInterval(() => void load(), 30_000);
-    return () => window.clearInterval(t);
+    // No polling in a hidden tab; one fresh read when it is shown again.
+    const t = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 30_000);
+    const onVis = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+      listCtrl.current?.abort();
+      showCtrl.current?.abort();
+    };
   }, [load]);
 
   const show = async (s: CampaignReportSummary) => {
+    showCtrl.current?.abort();
+    const ctrl = new AbortController();
+    showCtrl.current = ctrl;
+    const key = `${s.campaignId}:${s.version}`;
+    setOpening(key);
     try {
       const d = await getJson<{ report: CampaignReport | null }>(
         `/api/ops/reports/${encodeURIComponent(s.campaignId)}?version=${s.version}`,
+        ctrl.signal,
       );
+      if (ctrl.signal.aborted) return;
       if (d.report) setOpen(d.report);
       else setError('Raportul nu există.');
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (showCtrl.current === ctrl) setOpening(null);
     }
   };
 
@@ -300,9 +329,10 @@ export function ReportArchive() {
                     type="button"
                     className="qr-btn qr-btn-quiet"
                     onClick={() => void show(s)}
+                    disabled={opening === `${s.campaignId}:${s.version}`}
                     aria-label={`Deschide raportul ${s.campaignId} v${s.version}`}
                   >
-                    Deschide
+                    {opening === `${s.campaignId}:${s.version}` ? 'Se deschide…' : 'Deschide'}
                   </button>
                 </td>
               </tr>
