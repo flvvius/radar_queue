@@ -58,6 +58,12 @@ interface Evidence {
 }
 
 const EVENT_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+/**
+ * The caller passes the scan time after moving it onto the server clock with each request's
+ * own `sentAtMs`, so a retry of the same event lands a few ms to seconds apart (network delay).
+ * The event itself (principal + eventId + scannerSeq + venue) is what identifies it.
+ */
+const RETRY_TIME_SLACK_MS = 2 * 60_000;
 
 function hashPrincipal(principal: string): string {
   return createHash('sha256').update(`scan-receipt\u0000${principal}`).digest('hex');
@@ -126,7 +132,7 @@ export class ScanReceipts {
       row.principal_hash === ev.principalHash &&
       row.event_id === ev.eventId &&
       Number(row.scanner_seq) === ev.scannerSeq &&
-      Number(row.redeemed_at_ms) === ev.redeemedAtMs &&
+      Math.abs(Number(row.redeemed_at_ms) - ev.redeemedAtMs) <= RETRY_TIME_SLACK_MS &&
       row.venue_id === ev.venueId;
     return same ? 'duplicate' : 'conflict';
   }

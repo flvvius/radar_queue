@@ -10,6 +10,8 @@ describe('scan receipts', () => {
 
     expect(db.transaction(() => r.record(first, 2_000))).toBe(true);
     expect(r.classify(first)).toBe('duplicate');
+    // the retry's scan time was shifted by a different network delay: still the same event
+    expect(r.classify({ ...first, redeemedAtMs: 1_033 })).toBe('duplicate');
     // same time, different authenticated device (even if it claims the same scanner/event)
     expect(r.classify({ ...first, principal: 'fan-b' })).toBe('conflict');
     // same device, different scan event
