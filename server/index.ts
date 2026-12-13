@@ -2,7 +2,14 @@
  * Queue Radar server: one long-running Node process (Docker, Fly, `pnpm start`).
  * Routes live in ./app.
  */
-export {};
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const envFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.env');
+if (fs.existsSync(envFile) && typeof process.loadEnvFile === 'function') {
+  process.loadEnvFile(envFile);
+}
 if (process.argv.includes('--production')) process.env.NODE_ENV = 'production';
 const { buildApp } = await import('./app.js');
 
