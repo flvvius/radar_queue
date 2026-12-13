@@ -1320,7 +1320,7 @@ export default function StaffPad() {
   // ─────────────────────────────────────────────────────────────────────────
   if (!barOptions.length) {
     return (
-      <div className="sp-root">
+      <div className="sp-root" role="main">
         <style>{SCOPED_CSS}</style>
         <div className="sp-col">
           <StationRewards />
@@ -1336,11 +1336,11 @@ export default function StaffPad() {
   const showConn = task === (place?.vouchers ? 'scan' : 'activity');
   const myScans = ledger.filter((r) => r.venueId === bar);
   return (
-    <div className="sp-root">
+    <div className="sp-root" role="main">
       <style>{SCOPED_CSS}</style>
       <div className="sp-col">
         {/* ── 1. Top bar ─────────────────────────────────────────────────── */}
-        <header className="sp-head">
+        <div className="sp-head">
           <h1 className="sp-title">
             <span className="sp-title-sub">Staff</span>
             <span className="sp-title-main">{barName}</span>
@@ -1349,7 +1349,7 @@ export default function StaffPad() {
             Statistici
           </a>
           <ConnBadge offline={offline} airplane={airplane} netOnline={netOnline} />
-        </header>
+        </div>
 
         <div style={{ margin: '8px 0 12px', padding: '0 16px' }}>
           <OfflineReadinessBanner
