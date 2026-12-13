@@ -533,6 +533,24 @@ export default function BridgeInspector() {
     flashToast(`BT Pay · +${amount} RON pe brățară`);
   };
 
+  // Wallet sheet behaves like a native modal: focus moves in, Escape closes, focus goes back.
+  const walletCloseRef = useRef<HTMLButtonElement>(null);
+  const walletOpen = wallet !== null;
+  useEffect(() => {
+    if (!walletOpen) return;
+    const back = document.activeElement as HTMLElement | null;
+    const id = requestAnimationFrame(() => walletCloseRef.current?.focus({ preventScroll: true }));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWallet(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      cancelAnimationFrame(id);
+      window.removeEventListener('keydown', onKey);
+      if (back?.isConnected) back.focus({ preventScroll: true });
+    };
+  }, [walletOpen]);
+
   const reloadFrame = () => {
     handshakeRef.current = { ready: false, logos: null };
     setReady(null);
@@ -908,6 +926,7 @@ export default function BridgeInspector() {
                 />
                 <div
                   role="dialog"
+                  aria-modal={wallet ? true : undefined}
                   aria-hidden={!wallet}
                   aria-label="Portofel festival"
                   className="surface-sheet"
@@ -956,6 +975,7 @@ export default function BridgeInspector() {
                       </div>
                     </div>
                     <button
+                      ref={walletCloseRef}
                       type="button"
                       aria-label="Închide portofelul"
                       className="qr-btn qr-btn-quiet"

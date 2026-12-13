@@ -532,7 +532,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
           <div className="rw-code-box">
             <div style={{ minWidth: 0 }}>
               <div className="rw-code-label">{t.L('Codul tău · arată-l personalului', 'Your code · show it to staff')}</div>
-              <div className="rw-code-value font-code" aria-label={`${t.L('Cod provocare', 'Challenge code')} ${challenge.code}`}>
+              <div className="rw-code-value font-code">
                 {challenge.code}
               </div>
             </div>
@@ -637,7 +637,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
           </span>
         </div>
 
-        <div className="rw-credits num" aria-label={t.L('Credite recompense', 'Reward credits')}>
+        <div className="rw-credits num" role="group" aria-label={t.L('Credite recompense', 'Reward credits')}>
           <div className="rw-credit-tile" data-tone={challengeCents > 0 ? 'clear' : undefined}>
             <span className="rw-credit-label">{t.L('Ștampile', 'Stamps')}</span>
             <span className="rw-credit-val">{data ? formatEurCents(challengeCents, t.locale) : '–'}</span>
