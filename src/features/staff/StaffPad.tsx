@@ -267,6 +267,12 @@ const SCOPED_CSS = `
 .sp-title-sub { font: 600 13px/1.2 var(--sans); color: var(--muted); }
 .sp-title-main { font-family: var(--display); font-size: 28px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Small phones: the place name gets its own line instead of shrinking to «Ursu…» */
+@media (max-width: 360px) {
+  .sp-head { flex-wrap: wrap; row-gap: 8px; }
+  .sp-title { flex-basis: 100%; }
+  .sp-title-main { font-size: 24px; }
+}
 .sp-conn { height: 40px; padding: 0 14px 0 12px; display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;
   border-radius: var(--r-pill); font: 600 14px/1 var(--sans); white-space: nowrap; }
 .sp-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex-shrink: 0;
