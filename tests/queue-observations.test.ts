@@ -32,7 +32,9 @@ describe('store: what-if, observations, sharing, offer terms', () => {
   });
 
   it('squad sharing is explicit, stoppable, replay-safe and expires', () => {
-    let now = Date.now();
+    // fixed 22:50 Bucharest: with the real clock, 05:29–06:00 runs crossed the festival-day end
+    // (06:00), where squads close, and the 31-min step below found no squad at all
+    let now = Date.UTC(2026, 6, 10, 19, 50);
     const store = mk(() => now);
     try {
       const sq = store.createSquad('dev-a', 'A').squad!;
