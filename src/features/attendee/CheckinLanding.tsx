@@ -94,7 +94,9 @@ export function CheckinLanding({
       });
     const best = candidates[0];
     if (!best) return null;
-    const hereWait = here?.effectiveWaitMin ?? 0;
+    // A closed or paused bar here is no reason to stay: any open alternative wins.
+    const hereServing = !here || (here.opStatus === 'open' && here.severity !== 'paused' && here.severity !== 'outage');
+    const hereWait = hereServing ? (here?.effectiveWaitMin ?? 0) : Infinity;
     const walkMin = walkMinBetween(venue.id, best.v.id);
     // Only suggest it when walking there still saves time
     if (venue.kind !== 'stage' && (best.st?.effectiveWaitMin ?? 99) + walkMin >= hereWait) return null;
@@ -117,7 +119,10 @@ export function CheckinLanding({
         return {
           Icon: CloudOff,
           spin: false,
-          text: t.L('Fără conexiune · check-in salvat, se trimite când revine rețeaua', 'No connection · check-in saved, it goes out when you are back online'),
+          // Online but the server refused (busy, 5xx) lands in the same outbox: don't blame the signal.
+          text: isOnline
+            ? t.L('Serverul e ocupat · check-in salvat, se trimite singur', 'Server busy · check-in saved, it goes out by itself')
+            : t.L('Fără conexiune · check-in salvat, se trimite când revine rețeaua', 'No connection · check-in saved, it goes out when you are back online'),
           color: 'var(--build)',
           tint: 'var(--build-bg)',
         };
@@ -283,7 +288,10 @@ export function CheckinLanding({
             </button>
           ) : (
             here &&
-            venue.kind !== 'stage' && (
+            venue.kind !== 'stage' &&
+            here.opStatus === 'open' &&
+            here.severity !== 'paused' &&
+            here.severity !== 'outage' && (
               <p style={{ margin: 0, padding: '14px 16px', fontSize: 14, lineHeight: 1.45, color: 'var(--body)' }}>
                 {t.L(
                   'Rămâi aici: nicio altă coadă din apropiere nu e mai rapidă, nici cu drumul pe jos.',
