@@ -383,17 +383,19 @@ export class StaffStats {
     }
     // Flash passes (free water, tastings…) redeemed here are vouchers too; they live in their own table.
     try {
-      const rows = this.db.prepare(`SELECT data FROM flash_passes WHERE status = 'redeemed'`).all() as Array<{ data: string }>;
-      for (const row of rows) {
-        let p: { venueId?: string; redeemedAtMs?: number; source?: string; redeemReview?: string } | null = null;
-        try {
-          p = JSON.parse(row.data);
-        } catch {
-          continue;
-        }
-        if (!p || p.venueId !== venueId || typeof p.redeemedAtMs !== 'number' || p.redeemedAtMs < fromMs || p.redeemedAtMs >= toMs) continue;
+      // Filtered in SQLite: only this venue's passes in the window come back, already unpacked.
+      const rows = this.db
+        .prepare(
+          `SELECT json_extract(data, '$.source') AS source, json_extract(data, '$.redeemReview') AS review
+           FROM flash_passes
+           WHERE status = 'redeemed' AND json_valid(data)
+             AND json_extract(data, '$.venueId') = ?
+             AND json_extract(data, '$.redeemedAtMs') >= ? AND json_extract(data, '$.redeemedAtMs') < ?`,
+        )
+        .all(venueId, fromMs, toMs) as Array<{ source: string | null; review: string | null }>;
+      for (const p of rows) {
         if (p.source === 'staff-demo') continue;
-        if (p.redeemReview) out.review++;
+        if (p.review) out.review++;
         else if (p.source === 'simulation') out.simulated++;
         else out.observed++;
       }
