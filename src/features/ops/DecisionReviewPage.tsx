@@ -122,7 +122,7 @@ function DecisionCard({ d, tz }: { d: DecisionReview; tz: string }) {
               )}
             </section>
           </div>
-          <div className="dr-table-wrap" tabIndex={0} role="region" aria-label="Locații înainte și după">
+          <div className="dr-table-wrap" tabIndex={0} role="region" aria-label={`Locații înainte și după, ${r.originName} la ${clock(r.atMs, tz)}`}>
           <table className="dr-table">
             <thead>
               <tr>
