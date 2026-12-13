@@ -123,6 +123,8 @@ async function writeScopedSnapshot(ownerKey: string, state: RadarWorldState): Pr
     kv.delete(LEGACY_SNAPSHOT_KEY);
     if (state.ed25519PublicKeyHex) kv.put({ key: 'ed25519_pubkey', value: state.ed25519PublicKeyHex, savedAtMs });
     await done(tx);
+    // The localStorage copy exists only while it is the newest one (see loadScopedSnapshot).
+    dropLs(LS_SNAPSHOT_KEY);
   } catch {
     try {
       localStorage.removeItem('qr_last_snapshot');
@@ -134,20 +136,35 @@ async function writeScopedSnapshot(ownerKey: string, state: RadarWorldState): Pr
   }
 }
 
+function readLs<T>(key: string): T | undefined {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function dropLs(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // private mode
+  }
+}
+
 /** The cached view, only if it was received by this exact session (fan + grants). */
 export async function loadScopedSnapshot(ownerKey: string): Promise<{ state: RadarWorldState | null; savedAtMs: number | null }> {
   type Row = { owner?: string; value?: RadarWorldState; savedAtMs?: number };
-  let row: Row | undefined;
+  // A save that could not reach IndexedDB lands in localStorage: keep whichever copy is newer.
+  const ls = readLs<Row>(LS_SNAPSHOT_KEY);
+  let idb: Row | undefined;
   try {
-    row = await getKv<Row>(SNAPSHOT_KEY);
+    idb = await getKv<Row>(SNAPSHOT_KEY);
   } catch {
-    try {
-      const raw = localStorage.getItem(LS_SNAPSHOT_KEY);
-      row = raw ? (JSON.parse(raw) as Row) : undefined;
-    } catch {
-      row = undefined;
-    }
+    idb = undefined;
   }
+  const row = ls && (!idb || (ls.savedAtMs ?? 0) >= (idb.savedAtMs ?? 0)) ? ls : idb;
   if (!row || row.owner !== ownerKey || !row.value) return { state: null, savedAtMs: null };
   return { state: row.value, savedAtMs: row.savedAtMs ?? null };
 }
@@ -162,6 +179,7 @@ export async function replaceFanPasses(fanId: string, passes: IssuedVoucher[]): 
     if (own.length) tx.objectStore('kv').put({ key: passesKey(fanId), fanId, value: own, savedAtMs: Date.now() });
     else tx.objectStore('kv').delete(passesKey(fanId));
     await done(tx);
+    dropLs(`qr_${passesKey(fanId)}`);
   } catch {
     try {
       if (own.length) localStorage.setItem(`qr_${passesKey(fanId)}`, JSON.stringify(own));
@@ -175,14 +193,13 @@ export async function replaceFanPasses(fanId: string, passes: IssuedVoucher[]): 
 /** This fan's stored passes that are still active now; never another device's. */
 export async function loadFanPasses(fanId: string): Promise<IssuedVoucher[]> {
   if (!fanId) return [];
-  let list: IssuedVoucher[] = [];
-  try {
-    const row = await getKv<{ fanId?: string; value?: IssuedVoucher[] }>(passesKey(fanId));
-    if (row && row.fanId === fanId && Array.isArray(row.value)) list = row.value;
-  } catch {
+  // As with the snapshot: a localStorage copy is the newer one when present.
+  const fromLs = readLs<IssuedVoucher[]>(`qr_${passesKey(fanId)}`);
+  let list: IssuedVoucher[] = Array.isArray(fromLs) ? fromLs : [];
+  if (!Array.isArray(fromLs)) {
     try {
-      const raw = localStorage.getItem(`qr_${passesKey(fanId)}`);
-      list = raw ? (JSON.parse(raw) as IssuedVoucher[]) : [];
+      const row = await getKv<{ fanId?: string; value?: IssuedVoucher[] }>(passesKey(fanId));
+      if (row && row.fanId === fanId && Array.isArray(row.value)) list = row.value;
     } catch {
       list = [];
     }
