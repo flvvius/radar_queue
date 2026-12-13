@@ -711,7 +711,7 @@ export default function StaffPad() {
         const paused = res.code === 'EXPIRED' && res.payload
           ? state?.vouchers.find((v) => v.voucherId === res.payload!.voucherId)
           : undefined;
-        if (paused?.arrivalPause && res.payload && effectiveExpiresAtSec(paused, srvNowMs) * 1000 > srvNowMs) {
+        if (paused?.arrivalPause && res.payload && (effectiveExpiresAtSec(paused, srvNowMs) + 30) * 1000 >= srvNowMs) {
           res = verifyVoucherOffline(token, bar, pubKeyHex, res.payload.expiresAtSec);
         }
         const verifyMs = performance.now() - t0;
