@@ -289,10 +289,12 @@ export function withFixedEurTier(t: ReviewedOfferTerms, tierEur: 0 | 1 | 2 | 3, 
   const pct = tierEur === 0 ? 0 : Math.min(OFFER_LIMITS.maxDiscountPct, Math.round((tierEur / Math.max(1, aovEur)) * 100));
   const first = t.targets.find((x) => x.cap > 0) ?? t.targets[0];
   const bar = first ? (VENUE_BY_ID[first.venueId]?.shortName ?? first.venueId) : 'bar';
-  return {
+  const next: ReviewedOfferTerms = {
     ...t,
     revision: t.revision + 1,
     targets: t.targets.map((x) => ({ ...x, discountPct: pct, discountCapEur: tierEur })),
     fanCopyRo: tierEur === 0 ? `Direcții gratuite: coadă mai scurtă la ${bar}.` : `-${tierEur} € la ${bar} · ofertă limitată`,
   };
+  // a €2/€3 tier costs more than the plan's ceiling: raise it so the draft can be approved as is
+  return { ...next, budgetCeilingEur: Math.max(t.budgetCeilingEur, requiredBudgetEur(next)) };
 }

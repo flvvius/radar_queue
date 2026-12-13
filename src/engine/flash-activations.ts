@@ -328,7 +328,9 @@ export function suggestFlashActivation(
   if (!spot) return null;
   const kind = flashKindForSpot(VENUE_BY_ID[spot.venueId]?.kind, input.heatwaveActive)!;
   const jam = input.venues[jamVenueId]!;
-  const slots = Math.max(10, Math.min(80, Math.round(jam.queueLengthEst * 0.35)));
+  // an unknown queue length (NaN) falls back to the floor instead of a NaN proposal
+  const queueLen = Number.isFinite(jam.queueLengthEst) ? jam.queueLengthEst : 0;
+  const slots = Math.max(10, Math.min(80, Math.round(queueLen * 0.35)));
   const spec = FLASH_KINDS[kind];
   const jamName = VENUE_BY_ID[jamVenueId]?.shortName ?? jamVenueId;
   const spotName = VENUE_BY_ID[spot.venueId]?.shortName ?? spot.venueId;

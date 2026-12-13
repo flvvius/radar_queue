@@ -27,7 +27,8 @@ export function draftFromSuggestion(s: SurgeSuggestion): CampaignDraftInput {
     ...base,
     originVenueId: s.originVenueId,
     targets: s.allocations.filter((a) => a.people > 0).map((a) => ({ venueId: a.venueId, quantity: Math.max(1, Math.round(a.people)) })),
-    budgetEur: s.recommended === 'offer' ? Math.round(s.maxSpendCents / 100) : base.budgetEur,
+    // round up: €22,40 of cost must not prefill a €22 budget (BUDGET_BELOW_COST)
+    budgetEur: s.recommended === 'offer' ? Math.ceil(s.maxSpendCents / 100) : base.budgetEur,
     durationMin: Math.min(DRAFT_MAX_DURATION_MIN, Math.max(DRAFT_MIN_DURATION_MIN, Number.isFinite(duration) ? duration : base.durationMin)),
   };
 }

@@ -621,7 +621,9 @@ export function resolveDeadlineMinutes(
 
 /** Rounds an unrounded minute value for display only (never used inside comparisons). */
 export function displayMinutes(min: number): number {
-  return Math.max(0, Math.round(finiteOr(min, 0)));
+  const m = finiteOr(min, 0);
+  // still ahead reads at least «1 min», never «in 0 min»
+  return m > 0 ? Math.max(1, Math.round(m)) : 0;
 }
 
 /** Validates untrusted persisted preferences (e.g. from localStorage). */
