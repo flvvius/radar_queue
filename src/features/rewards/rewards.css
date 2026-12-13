@@ -155,7 +155,8 @@
   color: var(--ink);
   user-select: all;
   -webkit-user-select: all;
-  word-break: break-all;
+  /* Staff type it from the screen: never split the code across lines. */
+  white-space: nowrap;
 }
 
 .rw-code-meta {
@@ -492,6 +493,14 @@
 }
 
 @media (max-width: 380px) {
+  .rw-code-box {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .rw-code-meta {
+    align-items: flex-start;
+    text-align: left;
+  }
   .rw-stamps {
     grid-template-columns: 1fr;
   }

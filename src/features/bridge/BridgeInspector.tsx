@@ -537,6 +537,11 @@ export default function BridgeInspector() {
     handshakeRef.current = { ready: false, logos: null };
     setReady(null);
     setSelection(null);
+    // The new WebView starts without a pushed zone, open wallet sheet or pending push
+    // (passes saved in the Wallet stay: they live in the host).
+    setZone(null);
+    setWallet(null);
+    setPush(null);
     setFrameKey((k) => k + 1);
   };
 
@@ -565,7 +570,8 @@ export default function BridgeInspector() {
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
     // Scroll only the log box: scrollIntoView would also move the page around it.
     if (nearBottom) box.scrollTop = box.scrollHeight;
-  }, [filtered.length]);
+    // The newest row, not the count: the log stops growing at its cap.
+  }, [filtered[filtered.length - 1]?.id]);
 
   const toggleRow = (id: string) =>
     setExpanded((prev) => {
@@ -1193,6 +1199,7 @@ export default function BridgeInspector() {
                   <input
                     className="field"
                     placeholder="filter type or payload"
+                    aria-label="Filter messages by type or payload"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     style={{ width: 170, height: 34, padding: '0 14px', borderRadius: 'var(--r-sm)', fontSize: 13 }}

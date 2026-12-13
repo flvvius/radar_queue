@@ -374,9 +374,10 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
 
   const [data, setData] = useState<FanRewardsData | null>(null);
   const [loading, setLoading] = useState(false);
-  const [fetchErr, setFetchErr] = useState<string | null>(null);
+  // Errors render in the language on screen now, not the one active when they happened.
+  const [fetchErr, setFetchErr] = useState<((t: FanText) => string) | null>(null);
   const [enrolling, setEnrolling] = useState(false);
-  const [enrollErr, setEnrollErr] = useState<string | null>(null);
+  const [enrollErr, setEnrollErr] = useState<((t: FanText) => string) | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const mountedRef = useRef(true);
@@ -393,7 +394,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
 
   const refresh = useCallback(async () => {
     if (!online) {
-      setFetchErr(tRef.current.L('Fără conexiune. Recompensele se actualizează când revine semnalul.', 'No connection. Rewards update when the signal is back.'));
+      setFetchErr(() => (t: FanText) => t.L('Fără conexiune. Recompensele se actualizează când revine semnalul.', 'No connection. Rewards update when the signal is back.'));
       return;
     }
     const seq = ++reqSeqRef.current;
@@ -409,13 +410,13 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         setData(parsed);
         setFetchErr(null);
       } else if (res.status === 401) {
-        setFetchErr(tRef.current.L('Sesiune lipsă sau expirată.', 'Session missing or expired.'));
+        setFetchErr(() => (t: FanText) => t.L('Sesiune lipsă sau expirată.', 'Session missing or expired.'));
       } else {
-        setFetchErr(tRef.current.L('Recompensele nu au putut fi încărcate acum.', 'Could not load rewards right now.'));
+        setFetchErr(() => (t: FanText) => t.L('Recompensele nu au putut fi încărcate acum.', 'Could not load rewards right now.'));
       }
     } catch {
       if (!mountedRef.current || seq !== reqSeqRef.current) return;
-      setFetchErr(tRef.current.L('Nu s-a putut contacta serverul pentru recompense.', 'Could not reach the server for rewards.'));
+      setFetchErr(() => (t: FanText) => t.L('Nu s-a putut contacta serverul pentru recompense.', 'Could not reach the server for rewards.'));
     } finally {
       if (mountedRef.current && seq === reqSeqRef.current) {
         setLoading(false);
@@ -454,7 +455,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
   const handleEnroll = async () => {
     if (enrolling) return;
     if (!online) {
-      setEnrollErr(t.L('Conectează-te la internet pentru a activa provocarea.', 'Go online to start the challenge.'));
+      setEnrollErr(() => (t: FanText) => t.L('Conectează-te la internet pentru a activa provocarea.', 'Go online to start the challenge.'));
       return;
     }
     setEnrolling(true);
@@ -471,14 +472,14 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
         await refresh();
       } else {
         const errCode = typeof body?.error === 'string' ? body.error.toUpperCase() : '';
-        setEnrollErr(enrollError(res.status, errCode, tRef.current));
+        setEnrollErr(() => (t: FanText) => enrollError(res.status, errCode, t));
         if (errCode === 'ALREADY_ENROLLED') {
           await refresh();
         }
       }
     } catch {
       if (!mountedRef.current) return;
-      setEnrollErr(tRef.current.L('Fără conexiune la server. Încearcă din nou.', 'No connection to the server. Try again.'));
+      setEnrollErr(() => (t: FanText) => t.L('Fără conexiune la server. Încearcă din nou.', 'No connection to the server. Try again.'));
     } finally {
       if (mountedRef.current) setEnrolling(false);
     }
@@ -514,7 +515,9 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
             type="button"
             className="qr-btn qr-btn-quiet rw-icon-btn"
             onClick={() => void refresh()}
-            disabled={loading || !online}
+            // Not disabled while the 10 s poll runs: that would throw keyboard focus off the button.
+            disabled={!online}
+            aria-busy={loading}
             aria-label={t.L('Actualizează recompensele', 'Refresh rewards')}
             title={t.L('Actualizează', 'Refresh')}
           >
@@ -615,7 +618,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
       {enrollErr && (
         <p className="rw-notice rw-notice--err" role="alert">
           <CircleX size={16} aria-hidden="true" />
-          <span>{enrollErr}</span>
+          <span>{enrollErr(t)}</span>
         </p>
       )}
 
@@ -653,7 +656,7 @@ export function FanRewards({ isOnline: isOnlineProp }: FanRewardsProps = {}) {
       {fetchErr && (
         <p className="rw-notice rw-notice--warn" role="status">
           <TriangleAlert size={15} aria-hidden="true" />
-          <span>{fetchErr}</span>
+          <span>{fetchErr(t)}</span>
         </p>
       )}
 
@@ -703,6 +706,7 @@ export function StationRewards() {
   }, [stations, selectedStation]);
 
   const [code, setCode] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [verdict, setVerdict] = useState<StampVerdict | null>(null);
   const submittingRef = useRef(false);
@@ -786,6 +790,11 @@ export function StationRewards() {
     } finally {
       submittingRef.current = false;
       if (mountedRef.current) setSubmitting(false);
+      // Ready for the next fan: back in the code field (the disabled button dropped focus).
+      requestAnimationFrame(() => {
+        const a = document.activeElement;
+        if (!a || a === document.body) inputRef.current?.focus({ preventScroll: true });
+      });
     }
   };
 
@@ -837,6 +846,7 @@ export function StationRewards() {
 
         <form className="rw-form" onSubmit={(e) => void handleSubmit(e)} noValidate>
           <input
+            ref={inputRef}
             type="text"
             className="field font-code rw-input"
             value={code}
@@ -851,7 +861,9 @@ export function StationRewards() {
             autoCorrect="off"
             spellCheck={false}
             enterKeyHint="send"
-            disabled={!online || submitting}
+            // readOnly, not disabled, while sending: the field keeps focus and the phone keyboard stays up.
+            disabled={!online}
+            readOnly={submitting}
           />
           <button
             type="submit"
@@ -986,7 +998,8 @@ export function RewardsSummary() {
           type="button"
           className="qr-btn qr-btn-quiet rw-icon-btn"
           onClick={() => void refresh()}
-          disabled={loading || !online}
+          disabled={!online}
+          aria-busy={loading}
           aria-label="Actualizează sumarul de recompense"
           title="Actualizează"
         >
