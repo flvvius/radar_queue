@@ -384,6 +384,7 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
     return () => window.clearTimeout(id);
   }, [preview, minute, policy]);
 
+  const delayRef = useRef<HTMLInputElement>(null);
   const resetToLive = () => {
     seq.current++;
     abortRef.current?.abort();
@@ -433,7 +434,18 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
         </span>
         {isPreview && <span className="ops-chip ops-chip-quiet">{preview.elapsedMs < 1 ? '<1' : Math.round(preview.elapsedMs)} ms</span>}
         {(isPreview || touched) && (
-          <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={resetToLive}>
+          <button
+            type="button"
+            className="qr-btn qr-btn-quiet ops-btn-sm"
+            onClick={() => {
+              resetToLive();
+              // The button hides once back on live: keep keyboard focus on the first control.
+              requestAnimationFrame(() => {
+                const a = document.activeElement;
+                if (!a || a === document.body) delayRef.current?.focus({ preventScroll: true });
+              });
+            }}
+          >
             Înapoi la live
           </button>
         )}
@@ -461,6 +473,7 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
         <label className="ops-ctl">
           <span className="ops-ctl-k">Întârziere set</span>
           <input
+            ref={delayRef}
             type="range"
             min={0}
             max={30}
