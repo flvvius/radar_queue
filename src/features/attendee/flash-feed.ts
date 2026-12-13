@@ -4,6 +4,8 @@
  * and fresh replies, and pauses while the page is hidden unless a subscriber needs background
  * polls (the flash alert, which asks the festival app for a push while the WebView is hidden).
  */
+import { timeoutSignal } from '@/lib/timeout-signal';
+
 export interface FlashReply {
   ok: boolean;
   serverTimeMs?: number;
@@ -30,7 +32,8 @@ export function refreshFlash(): Promise<void> {
   if (inflight) return inflight;
   inflight = (async () => {
     try {
-      const res = await fetch('/api/flash');
+      // A hung request would hold `inflight` forever and stop every later refresh.
+      const res = await fetch('/api/flash', { signal: timeoutSignal(10_000) });
       const data = (await res.json()) as FlashReply;
       last = { at: Date.now(), data };
       for (const s of [...subs]) s.cb(data);

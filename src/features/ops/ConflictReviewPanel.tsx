@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, RefreshCw, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { fmtInt } from './ops-format';
+import { timeoutSignal } from '@/lib/timeout-signal';
 import './conflict-review.css';
 
 export interface ConflictReviewPanelProps {
@@ -151,6 +152,7 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ resolution }),
+          signal: timeoutSignal(15_000),
         },
       );
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
@@ -165,7 +167,12 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
       }
       await loadConflicts();
     } catch (err) {
-      setResolveError(err instanceof Error ? err.message : 'Nu am putut salva rezoluția conflictului.');
+      // Our own messages are plain Errors; a dropped or timed-out request is not, and its text is the browser's English.
+      setResolveError(
+        err instanceof Error && err.name === 'Error' && !(err instanceof TypeError)
+          ? err.message
+          : 'Serverul nu a răspuns. Lista s-a reîncărcat: verifică dacă decizia a ajuns.',
+      );
       void loadConflicts();
     } finally {
       resolvingRef.current = false;

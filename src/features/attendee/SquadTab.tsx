@@ -1,5 +1,6 @@
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
+import { timeoutSignal } from '@/lib/timeout-signal';
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Bell,
@@ -460,6 +461,7 @@ export function SquadTab({
           credentials: 'same-origin',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ squadId: activeSquad.squadId }),
+          signal: timeoutSignal(12_000),
         });
         if (!res.ok) {
           throw new Error(`HTTP_${res.status}`);
@@ -504,6 +506,7 @@ export function SquadTab({
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ squadId: activeSquad.squadId }),
+        signal: timeoutSignal(12_000),
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
       if (!res.ok || !data?.ok) throw new Error(`HTTP_${res.status}`);

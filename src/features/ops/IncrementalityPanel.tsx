@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlaskConical, RefreshCw, TriangleAlert } from 'lucide-react';
 import { fmtEur, fmtInt } from './ops-format';
+import { timeoutSignal } from '@/lib/timeout-signal';
 import './incrementality.css';
 
 export interface IncrementalityPanelProps {
@@ -154,6 +155,7 @@ export function IncrementalityPanel({
           headers: { 'Content-Type': 'application/json' },
           // Fastify answers 400 to a JSON content type with no body at all.
           body: '{}',
+          signal: timeoutSignal(15_000),
         },
       );
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
@@ -166,7 +168,11 @@ export function IncrementalityPanel({
       }
       await loadReport();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Nu am putut simula eșantionul A/B.');
+      setError(
+        err instanceof Error && err.name === 'Error' && !(err instanceof TypeError)
+          ? err.message
+          : 'Serverul nu a răspuns. Nu am putut simula eșantionul A/B.',
+      );
     } finally {
       seedingRef.current = false;
       setSeeding(false);
