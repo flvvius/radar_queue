@@ -862,13 +862,14 @@ export default function AttendeeApp() {
       if (seenPingsRef.current.has(p.id)) continue;
       seenPingsRef.current.add(p.id);
       if (effectiveNowMs - p.sentAtMs > 60_000) continue;
-      // In the fan's language, for the host push, the in-app fallback and Social → Notificări alike.
-      const title = tr(`${p.fromName} te caută`, `${p.fromName} is looking for you`);
-      const body = tr(
-        'Deschide Social sau scanează posterul din zona ta ca să confirmi manual unde ești.',
-        'Open Social or scan the poster in your area to confirm where you are.',
-      );
-      recordNotification({ id: p.id, kind: 'squad', title, body });
+      // In the fan's language for the host push and the in-app fallback; the history keeps both.
+      const ro = {
+        title: `${p.fromName} te caută`,
+        body: 'Deschide Social sau scanează posterul din zona ta ca să confirmi manual unde ești.',
+      };
+      const en = { title: `${p.fromName} is looking for you`, body: 'Open Social or scan the poster in your area to confirm where you are.' };
+      const { title, body } = fanText(getFanPrefs()).locale === 'en' ? en : ro;
+      recordNotification({ id: p.id, kind: 'squad', ...ro, en });
       if (!postToHost({ type: 'qr:notify-request', payload: { kind: 'squad_ping', title, body } })) {
         // Tapping it opens Squad, where the fan confirms the zone.
         setNotice({ id: p.id, title, body, tab: 'squad' });
