@@ -141,6 +141,21 @@ describe('offline-forecast', () => {
     const atZero = applyOfflineFallbackToSnapshot(midSurge, 0);
     expect(atZero.venues['bar-nord'].waitMin).toBe(16);
 
+    // Going offline keeps what the fan just saw: the growth trend (effective > raw) and a line over 40 min.
+    const rising = makeSnapshot({
+      simClockLabel: '23:02',
+      simSec: 420,
+      setEndSimSec: 300,
+      surgeActive: true,
+      venues: makeVenues({
+        'bar-nord': { waitMin: 10, effectiveWaitMin: 17.5, severity: 'jam' },
+        'sunset-bar': { waitMin: 55, effectiveWaitMin: 58, severity: 'jam' },
+      }),
+    });
+    const risingAt0 = applyOfflineFallbackToSnapshot(rising, 0);
+    expect(risingAt0.venues['bar-nord'].effectiveWaitMin).toBeGreaterThanOrEqual(17);
+    expect(risingAt0.venues['sunset-bar'].waitMin).toBeGreaterThanOrEqual(54);
+
     // Delayed set (+15 min -> Arena ends at 23:15 instead of 23:00): calm at 23:05, jammed at 23:22
     const delayed = makeSnapshot({ simClockLabel: '22:55', simSec: 0, setDelayMin: 15 });
     const at2305 = applyOfflineFallbackToSnapshot(delayed, 600);

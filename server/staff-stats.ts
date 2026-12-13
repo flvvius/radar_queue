@@ -22,6 +22,7 @@ import {
   currentFestivalDay,
   festivalDayState,
   festivalDayWindow,
+  isFestivalDayKey,
   type FestivalDayConfig,
   type FestivalDayState,
 } from '../src/engine/festival-day.js';
@@ -450,7 +451,7 @@ export function registerStaffStatsRoutes(
     if (!g) return reply.code(401).send({ ok: false, error: 'NO_SESSION' });
     if (!canStaffVenue(g, venueId)) return reply.code(403).send({ ok: false, error: 'VENUE_FORBIDDEN' });
     if (VENUE_BY_ID[venueId]?.kind !== 'bar') return reply.code(400).send({ ok: false, error: 'UNKNOWN_VENUE' });
-    if (day !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return reply.code(400).send({ ok: false, error: 'BAD_DAY' });
+    if (day !== undefined && !isFestivalDayKey(day)) return reply.code(400).send({ ok: false, error: 'BAD_DAY' });
     return { ok: true, report: deps.stats.report(venueId, now(), day) };
   });
 }

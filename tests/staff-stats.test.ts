@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { RadarDb } from '../server/sqlite';
 import { StaffStats } from '../server/staff-stats';
 import { buildApp } from '../server/app';
-import { DEFAULT_FESTIVAL_DAY, festivalDayWindow } from '../src/engine/festival-day';
+import { DEFAULT_FESTIVAL_DAY, festivalDayWindow, isFestivalDayKey } from '../src/engine/festival-day';
 import type { RadarWorldState, VenueLiveState } from '../src/engine/types';
 
 const MIN = 60_000;
@@ -49,6 +49,13 @@ describe('staff venue statistics (#45)', () => {
     const r = s.report('sunset-bar', at(23), DAY);
     expect(r).toMatchObject({ metric: 'orders', basis: 'counter', total: 4 + 40 + 3, catchUp: 40 });
     expect(r.coverage.missing).toBeGreaterThanOrEqual(19);
+  });
+
+  it('a day that is not on the calendar is refused, not rolled over to another day', () => {
+    expect(isFestivalDayKey('2026-07-10')).toBe(true);
+    expect(isFestivalDayKey('2026-02-30')).toBe(false);
+    expect(isFestivalDayKey('2026-13-45')).toBe(false);
+    expect(() => festivalDayWindow('2026-02-30', CFG)).toThrow('BAD_DAY');
   });
 
   it('a counter that dips by one (glitch, second till) adds nothing, not its whole value', () => {

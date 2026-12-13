@@ -80,9 +80,16 @@ export function isValidConfig(c: FestivalDayConfig): boolean {
   }
 }
 
+/** A real calendar day as YYYY-MM-DD: «2026-02-30» or «2026-13-45» are not (Date would roll them over). */
+export function isFestivalDayKey(day: string): boolean {
+  if (!DAY.test(day)) return false;
+  const [y, m, d] = day.split('-').map(Number);
+  return dayKey(y, m, d) === day;
+}
+
 /** The window of operating day `day` (YYYY-MM-DD) */
 export function festivalDayWindow(day: string, c: FestivalDayConfig): FestivalDayWindow {
-  if (!DAY.test(day)) throw new Error(`BAD_DAY ${day}`);
+  if (!isFestivalDayKey(day)) throw new Error(`BAD_DAY ${day}`);
   const [y, m, d] = day.split('-').map(Number);
   const open = minutesOf(c.opening);
   const close = minutesOf(c.closing);

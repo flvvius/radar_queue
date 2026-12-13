@@ -20,6 +20,7 @@ import {
   currentFestivalDay,
   festivalDayState,
   festivalDayWindow,
+  isFestivalDayKey,
   type FestivalDayConfig,
   type FestivalDayState,
 } from '../src/engine/festival-day.js';
@@ -38,7 +39,6 @@ export type AnalyticsRange = keyof typeof ANALYTICS_RANGES;
 const STEP_FOR: Record<AnalyticsRange, number> = { '1h': MIN, '6h': 5 * MIN, '24h': 15 * MIN, '7d': 60 * MIN };
 /** #56: a festival day (opening → closing, across midnight) is read in 15-min intervals */
 const DAY_STEP = 15 * MIN;
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type SeriesSource = 'observed' | 'simulated' | 'mixed';
 
@@ -192,7 +192,7 @@ export class OpsAnalytics {
 
   report(q: AnalyticsQuery, nowMs: number, dayConfig: FestivalDayConfig = DEFAULT_FESTIVAL_DAY): AnalyticsReport {
     const range: AnalyticsRange = q.range && Object.hasOwn(ANALYTICS_RANGES, q.range) ? (q.range as AnalyticsRange) : '1h';
-    const win = q.day && DAY_RE.test(q.day) ? festivalDayWindow(q.day, dayConfig) : null;
+    const win = q.day && isFestivalDayKey(q.day) ? festivalDayWindow(q.day, dayConfig) : null;
     const stepMs = win ? DAY_STEP : STEP_FOR[range];
     const toMs = win ? Math.ceil(win.endMs / stepMs) * stepMs : Math.floor(nowMs / stepMs) * stepMs + stepMs; // end of the current interval
     const fromMs = win ? Math.floor(win.startMs / stepMs) * stepMs : toMs - ANALYTICS_RANGES[range];

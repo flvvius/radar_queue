@@ -288,6 +288,9 @@ export function applyOfflineTimetableFallback(
     const baseWait = baselineWaitMin(node, mode, heatwaveActive, demandMult);
     const wObs = Number.isFinite(prev.waitMin) ? prev.waitMin : prev.effectiveWaitMin;
     const minFloor = Math.min(Math.max(0.5, wObs), Math.max(0.5, counterMinOf(node)));
+    // The server lets a line reach 60 min plus counter time: a longer observed wait is not cut to 40
+    // the moment the phone goes offline.
+    const maxWait = Math.max(MAX_WAIT_MIN, Number.isFinite(wObs) ? wObs : 0);
 
     const waveAt = (offsetMin: number): number => {
       if (stageTimings.length === 0) return 0;
@@ -311,7 +314,7 @@ export function applyOfflineTimetableFallback(
 
     const projectAt = (tMin: number): number => {
       const raw = baseWait + waveAt(tMin) + residual0 * Math.exp(-tMin / RESIDUAL_TAU_MIN);
-      return clamp(raw, minFloor, MAX_WAIT_MIN);
+      return clamp(raw, minFloor, maxWait);
     };
 
     const estNow = projectAt(dtMin);
@@ -323,7 +326,12 @@ export function applyOfflineTimetableFallback(
 
     const isOutage = prev.outageProb >= 0.5 || prev.severity === 'outage';
     const estWait = round1(isOutage ? Math.max(wObs, estNow) : estNow);
-    const estEffective = isOutage ? round1(Math.max(prev.effectiveWaitMin, estWait)) : estWait;
+    // Online, the shown wait adds the queue's growth trend (effective − raw); offline that part fades
+    // like the residual instead of vanishing at once (a rising jam no longer drops a colour on going offline).
+    const trend0 = Number.isFinite(prev.effectiveWaitMin) && Number.isFinite(prev.waitMin) ? prev.effectiveWaitMin - prev.waitMin : 0;
+    const estEffective = isOutage
+      ? round1(Math.max(prev.effectiveWaitMin, estWait))
+      : round1(Math.max(0, estWait + trend0 * Math.exp(-dtMin / RESIDUAL_TAU_MIN)));
     const severity = classifyOfflineSeverity(prev.opStatus, prev.outageProb, estEffective, prev.severity);
 
     const cappedRatio =
