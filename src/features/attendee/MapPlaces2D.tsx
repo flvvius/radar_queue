@@ -16,9 +16,10 @@ import {
   UtensilsCrossed,
   type LucideProps,
 } from 'lucide-react';
-import type { VenueKind, VenueLiveState } from '@/engine/types';
+import type { VenueLiveState } from '@/engine/types';
 import { siteToSvg, type Flat, type SiteModel } from '@/lib/site-model';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
+import { placeKindsOf, type MapFilter } from './map-filter';
 import { estimatePlaceWait, hasQueue, placeName, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 
@@ -73,13 +74,7 @@ const PAD_NAME: Record<string, string> = {
 };
 const SKIP_PADS = new Set(['Nibiru Arena', 'Beer Garden', 'Camping']);
 
-/** Which places stay when the fan filters the pins by kind. Service points always stay. */
-const FILTER_KINDS: Partial<Record<VenueKind, ReadonlySet<PlaceKind>>> = {
-  bar: new Set(['bar']),
-  food: new Set(['food', 'coffee']),
-  water: new Set(),
-  toilet: new Set(['wc']),
-};
+/** Service points stay whatever the fan filters (the Cozi filter decides the rest, see map-filter.ts). */
 const ALWAYS: ReadonlySet<PlaceKind> = new Set(['gate', 'wc', 'medical']);
 
 function centroid(r: Flat): [number, number] {
@@ -156,7 +151,7 @@ export interface MapPlaces2DProps {
   level: number;
   /** Points (SVG units) with a venue pin on top; labels stay clear of them. */
   avoid: { x: number; y: number }[];
-  pinFilter: 'all' | VenueKind;
+  pinFilter: MapFilter;
   selectedPlaceId: string | null;
   onSelectPlace: (place: MapPlace) => void;
   /** Tap on a group of places too close to show apart. */
@@ -224,7 +219,7 @@ export interface PlaceLayoutInput {
   /** screen px per SVG unit */
   k: number;
   avoid: { x: number; y: number }[];
-  pinFilter: 'all' | VenueKind;
+  pinFilter: MapFilter;
   selectedPlaceId: string | null;
   isQueueShown: (id: string) => boolean;
 }
@@ -240,7 +235,7 @@ export function layoutMapPlaces({ places, areaNames, tier, close, k, avoid, pinF
     y0: p.y - (PILL_H / 2 + 2) * u,
     y1: p.y + (PILL_H / 2 + 16) * u,
   }));
-  const allowed = pinFilter === 'all' ? null : FILTER_KINDS[pinFilter];
+  const allowed = placeKindsOf(pinFilter);
   const visible = places.filter((p) => !allowed || allowed.has(p.kind) || ALWAYS.has(p.kind) || p.id === selectedPlaceId);
   const selFirst = (a: MapPlace, b: MapPlace) => Number(b.id === selectedPlaceId) - Number(a.id === selectedPlaceId);
 

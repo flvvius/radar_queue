@@ -11,7 +11,7 @@ const places = buildMapPlaces(site, true);
 const avoid = NIBIRU_VENUES.filter((v) => v.kind !== 'stage').map((v) => ({ x: v.svgX, y: v.svgY }));
 
 const layout = (ps: MapPlace[], close: boolean, k: number, shown: (id: string) => boolean = () => true) =>
-  layoutMapPlaces({ places: ps, areaNames: [], tier: close ? 2 : 1, close, k, avoid, pinFilter: 'all', selectedPlaceId: null, isQueueShown: shown });
+  layoutMapPlaces({ places: ps, areaNames: [], tier: close ? 2 : 1, close, k, avoid, pinFilter: [], selectedPlaceId: null, isQueueShown: shown });
 
 describe('fan map bubbles', () => {
   const queues = places.filter((p) => hasQueue(p.kind));

@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { venueInFilter, type MapFilter } from './map-filter';
 import { Droplet, Martini, Navigation, RotateCcw, Toilet, Users, UtensilsCrossed, WifiOff, X, type LucideProps } from 'lucide-react';
 import type { CrowdFeed, VenueKind, VenueLiveState, VenueNode } from '@/engine/types';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
@@ -62,7 +63,8 @@ export interface NibiruMap2DProps {
   offlineAgeSec: number;
   selectedVenueId: string | null;
   onSelectVenue: (venueId: string) => void;
-  pinFilter: 'all' | VenueKind;
+  /** The Cozi filter (empty = everything): other kinds dim, other places hide. */
+  pinFilter: MapFilter;
   userLocation: UserLocation;
   routeTargetVenueId: string | null;
   /** The fan routed to a small place on the map: the parent drops its venue route so only one path shows. */
@@ -612,7 +614,7 @@ export function NibiruMap2D({
   // In the Arena (or at its exit bar) the walk starts at the Arena exit: say so at the start.
   const startsAtArenaExit = ARENA_EXIT_ZONES.has(resolveUserZoneId(userLocation.zoneId));
 
-  const isDimmed = useCallback((v: VenueNode) => pinFilter !== 'all' && v.kind !== pinFilter, [pinFilter]);
+  const isDimmed = useCallback((v: VenueNode) => !venueInFilter(pinFilter, v.kind), [pinFilter]);
 
   const viewBox =
     cam.k > 0 && size.w > 0
