@@ -46,6 +46,8 @@ import { activePassOf, isActivePass } from '@/engine/active-pass';
 import { SquadTab } from './SquadTab';
 import { SocialPanel, SocialSwitch, type SocialSection } from './SocialPanel';
 import { recordNotification, useNotificationHistory } from './notification-history';
+import { toast as sonnerToast } from 'sonner';
+import { Toaster } from '@/components/ui/sonner';
 import { SettingsTab } from './SettingsTab';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { CheckinLanding } from './CheckinLanding';
@@ -183,7 +185,7 @@ const LAYOUT_CSS = `
   display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 700 12px/1 var(--sans);
   font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg); }
 
-.qa-toast { position: absolute; top: calc(var(--head-h) + 8px); left: 8px; right: 8px; z-index: 20; display: flex; align-items: stretch;
+.qa-toast { width: 100%; display: flex; align-items: stretch;
   border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--rule-strong), var(--lift); }
 
 /*
@@ -199,8 +201,6 @@ const LAYOUT_CSS = `
     min-height: 100dvh; }
   .qa-root[data-flow="doc"] .qa-top,
   .qa-root[data-flow="doc"] .qa-hud,
-  .qa-root[data-flow="doc"] .qa-toast,
-  .qa-root[data-flow="doc"] .sa-toast-layer,
   .qa-root[data-flow="doc"] .qa-dock { position: fixed; }
 }
 `;
@@ -923,6 +923,73 @@ export default function AttendeeApp() {
     t = window.setTimeout(tick, 7000);
     return () => window.clearTimeout(t);
   }, [toast, closeToast]);
+  // Shown through the shadcn toaster (sonner). Timing stays ours (7 s, held while focused), so
+  // sonner never auto-closes it; a swipe or our dismiss ends it. Only the toast still on screen
+  // may close the state: dismissing an old id (a push replacing a notice) must not end the new one.
+  const toastIdRef = useRef<string | null>(null);
+  const closeToastRef = useRef(closeToast);
+  closeToastRef.current = closeToast;
+  const toastRef = useRef({ toast, toastTab });
+  toastRef.current = { toast, toastTab };
+  useEffect(() => {
+    const prevId = toastIdRef.current;
+    const id = toast ? `qa-${toast.id}` : null;
+    toastIdRef.current = id;
+    if (prevId && prevId !== id) sonnerToast.dismiss(prevId);
+    if (!toast || !id) return;
+    const tapTarget = toast.venueId || toastTab;
+    sonnerToast.custom(
+      () => (
+        <div className="qa-toast surface-sheet">
+          <button
+            type="button"
+            onClick={() => {
+              const cur = toastRef.current;
+              if (cur.toast?.venueId) openVenue(cur.toast.venueId);
+              else if (cur.toastTab) {
+                setTab(cur.toastTab);
+                if (cur.toastTab === 'squad') setSocialSection('squad');
+              }
+              closeToastRef.current();
+            }}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 64,
+              textAlign: 'left',
+              background: 'transparent',
+              border: 0,
+              padding: '12px 4px 12px 16px',
+              color: 'inherit',
+              font: 'inherit',
+              cursor: tapTarget ? 'pointer' : 'default',
+            }}
+          >
+            <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--ink)' }}>{toast.title}</div>
+            <div style={{ fontSize: 14, lineHeight: 1.4, color: 'var(--body)', marginTop: 2 }}>{toast.body}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => closeToastRef.current()}
+            aria-label={t.L('Închide notificarea', 'Close notification')}
+            className="qr-btn"
+            style={{ width: 48, minHeight: 48, padding: 0, background: 'transparent', color: 'var(--muted)' }}
+          >
+            <X size={17} />
+          </button>
+        </div>
+      ),
+      {
+        id,
+        duration: Infinity,
+        onDismiss: () => {
+          if (toastIdRef.current === id) closeToastRef.current();
+        },
+      },
+    );
+    // openVenue/setTab are read when tapped; the card's text is frozen per toast
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toast, toastTab, t.locale]);
 
   // ---- Render ----
   const activeVoucherCount = myVouchers.filter(
@@ -1535,52 +1602,17 @@ export default function AttendeeApp() {
           />
         )}
 
-        {/* Voucher push / notices */}
-        {/* always mounted, so screen readers hear each new toast (a region born with its text is often skipped) */}
-        <p className="sr-only" role="status">
-          {toast ? `${toast.title}. ${toast.body}` : ''}
-        </p>
-        {toast && (
-          <div key={toast.id} className="qa-toast surface-sheet animate-toast-in">
-            <button
-              type="button"
-              onClick={() => {
-                if (toast.venueId) openVenue(toast.venueId);
-                else if (toastTab) {
-                  setTab(toastTab);
-                  if (toastTab === 'squad') setSocialSection('squad');
-                }
-                closeToast();
-              }}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                minHeight: 64,
-                textAlign: 'left',
-                background: 'transparent',
-                border: 0,
-                padding: '12px 4px 12px 16px',
-                color: 'inherit',
-                font: 'inherit',
-                cursor: toast.venueId || toastTab ? 'pointer' : 'default',
-              }}
-            >
-              <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--ink)' }}>
-                {toast.title}
-              </div>
-              <div style={{ fontSize: 14, lineHeight: 1.4, color: 'var(--body)', marginTop: 2 }}>{toast.body}</div>
-            </button>
-            <button
-              type="button"
-              onClick={closeToast}
-              aria-label={t.L('Închide notificarea', 'Close notification')}
-              className="qr-btn"
-              style={{ width: 48, minHeight: 48, padding: 0, background: 'transparent', color: 'var(--muted)' }}
-            >
-              <X size={17} />
-            </button>
-          </div>
-        )}
+        {/* Voucher push / notices and friend check-ins: the shadcn toaster (always mounted, so screen readers hear each new toast) */}
+        <Toaster
+          theme={theme === 'paper' ? 'light' : 'dark'}
+          position="top-center"
+          expand
+          visibleToasts={3}
+          gap={8}
+          offset={{ top: 'calc(var(--head-h) + 8px)', left: 8, right: 8 }}
+          mobileOffset={{ top: 'calc(var(--head-h) + 8px)', left: 8, right: 8 }}
+          containerAriaLabel={t.L('Notificări', 'Notifications')}
+        />
 
         {/* Foreground Squad friend check-in alerts across all tabs */}
         <SquadActivity

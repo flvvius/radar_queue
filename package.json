@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.6.1",
-  "engines": { "node": ">=22.13.0" },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev": "concurrently -k -n server,web -c magenta,cyan \"pnpm dev:server\" \"pnpm dev:web\"",
     "dev:server": "node --no-warnings --watch --import tsx server/index.ts",
@@ -28,6 +30,7 @@
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "sonner": "2.0.7",
     "three": "^0.174.0",
     "tsx": "^4.19.3",
     "uqr": "^0.1.2",

@@ -1,9 +1,11 @@
+import type { ReactElement } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MapPin, X } from 'lucide-react';
 import type { SquadGroup, SquadMember } from '@/engine/types';
 import { zoneOfVenue } from './fan-format';
 import { fanText, getFanPrefs, useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { recordNotification } from './notification-history';
+import { toast as sonnerToast } from 'sonner';
 import './squad-activity.css';
 import { zoneText } from '@/engine/place-label';
 
@@ -484,12 +486,34 @@ export function SquadActivity({
     return () => window.clearTimeout(t);
   }, [current, isVisible, dismissCurrent]);
 
-  if (!current || alertsMuted) return null;
-
+  // Shown through the shadcn toaster that AttendeeApp mounts. Timing stays ours (auto-dismiss,
+  // 30-min / squad expiry); sonner never auto-closes it. One sonner toast per check-in key, so
+  // dismissing an old one (a swipe, or the queue moving on) only ever removes that item.
+  const shownIdRef = useRef<string | null>(null);
   const nowMs = getNowMs();
-  if (squad && squad.expiresAtMs <= nowMs) return null;
-  const ageMs = Math.max(0, nowMs - current.checkedInAtMs);
-  if (ageMs > CHECKIN_MAX_AGE_MS) return null;
+  const ageMs = current ? Math.max(0, nowMs - current.checkedInAtMs) : 0;
+  const visible = Boolean(current) && !alertsMuted && !(squad && squad.expiresAtMs <= nowMs) && ageMs <= CHECKIN_MAX_AGE_MS;
+  const toastId = visible && current ? `squad-${current.key}` : null;
+  /** Filled at the end of a render that shows a card; pushed to sonner after the render commits. */
+  const pendingRef = useRef<{ id: string; key: string; card: ReactElement } | null>(null);
+  pendingRef.current = null;
+  useEffect(() => {
+    const prev = shownIdRef.current;
+    shownIdRef.current = toastId;
+    if (prev && prev !== toastId) sonnerToast.dismiss(prev);
+    const next = pendingRef.current;
+    if (!next) return;
+    sonnerToast.custom(() => next.card, {
+      id: next.id,
+      duration: Infinity,
+      onDismiss: () => setQueue((q) => q.filter((item) => item.key !== next.key)),
+    });
+  });
+  useEffect(() => () => {
+    if (shownIdRef.current) sonnerToast.dismiss(shownIdRef.current);
+  }, []);
+
+  if (!visible || !current || !toastId) return null;
 
   const extraCount = queue.length - 1;
   const swatch = current.swatch || 'var(--accent)';
@@ -520,9 +544,9 @@ export function SquadActivity({
     </>
   );
 
-  return (
-    <div className="sa-toast-layer" aria-live="polite" aria-atomic="true">
-      <div key={current.key} role="status" className="sa-toast surface-sheet animate-toast-in">
+  const key = current.key;
+  const card = (
+    <div className="sa-toast surface-sheet">
         {onSelectZone ? (
           <button
             type="button"
@@ -546,8 +570,9 @@ export function SquadActivity({
           <X size={17} />
         </button>
       </div>
-    </div>
   );
+  pendingRef.current = { id: toastId, key, card };
+  return null;
 }
 
 export default SquadActivity;

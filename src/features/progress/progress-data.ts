@@ -298,12 +298,13 @@ export const FEATURES: Feature[] = [
     have: [
       'The tab reads Social (RO and EN), with a Grup · Notificări · Chat switch at the top',
       'Every toast shown (voucher push, notice, squad ping, friend check-in) is kept on the phone, newest first, last 50, with its festival time; a voucher notification opens its bar; a count shows new ones; "Șterge istoricul" clears it',
+      'Voucher pushes, notices and friend check-ins pop up through one shadcn toaster (sonner): they stack instead of overlapping, a swipe closes them, and timing stays 7 s (held while focused)',
       'Chat is a Demo-framed prototype for squad members only (16+): two simulated friends answer canned lines about real Nibiru places, the whole thread follows RO/EN, the pin button writes the fan\'s zone, nothing is sent',
       'Muting friend pop-ups still keeps their check-ins in the history, which follows the RO/EN switch',
     ],
     missing: ['A real squad chat over the server (the chat is a local mock)'],
     updated: '2026-12-13',
-    where: ['src/features/attendee/SocialPanel.tsx', 'src/features/attendee/notification-history.ts', 'src/features/attendee/AttendeeApp.tsx'],
+    where: ['src/features/attendee/SocialPanel.tsx', 'src/features/attendee/notification-history.ts', 'src/features/attendee/AttendeeApp.tsx', 'src/components/ui/sonner.tsx'],
   },
   {
     id: 'squad-rally',
@@ -934,6 +935,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['social-hub'],
+    text: 'Fan pop-ups (voucher push, notices, friend check-ins) now use the shadcn toaster: they stack instead of overlapping and a swipe closes them; each still lands in Social → Notificări.',
+  },
   {
     date: '2026-12-13',
     features: ['offline-scanner', 'staff-pause', 'camera-counting'],
