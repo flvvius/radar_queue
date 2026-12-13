@@ -596,9 +596,10 @@ export function TripPlanner({
                 <ChevronRight size={16} strokeWidth={2.4} className="tp-wz-chev" aria-hidden="true" />
               </button>
               <p className="tp-wz-note">
+                {upcomingSlots.some((sl) => sl.demo !== false) ? t.L('Ore demo. ', 'Demo times. ') : ''}
                 {t.L(
-                  'Ore demo. Steaua pune setul în programul tău: planul trece singur la următorul.',
-                  'Demo times. The star adds the set to your schedule: the plan moves on to the next one by itself.',
+                  'Steaua pune setul în programul tău: planul trece singur la următorul.',
+                  'The star adds the set to your schedule: the plan moves on to the next one by itself.',
                 )}
               </p>
             </div>
@@ -629,7 +630,11 @@ export function TripPlanner({
                     key={m}
                     type="button"
                     className="tp-wz-tile num"
-                    aria-pressed={prefs.deadlineMode === 'minutes' && prefs.deadlineMin === m}
+                    // «in 20 min» is saved as a clock time; a picked set also saves a clock, so tell them apart.
+                    aria-pressed={
+                      prefs.deadlineMin === m &&
+                      (prefs.deadlineMode === 'minutes' || !upcomingSlots.some((sl) => sl.clock === prefs.deadlineClock))
+                    }
                     onClick={() => pickMinutes(m)}
                   >
                     <span className="figure tp-wz-tile-fig">{m}</span> min
@@ -708,7 +713,7 @@ export function TripPlanner({
             <span className="tp-wz-kicker">{t.L('Recomandarea', 'Recommendation')}</span>
             {activePlan?.isOfflineEstimate && <span className="tp-wz-meta num">{t.L('fără conexiune', 'offline')}</span>}
           </div>
-          <h2 className="tp-verdict-title">
+          <h2 ref={questionRef} tabIndex={-1} className="tp-verdict-title" style={{ outline: 'none' }}>
             <span className="tp-verdict-glyph" aria-hidden="true">
               {recGlyph(verdictRec)}
             </span>
