@@ -63,6 +63,8 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
     return () => window.clearTimeout(t);
   }, [armedVoid]);
   const [error, setError] = useState<string | null>(null);
+  /** A failed resolve; kept apart so the list reload that follows doesn't wipe it. */
+  const [resolveError, setResolveError] = useState<string | null>(null);
 
   const loadSeq = useRef(0);
   const loadConflicts = useCallback(async () => {
@@ -78,11 +80,11 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
         | ScanConflictItem[]
         | null;
       if (!res.ok || (data && !Array.isArray(data) && data.ok === false)) {
-        const msg =
-          data && !Array.isArray(data) && typeof data.error === 'string' && data.error
-            ? data.error
-            : `HTTP ${res.status}`;
-        throw new Error(msg);
+        throw new Error(
+          res.status === 401 || res.status === 403
+            ? 'Sesiunea de ops a expirat. Intră din nou.'
+            : 'Nu am putut încărca conflictele de scanare.',
+        );
       }
       const list = unwrapConflicts(data);
       if (!list) {
@@ -108,7 +110,7 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
   const handleResolve = async (item: ScanConflictItem, resolution: ConflictResolution) => {
     if (resolvingId) return;
     setResolvingId(item.id);
-    setError(null);
+    setResolveError(null);
     try {
       const res = await fetch(
         `/api/ops/scan-conflicts/${encodeURIComponent(item.id)}/resolve`,
@@ -131,7 +133,7 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
       }
       await loadConflicts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Nu am putut salva rezoluția conflictului.');
+      setResolveError(err instanceof Error ? err.message : 'Nu am putut salva rezoluția conflictului.');
       void loadConflicts();
     } finally {
       setResolvingId(null);
@@ -173,10 +175,10 @@ export function ConflictReviewPanel({ refreshTick }: ConflictReviewPanelProps) {
         </button>
       </div>
 
-      {error && (
+      {(resolveError ?? error) && (
         <div className="crv-error" role="alert">
           <TriangleAlert size={16} strokeWidth={2.2} aria-hidden="true" />
-          <span>{error}</span>
+          <span>{resolveError ?? error}</span>
         </div>
       )}
 

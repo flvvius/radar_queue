@@ -127,9 +127,9 @@ export function IncrementalityPanel({
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!res.ok || data?.ok === false) {
         throw new Error(
-          typeof data?.error === 'string' && data.error
-            ? data.error
-            : `HTTP ${res.status}`,
+          res.status === 401 || res.status === 403
+            ? 'Sesiunea de ops a expirat. Intră din nou.'
+            : 'Nu am putut simula eșantionul A/B.',
         );
       }
       await loadReport();
@@ -343,7 +343,7 @@ export function IncrementalityPanel({
                   ? 'Din costul decontat al ofertelor'
                   : isInsufficient
                     ? 'Necalculat · dovezi insuficiente'
-                    : 'N/A fără lift pozitiv'}
+                    : 'n/d: fără efect pozitiv'}
               </div>
             </div>
           </div>

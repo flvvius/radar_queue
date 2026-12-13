@@ -187,16 +187,26 @@ export function offerTermsErrors(t: ReviewedOfferTerms, ctx: OfferTermsContext):
   if (out.length) return out;
   const need = requiredBudgetEur(t);
   if (!isNum(t.budgetCeilingEur) || t.budgetCeilingEur < need) {
-    add('OVER_BUDGET', 'budgetCeilingEur', `Costul maxim e €${need.toFixed(2)}, peste bugetul de €${(t.budgetCeilingEur ?? 0).toFixed(2)}. Crește bugetul sau scade voucherele.`);
+    add('OVER_BUDGET', 'budgetCeilingEur', `Costul maxim e ${eur(need)}, peste bugetul de ${eur(t.budgetCeilingEur ?? 0)}. Crește bugetul sau scade voucherele.`);
   }
   if (ctx.sponsorAvailableEur) {
-    for (const [name, eur] of Object.entries(liabilityBySponsorEur(t))) {
-      if (eur <= 0) continue;
+    for (const [name, need] of Object.entries(liabilityBySponsorEur(t))) {
+      if (need <= 0) continue;
       const free = ctx.sponsorAvailableEur(name);
-      if (free < eur) add('OVER_SPONSOR_BUDGET', 'targets', `${name} mai are €${Math.max(0, free).toFixed(2)} liberi, oferta cere €${eur.toFixed(2)}.`);
+      if (free < need) add('OVER_SPONSOR_BUDGET', 'targets', `${name} mai are ${eur(Math.max(0, free))} liberi, oferta cere ${eur(need)}.`);
     }
   }
   return out;
+}
+
+/** Euro with ro-RO decimals (€12,50); a cleared input shows a dash, never NaN. */
+function eur(n: number): string {
+  return Number.isFinite(n) ? `€${n.toFixed(2).replace('.', ',')}` : '–';
+}
+
+/** A number as typed, ro-RO decimals; a cleared input shows a dash. */
+function num(n: number): string {
+  return Number.isFinite(n) ? String(n).replace('.', ',') : '–';
 }
 
 /** Soft warnings: allowed, but Ops should see them before approving */
@@ -207,7 +217,7 @@ export function offerTermsWarnings(t: ReviewedOfferTerms, ctx: OfferTermsContext
     const v = ctx.venues[x.venueId];
     const after = projectedTargetWaitMin(x.venueId, v?.effectiveWaitMin ?? 0, x.cap);
     if (after >= CIRCUIT_BREAKER_WAIT_MIN) {
-      out.push(`${VENUE_BY_ID[x.venueId]?.shortName ?? x.venueId} ajunge la ~${after} min. Peste ${CIRCUIT_BREAKER_WAIT_MIN} min barul se retrage singur din campanie.`);
+      out.push(`${VENUE_BY_ID[x.venueId]?.shortName ?? x.venueId} ajunge la ~${num(after)} min. Peste ${CIRCUIT_BREAKER_WAIT_MIN} min barul se retrage singur din campanie.`);
     }
   }
   return out;
@@ -220,7 +230,6 @@ export interface OfferChange {
   after: string;
 }
 
-const eur = (n: number) => `€${n.toFixed(2)}`;
 
 /** What the draft changes against the original suggestion */
 export function diffOfferTerms(base: ReviewedOfferTerms, draft: ReviewedOfferTerms): OfferChange[] {
@@ -234,16 +243,16 @@ export function diffOfferTerms(base: ReviewedOfferTerms, draft: ReviewedOfferTer
     const b = base.targets.find((x) => x.venueId === id);
     const a = draft.targets.find((x) => x.venueId === id);
     const n = VENUE_BY_ID[id]?.shortName ?? id;
-    push(`cap:${id}`, `${n} · vouchere`, String(b?.cap ?? 0), String(a?.cap ?? 0));
+    push(`cap:${id}`, `${n} · vouchere`, num(b?.cap ?? 0), num(a?.cap ?? 0));
     if (a && b) {
-      push(`discountPct:${id}`, `${n} · reducere`, `${b.discountPct}%`, `${a.discountPct}%`);
+      push(`discountPct:${id}`, `${n} · reducere`, `${num(b.discountPct)}%`, `${num(a.discountPct)}%`);
       push(`discountCapEur:${id}`, `${n} · plafon`, eur(b.discountCapEur), eur(a.discountCapEur));
       push(`sponsorName:${id}`, `${n} · finanțator`, b.sponsorName, a.sponsorName);
     }
   }
   push('mediaFeePerRedeemEur', 'Taxă media', eur(base.mediaFeePerRedeemEur), eur(draft.mediaFeePerRedeemEur));
   push('budgetCeilingEur', 'Buget maxim', eur(base.budgetCeilingEur), eur(draft.budgetCeilingEur));
-  push('validityMin', 'Valabilă', `${base.validityMin} min`, `${draft.validityMin} min`);
+  push('validityMin', 'Valabilă', `${num(base.validityMin)} min`, `${num(draft.validityMin)} min`);
   push('fanCopyRo', 'Text fani', base.fanCopyRo, draft.fanCopyRo);
   return out;
 }

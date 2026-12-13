@@ -93,13 +93,13 @@ export function computeIncrementality(input: IncrementalityInput): Incrementalit
         ? `Dovezi insuficiente: prea puține sosiri observate (${cConv + tConv}; minim 2). / Insufficient evidence: too few observed arrivals.`
         : `Dovezi insuficiente: sunt necesare cel puțin ${min} grupuri pe braț (control=${cPop}, ofertă=${tPop}). / Insufficient evidence: at least ${min} parties per arm are needed.`;
   } else if (lift <= 0) {
-    reason = `Dovezi insuficiente: nu s-a observat un efect incremental pozitiv (control ${(controlRate * 100).toFixed(1)}%, ofertă ${(treatmentRate * 100).toFixed(1)}%). / No positive incremental lift observed.`;
+    reason = `Dovezi insuficiente: nu s-a observat un efect incremental pozitiv (control ${pctRo(controlRate)}, ofertă ${pctRo(treatmentRate)}). / No positive incremental lift observed.`;
   } else if (incrementalArrivals < 0.5) {
-    reason = `Dovezi insuficiente: efect incremental prea mic (${incrementalArrivals} sosiri suplimentare). / Incremental effect too small to price.`;
+    reason = `Dovezi insuficiente: efect incremental prea mic (${numRo(incrementalArrivals)} sosiri suplimentare). / Incremental effect too small to price.`;
   } else {
     status = 'sufficient';
     cost = Math.round(input.settledOfferCostCents / incrementalArrivals);
-    reason = `Efect incremental: +${incrementalArrivals} sosiri suplimentare (control ${(controlRate * 100).toFixed(1)}% vs. ofertă ${(treatmentRate * 100).toFixed(1)}%). / Incremental lift: +${incrementalArrivals} additional arrivals.`;
+    reason = `Efect incremental: +${numRo(incrementalArrivals)} sosiri suplimentare (control ${pctRo(controlRate)} vs. ofertă ${pctRo(treatmentRate)}). / Incremental lift: +${incrementalArrivals} additional arrivals.`;
   }
 
   const report: IncrementalityReport = {
@@ -120,4 +120,12 @@ export function computeIncrementality(input: IncrementalityInput): Incrementalit
   };
   if (input.isDemoSimulated) report.isDemoSimulated = true;
   return report;
+}
+
+/** Romanian decimals in the Romanian half of `reason` (the ops UI shows that half). */
+function numRo(n: number): string {
+  return String(n).replace('.', ',');
+}
+function pctRo(rate: number): string {
+  return `${(rate * 100).toFixed(1).replace('.', ',')}%`;
 }

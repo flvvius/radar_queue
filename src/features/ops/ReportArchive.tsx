@@ -37,7 +37,8 @@ const ROWS: Array<[keyof SourceTotals, string, boolean]> = [
 const SOURCES = ['observed', 'simulation', 'staff-demo'] as const;
 
 function csvCell(v: string | number): string {
-  const s = String(v);
+  // A text cell starting with = + - @ would run as a formula in Excel / Sheets.
+  const s = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);
   return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -87,8 +88,16 @@ function downloadCsv(r: CampaignReport) {
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
-  const data = (await res.json()) as T & { ok?: boolean; error?: string };
-  if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+  const data = (await res.json().catch(() => null)) as (T & { ok?: boolean; error?: string }) | null;
+  if (!res.ok || !data || data.ok === false) {
+    throw new Error(
+      res.status === 401 || res.status === 403
+        ? 'Sesiunea de ops a expirat. Intră din nou.'
+        : res.status === 404
+          ? 'Raportul nu există.'
+          : 'Serverul nu a răspuns corect. Încearcă din nou.',
+    );
+  }
   return data;
 }
 
@@ -286,7 +295,12 @@ export function ReportArchive() {
                 <td className="num">{eur(s.observedSettledCents)}</td>
                 <td className="num">{eur(s.observedHeldCents)}</td>
                 <td>
-                  <button type="button" className="qr-btn qr-btn-quiet" onClick={() => void show(s)}>
+                  <button
+                    type="button"
+                    className="qr-btn qr-btn-quiet"
+                    onClick={() => void show(s)}
+                    aria-label={`Deschide raportul ${s.campaignId} v${s.version}`}
+                  >
                     Deschide
                   </button>
                 </td>

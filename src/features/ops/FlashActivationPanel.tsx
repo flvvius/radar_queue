@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import {
   FLASH_KINDS,
@@ -71,6 +71,8 @@ export function FlashActivationPanel() {
   const autoJam = useMemo(() => findJam(venues), [venues]);
   const [kind, setKind] = useState<FlashKind>('sampling');
   const [jam, setJam] = useState<string>('bar-nord');
+  /** The operator (or a copilot draft) chose the bar: the auto-pick stops following the worst queue. */
+  const jamPicked = useRef(false);
   const [spot, setSpot] = useState<string>('');
   const [duration, setDuration] = useState(15);
   const [slots, setSlots] = useState(30);
@@ -79,6 +81,7 @@ export function FlashActivationPanel() {
   const openDraft = (x: FlashSuggestion) => {
     setFromSuggestion(x);
     setKind(x.kind);
+    jamPicked.current = true;
     setJam(x.jamVenueId);
     setSpot(x.spotVenueId);
     setDuration(x.durationMin);
@@ -110,7 +113,7 @@ export function FlashActivationPanel() {
   }, [refresh]);
 
   useEffect(() => {
-    if (autoJam) setJam((j) => (venues[j]?.severity === 'jam' ? j : autoJam));
+    if (autoJam && !jamPicked.current) setJam((j) => (venues[j]?.severity === 'jam' ? j : autoJam));
   }, [autoJam]); // only when a new jam appears
 
   // only spots where this stock can be handed out (e.g. no sampling at a toilet block)
@@ -229,7 +232,10 @@ export function FlashActivationPanel() {
         </label>
         <label className="fa-field">
           <span>Coada blocată</span>
-          <select className="field" value={jam} onChange={(e) => setJam(e.target.value)}>
+          <select className="field" value={jam} onChange={(e) => {
+            jamPicked.current = true;
+            setJam(e.target.value);
+          }}>
             {NIBIRU_VENUES.filter((v) => v.kind === 'bar' || v.kind === 'food').map((v) => (
               <option key={v.id} value={v.id}>
                 {v.shortName} · {Math.round(venues[v.id]?.effectiveWaitMin ?? 0)} min
@@ -337,7 +343,7 @@ function ActivationRow({ a, serverNow, onEnd, busy }: { a: OpsActivation; server
         <div>
           <dt>Folosite</dt>
           <dd>
-            {l.observed.redeemed} <small>+{l.simulated.redeemed} simulat</small>
+            {l.observed.redeemed} <small>+{l.simulated.redeemed} {l.simulated.redeemed === 1 ? 'simulat' : 'simulate'}</small>
           </dd>
         </div>
         <div>
@@ -359,7 +365,7 @@ function ActivationRow({ a, serverNow, onEnd, busy }: { a: OpsActivation; server
         <div>
           <dt>Buget</dt>
           <dd>
-            {eur(a.budgetCapCents)} <small>sponsor: €{Math.round(a.sponsorLeftEur)}</small>
+            {eur(a.budgetCapCents)} <small>sponsor: {fmtEur(a.sponsorLeftEur)}</small>
           </dd>
         </div>
       </dl>

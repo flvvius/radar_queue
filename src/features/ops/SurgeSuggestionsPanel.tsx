@@ -10,6 +10,7 @@ import {
 } from '@/engine/surge-suggestions';
 import { fmtEur, fmtInt, fmtMin } from './ops-format';
 import './surge-suggestions.css';
+import { countRo } from '@/lib/ro-plural';
 
 /*
  * Read-only campaign suggestions ahead of predicted surges (issue #40). Recomputes only when the
@@ -116,7 +117,7 @@ function SuggestionCard({
           {shown.allocations.map((a, i) => (
             <span key={a.venueId}>
               {i > 0 && ', '}
-              <b>{a.venueName}</b> {fmtInt(a.people)} fani (vârf {fmtMin(a.predictedPeakWaitMin)} / plafon {a.capWaitMin})
+              <b>{a.venueName}</b> {fmtInt(a.people)} fani (vârf {fmtMin(a.predictedPeakWaitMin)} / plafon {fmtMin(a.capWaitMin)})
             </span>
           ))}
         </p>
@@ -224,7 +225,7 @@ export function SurgeSuggestionsPanel({ state }: { state: RadarWorldState | null
       {!visible.length && <p className="sg-note">Nicio oportunitate în următoarele 45 min.</p>}
       {hiddenCount > 0 && (
         <p className="sg-note">
-          {hiddenCount} ignorate.{' '}
+          {hiddenCount === 1 ? '1 sugestie ignorată' : `${countRo(hiddenCount, 'sugestie', 'sugestii')} ignorate`}.{' '}
           <button type="button" className="sg-link" onClick={() => setDismissed(new Set())}>
             Arată din nou
           </button>

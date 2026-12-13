@@ -54,17 +54,24 @@ export function CampaignDraftsPanel() {
   const [editing, setEditing] = useState<{ id?: string; revision?: number; value: CampaignDraftInput } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; issues?: DraftIssue[] } | null>(null);
+  /** The list could not be read (network or server); null once a reply arrived. */
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const preview = useDraftPreview(editing?.value ?? blankDraftInput(), editing?.id);
 
   const refresh = useCallback(async () => {
     try {
       const res = await fetch('/api/ops/campaign-drafts');
-      const d = (await res.json()) as Reply;
-      if (!res.ok && res.status !== 401 && res.status !== 403) return;
+      const d = (await res.json().catch(() => null)) as Reply | null;
+      if (!d || (!res.ok && res.status !== 401 && res.status !== 403)) {
+        setLoadErr('Ofertele nu s-au putut încărca. Reîncerc automat.');
+        return;
+      }
       setData(d);
+      setLoadErr(null);
       if (d.serverTimeMs) setSkew(d.serverTimeMs - Date.now());
     } catch {
       // keep the last view
+      setLoadErr('Serverul nu răspunde. Reîncerc automat.');
     }
   }, []);
 
@@ -111,11 +118,16 @@ export function CampaignDraftsPanel() {
     <div className="ops-panel-scroll cd">
       <h2 className="ops-h2 text-display">Oferte programate</h2>
       <p className="ops-lede">Pregătește o ofertă înainte de valul de după set. Lanseaz-o acum sau la o oră. Nu se emite niciun pas până pornește.</p>
+      {!data && (
+        <p className="ops-note" role={loadErr ? 'alert' : 'status'}>
+          {loadErr ?? 'Se încarcă ofertele…'}
+        </p>
+      )}
 
       {editing && options ? (
         <section className="cd-card">
           <div className="kicker">{editing.id ? 'Modifică oferta' : 'Ofertă nouă'}</div>
-          <CampaignDraftEditor value={editing.value} onChange={(value) => setEditing({ ...editing, value })} options={options} preview={preview} serverNowMs={serverNow} disabled={busy} />
+          <CampaignDraftEditor key={editing.id ?? 'new'} value={editing.value} onChange={(value) => setEditing({ ...editing, value })} options={options} preview={preview} serverNowMs={serverNow} disabled={busy} />
           <div className="cd-actions">
             <button type="button" className="qr-btn qr-btn-primary" disabled={busy || !isOnline} onClick={() => void save()}>
               Salvează ciorna

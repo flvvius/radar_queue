@@ -139,7 +139,7 @@ export type DraftIssueCode =
   | 'MISSED_WINDOW';
 
 const name = (id: string) => VENUE_BY_ID[id]?.shortName ?? id;
-const eur = (x: number) => `${x.toFixed(2).replace('.', ',')} €`;
+const eur = (x: number) => `€${x.toFixed(2).replace('.', ',')}`;
 
 /** Bars fans can be sent away from */
 export const DRAFT_ORIGIN_IDS: string[] = NIBIRU_VENUES.filter((v) => v.kind === 'bar').map((v) => v.id);

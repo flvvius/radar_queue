@@ -11,6 +11,7 @@ import {
   type DraftTerms,
 } from '@/engine/campaign-drafts';
 import { fmtEur } from './ops-format';
+import { countRo } from '@/lib/ro-plural';
 
 /*
  * Reusable voucher offer editor: a controlled form over CampaignDraftInput with the
@@ -265,13 +266,13 @@ export function CampaignDraftEditor(props: {
               {terms.targets.map((t) => (
                 <tr key={t.venueId}>
                   <td>{t.venueName}</td>
-                  <td>{t.quantity} pase</td>
+                  <td>{countRo(t.quantity, 'pas', 'pase')}</td>
                   <td>max {fmtEur(t.maxCostEur, 2)}</td>
                 </tr>
               ))}
               <tr className="cd-total">
                 <td>Total</td>
-                <td>{terms.totalQuantity} pase</td>
+                <td>{countRo(terms.totalQuantity, 'pas', 'pase')}</td>
                 <td>max {fmtEur(terms.maxCostEur, 2)}</td>
               </tr>
             </tbody>
