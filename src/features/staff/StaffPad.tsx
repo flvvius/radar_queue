@@ -1347,11 +1347,14 @@ export default function StaffPad() {
 
   // ── Recent redemptions for this bar ───────────────────────────────────────
   const recent = useMemo(() => {
+    // The short code tells rows apart (several scans can share the same second and discount).
+    const codeOf = new Map((state?.vouchers ?? []).map((v) => [v.voucherId, v.shortCode]));
     const local = ledger
       .filter((r) => r.venueId === bar)
       .map((r) => ({
         key: `l-${r.voucherId}`,
         voucherId: r.voucherId,
+        code: codeOf.get(r.voucherId) || '',
         at: r.redeemedAtMs,
         discountPct: r.discountPct,
         method: meta[r.voucherId]?.method ?? 'qr',
@@ -1367,6 +1370,7 @@ export default function StaffPad() {
       .map((v) => ({
         key: `s-${v.voucherId}`,
         voucherId: v.voucherId,
+        code: v.shortCode || '',
         at: v.redeemedAtMs ?? v.issuedAtMs,
         discountPct: v.discountPct,
         method: (meta[v.voucherId]?.method ?? 'qr') as Method,
@@ -1969,6 +1973,11 @@ export default function StaffPad() {
                       <span className="num" style={{ fontWeight: 500, color: 'var(--muted)' }}>
                         {' '}
                         · {fmtClock(r.at)}
+                        {r.code && (
+                          <>
+                            {' '}· <span style={{ whiteSpace: 'nowrap' }}>{r.code}</span>
+                          </>
+                        )}
                       </span>
                     </span>
                     <SyncTag sync={r.sync} reason={r.reason} />
