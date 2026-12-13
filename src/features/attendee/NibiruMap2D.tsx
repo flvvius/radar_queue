@@ -6,7 +6,7 @@ import { SiteBackdrop2D } from '@/components/SiteBackdrop2D';
 import { flatToPoints, SITE_SVG_TRANSFORM, type SiteModel } from '@/lib/site-model';
 import { useSiteModel } from '@/lib/use-site-model';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
-import { MapPlaces2D, pinScaleFor } from './MapPlaces2D';
+import { MapPlaces2D, pinScaleFor, TIER1_AT } from './MapPlaces2D';
 import { CrowdLayer2D } from './CrowdLayer2D';
 import { MapQueuePicker } from './MapQueuePicker';
 import { useQueueVisibility } from './queue-visibility';
@@ -137,8 +137,9 @@ function fitCam(
   // Spare width goes mostly to the sea side, up to the shoreline.
   const spare = Math.max(0, w / k - bw);
   const towardSea = Math.min(spare * 0.75, Math.max(0, SEA_X - FIT.x1));
-  const tx = FIT.x0 - (spare - towardSea);
   const fits = k <= kFit + 1e-6;
+  // Site wider than the screen at this scale: centre the selected Venue across too, not the west edge.
+  const tx = focus && w / k < bw ? focus.x - w / k / 2 : FIT.x0 - (spare - towardSea);
   const cy = fits || !focus ? (FIT.y0 + FIT.y1) / 2 : focus.y;
   return { k, tx, ty: cy - (topPx + availH / 2) / k };
 }
@@ -224,6 +225,10 @@ export function NibiruMap2D({
   const tweenRef = useRef(0);
   /** The route still being framed; a drag or wheel by the fan hands the camera back. */
   const routeFrameRef = useRef<string | null>(null);
+  /** The tapped Venue still being centred above the sheet; a drag or wheel by the fan hands the camera back. */
+  const centerRef = useRef<string | null>(null);
+  /** Zoom a Cozi-tab focus asked for; the place-centring effect flies there once the card is measured. */
+  const placeZoomRef = useRef<number | null>(null);
 
   // Floating shell chrome (header / tab bar) read from the CSS vars via probes
   const headProbeRef = useRef<HTMLDivElement>(null);
@@ -357,6 +362,7 @@ export function NibiruMap2D({
       if (Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > 4 && !movedRef.current) {
         movedRef.current = true;
         routeFrameRef.current = null;
+        centerRef.current = null;
         takeCamera();
         // Capture only once it is a drag, so plain taps still reach venue markers.
         try {
@@ -399,6 +405,7 @@ export function NibiruMap2D({
       const el = containerRef.current;
       if (!el) return;
       routeFrameRef.current = null;
+      centerRef.current = null;
       takeCamera();
       const rect = el.getBoundingClientRect();
       const cur = camRef.current;
@@ -490,10 +497,22 @@ export function NibiruMap2D({
     if (p) {
       setSelectedCluster(null);
       setSelectedPlace(p);
-      flyTo(p.svgX, p.svgY, limitsRef.current.maxK * 0.7);
+      placeZoomRef.current = limitsRef.current.maxK * 0.7;
     }
     onFocusPlaceDone?.();
-  }, [focusPlaceId, places, size.w, flyTo, onFocusPlaceDone]);
+  }, [focusPlaceId, places, size.w, onFocusPlaceDone]);
+
+  // A tapped place: fly it to the middle of the strip between the top chrome and its card, so the card never covers it.
+  useLayoutEffect(() => {
+    const k = placeZoomRef.current;
+    placeZoomRef.current = null;
+    const l = limitsRef.current;
+    if (!selectedPlace || !l) return;
+    const el = containerRef.current;
+    const card = el?.querySelector('.place-card');
+    const cardTop = el && card ? card.getBoundingClientRect().top - el.getBoundingClientRect().top : l.h - l.bottom;
+    flyTo(selectedPlace.svgX, selectedPlace.svgY, k ?? camRef.current.k, (l.top + cardTop) / 2);
+  }, [selectedPlace, flyTo]);
 
   useEffect(() => {
     if (!selectedPlace && !selectedCluster) return;
@@ -564,6 +583,17 @@ export function NibiruMap2D({
     flyTo((x0 + x1) / 2, (y0 + y1) / 2, k, l.top + visH / 2);
   }, [routeKey, routeMeta, isPreview, userLocation.svgX, userLocation.svgY, topPx, bottomPx, size.w, size.h, flyTo]);
 
+  // A tapped Venue, once the fan has moved the map: fly it to the middle of the strip above the sheet,
+  // and again while the sheet settles, until the fan pans. Untouched, the auto-fit already keeps it clear.
+  useEffect(() => {
+    centerRef.current = selectedVenueId;
+  }, [selectedVenueId]);
+  useEffect(() => {
+    const v = selectedVenueId ? VENUE_BY_ID[selectedVenueId] : null;
+    if (!v || routeKey || !userCamRef.current || centerRef.current !== selectedVenueId) return;
+    flyTo(v.svgX, v.svgY, camRef.current.k);
+  }, [selectedVenueId, routeKey, bottomPx, size.w, size.h, flyTo]);
+
   // While a route is shown, only the destination keeps its wait; places along the way show no times.
   const routeDestId = routeMeta?.path ? (routePlace ? routePlace.id : routeVenueId) : null;
   const isQueueShown = useCallback(
@@ -589,7 +619,17 @@ export function NibiruMap2D({
       : `0 0 ${VB_W} ${VB_H}`;
   const zoomRel = fit ? cam.k / fit.k : 1;
   const zoomLevel = kSite > 0 ? cam.k / kSite : 1;
-  const pinPoints = useMemo(() => NIBIRU_VENUES.filter((v) => v.kind !== 'stage').map((v) => ({ x: v.svgX, y: v.svgY })), []);
+  // Venue pins follow the same zoom rule as every other queue (MapPlaces2D): waits from TIER1_AT,
+  // except the selected Venue and a route's destination, which always stay on the map.
+  const pinsAtZoom = zoomLevel >= TIER1_AT;
+  const isPinShown = useCallback(
+    (id: string) => pinsAtZoom || id === selectedVenueId || id === routeDestId,
+    [pinsAtZoom, selectedVenueId, routeDestId],
+  );
+  const pinPoints = useMemo(
+    () => NIBIRU_VENUES.filter((v) => v.kind !== 'stage' && isPinShown(v.id)).map((v) => ({ x: v.svgX, y: v.svgY })),
+    [isPinShown],
+  );
 
   // Selected venue last so its marker sits on top; otherwise longer waits draw over shorter ones,
   // so where pins overlap the worst queue is the one a fan can read.
@@ -864,7 +904,7 @@ export function NibiruMap2D({
 
         {/* Interactive venue wait pins (all 10 Nibiru venues) */}
         {orderedVenues.map((v) => {
-          if (v.kind === 'stage') return null;
+          if (v.kind === 'stage' || !isPinShown(v.id)) return null;
           const st = live[v.id];
           const dim = isDimmed(v);
           const selected = selectedVenueId === v.id;
@@ -887,6 +927,7 @@ export function NibiruMap2D({
                   }
                 }}
               >
+                <rect className="qr-hit" x={-14} y={-10} width={28} height={32} fill="transparent" />
                 <circle r={selected ? 6.5 : 5} fill="var(--off-fill)" stroke="var(--bg)" strokeWidth="1.5" />
                 {selected && <circle r="9" fill="none" stroke="var(--ink)" strokeWidth="2" />}
                 <text
@@ -951,7 +992,7 @@ export function NibiruMap2D({
                 }
               }}
             >
-              <rect x={x0 - 4} y={y0 - 6} width={pillW + 8} height={pillH + 12} fill="transparent" />
+              <rect className="qr-hit" x={x0 - 4} y={y0 - 6} width={pillW + 8} height={pillH + 12} fill="transparent" />
 
               {/* Selection ring matching MapPlaces2D */}
               {selected && (
@@ -1151,42 +1192,14 @@ export function NibiruMap2D({
         >
           <Users size={14} strokeWidth={2.4} />
           {t.L('Aglomerație', 'Crowds')}
+          {/* No colour legend over the map (#54); the shading is still marked as simulated. */}
+          {showCrowd && (
+            <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.75 }}>
+              · demo
+              <span className="sr-only">{t.L(' — date simulate, nu o măsurătoare live', ' — simulated data, not a live measurement')}</span>
+            </span>
+          )}
         </button>
-      )}
-
-      {/* Crowd legend: what the shades mean and that the data is a demo simulation, not a live count */}
-      {crowd && showCrowd && (
-        <div
-          className="map-chip"
-          role="note"
-          aria-label={t.L('Legendă aglomerație', 'Crowd legend')}
-          style={{
-            position: 'absolute',
-            left: 12,
-            top: 'calc(var(--head-h) + 46px)',
-            zIndex: 5,
-            padding: '8px 10px',
-            borderRadius: 'var(--r-sm)',
-            fontSize: 12,
-            lineHeight: 1.35,
-            pointerEvents: 'none',
-            maxWidth: 190,
-          }}
-        >
-          <div style={{ display: 'flex', gap: 10, fontWeight: 600 }}>
-            {[
-              ['var(--clear-fill)', t.L('Puțini', 'Few')],
-              ['var(--build-fill)', t.L('Mulți', 'Busy')],
-              ['var(--jam-fill)', t.L('Înghesuit', 'Packed')],
-            ].map(([fill, label]) => (
-              <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 2, background: fill, opacity: 0.75 }} />
-                {label}
-              </span>
-            ))}
-          </div>
-          <div style={{ color: 'var(--body)', marginTop: 4 }}>{t.L('Date demo simulate, nu o măsurătoare live.', 'Simulated demo data, not a live measurement.')}</div>
-        </div>
       )}
 
       {/* Zoom reset: solid chip top-right, under the theme button */}

@@ -125,3 +125,17 @@
     line-height: 1.25;
   }
 }
+
+/*
+ * Map markers are SVG groups. The browser outline on a focused one is drawn in map units, so a
+ * tapped tag turned into a huge rounded ring up close (#54). Keyboard focus is a thin ring on the
+ * marker's hit box instead, the same size at every zoom.
+ */
+.qr-map-canvas svg [role="button"]:focus {
+  outline: none;
+}
+.qr-map-canvas svg [role="button"]:focus-visible > .qr-hit {
+  stroke: var(--accent-text);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}

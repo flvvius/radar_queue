@@ -174,7 +174,7 @@ const SLOT_H = 26;
 const CLOSE_W = 80;
 const CLOSE_H = 24;
 /** Zoom (relative to the whole-site fit) where every queue gets its wait pill, and where names fill in. */
-const TIER1_AT = 1.45;
+export const TIER1_AT = 1.45;
 const TIER2_AT = 2.4;
 /** From here every queue has its own pill, nothing is grouped (the map zooms to 10×; two group taps from 1.6× land here). */
 export const CLOSE_AT = 7;
@@ -454,7 +454,7 @@ function MapPlaces2DImpl({
         const showLabel = layout.iconLabels.has(p.id);
         return (
           <g key={p.id} aria-label={placeName(p.name, t)} {...tap(() => onSelectPlace(p))}>
-            <rect x={p.svgX - 16 * u} y={p.svgY - 16 * u} width={32 * u} height={32 * u} fill="transparent" style={{ pointerEvents: 'all' }} />
+            <rect className="qr-hit" x={p.svgX - 16 * u} y={p.svgY - 16 * u} width={32 * u} height={32 * u} fill="transparent" style={{ pointerEvents: 'all' }} />
             {sel && <rect x={p.svgX - s / 2 - 3 * u} y={p.svgY - s / 2 - 3 * u} width={s + 6 * u} height={s + 6 * u} rx={6 * u} fill="none" stroke="var(--ink)" strokeWidth={2 * u} />}
             <rect x={p.svgX - s / 2} y={p.svgY - s / 2} width={s} height={s} rx={4 * u} fill="var(--ink)" stroke="var(--bg)" strokeWidth={1.2 * u} />
             <Icon x={p.svgX - s * 0.33} y={p.svgY - s * 0.33} width={s * 0.66} height={s * 0.66} color="var(--bg)" strokeWidth={2.6} aria-hidden="true" />
@@ -535,7 +535,7 @@ function MapPlaces2DImpl({
             aria-label={a11y}
             {...tap(() => (single ? onSelectPlace(single) : onSelectCluster(q.members)))}
           >
-            <rect x={x0 - 4 * u} y={y0 - 6 * u} width={w + 8 * u} height={h + 12 * u} fill="transparent" style={{ pointerEvents: 'all' }} />
+            <rect className="qr-hit" x={x0 - 4 * u} y={y0 - 6 * u} width={w + 8 * u} height={h + 12 * u} fill="transparent" style={{ pointerEvents: 'all' }} />
             {sel && <rect x={x0 - 3 * u} y={y0 - 3 * u} width={w + 6 * u} height={h + 6 * u} rx={7 * u} fill="none" stroke="var(--ink)" strokeWidth={2 * u} />}
             <rect x={x0} y={y0} width={w} height={h} rx={5 * u} fill="var(--raised)" stroke="var(--rule)" strokeWidth={1 * u} filter="url(#qr-pin-shadow)" />
             <g transform={`translate(${x0 + 5 * u} ${q.y - 6.5 * u})`}>{lead}</g>
