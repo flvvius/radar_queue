@@ -282,7 +282,11 @@ export function ReportArchive() {
         Generate automat: provizoriu la expirarea campaniei, final la 45 min după ultimul voucher deschis. Versiunile
         înghețate nu se mai schimbă.
       </p>
-      {error && <p className="spr-warn">Eroare: {error}</p>}
+      {error && (
+        <p className="spr-warn" role="alert">
+          Eroare: {error}
+        </p>
+      )}
       <div className="spr-table-wrap" role="region" aria-label="Arhivă rapoarte" tabIndex={0}>
       <table className="ops-table">
         <thead>
