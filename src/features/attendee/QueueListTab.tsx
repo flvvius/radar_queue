@@ -50,6 +50,7 @@ import { placeRoute, placeRouteCached } from './map-route';
 import { flashTitle } from './flash-text';
 import { QUEUE_GROUPS, buildQueueCatalog, type QueueGroupKey } from './queue-catalog';
 import { useLiveActivations } from './use-live-activations';
+import './queue-list.css';
 
 const TRIP_PREFS_KEY = 'qr_trip_planner_prefs_v1';
 
@@ -1123,13 +1124,15 @@ function PlaceRow({
       <span style={{ minWidth: 0 }}>
         <span
           style={{
-            display: 'block',
+            // two lines before an ellipsis: «Secret Fashion Society» fits a 320 px phone
+            display: '-webkit-box',
+            WebkitBoxOrient: 'vertical',
+            WebkitLineClamp: 2,
             fontSize: 16,
+            lineHeight: 1.25,
             fontWeight: 650,
             color: 'var(--ink)',
-            whiteSpace: 'nowrap',
             overflow: 'hidden',
-            textOverflow: 'ellipsis',
           }}
         >
           {name}
@@ -1138,7 +1141,7 @@ function PlaceRow({
           {meta}
         </span>
       </span>
-      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+      <span className={est ? 'ql-est-word' : undefined} style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
         {est ? t.L('estimat', 'estimated') : t.L('fără date', 'no data')}
       </span>
     </button>

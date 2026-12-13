@@ -1,0 +1,12 @@
+/* Small phones: the dashed «~1 min» box and the «estimated» section heading already say it,
+   so the per-row word gives its width to the place name (screen readers still hear it). */
+@media (max-width: 360px) {
+  .ql-est-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
