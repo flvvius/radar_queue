@@ -1111,8 +1111,9 @@ export function NibiruMap2D({
           }}
         >
           <WifiOff size={13} strokeWidth={2.4} />
-          Fără conexiune · date de acum{' '}
+          {t.L('Fără conexiune · date de acum', 'Offline · data from')}{' '}
           {offlineAgeSec < 60 ? `${offlineAgeSec} s` : `${Math.floor(offlineAgeSec / 60)} min`}
+          {t.L('', ' ago')}
         </div>
       )}
 

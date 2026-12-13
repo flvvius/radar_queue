@@ -890,7 +890,6 @@ export default function AttendeeApp() {
     setInstallHint(false);
     writeLs(INSTALL_HINT_KEY, '1');
   }, []);
-  const offlineChip = !isOnline && !zonePath && !edgeToEdge && (tab === 'vouchers' || tab === 'squad');
   useEffect(() => {
     // Back in Cozi after a QR check-in: the list opens where the fan left it.
     const saved = coziScrollRef.current;
@@ -961,7 +960,7 @@ export default function AttendeeApp() {
           // No app header: content starts under the status bar. Inside the festival app an
           // offline strip can still sit on top.
           ['--head-h' as string]: `calc(env(safe-area-inset-top) + ${
-            edgeToEdge ? (isOnline ? 0 : 40) + SECTIONS_H : offlineChip ? 48 : 4
+            edgeToEdge ? (isOnline ? 0 : 40) + SECTIONS_H : 4
           }px)`,
           // The host's own tab bar sits below the WebView: no second dock, no second safe-area inset.
           ...(edgeToEdge ? { ['--dock-h' as string]: '0px' } : null),
@@ -1424,16 +1423,10 @@ export default function AttendeeApp() {
         )}
 
         {/* Floating controls: only what needs the fan's attention, never a standing header. */}
-        {state && !zonePath && !edgeToEdge && (tab === 'map' || offlineChip) && (
-          <div className="qa-hud" style={offlineChip ? { top: 'calc(env(safe-area-inset-top) + 6px)' } : undefined}>
-            {!isOnline ? (
-              offlineChip && (
-                <div role="status" className="qa-chip num" style={{ background: 'var(--build-bg)', color: 'var(--build)' }}>
-                  <WifiOff size={14} strokeWidth={2.4} style={{ flexShrink: 0 }} aria-hidden="true" />
-                  <span>{liveLabel}</span>
-                </div>
-              )
-            ) : tab === 'map' && !heatFirst && installHint ? (
+        {/* Offline, Queues / Vouchers / Squad say so in the readiness banner at the top of the tab, and the map in its own chip. */}
+        {state && !zonePath && !edgeToEdge && tab === 'map' && (
+          <div className="qa-hud">
+            {!isOnline ? null : tab === 'map' && !heatFirst && installHint ? (
               <div className="qa-chip qa-hint surface-sheet" role="note">
                 <span>{t.L('Ecran complet: ⋯ → Partajează → Adaugă pe ecranul principal', 'Full screen: ⋯ → Share → Add to Home Screen')}</span>
                 <button

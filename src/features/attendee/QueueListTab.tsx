@@ -314,8 +314,8 @@ export function QueueListTab({
   const freshnessText = !isOnline
     ? t.L(`Fără conexiune · date de acum ${age}`, `Offline · data from ${age} ago`)
     : t.L(`Live · actualizat acum ${age}`, `Live · updated ${age} ago`);
-  // Fresh live data needs no label; only stale, offline or unsent state earns a line.
-  const showFreshness = !isOnline || offlineAgeSec > 60 || pendingOutboxCount > 0;
+  // Fresh live data needs no label; only stale or unsent state earns a line. Offline, the banner above already says it.
+  const showFreshness = isOnline && (offlineAgeSec > 60 || pendingOutboxCount > 0);
 
   // the next set that has not ended yet (the first entry is 23:00, already past later in the night)
   const nextStageEnd = simClockLabel
