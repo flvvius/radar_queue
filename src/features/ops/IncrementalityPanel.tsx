@@ -152,6 +152,8 @@ export function IncrementalityPanel({
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
+          // Fastify answers 400 to a JSON content type with no body at all.
+          body: '{}',
         },
       );
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
