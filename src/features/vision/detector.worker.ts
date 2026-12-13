@@ -3,6 +3,7 @@
 // person boxes go back to the page for local counting and overlay.
 import { ObjectDetector } from '@mediapipe/tasks-vision';
 import type { Detection } from './count-core';
+import { mergeViews, projectTile, tiles } from './dense';
 import { isAllowedLocalWorkerFetch } from './fixed-queue';
 
 // @mediapipe/tasks-vision has no documented opt-out for its internal POST to
@@ -27,7 +28,7 @@ export type WorkerIn =
       modelUrl: string;
       wasm: { loader: string; binary: string; moduleLoader: string; moduleBinary: string };
     }
-  | { type: 'frame'; bitmap: ImageBitmap; t: number }
+  | { type: 'frame'; bitmap: ImageBitmap; t: number; dense?: boolean }
   | { type: 'close' };
 
 export type WorkerOut =
@@ -72,7 +73,7 @@ async function init(msg: Extract<WorkerIn, { type: 'init' }>, gen: number): Prom
   const created = await ObjectDetector.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: msg.modelUrl, delegate: 'CPU' },
     runningMode: 'VIDEO',
-    scoreThreshold: 0.3, // final 0.5 filter happens in count-core so it stays configurable
+    scoreThreshold: 0.3, // final filter happens in count-core
     categoryAllowlist: ['person'],
     maxResults: 50,
   });
@@ -82,6 +83,20 @@ async function init(msg: Extract<WorkerIn, { type: 'init' }>, gen: number): Prom
   }
   detector = created;
   return true;
+}
+
+function detect(model: ObjectDetector, frame: ImageBitmap, t: number): Detection[] {
+  lastTs = Math.max(t, lastTs + 1);
+  return model.detectForVideo(frame, lastTs).detections.flatMap(d => {
+    const c = d.categories[0];
+    const b = d.boundingBox;
+    if (!c || !b) return [];
+    return [{
+      label: c.categoryName, score: c.score,
+      x: b.originX / frame.width, y: b.originY / frame.height,
+      width: b.width / frame.width, height: b.height / frame.height,
+    }];
+  });
 }
 
 ctx.onmessage = async (ev: MessageEvent<WorkerIn>) => {
@@ -112,23 +127,21 @@ ctx.onmessage = async (ev: MessageEvent<WorkerIn>) => {
       ctx.postMessage({ type: 'result', t: msg.t, detections: [], inferenceMs: 0 } satisfies WorkerOut);
       return;
     }
-    const ts = Math.max(msg.t, lastTs + 1); // VIDEO mode needs increasing timestamps
-    lastTs = ts;
     const started = performance.now();
-    const res = detector.detectForVideo(bitmap, ts);
-    const detections: Detection[] = [];
-    for (const d of res.detections) {
-      const c = d.categories[0];
-      const b = d.boundingBox;
-      if (!c || !b) continue;
-      detections.push({
-        label: c.categoryName,
-        score: c.score,
-        x: b.originX / w,
-        y: b.originY / h,
-        width: b.width / w,
-        height: b.height / h,
-      });
+    const model = detector;
+    let detections = detect(model, bitmap, msg.t);
+    if (msg.dense) {
+      for (const tile of tiles) {
+        const crop = await createImageBitmap(bitmap, Math.round(tile.x * w), Math.round(tile.y * h),
+          Math.round(tile.size * w), Math.round(tile.size * h));
+        try {
+          if (detector !== model) return;
+          detections.push(...detect(model, crop, msg.t).flatMap(d => projectTile(d, tile)));
+        } finally {
+          crop.close();
+        }
+      }
+      detections = mergeViews(detections);
     }
     ctx.postMessage({ type: 'result', t: msg.t, detections, inferenceMs: performance.now() - started } satisfies WorkerOut);
   } catch (err) {

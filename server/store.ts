@@ -126,6 +126,7 @@ import {
 import { mulberry32, runDigitalTwin, TWIN_POLICIES, type TwinParams, type TwinRunResult } from '../src/engine/digital-twin.js';
 import { buildPreview, PREVIEW_HORIZON_MIN, type PreviewResult } from '../src/engine/preview.js';
 import { ObservationTracker, parseQueueObservation, type QueueObservation } from './queue-observations.js';
+import { FixedCameras } from './fixed-cameras.js';
 import { Rewards } from './reward-fund.js';
 import { CampaignReports } from './campaign-reports.js';
 import { DecisionLog } from './decision-log.js';
@@ -564,6 +565,8 @@ export class RadarStore {
   /** Squad Rally pre-claim consent (memory only) */
   private rallyConsent = new RallyConsent();
   private readonly observations = new ObservationTracker();
+  private readonly simulatedObservations = new ObservationTracker();
+  private readonly fixedCameras = new FixedCameras();
   private readonly accuracy = new ForecastAccuracyTracker();
 
   // modelled outputs
@@ -1006,6 +1009,7 @@ export class RadarStore {
   step(realSec = 1): void {
     this.tick++;
     const nowMs = this.now();
+    if (this.fixedCameras.expire(nowMs)) this.crowdFresh = true;
     if (this.simPaused) {
       // sim time stands still; wall-clock duties (expiry, prewarm) keep running
       this.expireVouchers(nowMs);
@@ -3396,17 +3400,25 @@ export class RadarStore {
    * modelled line length (occupancy, not arrivals); wait, severity and the live forecast
    * refresh immediately. Pause / outage state is kept. Duplicates are no-ops.
    */
-  observeQueue(input: unknown, opts: { deferRefresh?: boolean } = {}): { ok: boolean; error?: string; duplicate?: boolean } {
+  observeQueue(input: unknown, opts: { deferRefresh?: boolean; fixedCameraId?: string } = {}): { ok: boolean; error?: string; duplicate?: boolean } {
     const nowMs = this.now();
-    const parsed = parseQueueObservation(input, nowMs, (id) => this.venues.get(id)?.node.kind === 'bar');
+    const fixed = opts.fixedCameraId !== undefined;
+    const parsed = parseQueueObservation(input, nowMs, (id) => fixed
+      ? !!this.crowdFeedState?.cams.some(c => c.id === opts.fixedCameraId && c.venueId === id)
+      : this.venues.get(id)?.node.kind === 'bar');
     if (!parsed.ok) return { ok: false, error: parsed.error };
     const obs = parsed.obs;
+    if (fixed && obs.source !== 'camera') return { ok: false, error: 'BAD_SOURCE' };
     const seen = this.observations.check(obs);
     if (seen === 'duplicate') return { ok: true, duplicate: true };
     if (seen === 'out_of_order') return { ok: false, error: 'OUT_OF_ORDER' };
     this.observations.commit(obs, nowMs);
-    this.applyQueueCount(obs, nowMs, true);
-    this.planRevision++;
+    if (fixed) this.fixedCameras.record(obs);
+    // Food and stage cones measure crowds. Only bar queues drive wait forecasts.
+    if (this.venues.get(obs.venueId)?.node.kind === 'bar') {
+      this.applyQueueCount(obs, nowMs, true);
+      this.planRevision++;
+    }
     // A batch (offline outbox flush) refreshes once at the end via refreshAfterObservations.
     if (!opts.deferRefresh) this.refreshAfterObservations();
     return { ok: true };
@@ -3491,8 +3503,9 @@ export class RadarStore {
         (id) => this.venues.get(id)?.node.kind === 'bar',
       );
       if (!parsed.ok) continue;
-      if (this.observations.check(parsed.obs) !== 'new') continue; // retry or late packet: dropped like a real one
-      this.observations.commit(parsed.obs, nowMs);
+      if (this.fixedCameras.active(p.venueId, nowMs)) continue;
+      if (this.simulatedObservations.check(parsed.obs) !== 'new') continue;
+      this.simulatedObservations.commit(parsed.obs, nowMs);
       this.applyQueueCount(parsed.obs, nowMs, false);
     }
     for (const [id, sum] of summarizeSensorRig(rig, nowMs)) {
@@ -3660,7 +3673,8 @@ export class RadarStore {
       planRevision: this.planRevision,
       affectedPassAlerts,
       forecastAccuracy: this.accuracy.report(),
-      ...(this.crowdFeed ? { crowd: this.crowdFeed } : {}),
+      ...(this.crowdFeed && this.crowdFeedState
+        ? { crowd: this.fixedCameras.project(this.crowdFeed, this.crowdFeedState, nowMs) } : {}),
       sim: this.simTimeline(),
       attendance: this.attendanceSnapshot(),
     };
@@ -3760,6 +3774,8 @@ export class RadarStore {
     this.redeemedIds.clear();
     this.ledger.clear();
     this.observations.clear();
+    this.simulatedObservations.clear();
+    this.fixedCameras.clear();
     this.observedHistory = [];
     for (const s of this.squads.values()) s.activeRally = undefined;
     this.rallyConsent = new RallyConsent();

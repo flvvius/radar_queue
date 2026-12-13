@@ -8,8 +8,7 @@
 import * as THREE from 'three';
 import type { CrowdCamera, CrowdFeed } from '@/engine/types';
 import type { HeightFn } from './site-scene';
-import { cameraTag, feedSig, headingVec, paintHeatmap, type CrowdLayer } from './crowd-feed';
-import { countRo } from '@/lib/ro-plural';
+import { cameraTag, cameraTitle, feedSig, headingVec, paintHeatmap, type CrowdLayer } from './crowd-feed';
 
 type Track = { geo: <G extends THREE.BufferGeometry>(g: G) => G; mat: <M extends THREE.Material>(m: M) => M; tex: (t: THREE.Texture) => void };
 
@@ -205,7 +204,7 @@ export function createCrowdLayer3D(H: HeightFn, track: Track, labelLayer: HTMLEl
 
       const el = document.createElement('div');
       el.className = 'qrt-cam';
-      el.title = `${c.label}: ${countRo(c.count, 'persoană', 'persoane')} în cadru (simulat)`;
+      el.title = cameraTitle(c);
       labelLayer.append(el);
       cameraLabels.push({ el, at: new THREE.Vector3(c.x_m, base + 1, c.z_m), visible: true, below: true });
     }
@@ -239,9 +238,10 @@ export function createCrowdLayer3D(H: HeightFn, track: Track, labelLayer: HTMLEl
         if (!l) return;
         l.visible = showCams;
         const text = cameraTag(c);
-        if (l.el.textContent !== text) {
+        if (l.el.textContent !== text || l.el.dataset.at !== String(c.observedAtMs)) {
           l.el.textContent = text;
-          l.el.title = `${c.label}: ${countRo(c.count, 'persoană', 'persoane')} în cadru (simulat)`;
+          l.el.dataset.at = String(c.observedAtMs);
+          l.el.title = cameraTitle(c);
         }
       });
     },

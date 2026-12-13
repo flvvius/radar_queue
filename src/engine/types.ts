@@ -308,8 +308,8 @@ export interface CopilotResponse {
   };
 }
 
-/** Fixed crowd camera at a real site spot (simulated). Counts people inside its cone. */
-export interface CrowdCamera { id: string; label: string; x_m: number; z_m: number; headingDeg: number; fovDeg: number; rangeM: number; count: number; venueId?: string }
+/** A measured count carries a timestamp. The other camera counts are simulated. */
+export interface CrowdCamera { id: string; label: string; x_m: number; z_m: number; headingDeg: number; fovDeg: number; rangeM: number; count: number; venueId?: string; observedAtMs?: number }
 
 /**
  * Simulated live crowd feed: phone location pings + fixed camera counts, fused into

@@ -248,7 +248,7 @@ export type ManualSubmitOutcome =
  *
  * Guarantees:
  * 1. Demo sessions write only into an ephemeral demoCounter and NEVER emit QueueCountObservation.
- * 2. Live webcam/user-clip sessions write into liveCounter, which is untouched by demo runs.
+ * 2. Local test files can be calibrated, but only webcams can stage camera readings.
  * 3. Every frame is bound to a (sessionToken, replayEpoch, mode) ticket; late or async worker
  *    results arriving after stop, replay, seek or source switch are discarded cleanly.
  */
@@ -303,10 +303,19 @@ export class VisionTelemetryIsolator {
     if (mode === 'demo') {
       this._demoCounter = new QueueCounter(this.ids);
     } else {
-      // Frames from a stopped session would pair a new manual count with an old median («Calibrează»).
-      this._liveCounter.clearSamples();
+      this.resetMeasurement();
     }
     return this._sessionToken;
+  }
+
+  /** Never carry a calibration or in-flight frame across a change of source, zone or scan mode. */
+  resetMeasurement(): void {
+    this._replayEpoch++;
+    if (this.isDemo) this._demoCounter = new QueueCounter(this.ids);
+    else {
+      this._liveCounter = new QueueCounter(this.ids);
+      this._lastCalibrationAt = null;
+    }
   }
 
   stopSession(): number {
@@ -399,7 +408,7 @@ export class VisionTelemetryIsolator {
     let observation: QueueCountObservation | null = null;
     if (hasPolygon) {
       this._liveCounter.addSample(split.inZone, nowMs);
-      observation = this._liveCounter.maybeEmit(nowMs);
+      if (this._mode === 'webcam') observation = this._liveCounter.maybeEmit(nowMs);
     }
     return {
       accepted: true,
@@ -422,6 +431,7 @@ export class VisionTelemetryIsolator {
         return { kind: 'throttled', observation: null };
       }
       this._liveCounter.calibrate(value);
+      if (this._liveCounter.stats.emptySceneFalsePositives) this._liveCounter.obstructed = true;
       this._lastCalibrationAt = nowMs;
       return { kind: 'calibrated', observation: null, emptyScene: value === 0 };
     }

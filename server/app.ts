@@ -470,7 +470,16 @@ export async function buildApp(
         continue;
       }
       const kind = str(o.kind);
-      const source = kind === 'manual_count' ? 'manual' : kind === 'camera_count' ? 'camera' : str(o.source);
+      const fixed = kind === 'fixed_camera_count';
+      if (fixed && g.demo) {
+        results.push({ status: 'forbidden', reason: 'LOGIN_REQUIRED', eventId });
+        continue;
+      }
+      const source = kind === 'manual_count' ? 'manual' : fixed || kind === 'camera_count' ? 'camera' : str(o.source);
+      if (source === 'camera' && (fixed || o.quality !== undefined) && o.quality !== 'good') {
+        results.push({ status: 'rejected', reason: 'WEAK_CAMERA', eventId });
+        continue;
+      }
       const observedAtMs = typeof o.observedAt === 'number' ? o.observedAt : Number(o.observedAtMs);
       const r = store.observeQueue(
         {
@@ -481,7 +490,7 @@ export async function buildApp(
           value: o.value,
           observedAtMs,
         },
-        { deferRefresh: true },
+        { deferRefresh: true, fixedCameraId: fixed ? str(o.sourceId) : undefined },
       );
       if (r.ok && !r.duplicate) accepted++;
       if (r.ok) {

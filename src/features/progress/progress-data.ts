@@ -420,14 +420,14 @@ export const FEATURES: Feature[] = [
     status: 'partial',
     have: [
       'Switch the density layer between fused, phones, cameras or off, with a legend in people/m² (1 busy, 2 dense, 4 crush)',
-      'See each simulated camera, its view cone and how many people it counts',
+      'See measured counts and sample times for connected fixed cameras on both maps. The other cameras stay marked SIM, and a reading older than two minutes falls back to simulation',
       'People dots follow the phone pings',
       'The peak density reads the layer you picked (phones, cameras or fused); place and camera labels on the 2D map no longer pile up, and the legend opens only when asked',
       'The density card keeps title, "date simulate", the four layer buttons, the scale, its 0 / 1 / 2 / 4 / 5+ ticks on their colour stops and the four named bands apart; folded it still shows the layer and the peak band, open it lists people, peak, cameras and pings in full',
     ],
-    missing: ['All crowd data is simulated; no real phone or camera feed is connected'],
+    missing: ['Phone pings and site totals are simulated. The density inside each measured camera cone is estimated from its count'],
     updated: '2026-12-13',
-    where: ['src/features/ops/twin/crowd-feed.ts', 'src/features/ops/twin/crowd-layer-3d.ts', 'src/features/ops/NibiruCrowdTwin3D.tsx'],
+    where: ['src/features/ops/twin/crowd-feed.ts', 'src/features/ops/twin/crowd-layer-3d.ts', 'src/features/ops/NibiruCrowdTwin3D.tsx', 'server/fixed-cameras.ts'],
   },
   {
     id: 'ops-analytics',
@@ -612,16 +612,17 @@ export const FEATURES: Feature[] = [
     status: 'partial',
     have: [
       'Count people in a photo, clip or live camera frame on this device with local offline WASM/model',
-      'Staff can draw a queue zone on /staff and submit confirmed camera or manual headcounts to update the forecast',
+      'Ops and staff can draw a queue zone, scan crowded frames in sections, compare with manual counts and save the zone and accuracy checks locally',
+      'A venue can connect an RTSP camera, calibrate it on site and send only approved aggregate counts to the twin. Bar counts update waits',
       'One tap plays bundled, labelled demo clips through the same local detector, including a stabilized stationary-camera example ("Exemplu · cameră fixă") with a fixed queue polygon, approximate timestamped manual references, excluded-passerby overlay, pause/replay/stop controls and strict exclusion of demo counts from live venue telemetry',
       'Ops camera panel never sends demo-clip counts, clears the count when the bar changes, and keeps decoding video on iPhone Safari; weak staff camera readings stay on the phone instead of reaching live waits',
     ],
     missing: [
       'Validate camera accuracy on a physical phone at the venue',
-      'Dense crowds are undercounted: about 5–8 found of ~20 on the demo queue clip, 3–7 of 40+ on the dense one',
+      'Heavy overlap still hides people. Dense mode found 8–12 of about 20 on five queue frames and 8–13 of 40+ on five dense frames',
     ],
     updated: '2026-12-13',
-    where: ['src/features/vision/', 'src/features/vision/fixed-queue.ts', 'src/engine/vision.ts', 'server/queue-observations.ts', 'public/vision/demo/'],
+    where: ['src/features/vision/', 'scripts/fixed-camera.ts', 'docs/fixed-camera.md', 'src/engine/vision.ts', 'server/queue-observations.ts', 'public/vision/demo/'],
   },
   {
     id: 'live-feeds',
@@ -968,6 +969,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['camera-counting', 'ops-crowd-heatmap'],
+    text: 'Ops and staff can calibrate the same queue counter and Ops can see fixed-camera measurements alongside simulated counts on both maps.',
+  },
   {
     date: '2026-12-13',
     features: ['fan-offline'],

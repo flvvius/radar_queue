@@ -159,6 +159,9 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane }
     [venueId],
   );
 
+  // An explicitly approved offline retry keeps its own timestamp and expiry.
+  const invalidateCamera = () => setStaged(null);
+
   const submitObservation = useCallback(
     async (rawObs: QueueCountObservation) => {
       if (sending) return;
@@ -438,7 +441,7 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane }
             <button
               type="button"
               className="sc-btn sc-btn-quiet sc-btn-sm"
-              onClick={() => setShowDetector((v) => !v)}
+              onClick={() => { invalidateCamera(); setShowDetector((v) => !v); }}
             >
               {showDetector ? <CameraOff size={14} aria-hidden /> : <Camera size={14} aria-hidden />}
               {showDetector ? 'Oprește detectorul' : 'Deschide detectorul'}
@@ -453,7 +456,8 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane }
               în Bun.
             </p>
             <Suspense fallback={<div className="sc-loading">Se încarcă detectorul local…</div>}>
-              <VisionCounter key={venueId} venueId={venueId} sourceId={sourceId} onObservation={handleVisionObservation} embedded />
+              <VisionCounter key={venueId} venueId={venueId} sourceId={sourceId} onObservation={handleVisionObservation}
+                onInvalidate={invalidateCamera} embedded />
             </Suspense>
           </>
         ) : (

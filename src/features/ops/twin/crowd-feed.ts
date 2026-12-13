@@ -3,11 +3,12 @@
  *
  * The server sends `state.crowd` (CrowdFeed, simulated). Until a server build sends it,
  * `crowdFeedFor()` derives an equivalent simulated feed from the venue queue states so
- * the twin always shows a heatmap. Both are demo data and the UI says "date simulate".
+ * the twin always shows a heatmap. Only timestamped server cameras are measured.
  *
  * Camera heading: degrees clockwise from site north (-z). 0 = north, 90 = east (+x, sea).
  */
 import type { CrowdCamera, CrowdFeed, RadarWorldState } from '@/engine/types';
+import { countRo } from '@/lib/ro-plural';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { SITE_ARENA_CROWD, SITE_CORE_BOUNDS } from '@/engine/site-geo.generated';
 
@@ -98,7 +99,13 @@ const CAM_SEEDS = cameraSeeds();
 
 /** Short on-map tag for a camera: "CAM BAR 13 · 142". */
 export function cameraTag(c: CrowdCamera): string {
-  return `CAM ${c.label.replace(/^Cam(er[aă])?\s*/i, '')} · ${c.count.toLocaleString('ro-RO')}`;
+  return `${c.observedAtMs == null ? 'SIM' : 'CAM'} ${c.label.replace(/^Cam(er[aă])?\s*/i, '')} · ${c.count.toLocaleString('ro-RO')}`;
+}
+
+const cameraClock = new Intl.DateTimeFormat('ro-RO', { timeZone: 'Europe/Bucharest', timeStyle: 'medium' });
+export function cameraTitle(c: CrowdCamera): string {
+  const source = c.observedAtMs == null ? 'simulat' : `măsurat la ${cameraClock.format(c.observedAtMs)}`;
+  return `${c.label}: ${countRo(c.count, 'persoană', 'persoane')} în cadru (${source})`;
 }
 
 function headingOf(dx: number, dz: number): number {
@@ -294,7 +301,8 @@ export function feedSig(feed: CrowdFeed, layer: CrowdLayer): string {
   const v = layerValues(feed, layer);
   let h = 0;
   if (v) for (let i = 0; i < v.length; i += 3) h = (h * 31 + Math.round(v[i] * 100)) | 0;
-  return `${layer}|${feed.cols}x${feed.rows}|${feed.cellM}|${feed.originX_m},${feed.originZ_m}|${h}`;
+  const measured = feed.cameras.map(c => c.observedAtMs == null ? '' : c.count).join(',');
+  return `${layer}|${feed.cols}x${feed.rows}|${feed.cellM}|${feed.originX_m},${feed.originZ_m}|${h}|${measured}`;
 }
 
 /**

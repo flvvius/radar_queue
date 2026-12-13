@@ -12,6 +12,7 @@ import type { CrowdFeed } from '@/engine/types';
 import {
   CROWD_LAYERS,
   cameraTag,
+  cameraTitle,
   DENSITY_BANDS,
   DENSITY_MAX,
   RAMP_CSS,
@@ -28,7 +29,6 @@ import { sitePois, type SitePoi } from './twin/site-pois';
 import { crowdSpeedShare, densityAt, frameSeconds, simRate } from './twin/walkers';
 import { ParticleField } from './twin/particles';
 import { createWalkways } from '@/engine/site-walkways';
-import { countRo } from '@/lib/ro-plural';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, fitCam, panBy, viewBoxFor, wheelFactor, zoomAt, type Cam2D } from './twin/camera-2d';
 import './twin/map-controls.css';
 
@@ -1096,7 +1096,7 @@ const Cameras2D = memo(function Cameras2D({ cameras, ink }: { cameras: CrowdFeed
         const large = c.fovDeg > 180 ? 1 : 0;
         return (
           <g key={c.id}>
-            <title>{`${c.label}: ${countRo(c.count, 'persoană', 'persoane')} în cadru (simulat)`}</title>
+            <title>{cameraTitle(c)}</title>
             <path
               d={`M${c.x_m} ${c.z_m} L${c.x_m + a.x * c.rangeM} ${c.z_m + a.z * c.rangeM} A${c.rangeM} ${c.rangeM} 0 ${large} 1 ${c.x_m + b.x * c.rangeM} ${c.z_m + b.z * c.rangeM} Z`}
               fill={ink}
@@ -1162,7 +1162,7 @@ const Labels2D = memo(function Labels2D({ pois, cameras, festival, showCams, ink
           if (!place(q.x, q.z - 5 * ls, cameraTag(c), 10 * ls)) return null;
           return (
             <text key={c.id} x={q.x} y={q.z - 5 * ls} textAnchor="middle" fontFamily="var(--sans)" fontSize={10 * ls} fontWeight={700} fill={ink} style={{ ...halo, fontVariantNumeric: 'tabular-nums' }}>
-              <title>{`${c.label}: ${countRo(c.count, 'persoană', 'persoane')} în cadru (simulat)`}</title>
+              <title>{cameraTitle(c)}</title>
               {cameraTag(c)}
             </text>
           );
@@ -1557,6 +1557,7 @@ function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLay
   const people = feed.peopleTotal.toLocaleString('ro-RO');
   const pings = feed.phonePingsPerMin.toLocaleString('ro-RO');
   const cams = feed.cameras.length;
+  const measured = feed.cameras.filter(c => c.observedAtMs != null);
   const layerLabel = CROWD_LAYERS.find((l) => l.id === layer)?.label ?? layer;
   return (
     <section className={`qrt-crowd surface-sheet ${open ? '' : 'is-folded'}`} aria-label="Densitate mulțime">
@@ -1565,7 +1566,7 @@ function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLay
           {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
           <span className="qrt-crowd-title">Densitate mulțime</span>
         </button>
-        <span className="qrt-sim">date simulate</span>
+        <span className="qrt-sim">{measured.length ? 'date mixte' : 'date simulate'}</span>
       </div>
       {!open && (
         <p className="qrt-crowd-key">
@@ -1643,6 +1644,12 @@ function CrowdPanel({ feed, layer, onLayer }: { feed: CrowdFeed; layer: CrowdLay
           </div>
         </dl>
         <p className="qrt-crowd-note">Strat: {LAYER_NOTE[layer]}</p>
+        {measured.length > 0 && (
+          <div className="qrt-crowd-note">
+            CAM = măsurat · SIM = simulat. Telefoanele și totalul sunt simulate.
+            {measured.map(c => <div key={c.id}>{cameraTitle(c)}</div>)}
+          </div>
+        )}
       </div>
     </section>
   );

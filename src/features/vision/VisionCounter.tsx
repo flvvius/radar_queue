@@ -52,7 +52,7 @@ const WEAK_REASON_RO: Record<WeakReason, string> = {
   uncalibrated: 'camera nu e calibrată încă',
   stale: 'citire veche',
   high_error: 'abatere mare',
-  obstructed: 'vedere blocată',
+  obstructed: 'vedere blocată sau detecții în zona goală',
   no_samples: 'nicio citire',
 };
 
@@ -67,6 +67,7 @@ type Props = {
   venueId: string;
   sourceId: string;
   onObservation: (obs: QueueCountObservation) => void;
+  onInvalidate?: () => void;
   /** Optional override for bundled staff demo clips (defaults to STAFF_DEMO_CLIPS). */
   clips?: readonly DemoClip[];
   /**
@@ -79,7 +80,7 @@ type Props = {
 type DetectorState = 'idle' | 'loading' | 'ready' | 'failed';
 type CaptureSource = 'none' | 'clip' | 'webcam';
 
-export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_DEMO_CLIPS, embedded = false }: Props) {
+export function VisionCounter({ venueId, sourceId, onObservation, onInvalidate, clips = STAFF_DEMO_CLIPS, embedded = false }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const clipInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -90,7 +91,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
   const idsRef = useRef({ sourceId, venueId });
   const mountedRef = useRef(true);
   const busyRef = useRef(false);
-  const pendingTicketRef = useRef<FrameTicket | null>(null);
+  const pendingTicketRef = useRef<(FrameTicket & { capturedAt: number }) | null>(null);
   const lastSentRef = useRef<number | null>(null);
   const zoneRef = useRef<Polygon>(DEFAULT_ZONE);
   const savedLiveZoneRef = useRef<Polygon | null>(null);
@@ -104,6 +105,9 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
   const canvasSizeRef = useRef<{ width: number; height: number } | null>(null);
   const onObsRef = useRef(onObservation);
   onObsRef.current = onObservation;
+  const invalidateRef = useRef(onInvalidate);
+  invalidateRef.current = onInvalidate;
+  const [dense, setDense] = useState(false);
 
   const [source, setSource] = useState<CaptureSource>('none');
   const [starting, setStarting] = useState<CaptureSource>('none');
@@ -124,9 +128,19 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
   zoneRef.current = zone;
 
   const emit = useCallback((obs: QueueCountObservation | null) => {
-    // Hard guard: demo sessions never emit live venue telemetry.
-    if (obs && !isolatorRef.current.isDemo) onObsRef.current(obs);
+    // Recorded footage (including local test files) is never a live observation.
+    const mode = isolatorRef.current.mode;
+    if (obs && (mode === 'webcam' || mode === 'none')) onObsRef.current(obs);
   }, []);
+
+  const resetMeasurement = () => {
+    isolatorRef.current.resetMeasurement();
+    invalidateRef.current?.();
+    detectionsRef.current = [];
+    setOutsideCount(null);
+    setManual('');
+    setNote(null);
+  };
 
   const requestDraw = useCallback(() => {
     if (drawRafRef.current) return;
@@ -183,6 +197,8 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
     detectionsRef.current = [];
     demoClipRef.current = null;
     if (mountedRef.current) {
+      invalidateRef.current?.();
+      setManual('');
       setSource('none');
       setStarting('none');
       setDemoClip(null);
@@ -260,7 +276,10 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
         } else if (msg.type === 'error') {
           busyRef.current = false;
           pendingTicketRef.current = null;
-          if (!loading) return; // a single bad frame is skipped
+          if (!loading) {
+            failDetector(msg.message);
+            return;
+          }
           if (modelIndex < MODEL_URLS.length - 1) {
             modelIndex++;
             init();
@@ -271,7 +290,8 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
           busyRef.current = false;
           const ticket = pendingTicketRef.current;
           pendingTicketRef.current = null;
-          const res = isolatorRef.current.recordDetection(ticket, msg.detections, zoneRef.current, Date.now());
+          if (!ticket) return;
+          const res = isolatorRef.current.recordDetection(ticket, msg.detections, zoneRef.current, ticket.capturedAt);
           if (res.ignored) return; // late detection from before stop, replay, seek or source switch
           detectionsRef.current = msg.detections;
           requestDraw();
@@ -295,7 +315,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
 
   // Capture loop: ≤5 fps, skip while the worker is busy, transfer and forget each frame.
   useEffect(() => {
-    if (source === 'none' || detector !== 'ready') return;
+    if (source === 'none' || detector !== 'ready' || editing) return;
     let raf = 0;
     let cancelled = false;
     const loop = () => {
@@ -306,8 +326,9 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       if (!v || !w || v.readyState < 2 || v.paused || v.ended || v.videoWidth === 0 || v.videoHeight === 0) return;
       const now = performance.now();
       if (!shouldSendFrame({ busy: busyRef.current, lastSentAt: lastSentRef.current, now })) return;
-      const ticket = isolatorRef.current.issueFrameTicket();
-      if (!ticket) return;
+      const issued = isolatorRef.current.issueFrameTicket();
+      if (!issued) return;
+      const ticket = { ...issued, capturedAt: Date.now() };
       busyRef.current = true;
       lastSentRef.current = now;
       pendingTicketRef.current = ticket;
@@ -322,7 +343,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
             return;
           }
           try {
-            w.postMessage({ type: 'frame', bitmap, t: now } satisfies WorkerIn, [bitmap]);
+            w.postMessage({ type: 'frame', bitmap, t: now, dense } satisfies WorkerIn, [bitmap]);
           } catch {
             bitmap.close();
             if (workerRef.current === w) {
@@ -344,7 +365,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       cancelled = true;
       cancelAnimationFrame(raf);
     };
-  }, [source, detector]);
+  }, [source, detector, dense, editing]);
 
   // Overlay: zone polygon and local-only person boxes (green inside zone, dashed excluded outside).
   // Drawn once per change (detections ≤5 fps, zone, resize, render), never in a 60 Hz loop.
@@ -734,6 +755,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       return;
     }
     if (outcome.kind === 'calibrated') {
+      if (isolatorRef.current.liveCounter.quality(now).quality === 'weak') invalidateRef.current?.();
       setNote(outcome.emptyScene ? 'Verificare pentru zonă goală înregistrată.' : 'Calibrare înregistrată.');
     } else {
       emit(outcome.observation);
@@ -793,11 +815,15 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
 
   const zoneControls = (
     <>
+      <button type="button" className={`vc-btn${dense ? ' is-on' : ''}`} aria-pressed={dense}
+        onClick={() => { resetMeasurement(); setDense(!dense); }}>
+        Mulțime densă · {dense ? 'activ' : 'oprit'}
+      </button>
       <button
         type="button"
         className={`vc-btn${editing ? ' is-on' : ''}`}
         disabled={editing && zone.length < 3}
-        onClick={() => setEditing((v) => !v)}
+        onClick={() => { resetMeasurement(); setEditing((v) => !v); }}
       >
         {editing ? (zone.length < 3 ? `Adaugă ${3 - zone.length} ${zone.length === 2 ? 'colț' : 'colțuri'}` : 'Gata') : 'Editează zona'}
       </button>
@@ -807,7 +833,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
         </button>
       )}
       {fixedZoneModified && demoClip && (
-        <button type="button" className="vc-btn" onClick={() => setZone(clonePolygon(demoClip.zone))}>
+        <button type="button" className="vc-btn" onClick={() => { resetMeasurement(); setZone(clonePolygon(demoClip.zone)); }}>
           Resetează zona fixă
         </button>
       )}
@@ -1061,6 +1087,22 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
           {live && q.reasons.length > 0 && (
             <p className="vc-hint">Semnal slab: {q.reasons.map((r) => WEAK_REASON_RO[r]).join(', ')}</p>
           )}
+          {source === 'clip' && <p className="vc-hint">Clip de test · cifrele rămân pe dispozitiv.</p>}
+          {live && !editing && (
+            <div className="vc-row">
+              <span className="vc-hint">Verificări: {counter.stats.pairs} cu persoane, {counter.stats.emptySceneChecks} fără. Compară la 10 s.</span>
+              <button type="button" className="vc-btn" onClick={() => {
+                resetMeasurement();
+                if (!counter.obstructed) isolatorRef.current.liveCounter.obstructed = true;
+              }}>
+                {counter.obstructed ? 'Reia calibrarea' : 'Vedere blocată'}
+              </button>
+              <a className="vc-btn" download={`camera-${venueId}.json`}
+                href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify({
+                  venueId, source, zone, dense, stats: counter.stats, aggregateError: err, at: now,
+                }))}`}>Descarcă zona și verificările</a>
+            </div>
+          )}
 
           {(!embedded || live) && (
           <form
@@ -1080,11 +1122,11 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
               onChange={(e) => setManual(e.target.value)}
               aria-label="Număr manual persoane în coadă"
             />
-            <button type="submit" className="vc-btn is-primary" disabled={manual === ''}>
+            <button type="submit" className="vc-btn is-primary" disabled={manual === '' || (live && med === null)}>
               {live ? 'Calibrează' : 'Trimite cifra'}
             </button>
             {live && (
-              <button type="button" className="vc-btn" onClick={() => submitManual(0)}>
+              <button type="button" className="vc-btn" disabled={med === null} onClick={() => submitManual(0)}>
                 Zonă goală
               </button>
             )}
@@ -1095,6 +1137,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
         </>
       )}
 
+      {dense && <p className="vc-hint">Analiza pe porțiuni e mai lentă. Persoanele suprapuse pot lipsi. Verifică numărul manual.</p>}
       {detector === 'failed' && (
         <p className="vc-hint">Detectorul nu s-a putut încărca ({detectorError}). Folosește numărarea manuală.</p>
       )}
