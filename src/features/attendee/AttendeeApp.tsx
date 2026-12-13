@@ -21,6 +21,7 @@ import { fetchDemoPosterPath } from './demo-poster';
 import { displayWait, FAN_ZONES, formatAge, ronFor, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
 import { placeLabel } from '@/engine/place-label';
 import { flashTitle } from './flash-text';
+import { useTripReminderWatch } from './trip-reminder';
 import { useRadar } from '@/lib/radar-client';
 import {
   detectHostContext,
@@ -454,6 +455,13 @@ export default function AttendeeApp() {
   const showNotice = useCallback((title: string, body: string, venueId?: string) => {
     setNotice({ id: `${Date.now()}`, title, body, venueId });
   }, []);
+  // The trip planner's «tell me when to leave» still fires after the fan closed the planner.
+  useTripReminderWatch(() =>
+    showNotice(
+      tr('E timpul să pleci', 'Time to go'),
+      tr('Piesa s-a terminat. Verifică în Cozi ora de plecare înainte să pornești.', 'The song is over. Check the leave time in Queues before you set off.'),
+    ),
+  );
 
   // One active pass per fan (src/engine/active-pass.ts): while one is live, other offers, prompts
   // and alerts stay hidden on every tab; routes and queue browsing stay. Simulated demo passes don't count.

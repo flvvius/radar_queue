@@ -38,6 +38,7 @@ import { placeLabel } from '@/engine/place-label';
 import { buildTripVerdict } from './trip-verdict';
 import { isDepartureAction } from './attendee-navigation';
 import { readCachedStageSets, useStageSets } from './use-stage-sets';
+import { buzzTripReminder, markTripReminderFired, notifyTripReminderChanged, TRIP_REMINDER_KEY, tripReminderFired, usePlannerOwnsReminder } from './trip-reminder';
 import './trip.css';
 
 export interface TripPlannerProps {
@@ -116,7 +117,7 @@ function recGlyph(rec: VenueTripPlan['recommendation']): string {
   return '✕';
 }
 
-const REMINDER_KEY = 'qr_trip_reminder_end';
+const REMINDER_KEY = TRIP_REMINDER_KEY;
 /** The venue the reminder was set for: switching the compared place must not rename it. */
 const REMINDER_VENUE_KEY = 'qr_trip_reminder_venue';
 function readReminderVenue(): string | null {
@@ -172,7 +173,10 @@ export function TripPlanner({
     } catch {
       /* storage blocked: the reminder simply lives as long as this view */
     }
+    notifyTripReminderChanged();
   }, [reminderEndMs, reminderVenue]);
+  // While this view is mounted it counts down and buzzes; otherwise the app-level watcher does.
+  usePlannerOwnsReminder();
 
   // Device-local personal timetable ("Programul meu"), persisted only on this phone.
   // Stage sets from the server (cached on the phone; bundled demo list offline or when empty).
@@ -330,10 +334,10 @@ export function TripPlanner({
         setReminderLeftSec(0);
         setReminderDone(true);
         // «I'll tell you when to leave»: the banner alone is silent if the phone is in a pocket.
-        try {
-          navigator.vibrate?.([160, 90, 160]);
-        } catch {
-          // no vibration support
+        // Not twice: the app-level watcher may already have buzzed while this view was closed.
+        if (!tripReminderFired(reminderEndMs)) {
+          markTripReminderFired(reminderEndMs);
+          buzzTripReminder();
         }
       } else {
         setReminderLeftSec(left);
