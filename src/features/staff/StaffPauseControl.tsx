@@ -210,8 +210,12 @@ export function StaffPauseControl({
         </p>
       )}
       {isPaused && pause && (
-        <p className="spp-info num" aria-live="polite">
-          Pauză {pause.durationMin} min · {expired ? `a expirat la ${fmtHm(pause.untilMs)}` : `până la ${fmtHm(pause.untilMs)} · mai sunt ${fmtMinSec(left)}`}
+        <p className="spp-info num">
+          {/* Only the fixed part is live: «mai sunt m:ss» changes every second. */}
+          <span role="status">
+            Pauză {pause.durationMin} min · {expired ? `a expirat la ${fmtHm(pause.untilMs)}` : `până la ${fmtHm(pause.untilMs)}`}
+          </span>
+          {!expired && <span aria-hidden="true"> · mai sunt {fmtMinSec(left)}</span>}
         </p>
       )}
       {showChips && (
