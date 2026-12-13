@@ -530,6 +530,37 @@ export const FEATURES: Feature[] = [
     where: ['src/engine/surge-suggestions.ts', 'src/features/ops/SurgeSuggestionsPanel.tsx', 'tests/surge-suggestions.test.ts'],
   },
   {
+    id: 'gate-attendance',
+    area: 'Ops',
+    title: 'Gate attendance drives the forecast',
+    what: 'Ops see how many fans are inside (gate check-ins minus check-outs) and the demand forecast and stage exit crowds follow it.',
+    status: 'done',
+    have: [
+      'See «Prezență» in the Plan tab: inside / peak capacity, occupancy %, source (turnicheți, doar intrări, manual, simulat), confidence and the demand multiplier',
+      'Send gate counts to POST /api/ops/attendance (aggregate only); baseline demand and stage exit waves scale with confidence, 1.0x without a feed',
+      'Check-in-only feeds lose confidence late at night, so unmetered exits do not inflate the forecast',
+      'Optional stage signals, counts and ratios give a live stage crowd estimate (soft-constrained, with a grounds/transit bucket) that sets the exit wave',
+      'Without a feed the demo shows a simulated ramp, sold out through the headliner',
+    ],
+    missing: [],
+    updated: '2026-12-13',
+    where: ['src/engine/site-attendance.ts', 'server/store.ts', 'server/app.ts', 'src/features/ops/SurgeSuggestionsPanel.tsx', 'tests/site-attendance.test.ts'],
+  },
+  {
+    id: 'early-departure-nudges',
+    area: 'Ops',
+    title: 'Beat-the-rush nudges when every bar is full',
+    what: 'When every bar would saturate after a set, Ops get 2–3 capped nudge waves before the set ends, review them and send them to fans.',
+    status: 'partial',
+    have: [
+      'See a «Valuri înainte de final» card with T−15 / T−10 / T−5 waves, fans per bar capped by spare bar capacity, and the fan message in Romanian',
+      'Compare the modelled peak wait and fan-minutes saved against no action; normal redirection stays first whenever a bar has room',
+    ],
+    missing: ['Approve and send the nudge waves to fans from Ops (today the plan is review-only)'],
+    updated: '2026-12-13',
+    where: ['src/engine/surge-suggestions.ts', 'src/features/ops/SurgeSuggestionsPanel.tsx', 'tests/site-attendance.test.ts'],
+  },
+  {
     id: 'dynamic-pricing',
     area: 'Ops',
     title: 'Dynamic voucher pricing',
@@ -936,6 +967,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['gate-attendance', 'early-departure-nudges'],
+    text: 'Ops see live site attendance in the Plan tab and forecasts scale with it; when every bar would be full after a set, Ops get capped T−15/T−10/T−5 nudge waves to review.',
+  },
   {
     date: '2026-12-13',
     features: ['live-waits', 'squad-rally'],

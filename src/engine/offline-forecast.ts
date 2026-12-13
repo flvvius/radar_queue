@@ -1,6 +1,8 @@
 import type { OperatingMode, QueueSeverity, RadarWorldState, VenueLiveState, VenueNode } from './types.js';
 import { NIBIRU_VENUES, STAGE_SCHEDULE, counterMinOf, walkMinBetween } from './nibiru-venues.js';
 import { longestQueue, salesAtRiskEurPerHr } from './ops-kpis.js';
+import { attendanceDemandMultiplier } from './site-attendance.js';
+import type { SiteAttendanceView } from './types.js';
 
 /** Reference festival clock start corresponding to simSec = 0 (22:55). */
 const DEMO_CLOCK_START_MIN = 22 * 60 + 55;
@@ -49,6 +51,8 @@ export interface OfflineForecastOptions {
   lastSnapshotMs?: number;
   /** Optional current wall-clock timestamp (epoch ms) paired with `lastSnapshotMs`. */
   nowMs?: number;
+  /** Last known gate attendance (issue #84); absent = constants unchanged (1.0x). */
+  attendance?: Pick<SiteAttendanceView, 'occupancyRatio' | 'confidence'> & { stageExitCrowd?: Record<string, number> };
 }
 
 /**
@@ -123,13 +127,13 @@ export function classifyOfflineSeverity(
   return 'clear';
 }
 
-function baselineWaitMin(node: VenueNode, mode: OperatingMode, heatwaveActive: boolean): number {
+function baselineWaitMin(node: VenueNode, mode: OperatingMode, heatwaveActive: boolean, demandMult = 1): number {
   const counter = counterMinOf(node);
   if (node.kind === 'water') return heatwaveActive ? Math.max(2.5, counter + 2) : Math.max(1, counter + 0.5);
   if (node.kind === 'toilet') return Math.max(2.5, counter + 2);
   if (node.kind === 'food') return counter + 1.5;
   if (mode === 'promenade') return counter + 0.5;
-  const load = node.baselineLoad ?? 0.7;
+  const load = (node.baselineLoad ?? 0.7) * demandMult;
   const steadyLine = load >= 1 ? 2.0 : load >= 0.8 ? 1.2 : 0.8;
   return counter + steadyLine + (heatwaveActive ? 0.5 : 0);
 }
@@ -241,6 +245,8 @@ export function applyOfflineTimetableFallback(
       : 1;
 
   const enableStageWaves = mode !== 'promenade' || surgeActive;
+  const demandMult = attendanceDemandMultiplier(resolved.attendance);
+  const exitCrowdOf = (st: OfflineStageScheduleItem) => resolved.attendance?.stageExitCrowd?.[st.stageId] ?? st.expectedExitCrowd * demandMult;
 
   // Precompute each stage's minutes until end at snapshot time (t = 0)
   const stageTimings = enableStageWaves
@@ -279,7 +285,7 @@ export function applyOfflineTimetableFallback(
       continue;
     }
 
-    const baseWait = baselineWaitMin(node, mode, heatwaveActive);
+    const baseWait = baselineWaitMin(node, mode, heatwaveActive, demandMult);
     const wObs = Number.isFinite(prev.waitMin) ? prev.waitMin : prev.effectiveWaitMin;
     const minFloor = Math.min(Math.max(0.5, wObs), Math.max(0.5, counterMinOf(node)));
 
@@ -294,7 +300,7 @@ export function applyOfflineTimetableFallback(
         const shape = causalWaveShape(offsetMin - minUntilEnd, walkM);
         if (shape <= 0) continue;
         // ~9.4% of the exit crowd × spillover still queued at the peak (fit to the live sim: Bar Nord ≈ 30 min)
-        const peakWait = ((st.expectedExitCrowd * 0.094 * weight) / Math.max(4, node.serviceRatePerMin)) * heatMult;
+        const peakWait = ((exitCrowdOf(st) * 0.094 * weight) / Math.max(4, node.serviceRatePerMin)) * heatMult;
         total += peakWait * shape;
       }
       return total;
@@ -396,6 +402,7 @@ export function applyOfflineFallbackToSnapshot(
     surgeActive: options?.surgeActive ?? snapshot.surgeActive,
     heatwaveActive: options?.heatwaveActive ?? snapshot.heatwaveActive,
     ambientTempC: options?.ambientTempC ?? snapshot.ambientTempC,
+    attendance: options?.attendance ?? snapshot.attendance,
     simSpeed,
     minutesUntilArenaEnd: options?.minutesUntilArenaEnd,
   });

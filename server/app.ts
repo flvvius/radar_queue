@@ -423,6 +423,21 @@ export async function buildApp(
     return withState(r, g);
   });
 
+  // Live gate attendance (issue #84): aggregate counts only; without a feed the demo ramp is shown as simulated
+  app.get('/api/ops/attendance', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    return { ok: true, attendance: store.attendanceSnapshot() };
+  });
+
+  app.post('/api/ops/attendance', async (req, reply) => {
+    const g = grantsOf(req);
+    if (!isOps(g)) return deny(reply, g);
+    const r = store.setAttendance(req.body);
+    if (!r.ok) reply.code(400);
+    return r;
+  });
+
   app.post('/api/ops/observations', async (req, reply) => {
     const g = grantsOf(req);
     if (!isOps(g)) return deny(reply, g);

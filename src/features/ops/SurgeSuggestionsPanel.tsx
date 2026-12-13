@@ -56,6 +56,7 @@ const STATUS_TEXT: Record<SurgeSuggestion['status'], string> = {
   no_destination: 'Fără destinație viabilă',
   budget_exhausted: 'Buget sponsori epuizat',
   no_gain: 'Nicio acțiune nu ajută',
+  early_nudge: 'Valuri înainte de final',
 };
 
 /** Coarse key: recompute when what matters moves, not on every tick. */
@@ -65,7 +66,8 @@ function inputKey(s: RadarWorldState): string {
     .join(',');
   const budget = Math.round(s.sponsorAuction.reduce((a, b) => a + b.budgetRemainingEur, 0) / 25);
   const camp = s.activeCampaign ? `${s.activeCampaign.campaignId}:${s.activeCampaign.status}` : '-';
-  return [s.planRevision ?? 0, s.setEndSimSec ?? '-', s.simulatedOffline ? 1 : 0, budget, camp, venues].join('|');
+  const att = s.attendance ? `${Math.round(s.attendance.occupancyRatio * 50)}:${Math.round(s.attendance.confidence * 10)}` : '-';
+  return [s.planRevision ?? 0, s.setEndSimSec ?? '-', s.simulatedOffline ? 1 : 0, budget, camp, att, venues].join('|');
 }
 
 function minuteOf(s: RadarWorldState): number {
@@ -149,7 +151,26 @@ function SuggestionCard({
           </dd>
         </div>
       </dl>
-      {shown.allocations.length > 0 ? (
+      {shown.preWave ? (
+        <div className="sg-prewave">
+          <p className="sg-route">
+            <b>{shown.originName}</b>: {shown.reason}
+          </p>
+          <ol className="sg-waves">
+            {shown.preWave.waves.map((w) => (
+              <li key={w.offsetMin}>
+                <b>T−{w.offsetMin}</b> ({clock(w.atMinute, anchorMin)}): {fmtInt(w.people)} fani →{' '}
+                {w.venues.map((v) => `${v.venueName} ${fmtInt(v.people)}`).join(', ')}
+              </li>
+            ))}
+          </ol>
+          <p className="sg-note">
+            Fiecare val ≤ {fmtInt(shown.preWave.spareCapacityPerWave)} fani (capacitatea liberă până la {shown.preWave.targetWaitMin} min). Vârf
+            după set: {fmtMin(shown.preWave.noActionPeakWaitMin)} fără acțiune vs. {fmtMin(shown.preWave.preWavePeakWaitMin)} cu valuri. Modelat.
+          </p>
+          <p className="sg-copy">Mesaj pentru fani: „{shown.preWave.copyRo}”</p>
+        </div>
+      ) : shown.allocations.length > 0 ? (
         <p className="sg-route">
           <b>{shown.originName}</b> →{' '}
           {shown.allocations.map((a, i) => (
@@ -214,13 +235,35 @@ function SuggestionCard({
         <button type="button" className="qr-btn qr-btn-quiet" onClick={onDismiss}>
           Ignoră
         </button>
-        {onSchedule && (
+        {onSchedule && !shown.preWave && (
           <button type="button" className="qr-btn qr-btn-quiet" onClick={() => onSchedule(draftFromSuggestion(shown))}>
             Editează / programează
           </button>
         )}
       </div>
     </article>
+  );
+}
+
+const SOURCE_TEXT: Record<NonNullable<RadarWorldState['attendance']>['source'], string> = {
+  turnstile: 'turnicheți',
+  checkin_only: 'doar intrări',
+  manual: 'manual',
+  simulated: 'simulat',
+};
+
+/** Live site attendance from the gates (issue #84): inside / peak, occupancy, source and confidence */
+function AttendanceLine({ a }: { a: NonNullable<RadarWorldState['attendance']> }) {
+  const pct = Math.round(a.occupancyRatio * 100);
+  return (
+    <p className={`sg-attendance${pct >= 85 ? ' is-full' : ''}`} aria-label="Prezență pe site">
+      <b>Prezență: {fmtInt(a.insideCount)}</b> / {fmtInt(a.peakCapacity)} ({pct}%)
+      <span className="sg-dim">
+        {' '}
+        · {SOURCE_TEXT[a.source]} · încredere {Math.round(a.confidence * 100)}% · cerere ×{a.demandMultiplier.toFixed(2)}
+        {a.zoneEstimated ? ' · scene din estimare live' : ''}
+      </span>
+    </p>
   );
 }
 
@@ -276,6 +319,7 @@ export function SurgeSuggestionsPanel({
         Propuneri din programul scenelor și prognoza de sosiri, revizia {result.revision}. Nu emit vouchere, nu angajează buget și nu
         schimbă prognoza live.
       </p>
+      {state.attendance && <AttendanceLine a={state.attendance} />}
       {visible.map((s) => (
         <SuggestionCard
           key={s.key}

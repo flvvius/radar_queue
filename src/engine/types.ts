@@ -343,6 +343,36 @@ export interface CrowdFeed {
 export interface CrowdPing { x_m: number; z_m: number; id?: number; r?: number; u?: number; g?: 1; t?: number }
 
 /** Simulated timeline state for the ops fast-forward bar */
+/** Where the gate headcount comes from (issue #84). Aggregate counts only, never per-attendee data. */
+export type SiteAttendanceSource = 'turnstile' | 'checkin_only' | 'manual' | 'simulated';
+
+/** Live site attendance from gate check-ins/outs (src/engine/site-attendance.ts) */
+export interface SiteAttendanceState {
+  checkedIn: number;
+  checkedOut: number;
+  /** checkedIn - checkedOut, never below 0 */
+  insideCount: number;
+  peakCapacity: number;
+  /** clamp(insideCount / peakCapacity, 0, 1.2) */
+  occupancyRatio: number;
+  source: SiteAttendanceSource;
+  /** 0..1; check-in-only feeds lose confidence late at night (unmetered exits) */
+  confidence: number;
+  updatedAtMs: number;
+}
+
+/** What the store sends: the attendance, its demand multiplier and the stage exit crowds it implies */
+export interface SiteAttendanceView extends SiteAttendanceState {
+  /** Confidence-weighted demand scaling vs nominal peak (1 = constants unchanged) */
+  demandMultiplier: number;
+  /** Expected exit crowd per stage after attendance / live zone estimates */
+  stageExitCrowd: Record<string, number>;
+  /** True when stage exit crowds come from a live zone estimate rather than the scaled constant */
+  zoneEstimated: boolean;
+  /** True for the demo ramp: always shown as simulated */
+  simulated: boolean;
+}
+
 export interface SimTimeline { speed: number; paused: boolean; simMinute: number; clockLabel: string; marks: { label: string; atSimMin: number }[] }
 
 export interface RadarWorldState {
@@ -401,4 +431,6 @@ export interface RadarWorldState {
   crowd?: CrowdFeed;
   /** Simulated timeline (speed, pause, skip marks) */
   sim?: SimTimeline;
+  /** Live gate attendance (issue #84); absent = constants unchanged (1.0x) */
+  attendance?: SiteAttendanceView;
 }

@@ -89,6 +89,21 @@ import { buildArrivalList, isIncoming, type ArrivalList } from '../src/engine/ar
 import { ForecastAccuracyTracker } from '../src/engine/forecast-accuracy.js';
 import { createCrowdFeed, exitPeakMin, stepCrowdFeed, type CrowdFeedState } from '../src/engine/crowd-feed.js';
 import type { WalkwaySite } from '../src/engine/site-walkways.js';
+import {
+  attendanceDemandMultiplier,
+  attendanceView,
+  buildAttendance,
+  estimateZoneCrowds,
+  gateTotalSd,
+  simulatedAttendance,
+  stageExitCrowds,
+  stageZonePriors,
+  type AttendanceReading,
+  type ZoneEstimate,
+  type ZoneInput,
+  type ZoneRatio,
+} from '../src/engine/site-attendance.js';
+import type { SiteAttendanceSource, SiteAttendanceState, SiteAttendanceView } from '../src/engine/types.js';
 import { longestQueue, ratioOrNull, salesAtRiskEurPerHr } from '../src/engine/ops-kpis.js';
 import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -499,6 +514,10 @@ export class RadarStore {
   private ambientTempC = 27;
   private heatwaveActive = false;
   private simulatedOffline = false;
+  /** Ops gate feed (issue #84); null = the simulated demo ramp */
+  private attendanceFeed: { reading: AttendanceReading; zones: { inputs: ZoneInput[]; ratios: ZoneRatio[] } | null } | null = null;
+  /** Per-tick cache of the resolved attendance */
+  private attendanceCache: { key: string; state: SiteAttendanceState; zones: ZoneEstimate[] | null; exits: Record<string, number>; mult: number } | null = null;
   private lastAlertRo: string | null = null;
   private venues = new Map<string, VenueSim>();
   private walkers: Walker[] = [];
@@ -959,19 +978,21 @@ export class RadarStore {
   private stageDemand(venueId: string): number {
     const since = this.minutesSinceSetEnd();
     if (since === null) return 0;
+    const exits = this.attendance().exits;
     let rate = 0;
     for (const st of STAGE_SCHEDULE) {
       const w = st.spilloverWeights[venueId] ?? 0;
       if (w <= 0) continue;
       const offset = st.stageId === 'nibiru-arena' ? 0 : st.endOffsetMin - STAGE_SCHEDULE[0].endOffsetMin;
-      rate += stageOutflowPrior(since - offset, st.expectedExitCrowd, w, walkMinBetween(st.stageId, venueId));
+      rate += stageOutflowPrior(since - offset, exits[st.stageId] ?? st.expectedExitCrowd, w, walkMinBetween(st.stageId, venueId));
     }
     return rate;
   }
 
   private baselineDemand(v: VenueSim): number {
     const load = this.mode === 'surge' && v.node.baselineLoad !== undefined ? v.node.baselineLoad : baselineFactor(v.node.kind, this.mode);
-    let base = v.node.serviceRatePerMin * load;
+    // Gate attendance scales the baseline (1.0x without a feed or with confidence 0)
+    let base = v.node.serviceRatePerMin * load * this.attendance().mult;
     if (this.heatwaveActive) {
       if (v.node.kind === 'water') base *= 3;
       if (v.node.kind === 'bar') base *= 1.1;
@@ -1521,6 +1542,7 @@ export class RadarStore {
     const mu = o.node.serviceRatePerMin;
     const backlog = Math.max(0, o.live.queueLengthEst - 9 * mu);
     const since = this.minutesSinceSetEnd();
+    const exits = this.attendance().exits;
     let inflow = 0;
     for (let m = 0; m < 15; m++) {
       let rate = this.baselineDemand(o);
@@ -1528,7 +1550,7 @@ export class RadarStore {
         for (const st of STAGE_SCHEDULE) {
           const w = st.spilloverWeights[ORIGIN_ID] ?? 0;
           const offset = st.stageId === 'nibiru-arena' ? 0 : st.endOffsetMin - STAGE_SCHEDULE[0].endOffsetMin;
-          if (w > 0) rate += stageOutflowPrior(since + m - offset, st.expectedExitCrowd, w, walkMinBetween(st.stageId, ORIGIN_ID));
+          if (w > 0) rate += stageOutflowPrior(since + m - offset, exits[st.stageId] ?? st.expectedExitCrowd, w, walkMinBetween(st.stageId, ORIGIN_ID));
         }
       }
       inflow += rate;
@@ -2926,6 +2948,94 @@ export class RadarStore {
     return { ok: true, healthStatus: status };
   }
 
+  // ---------------- gate attendance (issue #84) ----------------
+
+  /** Resolved attendance: the Ops feed, else the simulated ramp for the demo clock. Cached per sim minute. */
+  private attendance(): { state: SiteAttendanceState; zones: ZoneEstimate[] | null; exits: Record<string, number>; mult: number } {
+    const nowMs = this.now();
+    const clockMin = DEMO_CLOCK_START_MIN + this.simSec / 60;
+    const feed = this.attendanceFeed;
+    const key = feed ? `f:${feed.reading.updatedAtMs}:${Math.floor(clockMin)}:${Math.floor((nowMs - feed.reading.updatedAtMs) / 60_000)}` : `s:${Math.floor(clockMin)}`;
+    if (this.attendanceCache?.key === key) return this.attendanceCache;
+    let state: SiteAttendanceState;
+    let zones: ZoneEstimate[] | null = null;
+    if (feed) {
+      state = buildAttendance({ ...feed.reading, clockMin, ageMin: Math.max(0, (nowMs - feed.reading.updatedAtMs) / 60_000) });
+      if (feed.zones && state.confidence > 0) {
+        const stagePriors = stageZonePriors(state).filter((p) => !feed.zones!.inputs.some((z) => z.zoneId === p.zoneId));
+        zones = estimateZoneCrowds({
+          total: { value: state.insideCount, sd: gateTotalSd(state) },
+          zones: [...stagePriors, ...feed.zones.inputs],
+          ratios: feed.zones.ratios,
+        });
+      }
+    } else {
+      // Simulated ramp: sold out (1.0x) through the headliner, so the demo wave is unchanged
+      state = simulatedAttendance(clockMin, nowMs);
+    }
+    this.attendanceCache = { key, state, zones, exits: stageExitCrowds(STAGE_SCHEDULE, state, zones), mult: attendanceDemandMultiplier(state) };
+    return this.attendanceCache;
+  }
+
+  attendanceSnapshot(): SiteAttendanceView {
+    const a = this.attendance();
+    return attendanceView(STAGE_SCHEDULE, a.state, a.zones);
+  }
+
+  /**
+   * Ops gate feed: aggregate check-ins/outs (never per-attendee data), optional zone signals/counts and
+   * pairwise ratios for the stage crowds. `reset: true` returns to the simulated ramp.
+   */
+  setAttendance(input: unknown): { ok: true; attendance: SiteAttendanceView } | { ok: false; error: string } {
+    const b = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+    const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
+    if (b.reset === true) {
+      this.attendanceFeed = null;
+    } else {
+      const checkedIn = num(b.checkedIn);
+      if (checkedIn === undefined || checkedIn < 0) return { ok: false, error: 'checkedIn must be a number >= 0' };
+      const sources: SiteAttendanceSource[] = ['turnstile', 'checkin_only', 'manual'];
+      const source = sources.includes(b.source as SiteAttendanceSource) ? (b.source as SiteAttendanceSource) : 'manual';
+      const zoneRows = Array.isArray(b.zones) ? (b.zones as Record<string, unknown>[]) : [];
+      const inputs: ZoneInput[] = [];
+      for (const z of zoneRows) {
+        if (!z || typeof z.zoneId !== 'string' || !z.zoneId) continue;
+        const expected = num(z.expected);
+        const isStage = STAGE_SCHEDULE.some((st) => st.stageId === z.zoneId);
+        if (!isStage && expected === undefined) continue; // other zones need their own prior
+        const signal = num(z.signal);
+        const count = num(z.count);
+        const prior = expected !== undefined ? { mean: expected, sd: Math.max(100, expected * 0.35) } : null;
+        inputs.push({
+          zoneId: z.zoneId,
+          prior: prior ?? { mean: 0, sd: 0 },
+          ...(signal !== undefined && signal > 0 ? { signal } : {}),
+          ...(count !== undefined && count >= 0 ? { count: { value: count, sd: num(z.countSd) ?? Math.max(50, count * 0.1) } } : {}),
+        });
+      }
+      const ratios: ZoneRatio[] = (Array.isArray(b.ratios) ? (b.ratios as Record<string, unknown>[]) : [])
+        .filter((r) => r && typeof r.a === 'string' && typeof r.b === 'string' && (num(r.ratio) ?? 0) > 0)
+        .map((r) => ({ a: r.a as string, b: r.b as string, ratio: r.ratio as number }));
+      const reading: AttendanceReading = {
+        checkedIn,
+        checkedOut: num(b.checkedOut),
+        peakCapacity: num(b.peakCapacity),
+        source,
+        updatedAtMs: this.now(),
+        ...(num(b.confidence) !== undefined ? { confidence: num(b.confidence) } : {}),
+      };
+      // Stage zones without an explicit prior take nominal x occupancy at read time
+      const occ = buildAttendance(reading);
+      const stagePrior = Object.fromEntries(stageZonePriors(occ).map((p) => [p.zoneId, p.prior]));
+      for (const z of inputs) if (z.prior.sd === 0) z.prior = stagePrior[z.zoneId] ?? { mean: 0, sd: 100 };
+      this.attendanceFeed = { reading, zones: inputs.length || ratios.length ? { inputs, ratios } : null };
+    }
+    this.attendanceCache = null;
+    this.planRevision++;
+    this.emit({ type: 'SNAPSHOT', state: this.snapshot() });
+    return { ok: true, attendance: this.attendanceSnapshot() };
+  }
+
   /** Live feed: shift the stage set end when a set finishes early/late so the demand wave moves immediately. */
   reportSetEnd(input: { delayMin?: number; actualSetEndSimSec?: number }): { ok: boolean; setEndSimSec: number } {
     const baseEnd = (ARENA_SET_END_MIN - DEMO_CLOCK_START_MIN) * 60;
@@ -3552,6 +3662,7 @@ export class RadarStore {
       forecastAccuracy: this.accuracy.report(),
       ...(this.crowdFeed ? { crowd: this.crowdFeed } : {}),
       sim: this.simTimeline(),
+      attendance: this.attendanceSnapshot(),
     };
   }
 

@@ -68,7 +68,8 @@ describe('surge suggestions', () => {
   });
 
   it('no viable destination: every other bar closed or in payment outage', () => {
-    const i = input();
+    // set ends in 8 min: too late for two staggered pre-wave nudges (issue #84), so nothing to recommend
+    const i = input({}, 8);
     i.venues = i.venues.map((v) => (v.id === 'bar-nord' ? v : v.id === 'sunset-bar' ? { ...v, paymentOutage: true } : { ...v, status: 'closed' as const }));
     const s = suggestSurgeCampaigns(i).suggestions[0];
     expect(s.status).toBe('no_destination');

@@ -12,7 +12,9 @@
  */
 import { BUDGET_EXCLUSION_PREFIX, DEPARTURE_CURVE, evaluate, type PolicyAssumptions, type PolicyEvaluation, type ReplayVenueInput } from './policy-replay.js';
 import { STAGE_SCHEDULE, VENUE_BY_ID } from './nibiru-venues.js';
+import { attendanceDemandMultiplier } from './site-attendance.js';
 import type { RadarWorldState } from './types.js';
+import { MAX_TARGET_WAIT_MIN } from './water-filling.js';
 
 export interface SurgeVenueInput extends ReplayVenueInput {
   name: string;
@@ -44,6 +46,8 @@ export interface SurgeInput {
   /** Fans already holding a pass to a bar: they will join that queue (prior commitments) */
   committedArrivals?: Record<string, number>;
   walkMin?: Record<string, Record<string, number>>;
+  /** Live site occupancy (gate headcount / peak capacity, issue #84); absent = unknown */
+  occupancyRatio?: number;
 }
 
 export interface SurgeOptions {
@@ -63,8 +67,41 @@ export const DEFAULT_SURGE_OPTIONS: SurgeOptions = {
   assumptions: {},
 };
 
-export type SurgeStatus = 'recommended' | 'free_only' | 'no_destination' | 'budget_exhausted' | 'no_gain';
-export type SurgeAction = 'none' | 'free' | 'offer';
+export type SurgeStatus = 'recommended' | 'free_only' | 'no_destination' | 'budget_exhausted' | 'no_gain' | 'early_nudge';
+export type SurgeAction = 'none' | 'free' | 'offer' | 'early_departure_nudge';
+
+/** Site occupancy at which spatial redirection is assumed to run out of room */
+export const HIGH_OCCUPANCY_RATIO = 0.85;
+/** Pre-wave nudges go out this many minutes before the set ends */
+export const PRE_WAVE_OFFSETS_MIN = [15, 10, 5] as const;
+/** Never pull more than this share of the bar-bound exit crowd forward */
+const PRE_WAVE_MAX_SHARE = 0.5;
+
+export interface PreWaveWave {
+  /** Minutes before the set ends */
+  offsetMin: number;
+  /** Absolute sim minute the nudge goes out */
+  atMinute: number;
+  /** Fans nudged in this wave, capped by spare bar capacity */
+  people: number;
+  venues: { venueId: string; venueName: string; people: number }[];
+}
+
+/** Temporal load-shifting when every bar saturates: capped, staggered nudges before the set ends (issue #84) */
+export interface PreWavePlan {
+  waves: PreWaveWave[];
+  totalPeople: number;
+  /** Spare people per wave across open bars: sum max(0, (W_target - w_i) x mu_i) */
+  spareCapacityPerWave: number;
+  targetWaitMin: number;
+  /** Worst peak at the bars this set feeds: no action vs staggered pre-wave (Modelled) */
+  noActionPeakWaitMin: number | null;
+  preWavePeakWaitMin: number | null;
+  savedFanMinutes: number;
+  /** Fan-facing copy (Romanian): personal convenience, wait comparison */
+  copyRo: string;
+  modelled: true;
+}
 export type SurgeConfidence = 'normal' | 'uncertain' | 'schedule_only';
 
 export interface SurgeBranch {
@@ -123,6 +160,8 @@ export interface SurgeSuggestion {
     decisionChanges: boolean;
   };
   bottleneckRisk: { level: 'low' | 'watch' | 'high'; text: string };
+  /** Set only when status is early_nudge: spatial redirection has no room left */
+  preWave: PreWavePlan | null;
   confidence: SurgeConfidence;
   confidenceNote: string;
   reason: string;
@@ -145,7 +184,12 @@ export interface SurgeResult {
 }
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
-const ACTION_LABEL: Record<SurgeAction, string> = { none: 'Nicio acțiune', free: 'Direcții gratuite', offer: 'Ofertă finanțată' };
+const ACTION_LABEL: Record<SurgeAction, string> = {
+  none: 'Nicio acțiune',
+  free: 'Direcții gratuite',
+  offer: 'Ofertă finanțată',
+  early_departure_nudge: 'Nudge înainte de final',
+};
 
 function branchOf(ev: PolicyEvaluation, action: SurgeAction, originId: string, label?: string): SurgeBranch {
   let dest: number | null = null;
@@ -187,6 +231,94 @@ function availabilitySig(venues: SurgeVenueInput[]): string {
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((v) => `${v.id}:${v.paymentOutage ? 'pos' : v.status}${v.telemetryOk ? '' : '?'}`)
     .join(',');
+}
+
+const fmtPeople = (n: number) => String(Math.round(n));
+const countWaves = (p: PreWavePlan) => p.waves.length;
+
+function worstPeak(peaks: Record<string, number | null>, ids: string[]): number | null {
+  let w: number | null = null;
+  for (const id of ids) {
+    const p = peaks[id];
+    if (p != null) w = w == null ? p : Math.max(w, p);
+  }
+  return w;
+}
+
+/**
+ * Staggered pre-set-end nudges (T-15 / T-10 / T-5). Each wave is capped by the spare capacity of the
+ * open bars this set feeds, sum max(0, (W_target - w_i) x mu_i), and the total by half the bar-bound
+ * exit crowd, so the bottleneck is never just moved 12 minutes earlier. The fans nudged early leave
+ * the post-set wave; the replay compares both under the same demand. Null when it does not help.
+ */
+function planPreWave(p: {
+  set: SurgeSetInput;
+  rel: number;
+  venues: ReplayVenueInput[];
+  byId: Record<string, SurgeVenueInput>;
+  fed: ReplayVenueInput[];
+  originPeak: number;
+  none: PolicyEvaluation;
+  run: (sets: { stageId: string; endMinute: number; exitCrowd: number; shares: Record<string, number> }[]) => ReturnType<typeof evaluate>;
+}): PreWavePlan | null {
+  const W = MAX_TARGET_WAIT_MIN;
+  const offsets = PRE_WAVE_OFFSETS_MIN.filter((off) => p.rel - off >= 0);
+  if (offsets.length < 2) return null;
+  const open = p.fed.filter((v) => v.status === 'open' && !v.paymentOutage && v.serviceRatePerMin > 0);
+  const spare: Record<string, number> = {};
+  for (const v of open) {
+    const s = Math.max(0, (W - v.queue / v.serviceRatePerMin) * v.serviceRatePerMin);
+    if (s >= 1) spare[v.id] = s;
+  }
+  const spareTotal = Object.values(spare).reduce((s, x) => s + x, 0);
+  const shareSum = p.fed.reduce((s, v) => s + (p.set.shares[v.id] ?? 0), 0);
+  if (spareTotal < 1 || shareSum <= 0) return null;
+  let remaining = p.set.exitCrowd * shareSum * PRE_WAVE_MAX_SHARE;
+  const waves: PreWaveWave[] = [];
+  for (const off of offsets) {
+    const people = Math.floor(Math.min(spareTotal, remaining));
+    if (people < 1) break;
+    remaining -= people;
+    const k = people / spareTotal;
+    waves.push({
+      offsetMin: off,
+      atMinute: p.set.endMinute - off,
+      people,
+      venues: Object.entries(spare)
+        .map(([id, s]) => ({ venueId: id, venueName: p.byId[id]?.name ?? id, people: Math.round(s * k) }))
+        .filter((x) => x.people > 0)
+        .sort((x, y) => y.people - x.people),
+    });
+  }
+  if (waves.length < 2) return null;
+  const total = waves.reduce((s, w) => s + w.people, 0);
+  const shares = Object.fromEntries(Object.entries(spare).map(([id, s]) => [id, s / spareTotal]));
+  const ev = p.run([
+    // Nudged fans leave the post-set wave: (E - X) x shares + X x shares = same bar-bound demand
+    { stageId: p.set.stageId, endMinute: p.rel, exitCrowd: Math.max(0, p.set.exitCrowd - total / shareSum), shares: p.set.shares },
+    ...waves.map((w) => ({ stageId: p.set.stageId, endMinute: p.rel - w.offsetMin, exitCrowd: w.people, shares })),
+  ]);
+  const pre = ev.policies.find((x) => x.policyId === 'no_action');
+  if (!pre) return null;
+  const saved = p.none.costFanMinutes - pre.costFanMinutes;
+  const ids = p.fed.map((v) => v.id);
+  const noActionPeak = worstPeak(p.none.replay.peakWaitByVenue, ids);
+  const prePeak = worstPeak(pre.replay.peakWaitByVenue, ids);
+  if (!(saved > 0)) return null;
+  const best = open.filter((v) => spare[v.id]).sort((x, y) => x.queue / x.serviceRatePerMin - y.queue / y.serviceRatePerMin)[0];
+  const nowWait = best ? Math.max(1, Math.round(best.queue / best.serviceRatePerMin)) : 2;
+  const after = Math.round(noActionPeak ?? p.originPeak);
+  return {
+    waves,
+    totalPeople: total,
+    spareCapacityPerWave: Math.round(spareTotal),
+    targetWaitMin: W,
+    noActionPeakWaitMin: noActionPeak,
+    preWavePeakWaitMin: prePeak,
+    savedFanMinutes: Math.round(saved),
+    copyRo: `~${nowWait} min acum vs. ~${after} min după set — ia-ți băutura înainte de ultimele 2 piese${best ? ` (${p.byId[best.id]?.name ?? best.id})` : ''}`,
+    modelled: true,
+  };
 }
 
 /**
@@ -310,12 +442,35 @@ export function suggestSurgeCampaigns(input: SurgeInput, options: Partial<SurgeO
       reason = status === 'budget_exhausted' ? 'bugetul sponsorilor e deja alocat și direcțiile gratuite nu ajută' : 'nicio variantă nu scurtează coada fără să mute blocajul';
     }
 
+    // High saturation: no spatial room left -> capped, staggered nudges before the set ends.
+    let preWave: PreWavePlan | null = null;
+    const highOccupancy = (input.occupancyRatio ?? 0) >= HIGH_OCCUPANCY_RATIO;
+    if (recommended === 'none' && (status === 'no_destination' || highOccupancy)) {
+      preWave = planPreWave({
+        set,
+        rel,
+        venues,
+        byId,
+        fed,
+        originPeak,
+        none: evOf('no_action'),
+        run: (sets) =>
+          evaluate({ revision: input.revision, originVenueId: origin.id, venues, sets, budgetRemainingCents: available, reserveCrew: null, walkMin: input.walkMin }, { ...a, horizonMin }),
+      });
+      if (preWave) {
+        status = 'early_nudge';
+        recommended = 'early_departure_nudge';
+        reason = `${highOccupancy ? `site plin ${Math.round((input.occupancyRatio ?? 0) * 100)}% și ` : ''}toate barurile s-ar satura după set: ${countWaves(preWave)} valuri plafonate (${fmtPeople(preWave.totalPeople)} fani) înainte de final, ${Math.round(preWave.savedFanMinutes)} min-fan salvate`;
+      }
+    }
+
     const recEv = recommended === 'offer' ? offerEv! : recommended === 'free' ? freeEv : evOf('no_action');
     const recBranch = recommended === 'offer' ? offer! : recommended === 'free' ? free : none;
+    const spatial = recommended === 'offer' || recommended === 'free';
     const baseArr = arrivalsByVenue(evOf('no_action'));
     const recArr = arrivalsByVenue(recEv);
     const allocations: SurgeAllocation[] = [];
-    if (recommended !== 'none') {
+    if (spatial) {
       for (const v of venues) {
         if (v.id === origin.id) continue;
         const people = Math.round((recArr[v.id] ?? 0) - (baseArr[v.id] ?? 0));
@@ -366,6 +521,7 @@ export function suggestSurgeCampaigns(input: SurgeInput, options: Partial<SurgeO
       Math.round(originPeak),
       Math.round((recBranch.originPeakWaitMin ?? 0)),
       Math.round(recBranch.routedPeople / 10) * 10,
+      preWave ? Math.round(preWave.totalPeople / 10) * 10 : '-',
       recBranch.maximumLiabilityCents,
       inputs.availability,
       inputs.budget,
@@ -387,14 +543,15 @@ export function suggestSurgeCampaigns(input: SurgeInput, options: Partial<SurgeO
       originWaitNowMin: r1(waitNow),
       allocations,
       branches: { none, free, offer },
-      benefitFanMinutes: recBranch.savedFanMinutes,
+      benefitFanMinutes: preWave ? preWave.savedFanMinutes : recBranch.savedFanMinutes,
       maxSpendCents: recBranch.maximumLiabilityCents,
       availableBudgetCents: available,
       uncertainty: {
         peakRangeMin: [ev.sensitivity.serviceMinus30.peakWaitMin, ev.sensitivity.servicePlus30.peakWaitMin],
         decisionChanges: ev.sensitivity.decisionChanges,
       },
-      bottleneckRisk: risk,
+      bottleneckRisk: preWave ? { level: 'watch', text: 'valuri plafonate la capacitatea liberă a barurilor; nu trimite toată mulțimea odată' } : risk,
+      preWave,
       confidence,
       confidenceNote,
       reason,
@@ -462,6 +619,8 @@ export function surgeInputFromWorld(world: RadarWorldState): SurgeInput {
     }
   }
   const budgetRemainingCents = Math.round(world.sponsorAuction.reduce((s, b) => s + Math.max(0, b.budgetRemainingEur), 0) * 100);
+  const att = world.attendance;
+  const mult = attendanceDemandMultiplier(att);
   return {
     revision: String(world.planRevision ?? world.tick),
     nowMin,
@@ -470,9 +629,11 @@ export function surgeInputFromWorld(world: RadarWorldState): SurgeInput {
       stageId: s.stageId,
       label: STAGE_LABEL[s.stageId] ?? `Sfârșit set ${s.stageId}`,
       endMinute: s.endOffsetMin + shift,
-      exitCrowd: s.expectedExitCrowd,
+      // Live zone estimate or attendance-scaled constant; the constant itself without attendance
+      exitCrowd: att?.stageExitCrowd?.[s.stageId] ?? s.expectedExitCrowd * mult,
       shares: s.spilloverWeights,
     })),
+    ...(att ? { occupancyRatio: att.occupancyRatio } : {}),
     budgetRemainingCents,
     committedCents,
     committedArrivals,
