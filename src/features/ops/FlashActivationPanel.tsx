@@ -186,7 +186,7 @@ export function FlashActivationPanel() {
           >
             Aprobă și lansează
           </button>
-          <button type="button" className="qr-btn" disabled={busy} onClick={() => openDraft(s)}>
+          <button type="button" className="qr-btn qr-btn-quiet" disabled={busy} onClick={() => openDraft(s)}>
             Editează înainte
           </button>
         </section>
@@ -211,10 +211,10 @@ export function FlashActivationPanel() {
           return (
             <p className="fa-meta" role="status">
               {diff.length ? `Schimbat față de propunere: ${diff.join(' · ')}.` : 'Nicio schimbare față de propunere.'}{' '}
-              <button type="button" className="qr-btn" disabled={busy || !diff.length} onClick={() => openDraft(f)}>
+              <button type="button" className="qr-btn qr-btn-quiet" disabled={busy || !diff.length} onClick={() => openDraft(f)}>
                 Resetează
               </button>{' '}
-              <button type="button" className="qr-btn" disabled={busy} onClick={() => setFromSuggestion(null)}>
+              <button type="button" className="qr-btn qr-btn-quiet" disabled={busy} onClick={() => setFromSuggestion(null)}>
                 Anulează ciorna
               </button>
             </p>

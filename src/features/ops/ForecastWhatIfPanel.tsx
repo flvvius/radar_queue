@@ -55,8 +55,10 @@ function ForecastChart({
   const [wrapRef, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const height = Math.round(Math.min(300, Math.max(200, width * 0.42)));
-  // r: room for the longest end label ("Vouchere plafonate 12") so it never clips
-  const pad = { l: 40, r: 180, t: 24, b: 32 };
+  // Wide: room on the right for the longest end label ("Vouchere plafonate 12"). Compact side panel:
+  // the labels move to a legend above the chart so the plot keeps its width.
+  const compact = width < 520;
+  const pad = { l: 40, r: compact ? 16 : 180, t: 24, b: 32 };
   const iw = Math.max(80, width - pad.l - pad.r);
   const ih = height - pad.t - pad.b;
 
@@ -88,6 +90,12 @@ function ForecastChart({
   for (let i = 1; i < ends.length; i++) {
     if (ends[i].ly - ends[i - 1].ly < 18) ends[i].ly = ends[i - 1].ly + 18;
   }
+  // Pushed past the plot floor (calm 2–3 min endpoints): walk the stack back up.
+  const floor = pad.t + ih;
+  for (let i = ends.length - 1; i >= 0; i--) {
+    const max = i === ends.length - 1 ? floor : ends[i + 1].ly - 18;
+    if (ends[i].ly > max) ends[i].ly = max;
+  }
 
   const ticks: number[] = [];
   for (let v = 0; v <= yMax; v += yMax > 30 ? 10 : 5) ticks.push(v);
@@ -116,6 +124,20 @@ function ForecastChart({
 
   return (
     <div ref={wrapRef} className="relative">
+      {compact && (
+        <ul style={{ display: 'flex', flexWrap: 'wrap', gap: '.35em 1em', margin: '0 0 .4em', padding: 0, listStyle: 'none' }}>
+          {ends.map(({ s, last }) => (
+            <li key={s.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '.4em' }}>
+              <svg width={18} height={8} aria-hidden="true">
+                <line x1={2} x2={16} y1={4} y2={4} stroke={s.color} strokeWidth={2.75} strokeDasharray={s.dash ? '0.1 5' : undefined} strokeLinecap="round" />
+              </svg>
+              <span className="ops-endlabel" style={{ color: 'var(--ink)' }}>
+                {s.label} <b className="ops-endval">{Math.round(last!.v)}</b>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <svg width={width} height={height} role="img" aria-label={`Coada la ${originName}: observat și prognoză T+15 pentru trei politici`}>
 
         {/* past: a faint wash, like Weather's elapsed hours */}
@@ -141,7 +163,7 @@ function ForecastChart({
         {/* 9-minute walk-away line */}
         <line x1={pad.l} x2={pad.l + iw} y1={y(WALK_AWAY_MIN)} y2={y(WALK_AWAY_MIN)} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="0.1 5" strokeLinecap="round" />
         <text x={pad.l + iw - 4} y={y(WALK_AWAY_MIN) + 16} textAnchor="end" className="ops-axis">
-          9 min · 36% pleacă din coadă
+          {iw < 300 ? '9 min · 36% pleacă' : '9 min · 36% pleacă din coadă'}
         </text>
 
         {paths.map(({ s, area }) => (area ? <path key={`a-${s.key}`} d={area} fill={s.color} fillOpacity={0.12} /> : null))}
@@ -167,10 +189,12 @@ function ForecastChart({
         {ends.map(({ s, last, ly }) => (
           <g key={s.key}>
             <circle cx={last!.x} cy={last!.y} r={3.5} fill={s.color} />
+            {!compact && (<>
             <line x1={last!.x + 8} x2={last!.x + 24} y1={ly} y2={ly} stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash ? '0.1 5' : undefined} strokeLinecap="round" />
             <text x={last!.x + 30} y={ly + 4.5} className="ops-endlabel">
               {s.label} <tspan className="ops-endval">{Math.round(last!.v)}</tspan>
             </text>
+            </>)}
           </g>
         ))}
 

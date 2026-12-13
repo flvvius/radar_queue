@@ -13,6 +13,7 @@ import { SponsorRoiPanel } from './SponsorRoiPanel';
 import { FlashActivationPanel } from './FlashActivationPanel';
 import { SurgeSuggestionsPanel } from './SurgeSuggestionsPanel';
 import { CampaignDraftsPanel } from './CampaignDraftsPanel';
+import type { CampaignDraftInput } from '@/engine/campaign-drafts';
 import { OpsCopilotDrawer } from './OpsCopilotDrawer';
 import { OfflineReadinessBanner } from '@/components/OfflineReadinessBanner';
 import { TimelineBar } from './TimelineBar';
@@ -178,10 +179,14 @@ const EMPTY_HISTORY: Record<KpiKey, number[]> = { wait: [], risk: [], gmv: [], f
 function useKpiHistory(state: RadarWorldState | null, worstWait: number | undefined): Record<KpiKey, number[]> {
   const [hist, setHist] = useState(EMPTY_HISTORY);
   const lastAt = useRef(0);
+  const lastSim = useRef<number | null>(null);
   const t = state?.serverTimeMs;
   useEffect(() => {
     if (!state || t === undefined) return;
-    const reset = t < lastAt.current;
+    // serverTimeMs is wall clock and never goes back; «Calm 22:45» (and a rewind) moves the sim clock back instead.
+    const sim = state.simSec ?? (state.sim ? state.sim.simMinute * 60 : null);
+    const reset = t < lastAt.current || (sim !== null && lastSim.current !== null && sim < lastSim.current);
+    if (sim !== null) lastSim.current = sim;
     if (!reset && lastAt.current && t - lastAt.current < HISTORY_STEP_MS) return;
     lastAt.current = t;
     const k = state.kpis;
@@ -274,7 +279,13 @@ function BigMin({ v }: { v: number | null | undefined }) {
 
 /* ---------------------------------------------------------------- Plan AI */
 
-function PlanPanel({ onEditingChange }: { onEditingChange?: (editing: boolean) => void }) {
+function PlanPanel({
+  onEditingChange,
+  onSchedule,
+}: {
+  onEditingChange?: (editing: boolean) => void;
+  onSchedule?: (draft: CampaignDraftInput) => void;
+}) {
   const { state, approveCampaign, isOnline, connected } = useRadar();
   const offline = !isOnline || !connected;
   const [approving, setApproving] = useState(false);
@@ -317,7 +328,7 @@ function PlanPanel({ onEditingChange }: { onEditingChange?: (editing: boolean) =
           </p>
         </div>
         <TargetsTable state={state} />
-        <SurgeSuggestionsPanel state={state} />
+        <SurgeSuggestionsPanel state={state} onSchedule={onSchedule} />
       </div>
     );
   }
@@ -465,7 +476,7 @@ function PlanPanel({ onEditingChange }: { onEditingChange?: (editing: boolean) =
           >
             {approving ? 'Se aprobă…' : `Aprobă ${fmtInt(camp.totalCap)} ${nounRo(camp.totalCap, 'voucher', 'vouchere')}`}
           </button>
-          <button type="button" className="qr-btn ops-approve" onClick={() => setReviewing(true)} disabled={approving}>
+          <button type="button" className="qr-btn qr-btn-quiet ops-approve" onClick={() => setReviewing(true)} disabled={approving}>
             Editează înainte de aprobare
           </button>
           {offline && (
@@ -480,7 +491,7 @@ function PlanPanel({ onEditingChange }: { onEditingChange?: (editing: boolean) =
           ▲ {err}
         </p>
       )}
-      <SurgeSuggestionsPanel state={state} />
+      <SurgeSuggestionsPanel state={state} onSchedule={onSchedule} />
     </div>
   );
 }
@@ -552,6 +563,13 @@ export default function OpsDashboard() {
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<ActivePreview | null>(null);
   const [whatIfKey, setWhatIfKey] = useState(0);
+  // A surge suggestion's «Editează / programează» opens the Vouchers editor with this draft.
+  const [draftSeed, setDraftSeed] = useState<CampaignDraftInput | null>(null);
+  const scheduleFromSuggestion = useCallback((draft: CampaignDraftInput) => {
+    setDraftSeed(draft);
+    setTab('offers');
+  }, []);
+  const clearDraftSeed = useCallback(() => setDraftSeed(null), []);
   const serverDown = !connected;
   const simOffline = !!state?.simulatedOffline;
   // Real link down: nothing reaches the server. Simulated offline: only the toggle back stays usable.
@@ -966,8 +984,8 @@ export default function OpsDashboard() {
             ))}
           </nav>
           <div className="ops-tabpanel" role="tabpanel" id="ops-tabpanel" data-tab={tab} aria-labelledby={`ops-tab-${tab}`}>
-            {tab === 'plan' && <PlanPanel onEditingChange={onEditingChange} />}
-            {tab === 'offers' && <CampaignDraftsPanel onEditingChange={onEditingChange} />}
+            {tab === 'plan' && <PlanPanel onEditingChange={onEditingChange} onSchedule={scheduleFromSuggestion} />}
+            {tab === 'offers' && <CampaignDraftsPanel onEditingChange={onEditingChange} seed={draftSeed} onSeedUsed={clearDraftSeed} />}
             {tab === 'flash' && <FlashActivationPanel />}
             {tab === 'whatif' && <ForecastWhatIfPanel key={whatIfKey} onPreview={onPreview} />}
             {tab === 'roi' && <SponsorRoiPanel />}
@@ -1098,8 +1116,8 @@ const OPS_CSS = `
 .ops-settings-row{display:flex;align-items:center;gap:.6em}
 .ops-settings-row .kicker{flex:1}
 .ops-settings-link{display:flex;align-items:center;justify-content:space-between;gap:.6em;height:2.3em;padding:0 .7em;border:0;
-  border-radius:var(--r-sm);background:var(--fill-2);color:var(--ink);font-weight:600;cursor:pointer}
-.ops-toolbar{align-self:center;display:flex;align-items:center;gap:.3em;padding:.3em;border-radius:var(--r-pill)}
+  border-radius:var(--r-sm);background:var(--fill-2);color:var(--ink);font-weight:600;cursor:pointer;width:100%}
+.ops-toolbar{align-self:center;display:flex;align-items:center;gap:.3em;padding:.3em;border-radius:var(--r-md)}
 .ops-root .seg>button{font-size:.9em;font-weight:600;height:2.3em;padding:0 1em;white-space:nowrap;display:inline-flex;align-items:center;
   justify-content:center;gap:.45em;color:var(--body);transition:background-color 220ms var(--ease-out),color 160ms ease,box-shadow 220ms ease,transform 180ms var(--ease-spring)}
 .ops-root .seg>button[aria-pressed="true"],.ops-root .seg>button[aria-selected="true"]{color:var(--ink);background:var(--ops-seg-on);

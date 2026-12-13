@@ -509,16 +509,17 @@ export const FEATURES: Feature[] = [
     area: 'Ops',
     title: 'Campaign ideas before the wave',
     what: 'Before a set ends, Ops see a suggested campaign (when, which bars, how many fans, benefit, max spend) and can edit, dismiss or schedule it.',
-    status: 'partial',
+    status: 'done',
     have: [
       'See upcoming stage-set surges in the Plan tab with start/stop time, origin, destination bars and fans per bar, benefit and maximum spend',
       'Compare no action, free directions and a funded offer on the same forecast, counting walks, destination queues, passes already out and free budget',
       'See uncertainty at ±30% service, the risk of moving the queue, a schedule-only label when sensors are missing, and why a set is quiet',
       'Inspect a suggestion and see it marked stale when demand, bar availability or budget changes; dismiss it; an unchanged idea is marked new only once',
       'Suggestions never issue vouchers, commit spend or change the live forecast',
+      'Press «Editează / programează» to open the Vouchers editor with a draft prefilled from the suggestion (origin, bars and passes per bar, budget, duration), then save and schedule it',
     ],
-    missing: ['Edit and schedule a suggestion: the draft/schedule editor (#39, tab "Vouchers") is on main, not yet wired to suggestions'],
-    updated: '2026-12-12',
+    missing: [],
+    updated: '2026-12-13',
     where: ['src/engine/surge-suggestions.ts', 'src/features/ops/SurgeSuggestionsPanel.tsx', 'tests/surge-suggestions.test.ts'],
   },
   {
@@ -636,9 +637,9 @@ export const FEATURES: Feature[] = [
     title: 'Ops copilot',
     what: 'Ops ask questions in Romanian or English and get answers from the live numbers.',
     status: 'done',
-    have: ['Six deterministic tools', 'Optional Claude rewording that can’t invent numbers'],
+    have: ['Six deterministic tools', 'Optional Claude rewording that can’t invent numbers', 'In EN the whole drawer (push-to-talk, tool chips, suggested action, errors) is in English'],
     missing: [],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
     where: ['src/features/ops/OpsCopilotDrawer.tsx', 'src/engine/copilot-engine.ts'],
   },
   {
@@ -923,6 +924,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['surge-suggestions', 'copilot', 'what-if'],
+    text: 'Ops can open a surge suggestion straight in the Vouchers editor as a prefilled draft, use the copilot fully in English, and read the what-if chart without clipped labels in the side panel.',
+  },
   {
     date: '2026-12-13',
     features: ['voucher-claims', 'squad-rally', 'voucher-arrival-pause'],

@@ -216,6 +216,11 @@ export default function DecisionReviewPage() {
         </p>
       )}
       {error === 'load' && <p className="dr-warn">Nu s-a putut încărca. Reîncerc la 30 s.</p>}
+      {!data && !error && (
+        <p className="dr-subtle" role="status">
+          Se încarcă deciziile…
+        </p>
+      )}
       {data && rv && (
         <>
           <div className="dr-bar">

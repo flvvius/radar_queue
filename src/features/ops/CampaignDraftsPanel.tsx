@@ -47,7 +47,16 @@ function inputOf(d: CampaignDraft): CampaignDraftInput {
   return { originVenueId, targets, benefitType, benefitValue, discountCapEur, funder, budgetEur, fanCopyRo, startAtMs, durationMin };
 }
 
-export function CampaignDraftsPanel({ onEditingChange }: { onEditingChange?: (editing: boolean) => void } = {}) {
+export function CampaignDraftsPanel({
+  onEditingChange,
+  seed,
+  onSeedUsed,
+}: {
+  onEditingChange?: (editing: boolean) => void;
+  /** A draft prefilled elsewhere (surge suggestion); opens the editor once the options load. */
+  seed?: CampaignDraftInput | null;
+  onSeedUsed?: () => void;
+} = {}) {
   const { isOnline } = useRadar();
   const [data, setData] = useState<Reply | null>(null);
   const [skew, setSkew] = useState(0);
@@ -64,6 +73,13 @@ export function CampaignDraftsPanel({ onEditingChange }: { onEditingChange?: (ed
     onEditingChange?.(true);
     return () => onEditingChange?.(false);
   }, [isEditing, onEditingChange]);
+
+  const hasOptions = !!data?.options;
+  useEffect(() => {
+    if (!seed || !hasOptions) return;
+    setEditing({ value: seed });
+    onSeedUsed?.();
+  }, [seed, hasOptions, onSeedUsed]);
 
   const refresh = useCallback(async () => {
     try {
@@ -139,7 +155,7 @@ export function CampaignDraftsPanel({ onEditingChange }: { onEditingChange?: (ed
             <button type="button" className="qr-btn qr-btn-primary" disabled={busy || !isOnline} onClick={() => void save()}>
               Salvează ciorna
             </button>
-            <button type="button" className="qr-btn" disabled={busy} onClick={() => setEditing(null)}>
+            <button type="button" className="qr-btn qr-btn-quiet" disabled={busy} onClick={() => setEditing(null)}>
               Renunță
             </button>
           </div>
@@ -222,10 +238,10 @@ function DraftRow(props: { d: DraftView; busy: boolean; onEdit?: () => void; onA
               {d.startAtMs ? 'Aprobă și programează' : 'Aprobă și lansează'}
             </button>
           )}
-          <button type="button" className="qr-btn" disabled={busy} onClick={onEdit}>
+          <button type="button" className="qr-btn qr-btn-quiet" disabled={busy} onClick={onEdit}>
             Modifică
           </button>
-          <button type="button" className="qr-btn" disabled={busy} onClick={onCancel}>
+          <button type="button" className="qr-btn qr-btn-quiet" disabled={busy} onClick={onCancel}>
             Anulează
           </button>
         </div>

@@ -40,14 +40,66 @@ const QUICK: Record<Locale, string[]> = {
   ],
 };
 
-const TOOL_LABEL: Record<CopilotToolArtifact['tool'], string> = {
-  get_live_venue_telemetry: 'telemetrie live',
-  inspect_anomalies: 'anomalii',
-  run_digital_twin_what_if: 'what-if twin',
-  compute_rebalance_plan: 'plan de împărțire',
-  get_sponsor_roi_report: 'ROI sponsori',
-  draft_attendee_copy: 'text pentru fani',
+const TOOL_LABEL: Record<Locale, Record<CopilotToolArtifact['tool'], string>> = {
+  ro: {
+    get_live_venue_telemetry: 'telemetrie live',
+    inspect_anomalies: 'anomalii',
+    run_digital_twin_what_if: 'what-if twin',
+    compute_rebalance_plan: 'plan de împărțire',
+    get_sponsor_roi_report: 'ROI sponsori',
+    draft_attendee_copy: 'text pentru fani',
+  },
+  en: {
+    get_live_venue_telemetry: 'live telemetry',
+    inspect_anomalies: 'anomalies',
+    run_digital_twin_what_if: 'twin what-if',
+    compute_rebalance_plan: 'rebalance plan',
+    get_sponsor_roi_report: 'sponsor ROI',
+    draft_attendee_copy: 'fan copy',
+  },
 };
+
+/** Drawer chrome per locale; the answer text itself comes from the server in the asked locale. */
+const UI = {
+  ro: {
+    placeholder: 'Întreabă despre cozi, sponsori, what-if…',
+    inputLabel: 'Întrebare pentru copilot',
+    langLabel: 'Limba',
+    ask: 'Întreabă',
+    talk: 'Ține și vorbește',
+    talkTitle: 'Ține apăsat și vorbește',
+    listening: '● Ascult…',
+    running: 'Copilotul rulează uneltele…',
+    llm: 'LLM + unelte',
+    rules: 'reguli deterministe',
+    proposed: 'Acțiune propusă · cere aprobare umană',
+    approve: 'Aprob',
+    approved: '✓ Aprobat',
+    edit: 'Editează',
+    noAnswer: 'Copilotul nu a răspuns. Încearcă din nou.',
+    offerChanged: 'Oferta s-a schimbat. Verifică noua propunere înainte de aprobare.',
+    notApplied: 'Acțiunea nu a fost aplicată.',
+  },
+  en: {
+    placeholder: 'Ask about queues, sponsors, what-if…',
+    inputLabel: 'Question for the copilot',
+    langLabel: 'Language',
+    ask: 'Ask',
+    talk: 'Hold to talk',
+    talkTitle: 'Hold and speak',
+    listening: '● Listening…',
+    running: 'The copilot is running its tools…',
+    llm: 'LLM + tools',
+    rules: 'deterministic rules',
+    proposed: 'Suggested action · needs human approval',
+    approve: 'Approve',
+    approved: '✓ Approved',
+    edit: 'Edit',
+    noAnswer: 'The copilot did not answer. Try again.',
+    offerChanged: 'The offer changed. Check the new proposal before approving.',
+    notApplied: 'The action was not applied.',
+  },
+} satisfies Record<Locale, Record<string, string>>;
 
 /* Minimal Web Speech typings (not in lib.dom). */
 interface SpeechRecognitionLike {
@@ -83,6 +135,7 @@ export function OpsCopilotDrawer() {
   const [reviewing, setReviewing] = useState(false);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const canSpeak = typeof window !== 'undefined' && speechCtor() !== null;
+  const t = UI[locale];
 
   useEffect(() => () => recRef.current?.abort(), []);
 
@@ -112,7 +165,7 @@ export function OpsCopilotDrawer() {
       } catch {
         // Don't leave an older answer (and its action button) under a question it didn't answer.
         setAnswer(null);
-        setError(locale === 'ro' ? 'Copilotul nu a răspuns. Încearcă din nou.' : 'The copilot did not answer. Try again.');
+        setError(UI[locale].noAnswer);
       } finally {
         setBusy(false);
       }
@@ -162,7 +215,7 @@ export function OpsCopilotDrawer() {
     try {
       if (a.type === 'APPROVE_CAMPAIGN') {
         if (!proposalKey || proposalKey !== reviewedProposal.current) {
-          throw new Error('Oferta s-a schimbat. Verifică noua propunere înainte de aprobare.');
+          throw new Error(t.offerChanged);
         }
         await approveCampaign();
       }
@@ -174,7 +227,8 @@ export function OpsCopilotDrawer() {
       else if (a.type === 'SWITCH_PROMENADE') await runConductor('set_mode', { mode: 'promenade' });
       setActionState('done');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Acțiunea nu a fost aplicată.');
+      // Server messages are Romanian; in EN show our own line instead.
+      setError(e instanceof Error && (locale === 'ro' || e.message === t.offerChanged) ? e.message : t.notApplied);
       setActionState('failed');
     }
   };
@@ -183,7 +237,7 @@ export function OpsCopilotDrawer() {
     <div className="ops-panel-scroll ops-copilot">
       <div className="ops-sec-head">
         <h2 className="ops-h2 text-display">Copilot Ops</h2>
-        <div className="seg" role="group" aria-label="Limba">
+        <div className="seg" role="group" aria-label={t.langLabel}>
           {(['ro', 'en'] as const).map((l) => (
             <button key={l} type="button" aria-pressed={locale === l} onClick={() => setLocale(l)}>
               {l.toUpperCase()}
@@ -203,8 +257,8 @@ export function OpsCopilotDrawer() {
           className="ops-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={locale === 'ro' ? 'Întreabă despre cozi, sponsori, what-if…' : 'Ask about queues, sponsors, what-if…'}
-          aria-label="Întrebare pentru copilot"
+          placeholder={t.placeholder}
+          aria-label={t.inputLabel}
         />
         {canSpeak && (
           <button
@@ -225,14 +279,14 @@ export function OpsCopilotDrawer() {
             }}
             onBlur={() => listening && stopTalk()}
             aria-pressed={listening}
-            title="Ține apăsat și vorbește"
+            title={t.talkTitle}
           >
             {!listening && <Mic size="1.05em" strokeWidth={2.3} aria-hidden="true" />}
-            {listening ? '● Ascult…' : 'Ține și vorbește'}
+            {listening ? t.listening : t.talk}
           </button>
         )}
         <button type="submit" className="qr-btn qr-btn-accent ops-btn-sm" disabled={busy || !query.trim()}>
-          {busy ? '…' : locale === 'ro' ? 'Întreabă' : 'Ask'}
+          {busy ? '…' : t.ask}
         </button>
       </form>
 
@@ -248,7 +302,7 @@ export function OpsCopilotDrawer() {
       {busy && !answer && (
         <p className="ops-note ops-answer-q">
           <LoaderCircle size="1.05em" strokeWidth={2.2} aria-hidden="true" className="animate-spin" />
-          Copilotul rulează uneltele…
+          {t.running}
         </p>
       )}
 
@@ -266,19 +320,19 @@ export function OpsCopilotDrawer() {
           <div className="ops-chips">
             {answer.artifacts.map((a, i) => (
               <span key={`${a.tool}-${i}`} className="ops-chip" title={a.summary}>
-                {TOOL_LABEL[a.tool] ?? a.tool}
+                {TOOL_LABEL[locale][a.tool] ?? a.tool}
               </span>
             ))}
             <span className="ops-chip ops-chip-quiet">{answer.latencyMs < 1 ? '<1' : Math.round(answer.latencyMs)} ms</span>
             <span className="ops-chip ops-chip-quiet">
-              {answer.engineMode === 'llm_tools' ? 'LLM + unelte' : 'reguli deterministe'}
+              {answer.engineMode === 'llm_tools' ? t.llm : t.rules}
             </span>
           </div>
 
           {answer.suggestedAction && (
             <div className="ops-suggest">
               <div>
-                <div className="ops-kicker kicker">Acțiune propusă · cere aprobare umană</div>
+                <div className="ops-kicker kicker">{t.proposed}</div>
                 <div className="ops-suggest-label">{answer.suggestedAction.label}</div>
               </div>
               <button
@@ -287,11 +341,11 @@ export function OpsCopilotDrawer() {
                 onClick={() => void runSuggested()}
                 disabled={!isOnline || !connected || busy || actionState === 'running' || actionState === 'done'}
               >
-                {actionState === 'done' ? '✓ Aprobat' : actionState === 'running' ? '…' : 'Aprob'}
+                {actionState === 'done' ? t.approved : actionState === 'running' ? '…' : t.approve}
               </button>
               {answer.suggestedAction.type === 'APPROVE_CAMPAIGN' && proposal && actionState !== 'done' && (
-                <button type="button" className="qr-btn ops-btn-sm" onClick={() => setReviewing(true)} disabled={reviewing}>
-                  Editează
+                <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={() => setReviewing(true)} disabled={reviewing}>
+                  {t.edit}
                 </button>
               )}
             </div>

@@ -11,12 +11,26 @@ import {
 import { fmtEur, fmtInt, fmtMin } from './ops-format';
 import './surge-suggestions.css';
 import { countRo } from '@/lib/ro-plural';
+import { blankDraftInput, DRAFT_MAX_DURATION_MIN, DRAFT_MIN_DURATION_MIN, type CampaignDraftInput } from '@/engine/campaign-drafts';
 
 /*
  * Read-only campaign suggestions ahead of predicted surges (issue #40). Recomputes only when the
  * rounded inputs change, never issues vouchers, commits spend or touches the live forecast.
- * Editing and scheduling hand off to the campaign draft editor (#39) once it lands.
+ * Editing and scheduling hand off to the campaign draft editor (Vouchers tab), prefilled from the suggestion.
  */
+
+/** A voucher draft seeded from a suggestion: origin, destinations sized by routed people, budget = max spend. */
+export function draftFromSuggestion(s: SurgeSuggestion): CampaignDraftInput {
+  const base = blankDraftInput();
+  const duration = Math.round(s.stopMinute - s.startMinute);
+  return {
+    ...base,
+    originVenueId: s.originVenueId,
+    targets: s.allocations.filter((a) => a.people > 0).map((a) => ({ venueId: a.venueId, quantity: Math.max(1, Math.round(a.people)) })),
+    budgetEur: s.recommended === 'offer' ? Math.round(s.maxSpendCents / 100) : base.budgetEur,
+    durationMin: Math.min(DRAFT_MAX_DURATION_MIN, Math.max(DRAFT_MIN_DURATION_MIN, Number.isFinite(duration) ? duration : base.durationMin)),
+  };
+}
 
 const DEMO_CLOCK_START_MIN = 22 * 60 + 55;
 const clock = (simMin: number) => {
@@ -66,11 +80,13 @@ function SuggestionCard({
   latest,
   isNew,
   onDismiss,
+  onSchedule,
 }: {
   s: SurgeSuggestion;
   latest: SurgeResult;
   isNew: boolean;
   onDismiss: () => void;
+  onSchedule?: (draft: CampaignDraftInput) => void;
 }) {
   // Inspecting pins the suggestion: later forecast changes flag it stale instead of silently replacing it.
   const [pinned, setPinned] = useState<SurgeSuggestion | null>(null);
@@ -172,18 +188,27 @@ function SuggestionCard({
       </details>
 
       <div className="sg-actions">
-        <button type="button" className="qr-btn" onClick={onDismiss}>
+        <button type="button" className="qr-btn qr-btn-quiet" onClick={onDismiss}>
           Ignoră
         </button>
-        <button type="button" className="qr-btn" disabled title="Editorul de campanii programate (#39) nu e încă disponibil">
-          Editează / programează
-        </button>
+        {onSchedule && (
+          <button type="button" className="qr-btn qr-btn-quiet" onClick={() => onSchedule(draftFromSuggestion(shown))}>
+            Editează / programează
+          </button>
+        )}
       </div>
     </article>
   );
 }
 
-export function SurgeSuggestionsPanel({ state }: { state: RadarWorldState | null }) {
+export function SurgeSuggestionsPanel({
+  state,
+  onSchedule,
+}: {
+  state: RadarWorldState | null;
+  /** Opens the Vouchers editor with a draft seeded from the suggestion. */
+  onSchedule?: (draft: CampaignDraftInput) => void;
+}) {
   const latestState = useRef(state);
   latestState.current = state;
   const key = state ? inputKey(state) : '';
@@ -220,6 +245,7 @@ export function SurgeSuggestionsPanel({ state }: { state: RadarWorldState | null
           latest={result}
           isNew={fresh.has(s.fingerprint)}
           onDismiss={() => setDismissed((d) => new Set([...d, s.fingerprint]))}
+          onSchedule={onSchedule}
         />
       ))}
       {!visible.length && <p className="sg-note">Nicio oportunitate în următoarele 45 min.</p>}
