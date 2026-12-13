@@ -122,8 +122,12 @@ export interface AnalyticsQuery {
 
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 
+/** Ended festival days in the day list are re-read at most this often (#83); late offline syncs land within it. */
+const PAST_DAY_TTL_MS = 30_000;
+
 export class OpsAnalytics {
   private lastPruneMs = 0;
+  private readonly pastDays = new Map<string, { atMs: number; c: Pick<ReturnType<OpsAnalytics['compute']>, 'totals' | 'sampled' | 'lastEventMs'> }>();
 
   constructor(private readonly db: DatabaseSync) {
     db.exec(`
@@ -206,7 +210,7 @@ export class OpsAnalytics {
       const [y, m, d] = today.split('-').map(Number);
       const w = festivalDayWindow(new Date(Date.UTC(y, m - 1, d - back)).toISOString().slice(0, 10), dayConfig);
       if (w.endMs <= nowMs - KEEP_MS) break;
-      const c = w.day === win?.day ? { totals, sampled, lastEventMs } : this.compute(Math.floor(w.startMs / DAY_STEP) * DAY_STEP, Math.ceil(w.endMs / DAY_STEP) * DAY_STEP, DAY_STEP, venueId, campaignId);
+      const c = w.day === win?.day ? { totals, sampled, lastEventMs } : this.dayTotals(w, nowMs, venueId, campaignId);
       if (back > 0 && c.sampled === 0 && c.lastEventMs === null) continue;
       days.push({ day: w.day, startMs: w.startMs, endMs: w.endMs, state: festivalDayState(w, nowMs), totals: c.totals });
     }
@@ -231,6 +235,21 @@ export class OpsAnalytics {
       campaigns,
       days,
     };
+  }
+
+  /** One day-list row; an ended day is cached briefly so each analytics poll does not rescan up to 8 days. */
+  private dayTotals(w: { day: string; startMs: number; endMs: number }, nowMs: number, venueId: string | null, campaignId: string | null) {
+    const key = `${w.day}|${venueId ?? ''}|${campaignId ?? ''}`;
+    const ended = w.endMs <= nowMs;
+    const hit = ended ? this.pastDays.get(key) : undefined;
+    if (hit && nowMs - hit.atMs >= 0 && nowMs - hit.atMs < PAST_DAY_TTL_MS) return hit.c;
+    const { totals, sampled, lastEventMs } = this.compute(Math.floor(w.startMs / DAY_STEP) * DAY_STEP, Math.ceil(w.endMs / DAY_STEP) * DAY_STEP, DAY_STEP, venueId, campaignId);
+    const c = { totals, sampled, lastEventMs };
+    if (ended) {
+      if (this.pastDays.size > 200) this.pastDays.clear();
+      this.pastDays.set(key, { atMs: nowMs, c });
+    }
+    return c;
   }
 
   /** Buckets and totals for [fromMs, toMs) in `stepMs` intervals; one rule for the charts, the table and the day list */

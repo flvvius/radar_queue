@@ -282,7 +282,7 @@ export const hasStaff = (g: Grants | null): boolean => !!g && (g.demo || g.venue
 export const staffVoucher = (v: IssuedVoucher): IssuedVoucher => ({ ...v, claimedByDeviceId: '' });
 
 /** A voucher as the ops console sees it: counts and sponsor only, no redeemable token. */
-const opsVoucher = (v: IssuedVoucher): IssuedVoucher => ({ ...v, claimedByDeviceId: '', qrPayload: '', shortCode: '' });
+export const opsVoucher = (v: IssuedVoucher): IssuedVoucher => ({ ...v, claimedByDeviceId: '', qrPayload: '', shortCode: '' });
 
 /** Non-members get only the size and rally details needed for operations. */
 const redactedSquad = (s: SquadGroup): SquadGroup => ({

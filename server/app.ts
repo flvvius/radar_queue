@@ -24,6 +24,7 @@ import { registerIncrementalityRoutes } from './incrementality.js';
 import { FlashActivations, registerFlashRoutes } from './flash-activations.js';
 import { CampaignDrafts, registerCampaignDraftRoutes } from './campaign-drafts.js';
 import { createFanDemoSeeder } from './fan-demo.js';
+import { createSnapshotWire, crowdFor } from './snapshot-wire.js';
 import { createDemoLife } from './demo-life.js';
 import { StaffStats, registerStaffStatsRoutes } from './staff-stats.js';
 import { festivalDayConfigFromEnv } from '../src/engine/festival-day.js';
@@ -97,13 +98,58 @@ export async function buildApp(
   const envFlags = opts.env ?? process.env;
   const fanDemo = envFlags.RADAR_FAN_DEMO === 'on' || (envFlags.RADAR_FAN_DEMO !== 'off' && !process.env.VITEST);
   const seedFan = fanDemo ? createFanDemoSeeder(store) : null;
+  // Squad peer ids are an HMAC of (squad, member): stable, so compute each once, not per client per tick (#83)
+  const peerIds = new Map<string, string>();
+  const peerId = (squadId: string, memberId: string): string => {
+    const k = `${squadId}\u001f${memberId}`;
+    let id = peerIds.get(k);
+    if (id === undefined) {
+      if (peerIds.size > 50_000) peerIds.clear();
+      id = sessions.peerId(squadId, memberId);
+      peerIds.set(k, id);
+    }
+    return id;
+  };
+  // Broadcasts never seed inline (#83): a Campaign going live would sign and commit one demo pass per
+  // connected fan inside one tick. Fans seen on a broadcast queue up; a short time slice drains them.
+  const seedQueue = new Set<string>();
+  let seedScheduled = false;
+  const drainSeeds = () => {
+    seedScheduled = false;
+    const until = performance.now() + 8;
+    for (const fanId of seedQueue) {
+      seedQueue.delete(fanId);
+      seedFan?.(fanId);
+      if (performance.now() > until) break;
+    }
+    if (seedQueue.size && !seedScheduled) {
+      seedScheduled = true;
+      setTimeout(drainSeeds, 20).unref?.();
+    }
+  };
+  const queueSeed = (g: Grants | null) => {
+    if (!seedFan || !g) return;
+    seedQueue.add(g.fanId);
+    if (!seedScheduled) {
+      seedScheduled = true;
+      setImmediate(drainSeeds);
+    }
+  };
   const viewFor = (g: Grants | null, state?: ReturnType<typeof store.snapshot>) => {
     if (seedFan && g) seedFan(g.fanId);
-    return filterState(state ?? store.snapshot(), g, g ? store.vouchersForDevice(g.fanId) : [], sessions.peerId);
+    const s = state ?? store.snapshot();
+    const v = filterState(s, g, g ? store.vouchersForDevice(g.fanId) : [], peerId);
+    if (s.crowd) v.crowd = crowdFor(s, g);
+    return v;
   };
+  const wire = createSnapshotWire(peerId);
   let demoLife: ReturnType<typeof createDemoLife> | null = null;
   const knownDevice = (id: string) => store.hasDevice(id);
-  const withState = <T extends object>(r: T, g: Grants | null) => ({ ...r, state: viewFor(g) });
+  // Mutation replies carry the caller's view without the crowd grid: the client keeps its last one (#83)
+  const withState = <T extends object>(r: T, g: Grants | null) => {
+    const { crowd: _crowd, ...state } = viewFor(g);
+    return { ...r, state };
+  };
   const deny = (reply: FastifyReply, g: Grants | null, error = 'FORBIDDEN') => {
     reply.code(g ? 403 : 401);
     return { ok: false, error: g ? error : 'NO_SESSION' };
@@ -115,8 +161,12 @@ export async function buildApp(
     reply.header('cache-control', 'no-store');
     return { ok: true, session: sessions.view(g) };
   };
-  const filterMsg = (msg: ServerMessage, g: Grants | null): ServerMessage =>
-    msg.type === 'SNAPSHOT' ? { type: 'SNAPSHOT', state: viewFor(g, msg.state) } : msg;
+  /** One frame for one client: SNAPSHOTs share their serialized parts across all clients of a broadcast */
+  const frameFor = (msg: ServerMessage, g: Grants | null): string => {
+    if (msg.type !== 'SNAPSHOT') return JSON.stringify(msg);
+    queueSeed(g);
+    return wire(msg.state, g, g ? store.vouchersForDevice(g.fanId) : []);
+  };
 
   app.get('/api/session', async (req, reply) => {
     reply.header('cache-control', 'no-store');
@@ -201,8 +251,9 @@ export async function buildApp(
   }, (socket, req) => {
     const g = socketGrants.get(req) ?? null;
     const send = (msg: ServerMessage) => {
-      if (socket.readyState === 1) socket.send(JSON.stringify(filterMsg(msg, g)));
+      if (socket.readyState === 1) socket.send(frameFor(msg, g));
     };
+    if (seedFan && g) seedFan(g.fanId);
     send({ type: 'SNAPSHOT', state: store.snapshot() });
     const off = store.subscribe(send);
     socket.on('close', off);
@@ -233,7 +284,8 @@ export async function buildApp(
       'x-accel-buffering': 'no',
     });
     const g = grantsOf(req);
-    const write = (msg: ServerMessage) => res.write(`data: ${JSON.stringify(filterMsg(msg, g))}\n\n`);
+    const write = (msg: ServerMessage) => res.write(`data: ${frameFor(msg, g)}\n\n`);
+    if (seedFan && g) seedFan(g.fanId);
     write({ type: 'SNAPSHOT', state: store.snapshot() });
     const off = store.subscribe(write);
     const hb = setInterval(() => res.write(': hb\n\n'), 15_000);
@@ -249,7 +301,7 @@ export async function buildApp(
   app.get('/api/health', async (req) => ({
     ok: true,
     uptimeSec: Math.round((Date.now() - startedAt) / 1000),
-    tick: store.snapshot().tick,
+    tick: store.currentTick,
     db: isOps(grantsOf(req)) ? store.db.file : undefined,
     llm: llmConfigured() ? 'claude-haiku-5-5 (fallback: deterministic)' : 'deterministic',
   }));
@@ -425,7 +477,7 @@ export async function buildApp(
     }
     // One twin run for the whole batch, not one per count.
     if (accepted > 0) store.refreshAfterObservations();
-    return { ok: true, cursor: store.snapshot().planRevision ?? 0, results };
+    return { ok: true, cursor: store.currentPlanRevision, results };
   });
 
   /** Demo conductor: loopback demo run, or ops with RADAR_DEMO_CONTROLS=on */
@@ -467,7 +519,7 @@ export async function buildApp(
     const g = grantsOf(req);
     if (!isOps(g)) return deny(reply, g);
     const b = body(req);
-    const inputRevision = store.snapshot().planRevision ?? 0;
+    const inputRevision = store.currentPlanRevision;
     const r = store.whatIf({
       setDelayMin: Number(b.setDelayMin ?? 0),
       ambientTempC: Number(b.ambientTempC ?? 27),

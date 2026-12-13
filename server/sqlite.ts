@@ -55,6 +55,26 @@ export interface HydratedData {
   idempotency: IdempotencyRow[];
 }
 
+/**
+ * Every module calls `db.prepare(sql)` on each query; compiling the same SQL again on every
+ * tick, claim and scan is wasted work (#83). Reuse one StatementSync per SQL text. node:sqlite
+ * resets a statement on each run/get/all, and no caller iterates or changes statement flags.
+ * Capped so SQL built at runtime cannot grow the cache without bound.
+ */
+function cachePreparedStatements(db: DatabaseSync, max = 400): void {
+  const raw = db.prepare.bind(db);
+  const cache = new Map<string, ReturnType<DatabaseSync['prepare']>>();
+  db.prepare = ((sql: string) => {
+    let st = cache.get(sql);
+    if (!st) {
+      st = raw(sql);
+      if (cache.size >= max) cache.clear();
+      cache.set(sql, st);
+    }
+    return st;
+  }) as DatabaseSync['prepare'];
+}
+
 export class RadarDb {
   readonly db: DatabaseSync;
   readonly file: string;
@@ -68,6 +88,7 @@ export class RadarDb {
     this.file = file;
     if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
     this.db = new DatabaseSync(file);
+    cachePreparedStatements(this.db);
     this.db.exec(`
       PRAGMA journal_mode=WAL;
       PRAGMA synchronous=NORMAL;
@@ -139,6 +160,17 @@ export class RadarDb {
         json TEXT NOT NULL,
         at_ms INTEGER NOT NULL
       );
+    `);
+    // Hot-path lookups (#83): analytics windows, decision review, staff stats, check-in purge.
+    // Additive only, safe on the existing production file.
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS vouchers_issued_at ON vouchers(issued_at_ms);
+      CREATE INDEX IF NOT EXISTS vouchers_campaign ON vouchers(campaign_id);
+      CREATE INDEX IF NOT EXISTS redemptions_redeemed_at ON redemptions(redeemed_at_ms);
+      CREATE INDEX IF NOT EXISTS redemptions_venue_at ON redemptions(venue_id, redeemed_at_ms);
+      CREATE INDEX IF NOT EXISTS sponsor_ledger_campaign ON sponsor_ledger(campaign_id);
+      CREATE INDEX IF NOT EXISTS checkins_at ON checkins(at_ms);
+      CREATE INDEX IF NOT EXISTS checkins_squad ON checkins(squad_id);
     `);
     // databases written before the review column existed
     const cols = this.db.prepare('PRAGMA table_info(redemptions)').all() as Array<{ name: string }>;
@@ -349,9 +381,11 @@ export class RadarDb {
   }
 
   saveSnapshot(tick: number, json: string, nowMs = Date.now()): void {
-    this.db.prepare('INSERT INTO snapshots (at_ms, tick, json) VALUES (?, ?, ?)').run(nowMs, tick, json);
-    // keep the last 120 snapshots
-    this.db.prepare('DELETE FROM snapshots WHERE id <= (SELECT MAX(id) - 120 FROM snapshots)').run();
+    this.transaction(() => {
+      this.db.prepare('INSERT INTO snapshots (at_ms, tick, json) VALUES (?, ?, ?)').run(nowMs, tick, json);
+      // keep the last 120 snapshots
+      this.db.prepare('DELETE FROM snapshots WHERE id <= (SELECT MAX(id) - 120 FROM snapshots)').run();
+    });
   }
 
   /** Demo reset: wipe Campaign data, keep Squads and check-ins */

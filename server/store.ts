@@ -436,6 +436,24 @@ function baselineFactor(kind: string, mode: OperatingMode): number {
   return 0;
 }
 
+/**
+ * The newest `limit` passes by issue time (newest first), skipping ones expired for over 30 min.
+ * Keeps a small sorted window instead of sorting every pass ever issued on each tick (#83).
+ */
+export function newestVisibleVouchers(all: Iterable<IssuedVoucher>, nowMs: number, limit: number): IssuedVoucher[] {
+  const top: IssuedVoucher[] = []; // oldest first, so a newly issued pass appends at the end
+  for (const v of all) {
+    if (v.status === 'expired' && nowMs - v.expiresAtSec * 1000 >= 30 * 60_000) continue;
+    if (top.length === limit && v.issuedAtMs <= top[0].issuedAtMs) continue;
+    let i = top.length;
+    // ties: a later-issued entry goes before its equals, matching the old stable sort's order
+    while (i > 0 && top[i - 1].issuedAtMs >= v.issuedAtMs) i--;
+    top.splice(i, 0, v);
+    if (top.length > limit) top.shift();
+  }
+  return top.reverse();
+}
+
 // ------------------------------------------------------------------
 // Store
 // ------------------------------------------------------------------
@@ -1008,9 +1026,10 @@ export class RadarStore {
     this.refreshCampaignLive(this.activeCampaign);
     if (this.tick % CROWD_EVERY_TICKS === 0) this.refreshCrowdFeed(CROWD_EVERY_TICKS * totalSec);
 
+    let saved: RadarWorldState | undefined;
     if (this.tick % 10 === 0) {
       try {
-        const s = this.snapshot();
+        const s = (saved = this.snapshot());
         this.db.saveSnapshot(this.tick, JSON.stringify({ kpis: s.kpis, venues: s.venues, clock: s.simClockLabel }), nowMs);
         this.decisions.sample(
           nowMs,
@@ -1022,12 +1041,13 @@ export class RadarStore {
       }
     }
 
-    this.emitSnapshot();
+    // the 10th tick reuses the snapshot it just persisted instead of building a second one (#83)
+    this.emitSnapshot(saved);
   }
 
   /** Broadcast; the crowd grid rides along only when it was just recomputed (clients keep the last one) */
-  private emitSnapshot(): void {
-    const state = this.snapshot();
+  private emitSnapshot(built?: RadarWorldState): void {
+    const state = built ? { ...built } : this.snapshot();
     if (!this.crowdFresh) delete state.crowd;
     this.crowdFresh = false;
     this.emit({ type: 'SNAPSHOT', state });
@@ -3405,6 +3425,15 @@ export class RadarStore {
 
   // ---------------- snapshot ----------------
 
+  /** Cheap reads for callers that only need one number, not a whole snapshot (#83) */
+  get currentTick(): number {
+    return this.tick;
+  }
+
+  get currentPlanRevision(): number {
+    return this.planRevision;
+  }
+
   snapshot(): RadarWorldState {
     const nowMs = this.now();
     this.refreshCampaignLive(this.proposedCampaign);
@@ -3418,10 +3447,22 @@ export class RadarStore {
       venues[id] = v.live;
     }
 
-    const all = [...this.vouchers.values()];
+    // One pass over every pass ever issued (#83): the Map only grows during a run, so the old
+    // 4 filters + a full sort ran on every 1 s tick. Staff demo tokens are not fan Vouchers.
+    const real: IssuedVoucher[] = [];
+    const redeemed: IssuedVoucher[] = [];
+    let simulatedRedeemed = 0;
+    for (const v of this.vouchers.values()) {
+      if (v.campaignId === STAFF_DEMO_CAMPAIGN_ID) continue;
+      real.push(v);
+      if (v.status !== 'redeemed' || this.ledger.get(v.voucherId)?.review) continue;
+      // observed money and counts exclude the store's own synthetic crowd / conductor / demo squad
+      const src = sourceOfVoucher(v);
+      if (src === 'observed') redeemed.push(v);
+      else if (src === 'simulation') simulatedRedeemed++;
+    }
     const affectedPassAlerts = findAffectedActivePasses(
-      all
-        .filter((v) => v.campaignId !== STAFF_DEMO_CAMPAIGN_ID)
+      real
         .map((v) => ({
           id: v.voucherId,
           shortCode: v.shortCode,
@@ -3433,11 +3474,6 @@ export class RadarStore {
       healthStatuses,
       nowMs,
     );
-    // staff demo tokens are not fan Vouchers: keep them out of Live figures
-    const real = all.filter((v) => v.campaignId !== STAFF_DEMO_CAMPAIGN_ID);
-    // observed money and counts exclude the store's own synthetic crowd / conductor / demo squad
-    const redeemed = real.filter((v) => v.status === 'redeemed' && sourceOfVoucher(v) === 'observed' && !this.ledger.get(v.voucherId)?.review);
-    const simulatedRedeemed = real.filter((v) => v.status === 'redeemed' && sourceOfVoucher(v) === 'simulation' && !this.ledger.get(v.voucherId)?.review).length;
     const offlineRedeemed = redeemed.filter((v) => v.redeemedVia === 'offline').length;
     const econ = this.economicsParams();
     const c = this.activeCampaign;
@@ -3465,10 +3501,7 @@ export class RadarStore {
     const mediaFees = Math.min(settled, e.mediaFeeRevenueEur);
     const { bids } = runSponsorAuction([...TARGET_BAR_IDS], this.ledger.committedEurBySponsor());
 
-    const visibleVouchers = all
-      .filter((v) => v.status !== 'expired' || nowMs - v.expiresAtSec * 1000 < 30 * 60_000)
-      .sort((a, b) => b.issuedAtMs - a.issuedAtMs)
-      .slice(0, 600);
+    const visibleVouchers = newestVisibleVouchers(this.vouchers.values(), nowMs, 600);
 
     return {
       tick: this.tick,

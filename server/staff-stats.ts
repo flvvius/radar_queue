@@ -118,6 +118,8 @@ export class StaffStats {
         demo_rate REAL,
         PRIMARY KEY (venue_id, bucket_ms)
       );
+      CREATE INDEX IF NOT EXISTS staff_service_minutes_bucket ON staff_service_minutes(bucket_ms);
+      CREATE INDEX IF NOT EXISTS staff_service_samples_at ON staff_service_samples(at_ms);
     `);
   }
 
@@ -156,13 +158,22 @@ export class StaffStats {
     const ins = this.db.prepare(
       `INSERT OR REPLACE INTO staff_service_minutes (venue_id, bucket_ms, op_status, health, demo_rate) VALUES (?, ?, ?, ?, ?)`,
     );
-    for (const v of Object.values(s.venues)) {
-      if (VENUE_BY_ID[v.id]?.kind !== 'bar') continue;
-      ins.run(v.id, bucket, v.opStatus, v.healthStatus ?? null, finiteNonNeg(v.posTapsPerMin) ? v.posTapsPerMin : null);
-    }
-    if (bucket % (60 * MIN) === 0) {
-      this.db.prepare('DELETE FROM staff_service_minutes WHERE bucket_ms < ?').run(nowMs - KEEP_MS);
-      this.db.prepare('DELETE FROM staff_service_samples WHERE at_ms < ?').run(nowMs - KEEP_MS);
+    // one commit for the whole minute, not one autocommit per bar (#83)
+    const own = !this.db.isTransaction;
+    if (own) this.db.exec('BEGIN');
+    try {
+      for (const v of Object.values(s.venues)) {
+        if (VENUE_BY_ID[v.id]?.kind !== 'bar') continue;
+        ins.run(v.id, bucket, v.opStatus, v.healthStatus ?? null, finiteNonNeg(v.posTapsPerMin) ? v.posTapsPerMin : null);
+      }
+      if (bucket % (60 * MIN) === 0) {
+        this.db.prepare('DELETE FROM staff_service_minutes WHERE bucket_ms < ?').run(nowMs - KEEP_MS);
+        this.db.prepare('DELETE FROM staff_service_samples WHERE at_ms < ?').run(nowMs - KEEP_MS);
+      }
+      if (own) this.db.exec('COMMIT');
+    } catch (err) {
+      if (own && this.db.isTransaction) this.db.exec('ROLLBACK');
+      throw err;
     }
   }
 
