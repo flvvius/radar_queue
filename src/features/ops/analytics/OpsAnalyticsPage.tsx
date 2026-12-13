@@ -422,7 +422,11 @@ export default function OpsAnalyticsPage() {
             ))}
           </select>
         </label>
-        <p className="an-meta" role="status" aria-live="polite">
+        {/* Live: only errors, loading and reconnects. The meta line below changes its clock on every refresh. */}
+        <p className="sr-only" role="status">
+          {err ? `${err}${r ? ' Se arată ultimele date primite.' : ''}` : loading && !r ? 'Se încarcă…' : r && !connected ? 'Reconectare…' : ''}
+        </p>
+        <p className="an-meta">
           {err ? (
             <span className="an-err">▲ {err}{r ? ' Se arată ultimele date primite.' : ''}</span>
           ) : loading && !r ? (
