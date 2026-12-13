@@ -22,8 +22,12 @@ export function outboxHeld(): boolean {
   return holds.size > 0;
 }
 
-/** An identical retry comes back as duplicate with our own observed time (server clamps to its clock). */
-const SAME_REDEMPTION_TOLERANCE_MS = 2_000;
+/**
+ * An identical retry comes back as duplicate with our own observed time, but moved onto the
+ * server clock with each request's `sentAtMs`: phone clock offset plus upload delay. Same slack
+ * as server/scan-receipts.ts, so a retry after a lost reply isn't shown as «used elsewhere».
+ */
+const SAME_REDEMPTION_TOLERANCE_MS = 2 * 60_000;
 
 export type DeliveryOutcome =
   /** removed from the outbox: accepted, identical retry, or final rejection */
@@ -75,8 +79,9 @@ export async function deliverOutboxItem(item: OutboxAction): Promise<DeliveryOut
   let verdict = classifyRedeemResponse(res.status, body);
   if (verdict === 'retry') {
     await markOutboxAttempt(item.id, body?.error ?? `HTTP_${res.status}`).catch(() => {});
-    // A refusal is about this item's grants, not the connection: newer items must not queue behind it.
-    return res.status === 401 || res.status === 403 ? { kind: 'skip' } : { kind: 'stop' };
+    // Only a venue refusal is about this item: newer items for other bars go on. A lost session or
+    // expired shift refuses every item, so stop instead of re-sending the whole queue each flush.
+    return res.status === 403 && body?.error === 'VENUE_FORBIDDEN' ? { kind: 'skip' } : { kind: 'stop' };
   }
 
   if (item.kind !== 'staff_redeem') {
