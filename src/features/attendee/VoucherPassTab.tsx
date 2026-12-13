@@ -235,7 +235,7 @@ export function VoucherPassTab({
   const isLive = phase === 'claimed';
   // a claim elsewhere switched to this tab under the pressed button: start reading here
   const titleRef = useRef<HTMLHeadingElement>(null);
-  useFocusIfLost(titleRef, []);
+  useFocusIfLost(titleRef, [shownId]);
 
   const venueInfo = useMemo(() => {
     if (!currentVoucher) return null;
@@ -274,6 +274,8 @@ export function VoucherPassTab({
   const bestName = bestAlloc ? (VENUE_BY_ID[bestAlloc.venueId]?.shortName ?? bestAlloc.venueName) : null;
   const bestWait = bestAlloc ? displayWait(live[bestAlloc.venueId]) : 0;
   const bestMark = queueMark(bestWait);
+  // Bar vouchers are 18+: a younger fan gets the age note, not an offer they can't claim.
+  const minor = hostContext.ageBand === 'under16' || hostContext.ageBand === '16-17';
 
   const urgent = isLive && remainingSec < 120;
   const venueWait = displayWait(venueInfo?.st);
@@ -322,13 +324,15 @@ export function VoucherPassTab({
         /* Empty state: what it is, what is on offer now, one action */
         <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column' }}>
           <h2 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink)' }}>
-            {bestAlloc
+            {minor
+              ? t.L('Voucherele la bar sunt de la 18 ani.', 'Bar vouchers are 18+.')
+              : bestAlloc
               ? bestDiscount
                 ? t.L(`Sari peste coadă, primești −${bestDiscount.pct}%.`, `Skip the queue, get −${bestDiscount.pct}%.`)
                 : t.L('Sari peste coadă.', 'Skip the queue.')
               : t.L('Niciun voucher acum.', 'No vouchers right now.')}
           </h2>
-          <p
+          {!minor && (<p
             style={{
               margin: 0,
               fontSize: 16,
@@ -349,9 +353,9 @@ export function VoucherPassTab({
                 (anyJam
                   ? t.L('Acum nu rulează nicio ofertă.', 'No offer is running right now.')
                   : t.L('Acum cozile sunt mici, deci nu e nevoie.', 'Queues are short right now, so there is no need.'))}
-          </p>
+          </p>)}
 
-          <div
+          {!minor && (<div
             className="group"
             style={{
               alignSelf: 'stretch',
@@ -392,7 +396,7 @@ export function VoucherPassTab({
                 {t.L('Te anunțăm aici când apare unul.', 'We’ll tell you here when one shows up.')}
               </div>
             )}
-          </div>
+          </div>)}
 
           {hostContext.ageBand === 'under16' ? (
             <p
