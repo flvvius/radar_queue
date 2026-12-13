@@ -336,6 +336,20 @@ export function layoutMapPlaces({ places, areaNames, tier, close, k, avoid, pinF
     icons.push(p);
   }
 
+  // 2b. Icon names to the right of the icon (selected, gates, all when closer), only where free.
+  const iconLabels = new Set<string>();
+  for (const p of icons) {
+    const sel = p.id === selectedPlaceId;
+    if (!(sel || p.kind === 'gate' || tier >= 1)) continue;
+    const half = (ICON_PX / 2) * u;
+    // Width of the longer language, so switching language never makes a label overlap.
+    const chars = Math.max(p.name.length, placeName(p.name, { locale: 'en' }).length);
+    const box = { x0: p.svgX + half + 2 * u, x1: p.svgX + half + (4 + chars * (LABEL_PX - 1) * 0.56) * u, y0: p.svgY - 8 * u, y1: p.svgY + 7 * u };
+    if (!sel && taken.some((b) => hit(b, box))) continue;
+    taken.push(box);
+    iconLabels.add(p.id);
+  }
+
   // 3. Names under single pills where there is room: the selected one, the big stalls, then all up close.
   for (const q of pills) {
     if (q.members.length !== 1) continue;
@@ -357,7 +371,7 @@ export function layoutMapPlaces({ places, areaNames, tier, close, k, avoid, pinF
     taken.push(box);
     names.push(p);
   }
-  return { pills: pills.filter((q) => q.members.length).map(({ box: _box, ...q }) => q), icons, names };
+  return { pills: pills.filter((q) => q.members.length).map(({ box: _box, ...q }) => q), icons, iconLabels, names };
 }
 
 function MapPlaces2DImpl({
@@ -437,7 +451,7 @@ function MapPlaces2DImpl({
         const Icon = PLACE_ICON[p.kind];
         const s = ICON_PX * u;
         const sel = p.id === selectedPlaceId;
-        const showLabel = sel || p.kind === 'gate' || tier >= 1;
+        const showLabel = layout.iconLabels.has(p.id);
         return (
           <g key={p.id} aria-label={placeName(p.name, t)} {...tap(() => onSelectPlace(p))}>
             <rect x={p.svgX - 16 * u} y={p.svgY - 16 * u} width={32 * u} height={32 * u} fill="transparent" style={{ pointerEvents: 'all' }} />
