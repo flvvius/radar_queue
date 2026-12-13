@@ -469,7 +469,8 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
       {visibleToasts.map((a) => (
         <div key={a.id} className="sqi-toast" role="status" data-event-id={a.id}>
           <span className="sqi-toast-text">{alertText(a)}</span>
-          <span className="sqi-age num">{ago(nowMs - a.observedAtMs, t)}</span>
+          {/* the age ticks; inside a live toast it would re-read the alert each minute */}
+          <span className="sqi-age num" aria-hidden="true">{ago(nowMs - a.observedAtMs, t)}</span>
         </div>
       ))}
     </div>

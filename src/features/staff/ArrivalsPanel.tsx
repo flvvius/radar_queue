@@ -124,7 +124,17 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
           </p>
           {offline && (
             <p className="ap-note ap-warn" role="status">
-              Offline: total de la ultima actualizare{lastUpdatedMs ? ` (${ago(now - lastUpdatedMs)}, ${clock(lastUpdatedMs)})` : ''}. Timpii individuali nu
+              Offline: total de la ultima actualizare
+              {lastUpdatedMs ? (
+                <>
+                  {' ('}
+                  <span aria-hidden="true">{ago(now - lastUpdatedMs)}, </span>
+                  {clock(lastUpdatedMs)})
+                </>
+              ) : (
+                ''
+              )}
+              . Timpii individuali nu
               sunt live.
             </p>
           )}
