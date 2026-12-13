@@ -1,6 +1,6 @@
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { FanRewards } from '@/features/rewards/Rewards';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import { ChevronRight, CreditCard, Navigation, Ticket, Check, Timer, WifiOff } from 'lucide-react';
 import type { IssuedVoucher, VenueLiveState, VoucherCampaign } from '@/engine/types';
@@ -9,6 +9,7 @@ import { QrSvg } from '@/components/QrSvg';
 import { effectiveExpiresAtSec, isPausedAt } from '@/engine/arrival-pause';
 import { ArrivalPauseControl, useArrivalCheck, withArrivalPause } from './ArrivalPauseControl';
 import { voucherBrand } from './voucher-brand';
+import { flashTitle } from './flash-text';
 import { useSwipeCarousel } from './use-swipe-carousel';
 import type { HostContext } from '@/lib/host-bridge';
 import {
@@ -181,67 +182,294 @@ function PassField({ label, value }: { label: string; value: string }) {
   );
 }
 
-/* A neighbouring pass in the swipe track: the same top half as the full pass, read-only, so the
-   one sliding in already looks like what lands. Countdown and actions appear once it is selected. */
-function PassPreview({
+/* Off check for a pass that is not on screen: same layout as the real control, nothing runs. */
+const OFF_CHECK: ReturnType<typeof useArrivalCheck> = { status: 'off', pause: undefined, start: () => {}, stop: () => {} };
+const TOTAL_WINDOW_SEC = 900; // 15:00 standard voucher window
+
+/* One whole pass. The swipe track renders the same pass in every slot, so the one sliding in is
+   already complete (no second render pops the countdown in), and all passes share a height. */
+function PassCard({
   voucher,
   nowSec,
   live,
   userZoneId,
+  activeCampaign,
+  arrival,
+  position,
+  count,
+  className,
 }: {
+  /** With any server-confirmed arrival pause already applied. */
   voucher: IssuedVoucher;
   nowSec: number;
   live: Record<string, VenueLiveState>;
   userZoneId: string | null;
+  activeCampaign: VoucherCampaign | null;
+  arrival: ReturnType<typeof useArrivalCheck>;
+  position: number;
+  count: number;
+  className: string;
 }) {
   const t = useFanPrefs();
-  const isLive = voucherPhase(voucher, nowSec) === 'claimed';
-  const capRon = voucherDiscount(voucher).capRon;
+  const phase = voucherPhase(voucher, nowSec);
+  const isLive = phase === 'claimed';
+  const isExpired = phase === 'expired';
+  const arrivalPaused = isPausedAt(voucher.arrivalPause, nowSec * 1000);
+  const remainingSec = Math.max(0, voucher.expiresAtSec - nowSec);
+  const progressPct = Math.max(0, Math.min(100, (remainingSec / TOTAL_WINDOW_SEC) * 100));
+  const urgent = isLive && remainingSec < 120;
+  // Cap in RON: the Allocation's own figure when its Campaign is still loaded, else the Voucher's EUR cap.
+  const alloc =
+    activeCampaign?.campaignId === voucher.campaignId
+      ? activeCampaign.allocations.find((a) => a.venueId === voucher.venueId)
+      : undefined;
+  const capRon = allocationDiscount(alloc, activeCampaign)?.capRon ?? voucherDiscount(voucher).capRon;
+  // Flash passes (free cola, tasting, merch) are signed as 100% off: say what the fan gets.
+  const free = voucher.discountPct >= 100;
   return (
-    <div
-      className="paper-ticket"
-      style={{ overflow: 'hidden', boxShadow: 'inset 0 0 0 1px var(--paper-rule)', ['--notch-y' as string]: `${NOTCH_Y}px` }}
+    <article
+      className={className}
+      aria-roledescription={count > 1 ? t.L('voucher', 'voucher') : undefined}
+      aria-label={`Voucher ${voucher.shortCode}${count > 1 ? ` · ${position} ${t.L('din', 'of')} ${count}` : ''}`}
+      style={{
+        position: 'relative',
+        flex: 1,
+        minWidth: 0,
+        overflow: 'hidden',
+        boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
+        ['--notch-y' as string]: `${NOTCH_Y}px`,
+      }}
     >
       <PassBand voucher={voucher} nowSec={nowSec} />
-      <div style={{ height: NOTCH_Y - BAND_H, padding: '18px 20px 22px', display: 'flex', flexDirection: 'column' }}>
+
+      {/* Front of the pass: offer + fields. Height ends exactly on the tear line. */}
+      <div
+        style={{
+          height: NOTCH_Y - BAND_H,
+          padding: '18px 20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
         <div
           className="text-display num"
-          style={{ fontSize: 76, color: isLive ? voucherBrand(voucher.sponsorName).figure : 'var(--paper-ink)' }}
+          style={{
+            fontSize: free ? 60 : 76,
+            color: isLive ? voucherBrand(voucher.sponsorName).figure : 'var(--paper-ink)',
+          }}
         >
-          −{voucher.discountPct}%
+          {free ? t.L('Gratuit', 'Free') : `−${voucher.discountPct}%`}
         </div>
-        <div style={{ marginTop: 8, fontSize: 15, lineHeight: 1.35, color: 'var(--paper-body)' }}>
+        <div
+          style={{
+            marginTop: 8,
+            fontSize: 15,
+            lineHeight: 1.35,
+            color: 'var(--paper-body)',
+          }}
+        >
           <strong style={{ color: 'var(--paper-ink)', fontWeight: 600 }}>
-            {VENUE_BY_ID[voucher.venueId]?.kind === 'food' ? t.L('La orice produs', 'On any item') : t.L('La orice băutură', 'On any drink')}
+            {free
+              ? flashTitle(voucher.venueName, t).split(' · ')[0]
+              : VENUE_BY_ID[voucher.venueId]?.kind === 'food'
+                ? t.L('La orice produs', 'On any item')
+                : t.L('La orice băutură', 'On any drink')}
           </strong>
+          {isLive
+            ? t.L('. Arată ecranul la casă sau spune codul.', '. Show this screen at the till or say the code.')
+            : isExpired
+              ? t.L('. Voucherul a expirat.', '. The voucher has expired.')
+              : t.L('. Voucherul a fost folosit.', '. The voucher has been used.')}
         </div>
-        <div style={{ marginTop: 'auto', display: 'grid', gridTemplateColumns: 'repeat(3, auto)', justifyContent: 'space-between', gap: 12 }}>
-          <PassField label={t.L('Plafon', 'Cap')} value={`${capRon ? ronFor(capRon, t.locale) : '—'} RON`} />
+
+        <div
+          style={{
+            marginTop: 'auto',
+            display: 'grid',
+            // Sized to content: equal thirds cut "7,5 RON" on 320 px phones.
+            gridTemplateColumns: 'repeat(3, auto)',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <PassField label={t.L('Plafon', 'Cap')} value={`${capRon ? ronFor(capRon, t.locale) : "—"} RON`} />
           <PassField label={t.L('Coadă acum', 'Queue now')} value={`${displayWait(live[voucher.venueId])} min`} />
           <PassField label={t.L('Pe jos', 'Walk')} value={`${walkMinBetween(userZoneId ?? 'bar-nord', voucher.venueId)} min`} />
         </div>
       </div>
+
+      {/* Perforated tear line (notch cut by the mask in tokens.css) */}
       <div className="paper-ticket-perf" />
-      <div style={{ padding: '26px 20px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+
+      {/* Back of the pass: signed QR + Crockford code + live countdown */}
+      <div
+        style={{
+          padding: '26px 20px 20px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+        }}
+      >
+        {/* Squad Rally meeting window: below the tear line, so the fixed-height front
+            keeps the perforation and side notches on its seam. */}
+        {isLive && voucher.rallyArrival && nowSec * 1000 < voucher.rallyArrival.endMs && (
+          <div style={{ alignSelf: 'stretch', marginBottom: 16, color: 'var(--paper-ink)', fontSize: 14, lineHeight: 1.35 }}>
+            <strong>{t.L('Întâlnire la', 'Meet at')} {voucher.venueName} · {meetingTime.format(voucher.rallyArrival.startMs)}–{meetingTime.format(voucher.rallyArrival.endMs)}</strong>
+            <div style={{ color: 'var(--paper-body)' }}>{t.L('Interval sugerat după cel mai lung drum din grup.', 'Time window set by the longest walk in the group.')}</div>
+          </div>
+        )}
         <div
           style={{
             padding: 14,
             borderRadius: 'var(--r-lg)',
-            boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
+            background: 'var(--paper)',
             color: 'var(--paper-ink)',
+            boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
             opacity: isLive ? 1 : 0.35,
+            transition: 'opacity 300ms ease',
           }}
         >
-          <QrSvg value={voucher.qrPayload} size={172} fg="currentColor" bg="transparent" label="" />
+          <QrSvg
+            value={voucher.qrPayload}
+            size={172}
+            fg="currentColor"
+            bg="transparent"
+            label={`${t.L('Cod QR voucher', 'Voucher QR code')} ${voucher.shortCode}`}
+          />
         </div>
+
         <div
           className="font-code"
-          style={{ marginTop: 14, fontSize: 24, fontWeight: 600, letterSpacing: '0.12em', color: 'var(--paper-ink)', lineHeight: 1.1 }}
+          style={{
+            marginTop: 14,
+            fontSize: 24,
+            fontWeight: 600,
+            letterSpacing: '0.12em',
+            color: 'var(--paper-ink)',
+            lineHeight: 1.1,
+          }}
         >
           {voucher.shortCode}
         </div>
+        <div
+          style={{
+            marginTop: 6,
+            fontSize: 13,
+            lineHeight: 1.4,
+            color: 'var(--paper-muted)',
+            textAlign: 'center',
+            maxWidth: 280,
+          }}
+        >
+          {isLive
+            ? t.L(
+                'Merge și fără internet. Casierul scanează QR-ul sau tastează codul la casă.',
+                'Works without internet too. The cashier scans the QR or types the code at the till.',
+              )
+            : t.L('Nu mai poate fi folosit la casă.', 'It can no longer be used at the till.')}
+        </div>
+
+        {/* Live-Activity style countdown: a capsule that drains as time runs out */}
+        <div
+          role="timer"
+          style={{
+            position: 'relative',
+            alignSelf: 'stretch',
+            marginTop: 18,
+            height: 52,
+            borderRadius: 'var(--r-sm)',
+            background: 'var(--paper-raised)',
+            overflow: 'hidden',
+            isolation: 'isolate',
+          }}
+        >
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: -1,
+              transformOrigin: 'left center',
+              transform: `scaleX(${(isLive ? progressPct : 0) / 100})`,
+              background: urgent
+                ? 'color-mix(in srgb, var(--jam) 22%, var(--paper))'
+                : 'color-mix(in srgb, var(--accent) 16%, var(--paper))',
+              transition: 'transform 1000ms linear, background-color 300ms ease',
+            }}
+          />
+          <div
+            style={{
+              height: '100%',
+              padding: '0 18px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: 15,
+                fontWeight: 600,
+                color: urgent ? onPaper('--jam') : 'var(--paper-body)',
+              }}
+            >
+              <Timer size={17} />
+              {isLive
+                ? arrivalPaused
+                  ? t.L('Pe pauză, mai ai', 'Paused, time left')
+                  : t.L('Expiră în', 'Expires in')
+                : isExpired
+                  ? t.L('Expirat', 'Expired')
+                  : t.L('Folosit la bar', 'Used at the bar')}
+            </span>
+            <span
+              className="num"
+              style={{
+                fontSize: 22,
+                fontWeight: 700,
+                letterSpacing: '-0.02em',
+                color: urgent ? onPaper('--jam') : 'var(--paper-ink)',
+              }}
+            >
+              {isLive ? formatCountdown(remainingSec) : '00:00'}
+            </span>
+          </div>
+        </div>
+        {isLive && <ArrivalPauseControl check={arrival} voucher={voucher} nowMs={nowSec * 1000} />}
       </div>
-    </div>
+
+      {!isLive && (
+        <div
+          aria-hidden="true"
+          style={{
+            // Over the faded QR, like a void stamp: next to the discount it
+            // covered the "−10%" on narrow phones.
+            position: 'absolute',
+            left: '50%',
+            top: NOTCH_Y + 26 + 100,
+            transform: 'translate(-50%, -50%) rotate(-8deg)',
+            padding: '6px 14px',
+            borderRadius: 'var(--r-sm)',
+            background: 'var(--paper)',
+            boxShadow: `inset 0 0 0 2.5px ${isExpired ? onPaper('--jam') : onPaper('--clear')}`,
+            color: isExpired ? onPaper('--jam') : onPaper('--clear'),
+            fontFamily: 'var(--display)',
+            fontWeight: 800,
+            fontSize: 24,
+            letterSpacing: '-0.02em',
+            lineHeight: 1,
+            opacity: 0.9,
+            pointerEvents: 'none',
+          }}
+        >
+          {isExpired ? t.L('Expirat', 'Expired') : t.L('Folosit', 'Used')}
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -290,13 +518,6 @@ export function VoucherPassTab({
     const v = withArrivalPause(listedVoucher, arrival.pause);
     return v.arrivalPause ? { ...v, expiresAtSec: effectiveExpiresAtSec(v, nowSec * 1000) } : v;
   }, [listedVoucher, arrival.pause, nowSec]);
-  const arrivalPaused = !!currentVoucher && isPausedAt(currentVoucher.arrivalPause, nowSec * 1000);
-
-  const totalWindowSec = 900; // 15:00 standard voucher window
-  const remainingSec = currentVoucher ? Math.max(0, currentVoucher.expiresAtSec - nowSec) : 0;
-  const progressPct = currentVoucher
-    ? Math.max(0, Math.min(100, (remainingSec / totalWindowSec) * 100))
-    : 0;
 
   const phase = currentVoucher ? voucherPhase(currentVoucher, nowSec) : null;
   const isExpired = phase === 'expired';
@@ -320,15 +541,6 @@ export function VoucherPassTab({
     setWalletOpenedAt(Date.now());
   };
 
-  // Cap in RON: the Allocation's own figure when its Campaign is still loaded, else the Voucher's EUR cap.
-  const capRon = useMemo(() => {
-    if (!currentVoucher) return null;
-    const alloc =
-      activeCampaign?.campaignId === currentVoucher.campaignId
-        ? activeCampaign.allocations.find((a) => a.venueId === currentVoucher.venueId)
-        : undefined;
-    return allocationDiscount(alloc, activeCampaign)?.capRon ?? voucherDiscount(currentVoucher).capRon;
-  }, [currentVoucher, activeCampaign]);
 
   // Best Target bar a fan can still Claim at (lowest live wait); none when no Campaign is live.
   const bestAlloc = useMemo(() => {
@@ -345,7 +557,6 @@ export function VoucherPassTab({
   // Bar vouchers are 18+: a younger fan gets the age note, not an offer they can't claim.
   const minor = hostContext.ageBand === 'under16' || hostContext.ageBand === '16-17';
 
-  const urgent = isLive && remainingSec < 120;
   const venueWait = displayWait(venueInfo?.st);
   // After a swipe the new pass is already in place: no entrance slide.
   const swipedRef = useRef(false);
@@ -354,6 +565,22 @@ export function VoucherPassTab({
     setSelectedIdx(i);
   };
   const carousel = useSwipeCarousel({ index: selectedIdx, count: vouchers.length, gap: SLIDE_GAP, onIndexChange: pick });
+  // Every pass shares one height: slots stretch to the tallest on the track, and the track keeps
+  // the tallest height seen so far, so swiping never makes the page below jump.
+  const tallest = useRef({ count: 0, px: 0 });
+  useLayoutEffect(() => {
+    const el = carousel.trackRef.current;
+    if (!el) return;
+    if (tallest.current.count !== vouchers.length) {
+      tallest.current = { count: vouchers.length, px: 0 };
+      el.style.minHeight = '';
+    }
+    const px = el.offsetHeight;
+    if (px > tallest.current.px) {
+      tallest.current.px = px;
+      el.style.minHeight = `${px}px`;
+    }
+  });
 
   return (
     <div
@@ -530,256 +757,34 @@ export function VoucherPassTab({
           >
             <div
               ref={carousel.trackRef}
-              style={{ display: 'flex', alignItems: 'flex-start', gap: SLIDE_GAP, transform: carousel.initialTransform, willChange: 'transform' }}
+              style={{ display: 'flex', alignItems: 'stretch', gap: SLIDE_GAP, transform: carousel.initialTransform, willChange: 'transform' }}
             >
-            <div aria-hidden="true" style={{ flex: '0 0 100%' }}>
-              {vouchers[selectedIdx - 1] && <PassPreview voucher={vouchers[selectedIdx - 1]} nowSec={nowSec} live={live} userZoneId={userZoneId} />}
-            </div>
-            <article
-              key={currentVoucher.voucherId}
-              className={swipedRef.current ? 'paper-ticket' : 'paper-ticket animate-sheet-in'}
-              aria-roledescription={vouchers.length > 1 ? t.L('voucher', 'voucher') : undefined}
-              aria-label={`Voucher ${currentVoucher.shortCode}${vouchers.length > 1 ? ` · ${selectedIdx + 1} ${t.L('din', 'of')} ${vouchers.length}` : ''}`}
-              style={{
-                position: 'relative',
-                flex: '0 0 100%',
-                minWidth: 0,
-                overflow: 'hidden',
-                boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
-                ['--notch-y' as string]: `${NOTCH_Y}px`,
-              }}
-            >
-              <PassBand voucher={currentVoucher} nowSec={nowSec} />
-
-              {/* Front of the pass: offer + fields. Height ends exactly on the tear line. */}
-              <div
-                style={{
-                  height: NOTCH_Y - BAND_H,
-                  padding: '18px 20px 22px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                }}
-              >
+            {[selectedIdx - 1, selectedIdx, selectedIdx + 1].map((i, slot) => {
+              const v = i === selectedIdx ? currentVoucher : vouchers[i];
+              const here = i === selectedIdx;
+              return (
                 <div
-                  className="text-display num"
-                  style={{
-                    fontSize: 76,
-                    color: isLive ? voucherBrand(currentVoucher.sponsorName).figure : 'var(--paper-ink)',
-                  }}
+                  key={v?.voucherId ?? `empty-${slot}`}
+                  aria-hidden={here ? undefined : true}
+                  inert={!here}
+                  style={{ flex: '0 0 100%', minWidth: 0, display: 'flex', flexDirection: 'column' }}
                 >
-                  −{currentVoucher.discountPct}%
+                  {v && (
+                    <PassCard
+                      voucher={v}
+                      nowSec={nowSec}
+                      live={live}
+                      userZoneId={userZoneId}
+                      activeCampaign={activeCampaign}
+                      arrival={here ? arrival : OFF_CHECK}
+                      position={i + 1}
+                      count={vouchers.length}
+                      className={here && !swipedRef.current ? 'paper-ticket animate-sheet-in' : 'paper-ticket'}
+                    />
+                  )}
                 </div>
-                <div
-                  style={{
-                    marginTop: 8,
-                    fontSize: 15,
-                    lineHeight: 1.35,
-                    color: 'var(--paper-body)',
-                  }}
-                >
-                  <strong style={{ color: 'var(--paper-ink)', fontWeight: 600 }}>
-                    {VENUE_BY_ID[currentVoucher.venueId]?.kind === 'food'
-                      ? t.L('La orice produs', 'On any item')
-                      : t.L('La orice băutură', 'On any drink')}
-                  </strong>
-                  {isLive
-                    ? t.L('. Arată ecranul la casă sau spune codul.', '. Show this screen at the till or say the code.')
-                    : isExpired
-                      ? t.L('. Voucherul a expirat.', '. The voucher has expired.')
-                      : t.L('. Voucherul a fost folosit.', '. The voucher has been used.')}
-                </div>
-
-                <div
-                  style={{
-                    marginTop: 'auto',
-                    display: 'grid',
-                    // Sized to content: equal thirds cut "7,5 RON" on 320 px phones.
-                    gridTemplateColumns: 'repeat(3, auto)',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                  }}
-                >
-                  <PassField label={t.L('Plafon', 'Cap')} value={`${capRon ? ronFor(capRon, t.locale) : "—"} RON`} />
-                  <PassField label={t.L('Coadă acum', 'Queue now')} value={`${venueWait} min`} />
-                  <PassField label={t.L('Pe jos', 'Walk')} value={`${venueInfo?.walkMin ?? 1} min`} />
-                </div>
-              </div>
-
-              {/* Perforated tear line (notch cut by the mask in tokens.css) */}
-              <div className="paper-ticket-perf" />
-
-              {/* Back of the pass: signed QR + Crockford code + live countdown */}
-              <div
-                style={{
-                  padding: '26px 20px 20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                }}
-              >
-                {/* Squad Rally meeting window: below the tear line, so the fixed-height front
-                    keeps the perforation and side notches on its seam. */}
-                {isLive && currentVoucher.rallyArrival && nowSec * 1000 < currentVoucher.rallyArrival.endMs && (
-                  <div style={{ alignSelf: 'stretch', marginBottom: 16, color: 'var(--paper-ink)', fontSize: 14, lineHeight: 1.35 }}>
-                    <strong>{t.L('Întâlnire la', 'Meet at')} {currentVoucher.venueName} · {meetingTime.format(currentVoucher.rallyArrival.startMs)}–{meetingTime.format(currentVoucher.rallyArrival.endMs)}</strong>
-                    <div style={{ color: 'var(--paper-body)' }}>{t.L('Interval sugerat după cel mai lung drum din grup.', 'Time window set by the longest walk in the group.')}</div>
-                  </div>
-                )}
-                <div
-                  style={{
-                    padding: 14,
-                    borderRadius: 'var(--r-lg)',
-                    background: 'var(--paper)',
-                    color: 'var(--paper-ink)',
-                    boxShadow: 'inset 0 0 0 1px var(--paper-rule)',
-                    opacity: isLive ? 1 : 0.35,
-                    transition: 'opacity 300ms ease',
-                  }}
-                >
-                  <QrSvg
-                    value={currentVoucher.qrPayload}
-                    size={172}
-                    fg="currentColor"
-                    bg="transparent"
-                    label={`${t.L('Cod QR voucher', 'Voucher QR code')} ${currentVoucher.shortCode}`}
-                  />
-                </div>
-
-                <div
-                  className="font-code"
-                  style={{
-                    marginTop: 14,
-                    fontSize: 24,
-                    fontWeight: 600,
-                    letterSpacing: '0.12em',
-                    color: 'var(--paper-ink)',
-                    lineHeight: 1.1,
-                  }}
-                >
-                  {currentVoucher.shortCode}
-                </div>
-                <div
-                  style={{
-                    marginTop: 6,
-                    fontSize: 13,
-                    lineHeight: 1.4,
-                    color: 'var(--paper-muted)',
-                    textAlign: 'center',
-                    maxWidth: 280,
-                  }}
-                >
-                  {isLive
-                    ? t.L(
-                        'Merge și fără internet. Casierul scanează QR-ul sau tastează codul la casă.',
-                        'Works without internet too. The cashier scans the QR or types the code at the till.',
-                      )
-                    : t.L('Nu mai poate fi folosit la casă.', 'It can no longer be used at the till.')}
-                </div>
-
-                {/* Live-Activity style countdown: a capsule that drains as time runs out */}
-                <div
-                  role="timer"
-                  style={{
-                    position: 'relative',
-                    alignSelf: 'stretch',
-                    marginTop: 18,
-                    height: 52,
-                    borderRadius: 'var(--r-sm)',
-                    background: 'var(--paper-raised)',
-                    overflow: 'hidden',
-                    isolation: 'isolate',
-                  }}
-                >
-                  <div
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      zIndex: -1,
-                      transformOrigin: 'left center',
-                      transform: `scaleX(${(isLive ? progressPct : 0) / 100})`,
-                      background: urgent
-                        ? 'color-mix(in srgb, var(--jam) 22%, var(--paper))'
-                        : 'color-mix(in srgb, var(--accent) 16%, var(--paper))',
-                      transition: 'transform 1000ms linear, background-color 300ms ease',
-                    }}
-                  />
-                  <div
-                    style={{
-                      height: '100%',
-                      padding: '0 18px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        fontSize: 15,
-                        fontWeight: 600,
-                        color: urgent ? onPaper('--jam') : 'var(--paper-body)',
-                      }}
-                    >
-                      <Timer size={17} />
-                      {isLive
-                        ? arrivalPaused
-                          ? t.L('Pe pauză, mai ai', 'Paused, time left')
-                          : t.L('Expiră în', 'Expires in')
-                        : isExpired
-                          ? t.L('Expirat', 'Expired')
-                          : t.L('Folosit la bar', 'Used at the bar')}
-                    </span>
-                    <span
-                      className="num"
-                      style={{
-                        fontSize: 22,
-                        fontWeight: 700,
-                        letterSpacing: '-0.02em',
-                        color: urgent ? onPaper('--jam') : 'var(--paper-ink)',
-                      }}
-                    >
-                      {isLive ? formatCountdown(remainingSec) : '00:00'}
-                    </span>
-                  </div>
-                </div>
-                {isLive && <ArrivalPauseControl check={arrival} voucher={currentVoucher} nowMs={nowSec * 1000} />}
-              </div>
-
-              {!isLive && (
-                <div
-                  aria-hidden="true"
-                  style={{
-                    // Over the faded QR, like a void stamp: next to the discount it
-                    // covered the "−10%" on narrow phones.
-                    position: 'absolute',
-                    left: '50%',
-                    top: NOTCH_Y + 26 + 100,
-                    transform: 'translate(-50%, -50%) rotate(-8deg)',
-                    padding: '6px 14px',
-                    borderRadius: 'var(--r-sm)',
-                    background: 'var(--paper)',
-                    boxShadow: `inset 0 0 0 2.5px ${isExpired ? onPaper('--jam') : onPaper('--clear')}`,
-                    color: isExpired ? onPaper('--jam') : onPaper('--clear'),
-                    fontFamily: 'var(--display)',
-                    fontWeight: 800,
-                    fontSize: 24,
-                    letterSpacing: '-0.02em',
-                    lineHeight: 1,
-                    opacity: 0.9,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {isExpired ? t.L('Expirat', 'Expired') : t.L('Folosit', 'Used')}
-                </div>
-              )}
-            </article>
-            <div aria-hidden="true" style={{ flex: '0 0 100%' }}>
-              {vouchers[selectedIdx + 1] && <PassPreview voucher={vouchers[selectedIdx + 1]} nowSec={nowSec} live={live} userZoneId={userZoneId} />}
-            </div>
+              );
+            })}
             </div>
           </div>
           {vouchers.length > 1 && (

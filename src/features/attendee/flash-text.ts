@@ -8,6 +8,7 @@ export const FLASH_KIND_EN: Partial<Record<FlashKind, { label: string; perk: str
   dj: { label: 'Surprise DJ (retired)', perk: 'Offer withdrawn', unit: ['spot', 'spots'], claim: 'Unavailable' },
   merch: { label: 'Free merch', perk: 'Limited-edition T-shirt', unit: ['T-shirt', 'T-shirts'], claim: 'Get a free T-shirt' },
   photo: { label: 'Photo booth', perk: 'Free printed photo', unit: ['print', 'prints'], claim: 'Get a free print' },
+  cola: { label: 'Free cola', perk: 'A free Coca-Cola', unit: ['cola', 'colas'], claim: 'Get a free cola' },
   water: { label: 'Free cold water', perk: 'Free bottle of cold water', unit: ['bottle', 'bottles'], claim: 'Get a free bottle' },
 };
 

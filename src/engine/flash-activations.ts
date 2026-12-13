@@ -18,7 +18,7 @@ import { ACTIVE_PASS_RO } from './active-pass.js';
 import { redeemExpiresAtSec, type RedeemAllowance } from './redemption-window.js';
 
 /** 'dj' is retired (no credible seat limit at an open performance); it stays so old activations and passes still read */
-export type FlashKind = 'sampling' | 'dj' | 'merch' | 'photo' | 'water';
+export type FlashKind = 'sampling' | 'dj' | 'merch' | 'photo' | 'water' | 'cola';
 export type FlashStatus = 'live' | 'ended';
 export type FlashSource = 'observed' | 'simulation';
 
@@ -58,6 +58,10 @@ export const FLASH_KINDS: Record<FlashKind, FlashKindSpec> = {
   photo: {
     labelRo: 'Cabină foto', perkRo: 'Poză printată gratuit', sponsorName: 'BT Pay', costPerSlotCents: 80, appeal: 0.6,
     unitOneRo: 'print', unitManyRo: 'printuri', claimRo: 'Ia un print gratuit', spotKinds: ['bar', 'food'],
+  },
+  cola: {
+    labelRo: 'Cola gratuită', perkRo: 'O Coca-Cola gratuită', sponsorName: 'Coca-Cola', costPerSlotCents: 120, appeal: 0.95,
+    unitOneRo: 'cola', unitManyRo: 'cola', claimRo: 'Ia o cola gratuită', spotKinds: ['bar', 'food'],
   },
   water: {
     labelRo: 'Apă rece gratuită', perkRo: 'Sticlă de apă rece gratuită', sponsorName: 'Lidl CSR', costPerSlotCents: 40, appeal: 1,

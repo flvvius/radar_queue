@@ -5,6 +5,8 @@ import { useCallback, useLayoutEffect, useRef, type KeyboardEvent, type MouseEve
  * follows the finger 1:1; past the first or last pass it resists like a rubber band. On release
  * the throw is projected forward from the finger's speed, the nearest pass wins, and a critically
  * damped spring carries the release speed into place (no overshoot, per DESIGN.md motion rules).
+ * The new index is committed the moment the throw is decided (dots and details update at once);
+ * the spring then runs from the carried offset, so the swap of slots never shows.
  * Frames write the transform directly so the QR and countdown don't re-render while dragging.
  */
 
@@ -85,42 +87,28 @@ export function useSwipeCarousel({
     raf.current = null;
   };
 
-  // A new pass in the middle slot starts centred; runs before paint, so the swap never flashes.
-  useLayoutEffect(() => {
-    stop();
-    write(0);
-  }, [index, count, write]);
-
-  useLayoutEffect(() => stop, []);
-
-  const settle = useCallback(
-    (dir: -1 | 0 | 1, width: number, velocityPxMs: number) => {
+  /* Spring from `from` to 0 at `velocityPxMs`; reduced motion jumps. */
+  const animate = useCallback(
+    (from: number, velocityPxMs: number) => {
       stop();
-      const target = -dir * (width + gap);
-      const finish = () => {
-        raf.current = null;
-        if (dir !== 0) latest.current.onIndexChange(latest.current.index + dir);
-        else write(0);
-      };
       if (prefersReducedMotion()) {
-        write(target);
-        finish();
+        write(0);
         return;
       }
-      let x = offset.current;
+      let x = from;
       let v = velocityPxMs * 1000;
       let last = performance.now();
+      write(x);
       const step = (now: number) => {
         const dt = Math.min(0.032, (now - last) / 1000);
         last = now;
-        const before = x - target;
+        const before = x;
         v += (-STIFFNESS * before - DAMPING * v) * dt;
         x += v * dt;
-        const after = x - target;
         // Crossing the target would be overshoot: land there instead.
-        if ((before !== 0 && Math.sign(after) !== Math.sign(before)) || (Math.abs(after) < 0.5 && Math.abs(v) < 20)) {
-          write(target);
-          finish();
+        if ((before !== 0 && Math.sign(x) !== Math.sign(before)) || (Math.abs(x) < 0.5 && Math.abs(v) < 20)) {
+          raf.current = null;
+          write(0);
           return;
         }
         write(x);
@@ -128,7 +116,38 @@ export function useSwipeCarousel({
       };
       raf.current = requestAnimationFrame(step);
     },
-    [gap, write],
+    [write],
+  );
+
+  /* Offset (and speed) to keep after an index change, in the new index's frame. */
+  const carry = useRef<{ x: number; v: number } | null>(null);
+
+  // A new pass in the middle slot: centred, or carried on from the throw. Runs before paint,
+  // so the swap of slots never flashes.
+  useLayoutEffect(() => {
+    const c = carry.current;
+    carry.current = null;
+    if (c) animate(c.x, c.v);
+    else {
+      stop();
+      write(0);
+    }
+  }, [index, count, write, animate]);
+
+  useLayoutEffect(() => stop, []);
+
+  const settle = useCallback(
+    (dir: -1 | 0 | 1, width: number, velocityPxMs: number) => {
+      if (dir === 0) {
+        animate(offset.current, velocityPxMs);
+        return;
+      }
+      stop();
+      // Same spot on screen, measured from the pass that is now in the middle.
+      carry.current = { x: offset.current + dir * (width + gap), v: velocityPxMs };
+      latest.current.onIndexChange(latest.current.index + dir);
+    },
+    [gap, animate],
   );
 
   const go = useCallback(
@@ -143,6 +162,7 @@ export function useSwipeCarousel({
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (latest.current.count < 2 || (e.pointerType === 'mouse' && e.button !== 0)) return;
     stop();
+    carry.current = null;
     moved.current = false;
     drag.current = {
       id: e.pointerId,

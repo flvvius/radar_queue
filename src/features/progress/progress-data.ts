@@ -128,7 +128,7 @@ export const FEATURES: Feature[] = [
     title: 'Voucher offers and passes',
     what: 'A fan at a jammed bar gets a capped discount at a quieter bar and a pass with a QR and short code.',
     status: 'done',
-    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', 'Validity = walk from the fan\'s verified spot to the bar issued + 10 min at the bar (farthest walk when the start is unknown); expiry returns the slot', 'The Hartă sheet keeps only the discount badge above its buttons (no cap, sponsor, spots or validity sentence), and its action buttons wrap their labels onto two lines instead of clipping on phones', 'The sheet suggests another bar only when it saves at least 3 min from where the fan stands, with each queue forecast for when they get there; "Câștigi N min" shows that same figure, never a negative one', 'Both collapsed and expanded redirect sheet states separate each venue name from its labeled queue wait with units, prioritize the recommended bar, show walk distance and time separately, and label real available discounts as "Reducere N%" (omitted when unavailable)', 'One active pass per fan across Vouchers, Squad Rally and flash passes: other offers and alerts hide on every tab and point to the pass until it is scanned or expires', 'Offers only send fans to a venue that sells the same thing as the jammed one (drinks to drinks)', 'Readable pass: a Squad Rally meeting window sits under the tear line so it never cuts the fields; food passes say "La orice produs"; the side sections and the sponsor game stand out from the page; the sponsor game goes offline with weak-signal simulation', 'Several passes: swipe left or right (or tap the dots, or arrow keys); the pass follows the finger and springs onto the next one', 'Sponsor passes carry their brand colours on the band, a stripe and the discount; festival offers keep the accent, used or expired passes their state colour'],
+    have: ['Claim from the venue sheet', 'Signed pass with QR and short code', 'Validity = walk from the fan\'s verified spot to the bar issued + 10 min at the bar (farthest walk when the start is unknown); expiry returns the slot', 'The Hartă sheet keeps only the discount badge above its buttons (no cap, sponsor, spots or validity sentence), and its action buttons wrap their labels onto two lines instead of clipping on phones', 'The sheet suggests another bar only when it saves at least 3 min from where the fan stands, with each queue forecast for when they get there; "Câștigi N min" shows that same figure, never a negative one', 'Both collapsed and expanded redirect sheet states separate each venue name from its labeled queue wait with units, prioritize the recommended bar, show walk distance and time separately, and label real available discounts as "Reducere N%" (omitted when unavailable)', 'One active pass per fan across Vouchers, Squad Rally and flash passes: other offers and alerts hide on every tab and point to the pass until it is scanned or expires', 'Offers only send fans to a venue that sells the same thing as the jammed one (drinks to drinks)', 'Readable pass: a Squad Rally meeting window sits under the tear line so it never cuts the fields; food passes say "La orice produs"; the side sections and the sponsor game stand out from the page; the sponsor game goes offline with weak-signal simulation', 'Several passes: swipe left or right (or tap the dots, or arrow keys); the pass follows the finger and springs onto the next one', 'Every live pass is branded: each sponsor and the festival have their own colours on the band, a stripe and the discount (a sponsor typed in by ops gets a fixed look from its name); used or expired passes keep their state colour', 'All passes share one height, the dots and "N din M" change the moment a swipe is decided, and the pass sliding in is already complete (countdown and actions included); free passes read "Gratuit" with what the fan gets'],
     missing: [],
     updated: '2026-12-13',
     where: ['src/features/attendee/VenueBottomSheet.tsx', 'src/features/attendee/VoucherPassTab.tsx', 'src/engine/redirect-estimate.ts', 'src/engine/active-pass.ts', 'src/engine/redemption-window.ts', 'src/features/attendee/use-swipe-carousel.ts', 'src/features/attendee/voucher-brand.ts'],
@@ -689,13 +689,14 @@ export const FEATURES: Feature[] = [
     id: 'flash-activations',
     area: 'Ops',
     title: 'Flash activations near a jam',
-    what: 'Ops deploy a short sponsor activation with a real limited stock (sampling cans, merch, photo prints, chilled water) at a quiet spot near a jam; nearby fans claim one item with a signed pass, staff redeem it, ops watch stock, crowd moved and cost.',
+    what: 'Ops deploy a short sponsor activation with a real limited stock (sampling cans, free Coca-Cola, merch, photo prints, chilled water) at a quiet spot near a jam; nearby fans claim one item with a signed pass, staff redeem it, ops watch stock, crowd moved and cost.',
     status: 'partial',
     have: [
       'Ops tab "Activări": copilot proposal (jam, quiet spot within 4 min, slots) to approve, manual deploy, live slots / redeemed / crowd moved / cost vs budget, end early',
       'Fan card in Cozi and Vouchere for fans near the jam: the perk once, the spot with a walking icon and minutes, offer countdown, slots left, one short Rezervă button; claim a signed QR pass kept on the phone for offline use',
       'After the claim the card shows only the pass: venue, QR, short code and one deadline ("Folosește-l până la HH:MM"); once scanned a compact "Folosit" with no QR or timer; expired and "waiting for reconnect" read differently',
       'Staff redeem the pass with the existing scanner, online or offline',
+      'Coca-Cola "Cola gratuită": a free cola pass in Coca-Cola red, funded by its own budget and never bidding on bar discounts',
       'Slots and budget never oversold (SQL limits); a live activation reserves its budget against the sponsor',
       'Simulated crowd shifts toward a live activation, labelled as simulated',
       'Nearby fans get one in-app alert on any tab when an activation starts; the festival app gets a notify request for a push',
@@ -927,6 +928,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['voucher-claims', 'flash-activations'],
+    text: 'Voucher passes keep one height while swiping, the dots move at once, the next pass slides in already complete, every pass is branded, and ops can hand out a free Coca-Cola pass.',
+  },
   {
     date: '2026-12-13',
     features: ['live-waits'],
