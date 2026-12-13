@@ -39,6 +39,16 @@ function initialBar(): string {
 const hhmm = (ms: number, tz: string) => new Date(ms).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', timeZone: tz });
 const dayLabel = (ms: number, tz: string) => new Date(ms).toLocaleDateString('ro-RO', { day: 'numeric', month: 'short', timeZone: tz });
 const n1 = (x: number) => x.toLocaleString('ro-RO', { maximumFractionDigits: 1 });
+const int = (x: number) => x.toLocaleString('ro-RO');
+/** 767 → «12 h 47 min»: a long gap reads faster in hours. */
+const mins = (m: number) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
+/** Same shown value (one decimal) → steady, not a rising arrow. */
+const trendArrow = (last: number, prev: number) => {
+  const a = Math.round(last * 10);
+  const b = Math.round(prev * 10);
+  return a > b ? '↑' : a < b ? '↓' : '→';
+};
+const TREND_WORD: Record<string, string> = { '↑': 'în creștere,', '↓': 'în scădere,', '→': 'stabil,' };
 
 function unitWord(r: StaffStatsReport): string {
   return r.metric === 'customers' ? 'clienți' : 'comenzi';
@@ -221,16 +231,24 @@ export default function StaffStatsPage() {
             <div className="ss-tile">
               <span className="ss-label">Tendință (15 min)</span>
               <span className="ss-v num">
-                {r.trendDelta ? `${r.trendDelta.last >= r.trendDelta.prev ? '↑' : '↓'} ${n1(r.trendDelta.last)}` : '—'}
+                {r.trendDelta ? (
+                  <>
+                    <span aria-hidden="true">{trendArrow(r.trendDelta.last, r.trendDelta.prev)} </span>
+                    <span className="sr-only">{TREND_WORD[trendArrow(r.trendDelta.last, r.trendDelta.prev)]} </span>
+                    {n1(r.trendDelta.last)}
+                  </>
+                ) : (
+                  '—'
+                )}
               </span>
               <span className="ss-foot">{r.trendDelta ? `față de ${n1(r.trendDelta.prev)}/min înainte` : 'prea puține minute măsurate'}</span>
             </div>
             <div className="ss-tile">
               <span className="ss-label">Vouchere scanate</span>
-              <span className="ss-v num">{r.vouchers.observed}</span>
+              <span className="ss-v num">{int(r.vouchers.observed)}</span>
               <span className="ss-foot">
-                separat de total{r.vouchers.simulated ? ` · +${r.vouchers.simulated} demo` : ''}
-                {r.vouchers.review ? ` · ${r.vouchers.review} în verificare` : ''}
+                separat de total{r.vouchers.simulated ? ` · +${int(r.vouchers.simulated)} demo` : ''}
+                {r.vouchers.review ? ` · ${int(r.vouchers.review)} în verificare` : ''}
               </span>
             </div>
           </div>
@@ -238,9 +256,9 @@ export default function StaffStatsPage() {
           <p className="ss-note">{basisNote(r)}</p>
           {(r.coverage.missing > 0 || r.coverage.paused > 0 || r.coverage.offline > 0) && (
             <p className="ss-note">
-              Minute fără date: {r.coverage.missing}
-              {r.coverage.paused ? ` · pauză: ${r.coverage.paused}` : ''}
-              {r.coverage.offline ? ` · casă offline: ${r.coverage.offline}` : ''}. Fără date nu înseamnă zero.
+              Fără date: {mins(r.coverage.missing)}
+              {r.coverage.paused ? ` · pauză: ${mins(r.coverage.paused)}` : ''}
+              {r.coverage.offline ? ` · casă offline: ${mins(r.coverage.offline)}` : ''}. Fără date nu înseamnă zero.
             </p>
           )}
           {r.catchUp > 0 && <p className="ss-note">{r.catchUp} {unit} au venit după o pauză a datelor: sunt în total, dar minutul lor nu se știe.</p>}
