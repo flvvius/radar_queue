@@ -15,7 +15,12 @@ export function SettingsTab({ theme, onToggleTheme }: { theme: 'night' | 'paper'
   const simBad = useSimBadSignal();
   const pack = useLandmarkPack();
   const light = useLandmarkLight();
-  const kb = (b: number) => `${Math.max(1, Math.round(b / 1024))} KB`;
+  // 2 MB, not «2048 KB»; Romanian takes a decimal comma.
+  const kb = (b: number) => {
+    if (b < 1024 * 1024) return `${Math.max(1, Math.round(b / 1024))} KB`;
+    const mb = Math.round((b / (1024 * 1024)) * 10) / 10;
+    return `${t.locale === 'ro' ? String(mb).replace('.', ',') : mb} MB`;
+  };
   const packLabel =
     pack.status === 'ready'
       ? t.L(`Gata offline · ${kb(pack.bytes)}`, `Ready offline · ${kb(pack.bytes)}`)
@@ -98,7 +103,7 @@ export function SettingsTab({ theme, onToggleTheme }: { theme: 'night' | 'paper'
         <p className="st-note">
           {t.L(
             `Pozele reperelor de la răscruci (sub ${kb(PACK_BUDGET_BYTES)}), ca să le vezi la „Start drum” și fără semnal. Descarcă-le cât ai internet. Schițe generate din harta Nibiru până vin pozele de pe teren.`,
-            `Pictures of the junction landmarks (under ${kb(PACK_BUDGET_BYTES)}) so Start walk shows them with no signal. Download while you have internet. Sketches generated from the Nibiru map until on-site photos arrive.`,
+            `Pictures of the junction landmarks (under ${kb(PACK_BUDGET_BYTES)}) so “Start walk” shows them with no signal. Download while you have internet. Sketches generated from the Nibiru map until on-site photos arrive.`,
           )}
         </p>
         <Seg<ConditionChoice>
