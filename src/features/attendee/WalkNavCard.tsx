@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import { Check, Navigation, X } from 'lucide-react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
 import { useSiteModel } from '@/lib/use-site-model';
@@ -10,6 +11,7 @@ import { useSimBadSignal } from './sim-signal';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import { JunctionGuide } from './JunctionGuide';
 import './walk-nav.css';
+import { placeLabel } from '@/engine/place-label';
 
 export interface WalkNavCardProps {
   routeTargetVenueId: string | null;
@@ -52,6 +54,9 @@ export function WalkNavCard({
     [site, target, userZoneId],
   );
   const previewNote = useMemo(() => (preview ? accessNote(preview, t) : null), [preview, t]);
+  // Start, Done and Stop each swap the whole card, pressed button included: keep focus on the card.
+  const cardRef = useRef<HTMLElement | null>(null);
+  useFocusIfLost(cardRef, [nav?.status ?? 'none']);
 
   if (!nav) {
     if (!target || !preview) return null;
@@ -59,16 +64,18 @@ export function WalkNavCard({
     const clearLabel = t.L('Șterge traseul', 'Clear route');
     return (
       <section
+        ref={cardRef}
+        tabIndex={-1}
         className="wn-card wn-preview"
         style={{ bottom }}
-        aria-label={t.L(`Traseu spre ${target.name}`, `Route to ${target.name}`)}
+        aria-label={t.L(`Traseu spre ${target.name}`, `Route to ${placeLabel(target.name, 'en')}`)}
       >
         <div className="wn-head wn-preview-head" data-has-start={canStart ? '1' : '0'}>
           <div className="wn-main">
             <div className="wn-dest-row" title={target.name}>
               <Navigation size={13} strokeWidth={2.4} aria-hidden="true" className="wn-dest-icon" />
               <span className="wn-dest">
-                {t.L('Spre', 'To')} {target.shortName}
+                {t.L('Spre', 'To')} {placeLabel(target.shortName, t.locale)}
               </span>
             </div>
             <div className="wn-preview-meta num">{routeLabel(preview, t)}</div>
@@ -103,12 +110,12 @@ export function WalkNavCard({
   const dest = VENUE_BY_ID[nav.destId];
   if (nav.status === 'arrived') {
     return (
-      <section className="wn-card" style={{ bottom }} aria-label={t.L('Navigare', 'Navigation')}>
+      <section ref={cardRef} tabIndex={-1} className="wn-card" style={{ bottom }} aria-label={t.L('Navigare', 'Navigation')}>
         <div className="wn-head" role="status">
           <Check size={22} strokeWidth={2.6} aria-hidden="true" style={{ color: 'var(--clear)' }} />
           <div className="wn-main">
             <div className="wn-big">{t.L('Ai ajuns', 'You have arrived')}</div>
-            <div className="wn-dest">{dest?.name}</div>
+            <div className="wn-dest">{dest ? placeLabel(dest.name, t.locale) : null}</div>
           </div>
           <button type="button" className="qr-btn qr-btn-quiet wn-stop" onClick={stop}>
             {t.L('Gata', 'Done')}
@@ -120,7 +127,8 @@ export function WalkNavCard({
   }
 
   const signal = navSignal(nav, geo, nowMs);
-  const origin = VENUE_BY_ID[nav.originZoneId]?.shortName ?? t.L('punctul de pornire', 'the starting point');
+  const originShort = VENUE_BY_ID[nav.originZoneId]?.shortName;
+  const origin = originShort ? placeLabel(originShort, t.locale) : t.L('punctul de pornire', 'the starting point');
   // Remaining metres stay the navigation's own unit; only the text follows the setting.
   const remaining = t.dist(Math.round(nav.remainingM));
   const estimateFrom = nav.originAssumed ? t.L(`${origin} (poziție neconfirmată)`, `${origin} (position not confirmed)`) : origin;
@@ -177,11 +185,11 @@ export function WalkNavCard({
   if (simBad) note = t.L('Simulare semnal slab. ', 'Weak signal simulation. ') + note;
 
   return (
-    <section className="wn-card" style={{ bottom }} aria-label={t.L(`Navigare spre ${dest?.name ?? ''}`, `Navigating to ${dest?.name ?? ''}`)}>
+    <section ref={cardRef} tabIndex={-1} className="wn-card" style={{ bottom }} aria-label={t.L(`Navigare spre ${dest?.name ?? ''}`, `Navigating to ${dest ? placeLabel(dest.name, 'en') : ''}`)}>
       <div className="wn-head">
         <Navigation size={20} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
         <div className="wn-main">
-          <div className="wn-dest">{t.L('Spre', 'To')} {dest?.name}</div>
+          <div className="wn-dest">{t.L('Spre', 'To')} {dest ? placeLabel(dest.name, t.locale) : null}</div>
           <div className="wn-big num">
             {remaining} · ~{etaMin(nav.remainingM)} min
           </div>
@@ -209,7 +217,7 @@ export function WalkNavCard({
             <option value="">{t.L('alege locul…', 'pick a place…')}</option>
             {NIBIRU_VENUES.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.name}
+                {placeLabel(v.name, t.locale)}
               </option>
             ))}
           </select>

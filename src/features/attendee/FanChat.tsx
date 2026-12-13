@@ -138,6 +138,8 @@ export function FanChat({
     setDraft('');
     if (!isOnline) {
       setMsgs((m) => [...m, localAnswer(q)]);
+      // a tapped suggestion chip disappears with this answer: keep focus in the chat
+      inputRef.current?.focus();
       return;
     }
     setBusy(true);

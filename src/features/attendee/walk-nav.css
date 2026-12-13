@@ -158,3 +158,8 @@
     line-height: 1.25;
   }
 }
+
+/* the card takes focus when Start / Done / Stop swap it; only keyboard users see the ring */
+.wn-card:focus:not(:focus-visible) {
+  outline: none;
+}
