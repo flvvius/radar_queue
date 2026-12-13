@@ -17,7 +17,7 @@ import { rallyDestinations } from '@/engine/rally-destinations';
 import { QrSvg } from '@/components/QrSvg';
 import { DemoTape } from '@/components/DemoTape';
 import type { HostContext } from '@/lib/host-bridge';
-import { zoneOfVenue } from './fan-format';
+import { ronFor, zoneOfVenue } from './fan-format';
 import { RallyApproval } from './RallyApproval';
 import {
   CHECKIN_MAX_AGE_MS,
@@ -749,7 +749,7 @@ export function SquadTab({
           </form>
 
           <p style={{ ...FOOTNOTE, margin: '14px 4px 0', textAlign: 'center' }}>
-            {t.L('Maxim 8 prieteni. Se șterge la 06:00.', 'Up to 8 friends. Deleted at 06:00.')}
+            {t.L('Maxim 8 prieteni. Se șterge la 06:00.', 'Up to 8 friends. The squad ends at 06:00.')}
           </p>
         </div>
       ) : (
@@ -774,7 +774,7 @@ export function SquadTab({
                   {activeSquad.joinCode}
                 </div>
                 <div className="num" style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                  {t.L('Se șterge la', 'Deleted at')}{' '}
+                  {t.L('Se șterge la', 'Squad ends at')}{' '}
                   {new Date(activeSquad.expiresAtMs).toLocaleTimeString('ro-RO', {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -1017,7 +1017,7 @@ export function SquadTab({
                         )}
                       </span>
                       <span className="num" style={{ fontSize: 13, color: 'var(--body)' }}>
-                        −{d.discountPct}% (max {t.locale === 'en' ? d.discountCapRon : String(d.discountCapRon).replace('.', ',')} lei) · {d.sponsorName}
+                        −{d.discountPct}% (max {ronFor(d.discountCapRon, t.locale)} RON) · {d.sponsorName}
                       </span>
                       <span style={{ fontSize: 13, color: d.unavailable ? 'var(--jam)' : 'var(--muted)' }}>
                         {d.unavailable ??
