@@ -492,7 +492,9 @@ export function VoucherPassTab({
   // pass on screen at the till must not silently change to another one.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const foundIdx = selectedId ? vouchers.findIndex((v) => v.voucherId === selectedId) : -1;
-  const selectedIdx = foundIdx >= 0 ? foundIdx : 0;
+  // Nothing picked yet: open on a pass that still works, not a newer used or expired one.
+  const firstLiveIdx = vouchers.findIndex((v) => voucherPhase(v, (Date.now() + clockSkewMs) / 1000) === 'claimed');
+  const selectedIdx = foundIdx >= 0 ? foundIdx : Math.max(0, firstLiveIdx);
   const setSelectedIdx = (i: number) => setSelectedId(vouchers[i]?.voucherId ?? null);
   const shownId = vouchers[selectedIdx]?.voucherId ?? null;
   useEffect(() => {
