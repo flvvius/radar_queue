@@ -11,6 +11,7 @@ import { MAX_PAUSE_MS, isPausedAt, pausedMs, type ArrivalPause } from '@/engine/
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { degradeFix, isSimBadSignal } from './sim-signal';
 import { timeoutSignal } from '@/lib/timeout-signal';
+import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 
 const SEND_EVERY_MS = 10_000;
 
@@ -154,6 +155,9 @@ export function ArrivalPauseControl({
 }) {
   const t = useFanPrefs();
   const COPY = copy(t);
+  // Start and «Oprește GPS» each replace themselves with the other: keep focus on the one shown.
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useFocusIfLost(toggleRef, [check.status === 'off']);
   const paused = isPausedAt(voucher.arrivalPause, nowMs);
   const usedMin = Math.floor(pausedMs(voucher.arrivalPause, nowMs) / 60_000);
   const text = paused
@@ -165,6 +169,7 @@ export function ArrivalPauseControl({
     <div style={{ alignSelf: 'stretch', marginTop: 10, fontSize: 13, color: 'var(--paper-body)' }}>
       {check.status === 'off' ? (
         <button
+          ref={toggleRef}
           type="button"
           onClick={check.start}
           className="qr-btn"
@@ -186,12 +191,14 @@ export function ArrivalPauseControl({
           {t.L('Oprește timpul când ajung la casă', 'Stop the clock when I reach the counter')}
         </button>
       ) : (
-        <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
           <span>
-            {text}
+            <span role="status">{text}</span>
+            {/* outside the live region: it moves every minute of a pause */}
             {usedMin > 0 && check.status !== 'cap' && ` ${t.L('Pauză folosită', 'Pause used')}: ${usedMin} min.`}
           </span>
           <button
+            ref={toggleRef}
             type="button"
             onClick={check.stop}
             style={{ background: 'transparent', border: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer', minHeight: 44, flexShrink: 0, whiteSpace: 'nowrap' }}

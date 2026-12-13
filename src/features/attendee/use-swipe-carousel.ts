@@ -17,6 +17,8 @@ const STIFFNESS = 420;
 const DAMPING = 2 * Math.sqrt(STIFFNESS);
 /** Pixels a pointer moves before we decide it is a horizontal swipe or a page scroll. */
 const AXIS_SLOP = 6;
+/** A finger wobbles more than a mouse: a tap that drifts under this is still a tap, not a swipe. */
+const TOUCH_AXIS_SLOP = 10;
 
 export function trackTransform(offsetPx: number, gapPx: number): string {
   return `translate3d(calc(-100% - ${gapPx}px + ${offsetPx}px), 0, 0)`;
@@ -183,7 +185,8 @@ export function useSwipeCarousel({
     if (d.axis === null) {
       const ax = Math.abs(dx - offset.current);
       const ay = Math.abs(e.clientY - d.y0);
-      if (ax < AXIS_SLOP && ay < AXIS_SLOP) return;
+      const slop = e.pointerType === 'touch' ? TOUCH_AXIS_SLOP : AXIS_SLOP;
+      if (ax < slop && ay < slop) return;
       d.axis = ax > ay ? 'x' : 'y';
       if (d.axis === 'y') {
         drag.current = null;

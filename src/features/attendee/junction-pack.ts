@@ -35,15 +35,27 @@ const subscribe = (l: () => void) => {
 
 const hasCaches = () => typeof caches !== 'undefined';
 
-/** Every file in the manifest is in the cache: ready offline. */
+/** Bumped when a download or clear starts: a check begun before it must not overwrite its state. */
+let gen = 0;
+
+/** Every file in the manifest is in the cache: ready offline. Not while a download runs. */
 export async function verifyPack(): Promise<PackStatus> {
+  if (state.status === 'downloading') return state.status;
+  return checkPack();
+}
+
+async function checkPack(): Promise<PackStatus> {
   if (!hasCaches()) {
     set({ status: 'unsupported' });
     return 'unsupported';
   }
+  const g = gen;
+  // «checking» first: a repeat «Verifică» with the same result still shows (and announces) one
+  set({ status: 'checking' });
   try {
     const cache = await caches.open(PACK_CACHE);
     const res = await cache.match(MANIFEST_URL);
+    if (g !== gen) return state.status;
     if (!res) {
       set({ status: 'missing', manifest: null, done: 0, total: 0, bytes: 0 });
       return 'missing';
@@ -58,10 +70,12 @@ export async function verifyPack(): Promise<PackStatus> {
       done++;
       bytes += (await r.clone().blob()).size;
     }
+    if (g !== gen) return state.status;
     const status: PackStatus = done === urls.length ? 'ready' : 'missing';
     set({ status, manifest: status === 'ready' ? manifest : null, done, total: urls.length, bytes });
     return status;
   } catch {
+    if (g !== gen) return state.status;
     set({ status: 'error' });
     return 'error';
   }
@@ -74,7 +88,8 @@ export async function downloadPack(fetcher: typeof fetch = fetch): Promise<PackS
     return 'unsupported';
   }
   if (state.status === 'downloading') return state.status;
-  const hadPack = state.status === 'ready';
+  const hadPack = state.status === 'ready' || (state.status === 'checking' && state.manifest !== null);
+  gen++;
   set({ status: 'downloading', done: 0, total: 0, bytes: 0 });
   try {
     const mres = await fetcher(MANIFEST_URL, { cache: 'no-cache' });
@@ -99,7 +114,7 @@ export async function downloadPack(fetcher: typeof fetch = fetch): Promise<PackS
   } catch {
     // A failed re-download (weak signal) must not wipe a pack that worked: its manifest is only
     // replaced on success, so the old set is still whole in the cache.
-    if (hadPack && (await verifyPack()) === 'ready') return 'ready';
+    if (hadPack && (await checkPack()) === 'ready') return 'ready';
     await caches.delete(PACK_CACHE).catch(() => undefined);
     set({ status: 'error', manifest: null });
     return 'error';
@@ -107,6 +122,7 @@ export async function downloadPack(fetcher: typeof fetch = fetch): Promise<PackS
 }
 
 export async function clearPack(): Promise<void> {
+  gen++;
   if (hasCaches()) await caches.delete(PACK_CACHE).catch(() => undefined);
   set({ status: hasCaches() ? 'missing' : 'unsupported', done: 0, total: 0, bytes: 0, manifest: null });
 }

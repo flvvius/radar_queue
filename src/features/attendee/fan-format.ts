@@ -129,6 +129,8 @@ export function voucherRedeemedVia(v: VoucherLike): 'online' | 'offline' | null 
 /** How old offline data is, short: "45 s", "12 min", "2 h". */
 export function formatAge(sec: number): string {
   if (sec < 90) return `${sec} s`;
-  if (sec < 3600) return `${Math.round(sec / 60)} min`;
-  return `${Math.floor(sec / 3600)} h`;
+  // rounded on both sides: 59 min 40 s is «1 h», not «60 min»; 1 h 50 min is «2 h», not «1 h»
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min} min`;
+  return `${Math.round(sec / 3600)} h`;
 }
