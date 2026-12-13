@@ -82,8 +82,8 @@ export function redeemExpiresAtSec(nowMs: number, allowance: RedeemAllowance, ha
 export function allowanceCopyRo(a: RedeemAllowance, atPlace = 'la bar'): string {
   const total = Math.ceil(a.allowanceSec / 60);
   const buf = Math.round(a.bufferSec / 60);
-  if (a.basis === 'at_venue') return `Ai ${total} min să-l folosești: ești deja aici.`;
+  if (a.basis === 'at_venue') return `După rezervare ai ${total} min să-l folosești: ești deja aici.`;
   const walk = Math.max(1, Math.ceil(a.walkSec / 60));
   const why = a.basis === 'routed' ? '' : ' (nu știm de unde pleci, am luat cel mai lung drum)';
-  return `Ai ${total} min: ${walk} min pe jos${why} + ${buf} min ${atPlace}.`;
+  return `După rezervare ai ${total} min: ${walk} min pe jos${why} + ${buf} min ${atPlace}.`;
 }

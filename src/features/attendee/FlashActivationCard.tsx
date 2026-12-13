@@ -63,10 +63,10 @@ function allowanceCopy(a: RedeemAllowance, t: FanText): string {
   if (t.locale !== 'en') return allowanceCopyRo(a, 'la loc');
   const total = Math.ceil(a.allowanceSec / 60);
   const buf = Math.round(a.bufferSec / 60);
-  if (a.basis === 'at_venue') return `You have ${total} min to use it: you are already here.`;
+  if (a.basis === 'at_venue') return `After you claim it, you have ${total} min to use it: you are already here.`;
   const walk = Math.max(1, Math.ceil(a.walkSec / 60));
   const why = a.basis === 'routed' ? '' : ' (we don’t know where you start, so we took the longest walk)';
-  return `You have ${total} min: ${walk} min walk${why} + ${buf} min at the spot.`;
+  return `After you claim it, you have ${total} min: ${walk} min walk${why} + ${buf} min at the spot.`;
 }
 
 function mmss(ms: number): string {

@@ -930,10 +930,10 @@ export function VenueBottomSheet({
 /** English twin of allowanceCopyRo (same numbers). */
 function allowanceCopyEn(a: NonNullable<ReturnType<typeof redeemAllowance>>): string {
   const total = Math.ceil(a.allowanceSec / 60);
-  if (a.basis === 'at_venue') return `You have ${total} min to use it: you are already here.`;
+  if (a.basis === 'at_venue') return `After you claim it, you have ${total} min to use it: you are already here.`;
   const walk = Math.max(1, Math.ceil(a.walkSec / 60));
   const why = a.basis === 'routed' ? '' : " (we don't know where you start, so we took the longest walk)";
-  return `You have ${total} min: ${walk} min walk${why} + ${Math.round(a.bufferSec / 60)} min at the bar.`;
+  return `After you claim it, you have ${total} min: ${walk} min walk${why} + ${Math.round(a.bufferSec / 60)} min at the bar.`;
 }
 
 /** Place name with its walking distance in a muted tabular suffix. */
