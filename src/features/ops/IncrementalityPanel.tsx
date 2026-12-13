@@ -186,13 +186,16 @@ export function IncrementalityPanel({
 
   const isInsufficient =
     !report || report.status === 'insufficient_evidence' || !report.sufficientEvidence;
+  // Too few groups or arrivals yet, as opposed to enough data showing no (or too small) effect:
+  // only the first says «wait for the minimum».
+  const tooSmall = !report || !report.sufficientEvidence;
   const hasPositiveLift = Boolean(report && !isInsufficient && report.lift > 0);
   const costPerArrivalDisplay =
     hasPositiveLift && report && report.costPerAdditionalArrivalCents != null
       ? fmtEur(report.costPerAdditionalArrivalCents / 100, 2)
       : '—';
   const incrementalArrivalsDisplay =
-    !report || isInsufficient
+    !report || tooSmall
       ? '—'
       : hasPositiveLift
         ? `+${fmtInt(report.incrementalArrivals)}`
@@ -341,21 +344,23 @@ export function IncrementalityPanel({
               <div className="inc-kpi-label">Efect observat</div>
               <div
                 className={`inc-kpi-val ${
-                  isInsufficient
+                  tooSmall
                     ? 'is-muted'
                     : hasPositiveLift
                       ? 'is-positive'
                       : ''
                 }`}
               >
-                {isInsufficient ? '—' : formatLiftPp(report.lift)}
+                {tooSmall ? '—' : formatLiftPp(report.lift)}
               </div>
               <div className="inc-kpi-sub">
-                {isInsufficient
+                {tooSmall
                   ? 'Așteaptă pragul minim'
-                  : report.lift > 0
+                  : hasPositiveLift
                     ? 'Ofertă vs. control'
-                    : 'Fără efect pozitiv'}
+                    : report.lift > 0
+                      ? 'Efect prea mic'
+                      : 'Fără efect pozitiv'}
               </div>
             </div>
 
@@ -363,7 +368,7 @@ export function IncrementalityPanel({
               <div className="inc-kpi-label">Sosiri incrementale</div>
               <div
                 className={`inc-kpi-val ${
-                  isInsufficient
+                  tooSmall
                     ? 'is-muted'
                     : hasPositiveLift
                       ? 'is-positive'
@@ -375,7 +380,7 @@ export function IncrementalityPanel({
               <div className="inc-kpi-sub">
                 {hasPositiveLift
                   ? 'Peste rata grupului de control'
-                  : isInsufficient
+                  : tooSmall
                     ? 'Neconcludent'
                     : 'Niciun plus față de control'}
               </div>
@@ -393,7 +398,7 @@ export function IncrementalityPanel({
               <div className="inc-kpi-sub">
                 {hasPositiveLift && report.costPerAdditionalArrivalCents != null
                   ? 'Din costul decontat al ofertelor'
-                  : isInsufficient
+                  : tooSmall
                     ? 'Necalculat · dovezi insuficiente'
                     : 'n/d: fără efect pozitiv'}
               </div>

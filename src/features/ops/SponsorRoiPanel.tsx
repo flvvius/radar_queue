@@ -1,3 +1,4 @@
+import { nounRo } from '@/lib/ro-plural';
 import { RewardsSummary } from '@/features/rewards/Rewards';
 import { useModalFocus } from '../../lib/use-modal-focus';
 import { ReportArchive } from './ReportArchive';
@@ -273,7 +274,7 @@ function SponsorTable({ p, ops }: { p: SponsorReportProjection; ops?: boolean })
       </div>
       {!p.sponsorRowsReconciled && (
         <p className="spr-warn">
-          Rândurile pe sponsor însumează {fmtInt(p.sponsorObservedSum)} scanări reale din voucherele listate; totalul
+          Rândurile pe sponsor însumează {fmtInt(p.sponsorObservedSum)} {nounRo(p.sponsorObservedSum, 'scanare reală', 'scanări reale')} din voucherele listate; totalul
           serverului este cel din secțiunea „Scanări reale”.
         </p>
       )}

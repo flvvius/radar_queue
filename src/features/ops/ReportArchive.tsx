@@ -1,3 +1,4 @@
+import { nounRo } from '@/lib/ro-plural';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../../lib/use-modal-focus';
 import { createPortal } from 'react-dom';
@@ -75,15 +76,21 @@ function reportCsv(r: CampaignReport): string {
   return '﻿' + lines.map((l) => l.map(csvCell).join(',')).join('\n') + '\n';
 }
 
-function downloadCsv(r: CampaignReport) {
-  const url = URL.createObjectURL(new Blob([reportCsv(r)], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `raport-${r.campaignId}-v${r.version}-${r.status}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+/** false when the browser refused the file (blocked downloads, a locked-down kiosk): say so. */
+function downloadCsv(r: CampaignReport): boolean {
+  try {
+    const url = URL.createObjectURL(new Blob([reportCsv(r)], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `raport-${r.campaignId}-v${r.version}-${r.status}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -104,6 +111,7 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 function ReportSheet({ report: r, onClose }: { report: CampaignReport; onClose: () => void }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(dialogRef, onClose);
+  const [csvFailed, setCsvFailed] = useState(false);
 
   return createPortal(
     <div ref={dialogRef} className="qr-report-root" role="dialog" aria-modal="true" aria-label="Raport arhivat">
@@ -112,13 +120,18 @@ function ReportSheet({ report: r, onClose }: { report: CampaignReport; onClose: 
           <button type="button" className="qr-btn qr-btn-quiet" onClick={onClose}>
             Închide
           </button>
-          <button type="button" className="qr-btn qr-btn-quiet" onClick={() => downloadCsv(r)}>
+          <button type="button" className="qr-btn qr-btn-quiet" onClick={() => setCsvFailed(!downloadCsv(r))}>
             Descarcă CSV
           </button>
           <button type="button" className="qr-btn qr-btn-accent" onClick={() => window.print()}>
             Tipărește / PDF
           </button>
         </div>
+        {csvFailed && (
+          <p className="ops-note" role="alert" style={{ color: 'var(--jam)' }}>
+            CSV-ul nu s-a putut descărca. Folosește „Tipărește / PDF” sau încearcă din alt browser.
+          </p>
+        )}
         <article className="qr-report-sheet">
           <div className="k">
             Queue Radar · Raport sponsori · v{r.version} {STATUS_LABEL[r.status]}
@@ -129,7 +142,7 @@ function ReportSheet({ report: r, onClose }: { report: CampaignReport; onClose: 
             {r.campaign.discountPct}% · închis {when(r.cutoffMs)} · înghețat {when(r.frozenAtMs)}.{' '}
             {r.status === 'provisional'
               ? 'Versiune provizorie: scanările offline sincronizate după expirare apar doar în versiunea finală.'
-              : `Versiune finală: include ${fmtInt(r.lateObservedScans)} scanări observate sincronizate după expirare.`}
+              : `Versiune finală: include ${fmtInt(r.lateObservedScans)} ${nounRo(r.lateObservedScans, 'scanare observată sincronizată', 'scanări observate sincronizate')} după expirare.`}
           </p>
           <table>
             <thead>
@@ -332,8 +345,9 @@ export function ReportArchive() {
                   <button
                     type="button"
                     className="qr-btn qr-btn-quiet"
-                    onClick={() => void show(s)}
-                    disabled={opening === `${s.campaignId}:${s.version}`}
+                    // aria-disabled, not disabled: a disabled button loses focus, and the dialog would return it to the page top
+                    onClick={() => opening !== `${s.campaignId}:${s.version}` && void show(s)}
+                    aria-disabled={opening === `${s.campaignId}:${s.version}`}
                     aria-label={`Deschide raportul ${s.campaignId} v${s.version}`}
                   >
                     {opening === `${s.campaignId}:${s.version}` ? 'Se deschide…' : 'Deschide'}

@@ -221,8 +221,17 @@ export function sponsorReportCsv(p: SponsorReportProjection): string {
 }
 
 export function sponsorReportFilename(p: SponsorReportProjection): string {
-  const d = new Date(p.meta.generatedAtMs);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+  // festival time, like the screen: a laptop on UTC must not name a 00:30 snapshot «…1212-2230»
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Bucharest',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(p.meta.generatedAtMs));
+  const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((x) => x.type === t)?.value ?? '00';
+  const stamp = `${get('year')}${get('month')}${get('day')}-${get('hour')}${get('minute')}`;
   return `queue-radar-sponsori-${stamp}-rev${p.meta.revision}.csv`;
 }
