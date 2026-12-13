@@ -68,10 +68,12 @@ function systemPrompt(rows: VenueRow[], fromVenueId: string, locale: ChatLocale)
 
 /** Plain fetch to the gateway's Anthropic-compatible /v1/messages (the SDK's credential
  *  resolution does not forward the key to a non-Anthropic base URL). */
-let keyRejected = false;
+/* A rejected key waits 5 min before the next try: a passing 401/403 must not silence the model until restart. */
+let keyRejectedAtMs = 0;
+const KEY_RETRY_MS = 5 * 60_000;
 async function askModel(turns: ChatTurn[], system: string): Promise<string | null> {
   const apiKey = process.env.OPENCCODE_API;
-  if (!apiKey || keyRejected) return null;
+  if (!apiKey || Date.now() - keyRejectedAtMs < KEY_RETRY_MS) return null;
   try {
     const res = await fetch(`${BASE_URL}/v1/messages`, {
       method: 'POST',
@@ -79,7 +81,7 @@ async function askModel(turns: ChatTurn[], system: string): Promise<string | nul
       body: JSON.stringify({ model: MODEL, max_tokens: 400, system, messages: turns }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (res.status === 401 || res.status === 403) keyRejected = true;
+    if (res.status === 401 || res.status === 403) keyRejectedAtMs = Date.now();
     if (!res.ok) return null;
     const data = (await res.json()) as { stop_reason?: string; content?: Array<{ type: string; text?: string }> };
     if (data.stop_reason === 'refusal') return null;
@@ -116,7 +118,8 @@ export function registerFanChatRoutes(app: FastifyInstance, deps: { snapshot: ()
   const limited = (ip: string) => {
     const now = Date.now();
     const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
-    recent.push(now);
+    // Past the limit, stop recording: a flood must not grow (and re-filter) this list without bound.
+    if (recent.length <= 20) recent.push(now);
     hits.set(ip, recent);
     if (hits.size > 5_000) {
       // drop idle addresses first, then the oldest; never wipe everyone's count at once

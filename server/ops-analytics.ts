@@ -277,7 +277,7 @@ export class OpsAnalytics {
     // ---- sampled series: per (interval, venue), then summed / averaged per interval
     const rows = this.db
       .prepare(
-        `SELECT (bucket_ms - ?) / ? AS i, venue_id, SUM(n) AS n, SUM(n_observed) AS nobs, SUM(wait_sum) AS ws, MAX(wait_max) AS wm,
+        `SELECT CAST((bucket_ms - ?) / ? AS INTEGER) AS i, venue_id, SUM(n) AS n, SUM(n_observed) AS nobs, SUM(wait_sum) AS ws, MAX(wait_max) AS wm,
                 SUM(at_risk_sum) AS ar, MAX(density_max) AS dm, SUM(people_sum) AS ps, SUM(forecast_sum) AS fs, SUM(forecast_n) AS fn
          FROM analytics_minutes WHERE bucket_ms >= ? AND bucket_ms < ? GROUP BY i, venue_id`,
       )

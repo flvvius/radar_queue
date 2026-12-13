@@ -84,6 +84,21 @@ describe('ops analytics', () => {
     db.close();
   });
 
+  it('multi-minute intervals average every minute in them, not only the boundary minute', () => {
+    const db = new RadarDb(':memory:');
+    try {
+      const a = new OpsAnalytics(db.db);
+      // 30 minutes ending at T, wait cycling 0..4: each 5-minute interval holds one of each.
+      for (let i = 0; i < 30; i++) a.sample(snap([venue('sunset-bar', i % 5)]), T - 30 * MIN + i * MIN);
+      const r = a.report({ range: '6h' }, T);
+      const sampled = r.buckets.filter((b) => b.waitAvgMin !== null);
+      expect(sampled.length).toBeGreaterThanOrEqual(6);
+      expect(Math.max(...sampled.map((b) => b.waitMaxMin ?? 0))).toBe(4);
+    } finally {
+      db.close();
+    }
+  });
+
   it('keeps more than 120 minutes across a reload, with a gap where sampling stopped', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qr-analytics-'));
     const file = path.join(dir, 'radar.sqlite');

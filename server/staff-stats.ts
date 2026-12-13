@@ -219,8 +219,10 @@ export class StaffStats {
           continue;
         }
         total += d;
+        // Units that arrive after a gap were served across the gap, not in this one minute:
+        // counting them here would show a false spike (a till back after 30 min reporting +300).
         if (Number(x.at_ms) - Number(x.prev_at_ms) > GAP_MS) catchUp += d;
-        unitsAt.set(b, (unitsAt.get(b) ?? 0) + d);
+        else unitsAt.set(b, (unitsAt.get(b) ?? 0) + d);
       } else if (basis === 'rate' && x.kind === 'rate') {
         const r = rateAt.get(b) ?? { sum: 0, n: 0 };
         r.sum += Number(x.value);
