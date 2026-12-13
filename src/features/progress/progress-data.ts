@@ -74,7 +74,8 @@ export const FEATURES: Feature[] = [
       'Opening the „Recomandat · mai liber” panel closes any open place card and previews the walk to the recommended bar on the map',
       'While a route shows, only the destination keeps its wait on the map; a dashed step joins the blue dot to the route start, labelled Ieșire Arena when the fan is in the Arena or at BAR 13',
       'The walk card shows the phone\'s GPS accuracy (±m); a fix vaguer than 50 m says "GPS imprecis", keeps the last reliable position and offers "Sunt lângă"',
-      'Setări › Simulare semnal slab (this phone only) makes the fan app act offline and degrades GPS (dropped fixes, 25–160 m accuracy, drift) to demo both paths',
+      'Setări › Simulare semnal slab (this phone only, marked as demo) makes the fan app act offline and degrades GPS (dropped fixes, 25–160 m accuracy, drift) to demo both paths; after a reload it freezes waits at the first snapshot instead of ticking live',
+      'Tapping a stall or cluster while a route shows opens its card on top and hides the unstarted preview; the Cozi picker list and Arată toate open above the sheet and walk card',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -227,6 +228,7 @@ export const FEATURES: Feature[] = [
       'Distances show in metres or miles (feet for short walks, never "0 mi") on the map, lists, vouchers, squad and walk card',
       'The chat language switch changes the whole app',
       'A fifth bottom tab, Setări, holds the day/night theme, language and distance switches; the map no longer has a floating theme button',
+      'The QR check-in confirmation, first-load screen and map place-route bar read fully in English too',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -920,6 +922,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['walk-navigation', 'fan-language-units'],
+    text: 'Fans see a tapped stall card and the full Cozi picker above the route card, the weak-signal demo stays frozen after a reload, and the check-in gate and loading screen read in English.',
+  },
   {
     date: '2026-12-13',
     features: ['fan-chat'],

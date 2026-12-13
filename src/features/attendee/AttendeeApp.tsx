@@ -236,7 +236,8 @@ export default function AttendeeApp() {
   const simSince = simBad ? simBadSignalSinceMs() : 0;
   const simFrozenRef = useRef<{ since: number; state: typeof radarState } | null>(null);
   if (!simBad) simFrozenRef.current = null;
-  else if (!simFrozenRef.current || simFrozenRef.current.since !== simSince) simFrozenRef.current = { since: simSince, state: radarState };
+  else if (!simFrozenRef.current || simFrozenRef.current.since !== simSince || !simFrozenRef.current.state)
+    simFrozenRef.current = { since: simSince, state: radarState };
   const simFrozen = simFrozenRef.current?.state ?? null;
   const simAgeSec = simBad ? Math.max(0, Math.floor((Date.now() - simSince) / 1000)) : 0;
   const state = useMemo(
@@ -1060,32 +1061,10 @@ export default function AttendeeApp() {
                   </button>
                 </div>
 
-                <div
-                  className="animate-fade-up"
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    textAlign: 'center',
-                    padding: '24px 8px 0',
-                  }}
-                >
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      width: 84,
-                      height: 84,
-                      borderRadius: '50%',
-                      display: 'grid',
-                      placeItems: 'center',
-                      background: activeSquad ? 'var(--clear-bg)' : 'var(--fill)',
-                      color: activeSquad ? 'var(--clear)' : 'var(--accent-text)',
-                    }}
-                  >
-                    {activeSquad ? <Users size={38} strokeWidth={2.2} /> : <MapPin size={38} strokeWidth={2.2} />}
-                  </span>
-                  <div className="kicker" style={{ marginTop: 18 }}>
-                    Cod QR de check-in · {checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}
+                {/* Gate layout (DESIGN.md rule 9): left-aligned facts, no decorative icon */}
+                <div className="animate-fade-up" style={{ padding: '20px 0 0' }}>
+                  <div className="kicker">
+                    {t.L('Cod QR de check-in', 'Check-in QR code')} · {checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}
                   </div>
                   <h1
                     className="text-display"
@@ -1093,12 +1072,12 @@ export default function AttendeeApp() {
                   >
                     {checkinVenue?.shortName ?? zonePath}
                   </h1>
-                  <p style={{ margin: '10px 0 0', maxWidth: 320, fontSize: 14.5, lineHeight: 1.45, color: 'var(--body)' }}>
+                  <p style={{ margin: '10px 0 0', maxWidth: 360, fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
                     {awaitingSquadCheck
-                      ? 'Verificăm dacă ești într-un grup înainte să trimitem check-in-ul.'
+                      ? t.L('Verificăm dacă ești într-un grup înainte să trimitem check-in-ul.', 'Checking whether you are in a group before sending the check-in.')
                       : activeSquad
-                        ? 'Confirmă manual dacă vrei să partajezi zona cu grupul tău.'
-                        : 'Confirmă check-in-ul pentru a actualiza poziția ta pe hartă.'}
+                        ? t.L('Confirmă manual dacă vrei să partajezi zona cu grupul tău.', 'Confirm by hand if you want to share the zone with your group.')
+                        : t.L('Confirmă check-in-ul pentru a actualiza poziția ta pe hartă.', 'Confirm the check-in to update your position on the map.')}
                   </p>
                 </div>
 
@@ -1119,22 +1098,26 @@ export default function AttendeeApp() {
                       {activeSquad ? <Users size={16} /> : <EyeOff size={16} />}
                     </span>
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="kicker">Cine vede locația</div>
+                      <div className="kicker">{t.L('Cine vede locația', 'Who sees your location')}</div>
                       <div style={{ marginTop: 3, fontSize: 15.5, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.35 }}>
                         {awaitingSquadCheck
-                          ? 'Se verifică grupul tău…'
+                          ? t.L('Se verifică grupul tău…', 'Checking your group…')
                           : activeSquad
                             ? checkinAudienceMembers.length === 0
-                              ? `Grupul tău (niciun prieten acum · cod ${activeSquad.joinCode})`
-                              : checkinAudienceMembers.length === 1
-                                ? `1 prieten din grup: ${checkinAudienceMembers[0].displayName}`
-                                : `${t.count(checkinAudienceMembers.length, ['prieten', 'prieteni'], ['friend', 'friends'])} din grup: ${checkinAudienceMembers.map((m) => m.displayName).join(', ')}`
-                            : 'Nimeni (doar pe acest telefon)'}
+                              ? t.L(`Grupul tău (niciun prieten acum · cod ${activeSquad.joinCode})`, `Your group (no friends right now · code ${activeSquad.joinCode})`)
+                              : t.L(
+                                  `${t.count(checkinAudienceMembers.length, ['prieten', 'prieteni'], ['friend', 'friends'])} din grup: ${checkinAudienceMembers.map((m) => m.displayName).join(', ')}`,
+                                  `${t.count(checkinAudienceMembers.length, ['prieten', 'prieteni'], ['friend', 'friends'])} from your group: ${checkinAudienceMembers.map((m) => m.displayName).join(', ')}`,
+                                )
+                            : t.L('Nimeni (doar pe acest telefon)', 'Nobody (this phone only)')}
                       </div>
                       <div className="num" style={{ marginTop: 3, fontSize: 13, color: 'var(--muted)', lineHeight: 1.4 }}>
                         {activeSquad
-                          ? `Se trimite doar zona „${checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}” (nu barul exact), vizibilă 30 min.`
-                          : 'Nu ești într-un grup activ; check-in-ul rămâne privat.'}
+                          ? t.L(
+                              `Se trimite doar zona „${checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}” (nu barul exact), vizibilă 30 min.`,
+                              `Only the zone “${checkinZone?.name ?? checkinVenue?.zoneLabel ?? zonePath}” is sent (not the exact bar), visible for 30 min.`,
+                            )
+                          : t.L('Nu ești într-un grup activ; check-in-ul rămâne privat.', 'You are not in an active group; the check-in stays private.')}
                       </div>
                     </div>
                   </div>
@@ -1151,7 +1134,10 @@ export default function AttendeeApp() {
                   >
                     <ShieldCheck size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
                     <span>
-                      Partajare strict manuală, fără GPS. Revendicarea sau scanarea voucherelor nu publică unde ești. Poți opri partajarea oricând din tab-ul Social.
+                      {t.L(
+                        'Partajare strict manuală, fără GPS. Revendicarea sau scanarea voucherelor nu publică unde ești. Poți opri partajarea oricând din tab-ul Social.',
+                        'Sharing is manual only, no GPS. Claiming or scanning vouchers never publishes where you are. You can stop sharing any time from the Social tab.',
+                      )}
                     </span>
                   </div>
                 </div>
@@ -1172,7 +1158,9 @@ export default function AttendeeApp() {
                     }}
                     style={{ width: '100%', height: 52, fontSize: 16 }}
                   >
-                    {activeSquad ? 'Confirmă check-in și partajează cu grupul' : 'Confirmă check-in privat'}
+                    {activeSquad
+                      ? t.L('Confirmă check-in și partajează cu grupul', 'Confirm check-in and share with group')
+                      : t.L('Confirmă check-in privat', 'Confirm private check-in')}
                   </button>
                   <button
                     type="button"
@@ -1181,7 +1169,7 @@ export default function AttendeeApp() {
                     style={{ width: '100%', height: 48, fontSize: 15 }}
                   >
                     {activeSquad
-                      ? 'Vezi coada fără să partajezi'
+                      ? t.L('Vezi coada fără să partajezi', 'See the queue without sharing')
                       : checkinBackTarget === 'queues'
                         ? t.L('Înapoi la Cozi', 'Back to Queues')
                         : t.L('Înapoi la hartă', 'Back to the map')}
@@ -1194,10 +1182,10 @@ export default function AttendeeApp() {
               <div className="text-title">Queue Radar</div>
               <p role="status" style={{ margin: '8px 0 0', fontSize: 15, color: 'var(--muted)', lineHeight: 1.45 }}>
                 {!slowBoot
-                  ? 'Se încarcă cozile din jurul tău…'
+                  ? t.L('Se încarcă cozile din jurul tău…', 'Loading the queues around you…')
                   : typeof navigator !== 'undefined' && navigator.onLine === false
-                    ? 'Nu ai semnal. Harta apare imediat ce telefonul prinde net.'
-                    : 'Serverul nu răspunde încă. Reîncercăm automat.'}
+                    ? t.L('Nu ai semnal. Harta apare imediat ce telefonul prinde net.', 'No signal. The map appears as soon as your phone is back online.')
+                    : t.L('Serverul nu răspunde încă. Reîncercăm automat.', 'The server is not answering yet. Retrying automatically.')}
               </p>
               {slowBoot && (
                 <button
@@ -1206,7 +1194,7 @@ export default function AttendeeApp() {
                   onClick={() => window.location.reload()}
                   style={{ marginTop: 16, height: 44, padding: '0 16px', fontSize: 15 }}
                 >
-                  Reîncarcă pagina
+                  {t.L('Reîncarcă pagina', 'Reload page')}
                 </button>
               )}
             </div>

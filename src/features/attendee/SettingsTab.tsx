@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { DemoTape } from '@/components/DemoTape';
 import { setDistanceUnit, setFanLocale, useFanPrefs, type DistanceUnit, type FanLocale } from '@/lib/fan-prefs';
 import { setSimBadSignal, useSimBadSignal } from './sim-signal';
 import { clearPack, downloadPack, PACK_BUDGET_BYTES, setLandmarkLight, useLandmarkLight, useLandmarkPack, verifyPack } from './junction-pack';
@@ -111,8 +112,8 @@ export function SettingsTab({
         </div>
         <p className="st-note">
           {t.L(
-            `Pozele reperelor de la răscruci (sub ${kb(PACK_BUDGET_BYTES)}), ca să le vezi la „Start drum” și fără semnal. Descarcă-le cât ai internet. Schițe generate din harta Nibiru până vin pozele de pe teren.`,
-            `Pictures of the junction landmarks (under ${kb(PACK_BUDGET_BYTES)}) so “Start walk” shows them with no signal. Download while you have internet. Sketches generated from the Nibiru map until on-site photos arrive.`,
+            `Pozele reperelor de la răscruci (sub ${kb(PACK_BUDGET_BYTES)}), ca să le vezi la „Start drum” și fără semnal. Descarcă-le cât ai internet.`,
+            `Pictures of the junction landmarks (under ${kb(PACK_BUDGET_BYTES)}) so “Start walk” shows them with no signal. Download while you have internet.`,
           )}
         </p>
         <Seg<ConditionChoice>
@@ -146,6 +147,7 @@ export function SettingsTab({
         </section>
       )}
 
+      <DemoTape kind="debug">
       <Row id="st-sim-signal" title={t.L('Simulare semnal slab', 'Weak signal simulation')} value={simBad ? t.L('Pornită', 'On') : t.L('Oprită', 'Off')}>
         <Seg<'off' | 'on'>
           labelledBy="st-sim-signal"
@@ -163,6 +165,7 @@ export function SettingsTab({
           )}
         </p>
       </Row>
+      </DemoTape>
     </div>
   );
 }

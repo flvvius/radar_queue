@@ -10,7 +10,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 36px;
+  min-height: 44px;
   font-size: 13px;
 }
 .jg-strip {
@@ -104,7 +104,7 @@
 }
 .jg-confirm {
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   margin-top: auto;
   font-size: 13.5px;
 }
@@ -136,7 +136,7 @@
   outline-offset: 2px;
 }
 .jg-thumb .jg-still-text {
-  font-size: 11px;
+  font-size: 12px;
 }
 .jg-thumb-title {
   padding: 5px 7px 7px;

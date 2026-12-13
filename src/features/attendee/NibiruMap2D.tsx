@@ -1149,13 +1149,13 @@ export function NibiruMap2D({
       {routePlace && !routeTargetVenueId && routeMeta && !selectedPlace && !selectedCluster && (
         <section
           className="ms-summary"
-          aria-label={t.L(`Traseu spre ${routePlace.name}`, `Route to ${routePlace.name}`)}
+          aria-label={t.L(`Traseu spre ${routePlace.name}`, `Route to ${placeName(routePlace.name, t)}`)}
           style={{ bottom: `calc(var(--dock-h, 0px) + ${bottomInsetPx + 10}px)` }}
         >
           <Navigation size={18} strokeWidth={2.4} aria-hidden="true" style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
           <div className="ms-summary-main">
-            <div className="ms-summary-dest" title={routePlace.name}>
-              {t.L('Spre', 'To')} {routePlace.name}
+            <div className="ms-summary-dest" title={placeName(routePlace.name, t)}>
+              {t.L('Spre', 'To')} {placeName(routePlace.name, t)}
             </div>
             <div className="ms-summary-meta num">{routeLabel(routeMeta, t)}</div>
             {accessNote(routeMeta, t) && <div className="ms-summary-note" style={{ fontSize: 12, lineHeight: 1.3, color: 'var(--body)' }}>{accessNote(routeMeta, t)}</div>}
@@ -1198,7 +1198,7 @@ export function NibiruMap2D({
           {t.L('Aglomerație', 'Crowds')}
           {/* No colour legend over the map (#54); the shading is still marked as simulated. */}
           {showCrowd && (
-            <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.75 }}>
+            <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.75 }}>
               · demo
               <span className="sr-only">{t.L(' — date simulate, nu o măsurătoare live', ' — simulated data, not a live measurement')}</span>
             </span>

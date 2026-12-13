@@ -108,7 +108,7 @@ export function CheckinLanding({
     };
   }, [venue, live, here]);
 
-  // Hero state: Apple-style confirmation (big tinted circle, bold title, short status).
+  // Hero state: bold title and a short status line with its icon.
   const statusLine = (() => {
     switch (rec) {
       case 'sending':
@@ -178,21 +178,7 @@ export function CheckinLanding({
         className="animate-fade-up"
         style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', padding: '24px 0 0' }}
       >
-        <span
-          aria-hidden="true"
-          style={{
-            width: 48,
-            height: 48,
-            borderRadius: 'var(--r-sm)',
-            display: 'grid',
-            placeItems: 'center',
-            background: statusLine.tint,
-            color: statusLine.color,
-          }}
-        >
-          <HeroIcon size={26} strokeWidth={2.4} className={statusLine.spin ? 'animate-spin' : undefined} />
-        </span>
-        <div className="kicker" style={{ marginTop: 16 }}>
+        <div className="kicker">
           {venue ? `${t.L('Check-in la poster', 'Poster check-in')} · ${zoneText(venue.zoneLabel, t.locale)}` : t.L('Check-in la poster', 'Poster check-in')}
         </div>
         <h1 className="text-display" style={{ margin: '6px 0 0', fontSize: 40, color: 'var(--ink)', textWrap: 'balance' }}>
@@ -204,12 +190,17 @@ export function CheckinLanding({
             style={{
               marginTop: 10,
               maxWidth: 420,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
               fontSize: 16,
               fontWeight: 600,
               lineHeight: 1.4,
               color: statusLine.color,
             }}
           >
+            {/* Status icon inline with its text, no tinted tile (DESIGN.md: no AI tells) */}
+            <HeroIcon size={18} strokeWidth={2.4} aria-hidden="true" style={{ flexShrink: 0 }} className={statusLine.spin ? 'animate-spin' : undefined} />
             {statusLine.text}
           </div>
         )}

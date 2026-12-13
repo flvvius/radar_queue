@@ -14,6 +14,9 @@
 .st-value { min-width: 0; color: var(--muted); font-size: 13px; font-weight: 600; text-align: right; }
 .st-seg { display: flex; width: 100%; }
 .st-seg > button { flex: 1 1 0; min-width: 0; height: 44px; font-size: 15px; }
+/* 4 options (Auto | Zi | Apus | Noapte) must fit a 320 px phone on one line */
+.st-seg > button:first-child:nth-last-child(n + 4),
+.st-seg > button:first-child:nth-last-child(n + 4) ~ button { padding: 0 6px; font-size: 14px; white-space: nowrap; }
 .st-note { margin: 8px 0 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .st-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .st-actions > button { flex: 1 1 0; min-width: 88px; min-height: 44px; font-size: 14px; }

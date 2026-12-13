@@ -127,7 +127,8 @@
   background: var(--fill);
   color: var(--ink);
   font: inherit;
-  font-size: 14px;
+  /* 16 px: iOS Safari zooms the page on focus below that */
+  font-size: 16px;
 }
 
 @media (max-width: 359px) {
@@ -162,4 +163,9 @@
 /* the card takes focus when Start / Done / Stop swap it; only keyboard users see the ring */
 .wn-card:focus:not(:focus-visible) {
   outline: none;
+}
+
+/* A stall or cluster card opened on the map hides a route preview nobody started (a started walk stays, under it) */
+.qr-map-canvas:has(.place-card) ~ .wn-preview {
+  display: none;
 }
