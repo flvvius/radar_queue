@@ -115,6 +115,12 @@ describe('water-filling allocator', () => {
     expect(sunset.cap).toBeLessThanOrEqual(70);
   });
 
+  it('one extra fan still gets a place when two bars are free', () => {
+    const r = waterFill({ excessFans: 1, targets: TARGETS });
+    expect(r.totalCap).toBe(1);
+    expect(r.unallocated).toBe(0);
+  });
+
   it('never exceeds 9 min even when demand is huge, and respects the budget', () => {
     const r = waterFill({ excessFans: 5000, targets: TARGETS });
     for (const a of r.allocations) expect(a.expectedWaitAfterMin).toBeLessThanOrEqual(9);

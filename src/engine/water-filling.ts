@@ -98,7 +98,8 @@ export function waterFill(input: WaterFillInput): WaterFillResult {
     };
   }
 
-  const shareCap = eligible.length >= 2 ? Math.floor(maxShare * requested) : Infinity;
+  // at least one per bar: floor(0.7 × 1) = 0 would leave a single fan with nowhere to go
+  const shareCap = eligible.length >= 2 ? Math.max(1, Math.floor(maxShare * requested)) : Infinity;
   const total = (L: number) => {
     let s = 0;
     for (const t of eligible) s += absorbAt(t, L, shareCap);
