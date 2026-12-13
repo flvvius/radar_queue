@@ -335,6 +335,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
       if (simulatedOfflineRef.current || outboxHeld()) break;
       const out = await deliverOutboxItem(item).catch(() => ({ kind: 'stop' as const }));
       if (out.kind === 'stop') break;
+      if (out.kind === 'skip') continue;
       if (out.accepted) flushed++;
     }
     return flushed;

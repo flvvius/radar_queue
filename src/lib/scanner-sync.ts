@@ -29,7 +29,9 @@ export type DeliveryOutcome =
   /** removed from the outbox: accepted, identical retry, or final rejection */
   | { kind: 'settled'; accepted: boolean }
   /** server/network temporarily unavailable: stop this flush, keep the item */
-  | { kind: 'stop' };
+  | { kind: 'stop' }
+  /** this item alone was refused (401/403, e.g. a bar this session can't scan for): keep it, flush the rest */
+  | { kind: 'skip' };
 
 function endpointFor(kind: OutboxAction['kind']): string {
   return kind === 'checkin' ? '/api/checkins' : kind === 'friction' ? '/api/friction' : '/api/staff/redeem';
@@ -73,7 +75,8 @@ export async function deliverOutboxItem(item: OutboxAction): Promise<DeliveryOut
   let verdict = classifyRedeemResponse(res.status, body);
   if (verdict === 'retry') {
     await markOutboxAttempt(item.id, body?.error ?? `HTTP_${res.status}`).catch(() => {});
-    return { kind: 'stop' };
+    // A refusal is about this item's grants, not the connection: newer items must not queue behind it.
+    return res.status === 401 || res.status === 403 ? { kind: 'skip' } : { kind: 'stop' };
   }
 
   if (item.kind !== 'staff_redeem') {

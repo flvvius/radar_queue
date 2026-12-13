@@ -5,14 +5,14 @@
  *   f  fan identity (server-issued or adopted device ID, bound to this cookie)
  *   o  operator (ops console, copilot, what-if, campaign approval)
  *   s  staff venue scope (venue IDs, or '*')
- *   d  loopback demo run (all roles + demo-only controls)
+ *   d  demo run (all roles + demo-only controls), open to any host for the hackathon demo
  * Same-origin fetch, WebSocket and EventSource send it automatically.
  *
  * Env:
  *   RADAR_SESSION_SECRET   HMAC key (set in production so sessions survive restarts)
  *   RADAR_OPS_CODE         operator login code
  *   RADAR_STAFF_CODES      "sunset-bar:1234,beer-garden:5678,*:9999" (venue:code pairs, '*' = all bars)
- *   RADAR_DEMO_LOGIN=off   disables the loopback-only demo entry
+ *   RADAR_DEMO_LOGIN=off   disables the code-free demo entry (then /ops and /staff need a code)
  *   RADAR_DEMO_CONTROLS=on lets an ops login (not only the loopback demo) use the conductor/demo paths
  */
 import crypto from 'node:crypto';

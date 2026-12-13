@@ -108,7 +108,7 @@ describe('sessions and role-scoped access', () => {
     expect(Object.keys(msg.state.squads)).toHaveLength(0);
   });
 
-  it('gates ops, conductor and demo paths; demo entry is loopback-only', async () => {
+  it('gates ops, conductor and demo paths for plain fans; the code-free demo entry works from any host', async () => {
     const { app, store } = await setup();
     expect((await app.inject({ method: 'POST', url: '/api/ops/approve', payload: {}, ...LAN })).statusCode).toBe(401);
     const f = await fan(app, 'dev-dddddddd');
@@ -116,8 +116,13 @@ describe('sessions and role-scoped access', () => {
     expect((await app.inject({ method: 'POST', url: '/api/conductor', headers: h, payload: { action: 'reset_calm' }, ...LAN })).statusCode).toBe(403);
     expect((await app.inject({ method: 'POST', url: '/api/copilot/query', headers: h, payload: { query: 'x' }, ...LAN })).statusCode).toBe(403);
     expect((await app.inject({ url: '/api/demo/poster-link?zoneId=nibiru-arena', headers: h, ...LAN })).statusCode).toBe(403);
-    expect((await app.inject({ method: 'POST', url: '/api/session/demo', payload: {}, ...LAN })).statusCode).toBe(403);
-    expect((await app.inject({ method: 'POST', url: '/api/session/demo', payload: {}, headers: { 'x-forwarded-for': '1.2.3.4' } })).statusCode).toBe(403);
+    // #63: /ops and /staff need no code: a LAN phone or a deployed URL gets the demo run with demo controls
+    const lan = await app.inject({ method: 'POST', url: '/api/session/demo', payload: { deviceId: 'dev-dddddddd' }, ...LAN });
+    expect(lan.json().session).toMatchObject({ ops: true, venues: ['*'], demo: true, demoControls: true });
+    expect(lan.json().session.fanId).not.toBe(f.fanId); // a known device ID is never adopted off-loopback
+    const proxied = await app.inject({ method: 'POST', url: '/api/session/demo', payload: {}, headers: { 'x-forwarded-for': '1.2.3.4' } });
+    expect((await app.inject({ method: 'POST', url: '/api/conductor', headers: { cookie: cookieOf(proxied) }, payload: { action: 'reset_calm' }, remoteAddress: '10.0.0.9' })).json().ok).toBe(true);
+    expect((await app.inject({ url: '/api/session', ...LAN })).json().demoAvailable).toBe(true);
     // ops code: approve allowed, conductor still demo-only
     const ops = await app.inject({ method: 'POST', url: '/api/session/login', headers: h, payload: { code: 'ops-code' }, ...LAN });
     const oh = { cookie: cookieOf(ops) };

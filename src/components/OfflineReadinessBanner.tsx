@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import {
-  listOutboxActions,
-  loadCachedPublicKeyHex,
-  loadCachedSnapshot,
-  OUTBOX_CHANGED_EVENT,
-} from '@/lib/outbox-db';
+import { listOutboxActions, loadCachedPublicKeyHex, OUTBOX_CHANGED_EVENT } from '@/lib/outbox-db';
+import { currentSessionOwner, loadScopedSnapshot } from '@/lib/pass-cache';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './offline-readiness.css';
 
@@ -145,7 +141,8 @@ export function OfflineReadinessBanner({
 
     const probeCache = async () => {
       try {
-        const snap = await loadCachedSnapshot();
+        // the copy radar-client keeps for this session (pass-cache); 'last_snapshot' is legacy and deleted on sync
+        const snap = await loadScopedSnapshot(currentSessionOwner('').ownerKey);
         if (!cancelled && snap.savedAtMs) setIdbSnapshotMs(snap.savedAtMs);
       } catch {
         // IndexedDB unavailable in SSR/tests
@@ -155,7 +152,7 @@ export function OfflineReadinessBanner({
           const hex = await loadCachedPublicKeyHex();
           if (!cancelled) setIdbKeysReady(Boolean(hex));
         } catch {
-          // ignore
+          if (!cancelled) setIdbKeysReady(false);
         }
       }
     };
@@ -183,23 +180,24 @@ export function OfflineReadinessBanner({
 
   const effectiveLastSyncMs = lastSyncMs ?? idbSnapshotMs;
   const dataAgeSec =
-    lastSyncMs !== null ? Math.max(0, Math.floor((nowMs - lastSyncMs) / 1000)) : null;
+    effectiveLastSyncMs !== null ? Math.max(0, Math.floor((nowMs - effectiveLastSyncMs) / 1000)) : null;
   const ageText = en ? formatDataAgeEn(dataAgeSec) : formatDataAgeRo(dataAgeSec);
 
   const swReady = swState === 'active';
   const effectivePending = pendingCount ?? idbPendingCount;
-  const staffKeysOk = keysReady !== undefined ? keysReady : (idbKeysReady ?? true);
+  // null = still reading the phone's key copy: claim neither saved nor missing yet
+  const staffKeysOk: boolean | null = keysReady !== undefined ? keysReady : idbKeysReady;
 
   const status: OfflineReadinessStatus = offline
     ? 'offline'
-    : swReady && lastSyncMs !== null && (surface !== 'staff' || keysReady !== false)
+    : swReady && effectiveLastSyncMs !== null && (surface !== 'staff' || staffKeysOk === true)
       ? 'ready'
       : 'partial';
 
   const summaryText =
     status === 'offline'
-      ? lastSyncMs !== null
-        ? L(`Offline · date de ${ageText}`, `Offline · data from ${ageText}`)
+      ? effectiveLastSyncMs !== null
+        ? L(`Offline · date salvate ${ageText}`, `Offline · data saved ${ageText}`)
         : L('Offline · fără sincronizare', 'Offline · never synced')
       : status === 'ready'
         ? L(`Pregătit offline · ${ageText}`, `Ready offline · ${ageText}`)
@@ -210,9 +208,11 @@ export function OfflineReadinessBanner({
       ? L('Rezervările noi sunt oprite offline', 'New claims are off while offline')
       : surface === 'ops'
         ? 'Aprobările sunt oprite offline'
-        : staffKeysOk
-          ? 'Scanările offline se salvează local pentru sincronizare'
-          : 'Cheile de verificare lipsesc — conectează-te o dată online';
+        : staffKeysOk === null
+          ? 'Se verifică cheile salvate…'
+          : staffKeysOk
+            ? 'Scanările offline se salvează local pentru sincronizare'
+            : 'Cheile de verificare lipsesc — conectează-te o dată online';
 
   const swRow: { text: string; tone: CheckTone } =
     swState === 'active'
@@ -233,7 +233,9 @@ export function OfflineReadinessBanner({
 
   const passesKeysRow: { text: string; tone: CheckTone } =
     surface === 'staff'
-      ? staffKeysOk
+      ? staffKeysOk === null
+        ? { text: 'Se verifică…', tone: 'warn' }
+        : staffKeysOk
         ? {
             text:
               typeof cachedPassCount === 'number'
@@ -247,11 +249,11 @@ export function OfflineReadinessBanner({
             text:
               typeof cachedPassCount === 'number'
                 ? cachedPassCount === 1
-                  ? L('1 permis salvat', '1 pass saved')
-                  : L(`${cachedPassCount} permise salvate`, `${cachedPassCount} passes saved`)
+                  ? L('1 voucher salvat', '1 voucher saved')
+                  : L(`${cachedPassCount} vouchere salvate`, `${cachedPassCount} vouchers saved`)
                 : effectiveLastSyncMs !== null
                   ? L('Cache pregătit', 'Cache ready')
-                  : L('0 permise salvate', '0 passes saved'),
+                  : L('0 vouchere salvate', '0 vouchers saved'),
             tone: typeof cachedPassCount === 'number' && cachedPassCount > 0 ? 'ok' : effectiveLastSyncMs !== null ? 'ok' : 'warn',
           }
         : {
@@ -336,7 +338,7 @@ export function OfflineReadinessBanner({
           </li>
           <li className="orb-check-row">
             <span className="orb-check-label">
-              {surface === 'staff' ? 'Chei & scanări salvate' : L('Permise / date salvate', 'Passes / saved data')}
+              {surface === 'staff' ? 'Chei & scanări salvate' : L('Vouchere / date salvate', 'Vouchers / saved data')}
             </span>
             <span className="orb-check-value">
               <span className="orb-state-glyph" data-tone={passesKeysRow.tone} aria-hidden="true">

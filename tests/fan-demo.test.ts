@@ -37,3 +37,19 @@ it('a new fan sees a demo squad and, once a Campaign runs, one simulated pass', 
   await state();
   expect(Object.values((await state()).vouchers)).toHaveLength(1);
 });
+
+it('opening /ops first in the same browser still seeds the fan view (#63)', async () => {
+  built = await buildApp({
+    serveStatic: false,
+    storeOptions: { dbPath: ':memory:', autoTick: false, crowdUptake: false },
+    env: { RADAR_SESSION_SECRET: 'test-secret', RADAR_FAN_DEMO: 'on' },
+  });
+  const { app, store } = built;
+  const res = await app.inject({ method: 'POST', url: '/api/session/demo', payload: { deviceId: 'ops-first-1' }, ...LAN });
+  const cookie = String(res.headers['set-cookie']).split(';')[0];
+  const fanId = res.json().session.fanId as string;
+  store.conductor('approve_220');
+  const s = (await app.inject({ url: '/api/state', headers: { cookie }, ...LAN })).json() as RadarWorldState;
+  expect(Object.values(s.squads).some((q) => q.members.some((m) => m.memberId === fanId))).toBe(true);
+  expect(s.vouchers.filter((v) => v.claimedByDeviceId === fanId)).toHaveLength(1);
+});

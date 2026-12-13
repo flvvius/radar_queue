@@ -1,20 +1,21 @@
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { NIBIRU_VENUES, VENUE_BY_ID } from '@/engine/nibiru-venues';
-import { enterLocalDemo, loginWithCode, logoutRoles, type BootResult, type SessionView } from './session-client';
+import { enterLocalDemo, isRoleRoute, loginWithCode, logoutRoles, type BootResult, type SessionView } from './session-client';
 import { DemoTape } from '@/components/DemoTape';
 
 type GatedRoute = 'ops' | 'staff' | null;
 
 function gatedRoute(pathname: string): GatedRoute {
-  const first = pathname.split('/').filter(Boolean)[0] ?? '';
-  return first === 'ops' ? 'ops' : first === 'staff' ? 'staff' : null;
+  if (!isRoleRoute(pathname)) return null;
+  return pathname.split('/').filter(Boolean)[0] === 'ops' ? 'ops' : 'staff';
 }
 
 function allowed(route: GatedRoute, s: SessionView | null): boolean {
   if (!route) return true;
   if (!s) return false;
   if (route === 'ops') return s.ops;
-  return s.venues.length > 0;
+  // operators may staff any bar (server canStaffVenue)
+  return s.ops || s.venues.length > 0;
 }
 
 /** Every place staff can work at (bars, food, water points, toilets); stages have no counter. */
@@ -24,7 +25,7 @@ const ERRORS: Record<string, string> = {
   BAD_CODE: 'Cod greșit pentru acest rol sau bar.',
   MISSING_CODE: 'Introdu codul primit de la organizator.',
   RATE_LIMITED: 'Prea multe încercări. Așteaptă un minut.',
-  DEMO_LOOPBACK_ONLY: 'Demo-ul local merge doar pe acest calculator (localhost).',
+  DEMO_OFF: 'Demo-ul fără cod e oprit pe acest server.',
   NETWORK: 'Serverul nu răspunde. Verifică conexiunea.',
 };
 
@@ -105,11 +106,6 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
           {title}
         </h1>
         <p style={{ margin: 0, color: 'var(--body)', fontSize: 15, lineHeight: 1.45 }}>{lead}</p>
-        {!boot.loginConfigured && !boot.demoAvailable && (
-          <p role="note" style={{ margin: 0, color: 'var(--muted)', fontSize: 14 }}>
-            Serverul nu are coduri configurate (RADAR_OPS_CODE / RADAR_STAFF_CODES).
-          </p>
-        )}
         {route === 'staff' && (
           <label style={{ display: 'grid', gap: 6, fontSize: 14, fontWeight: 600 }}>
             Locul tău (bar, stand sau stație)
@@ -154,7 +150,7 @@ function LoginPanel({ route, boot }: { route: 'ops' | 'staff'; boot: BootResult 
               done(await enterLocalDemo());
             }}
           >
-            Demo local (doar pe acest calculator)
+            Intră în demo (fără cod)
           </button>
           </DemoTape>
         )}
@@ -215,7 +211,9 @@ function RoleChip({ session, placement }: { session: SessionView; placement: 'fl
 }
 
 /**
- * Shows a code login for /ops and /staff when the server session lacks that role.
+ * /ops and /staff open straight into the demo run (session-client enters it on any host, #63).
+ * The code login only shows when the server turned the code-free demo off (RADAR_DEMO_LOGIN=off)
+ * or the demo entry failed.
  * Never blocks when the server could not be reached (prepared offline cold load):
  * the server enforces roles on every request anyway.
  */

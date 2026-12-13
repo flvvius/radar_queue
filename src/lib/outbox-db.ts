@@ -170,8 +170,9 @@ export async function loadCachedSnapshot(): Promise<{
     });
   } catch {
     try {
+      // no saved time on this fallback: never pretend a stale copy is fresh
       const raw = localStorage.getItem('qr_last_snapshot');
-      return raw ? { state: JSON.parse(raw) as RadarWorldState, savedAtMs: Date.now() } : { state: null, savedAtMs: null };
+      return raw ? { state: JSON.parse(raw) as RadarWorldState, savedAtMs: null } : { state: null, savedAtMs: null };
     } catch {
       return { state: null, savedAtMs: null };
     }

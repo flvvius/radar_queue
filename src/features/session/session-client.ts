@@ -25,6 +25,31 @@ export interface BootResult {
 const DEVICE_KEY = 'qr_device_id';
 const VIEW_KEY = 'qr_session_view';
 const DB_NAME = 'queue_radar_offline_v1';
+/** Set by «Ieși»: a loopback reload of the fan app stays a plain fan instead of re-entering the demo. */
+const DEMO_OFF_KEY = 'qr_demo_off';
+
+/** /ops and /staff (and their sub-pages) open straight into the demo run, on any host (#63). */
+export function isRoleRoute(pathname = window.location.pathname): boolean {
+  const first = pathname.split('/').filter(Boolean)[0] ?? '';
+  return first === 'ops' || first === 'staff';
+}
+
+function demoOptedOut(): boolean {
+  try {
+    return localStorage.getItem(DEMO_OFF_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setDemoOptOut(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(DEMO_OFF_KEY, '1');
+    else localStorage.removeItem(DEMO_OFF_KEY);
+  } catch {
+    // private mode
+  }
+}
 
 export function isLoopbackHost(): boolean {
   const h = window.location.hostname.replace(/^\[|\]$/g, '');
@@ -114,16 +139,17 @@ async function call<T>(path: string, body?: unknown, timeoutMs = 4000): Promise<
 type SessionReply = { ok: boolean; error?: string; session?: SessionView | null; demoAvailable?: boolean; loginConfigured?: boolean };
 
 /**
- * Ensure this browser has a server session. On a loopback host the local demo
- * entry grants every role (zero-config); elsewhere a plain fan session is issued
- * and operator / staff roles need a code. Throws if the server is unreachable.
+ * Ensure this browser has a server session. /ops and /staff enter the demo run (every role,
+ * no code) on any host; on a loopback host the fan app does too unless «Ieși» was pressed.
+ * Elsewhere a plain fan session is issued. Throws if the server is unreachable.
  */
 export async function bootstrapSession(timeoutMs = 2500): Promise<BootResult> {
   const local = readLocalDeviceId();
   const info = (await call<SessionReply>('/api/session', undefined, timeoutMs)).data;
   let session = info.session ?? null;
   const demoAvailable = !!info.demoAvailable;
-  if (demoAvailable && isLoopbackHost() && !session?.demo) {
+  const wantDemo = isRoleRoute() || (isLoopbackHost() && !demoOptedOut());
+  if (demoAvailable && wantDemo && !session?.demo) {
     const r = await call<SessionReply>('/api/session/demo', { deviceId: session?.fanId ?? local }, timeoutMs);
     if (r.data.session) session = r.data.session;
   }
@@ -149,6 +175,7 @@ export async function enterLocalDemo(): Promise<{ ok: boolean; error?: string }>
   try {
     const r = await call<SessionReply>('/api/session/demo', { deviceId: readLocalDeviceId() });
     if (r.data.session) await syncDevice(r.data.session);
+    if (r.data.ok) setDemoOptOut(false);
     return { ok: !!r.data.ok, error: r.data.error };
   } catch {
     return { ok: false, error: 'NETWORK' };
@@ -159,6 +186,7 @@ export async function logoutRoles(): Promise<void> {
   try {
     const r = await call<SessionReply>('/api/session/logout', {});
     if (r.data.session) await syncDevice(r.data.session);
+    setDemoOptOut(true);
   } catch {
     // offline: nothing to drop server-side yet
   }

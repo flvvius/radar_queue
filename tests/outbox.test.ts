@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { deliverOutboxItem } from '../src/lib/scanner-sync';
 import {
   classifyRedeemResponse,
   makeScanEventId,
@@ -67,5 +68,15 @@ describe('scanner outbox', () => {
         scannerId: 'dev-1',
       }),
     ).rejects.toThrow('IndexedDB unavailable');
+  });
+
+  it('a 401/403 item is skipped, not a stop: newer items keep flushing (#63)', async () => {
+    const item = { id: 'o1', kind: 'staff_redeem', payload: {}, clientTsMs: 1 } as unknown as Parameters<typeof deliverOutboxItem>[0];
+    const reply = (status: number) => vi.fn(async () => new Response(JSON.stringify({ ok: false, error: 'VENUE_FORBIDDEN' }), { status }));
+    vi.stubGlobal('fetch', reply(403));
+    expect(await deliverOutboxItem(item)).toEqual({ kind: 'skip' });
+    vi.stubGlobal('fetch', reply(503));
+    expect(await deliverOutboxItem(item)).toEqual({ kind: 'stop' });
+    vi.unstubAllGlobals();
   });
 });

@@ -676,10 +676,10 @@ export const FEATURES: Feature[] = [
     title: 'Demo conductor',
     what: 'One panel to stage the pitch: calm, surge, approve, claims, heatwave, broken POS, rally, offline.',
     status: 'done',
-    have: ['Shift+D on /ops', 'Every fan starts with demo data: a squad with Ana, Radu and Ioana checked in around the site, a ping, and one simulated pass whenever a campaign runs (RADAR_FAN_DEMO=off turns it off)', 'Demo autopilot keeps the hosted demo live: a new bar rush when the night goes calm, unapproved proposals approved after 90 s, simulated claims and scans while a campaign runs, a flash offer from the copilot suggestion, the demo A/B sample, demo friends moving zones and pinging, and a scanner conflict to review; a conductor action or ops approval pauses it 15 min (RADAR_DEMO_LIFE=off turns it off)'],
+    have: ['Shift+D on /ops', 'Works from a laptop, a LAN phone or the deployed URL with no access code', 'Every fan starts with demo data: a squad with Ana, Radu and Ioana checked in around the site, a ping, and one simulated pass whenever a campaign runs, also in a browser that opened /ops first (RADAR_FAN_DEMO=off turns it off)', 'Demo autopilot keeps the hosted demo live: a new bar rush when the night goes calm, unapproved proposals approved after 90 s, simulated claims and scans while a campaign runs, a flash offer from the copilot suggestion, the demo A/B sample, demo friends moving zones and pinging, and a scanner conflict to review; a conductor action or ops approval pauses it 15 min (RADAR_DEMO_LIFE=off turns it off)'],
     where: ['server/fan-demo.ts', 'server/demo-life.ts'],
     missing: [],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
   },
 
   {
@@ -711,9 +711,9 @@ export const FEATURES: Feature[] = [
     title: 'Offline pass scanner',
     what: 'Staff scan passes with no signal. A pass works once, and every result is visible until synced.',
     status: 'partial',
-    have: ['Scan a signed pass offline and block local reuse', 'Saved scans survive a restart and reconnect with the original event ID', 'Distinguish an identical retry from two scanners presenting the same pass, even at the same instant'],
+    have: ['Scan a signed pass offline and block local reuse', 'Saved scans survive a restart and reconnect with the original event ID', 'Distinguish an identical retry from two scanners presenting the same pass, even at the same instant', 'A scan the server refuses for this phone (401/403) stays queued without holding back newer scans and check-ins'],
     missing: ['Two disconnected scanners can each accept a provisional scan before reconnecting'],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
     where: ['src/features/staff/StaffPad.tsx', 'src/lib/outbox-db.ts', 'server/scan-receipts.ts'],
   },
   {
@@ -874,19 +874,20 @@ export const FEATURES: Feature[] = [
     title: 'Private passes and squads',
     what: 'Each fan receives only their own passes and their own squad. Nobody else’s QR or location.',
     status: 'done',
-    have: ['Separate fan sessions with personal QR passes, member-only squads and scoped live updates', 'A local demo session can explicitly exercise all roles'],
+    have: ['Separate fan sessions with personal QR passes, member-only squads and scoped live updates', 'A browser that opens /ops or /staff becomes a demo session with every role; other fan browsers stay isolated'],
     missing: [],
-    updated: '2026-12-12',
+    updated: '2026-12-13',
   },
   {
     id: 'protected-controls',
     area: 'Trust',
     title: 'Sign-in for ops and staff',
     what: 'Only ops can approve or run the conductor. Each scanner works for one bar only.',
-    status: 'done',
-    have: ['Staff codes restrict scans to the assigned bar', 'Operator sign-in and separate demo controls', 'Scoped sessions on live and reconnecting views'],
-    missing: [],
-    updated: '2026-12-12',
+    status: 'partial',
+    have: ['Staff codes restrict scans to the assigned bar when the code-free demo is off', 'Operator sign-in and separate demo controls', 'Scoped sessions on live and reconnecting views'],
+    missing: ['Dropped for the hackathon demo (#63): /ops and /staff open with every role and no code on any device; RADAR_DEMO_LOGIN=off brings the codes back'],
+    updated: '2026-12-13',
+    where: ['server/session.ts', 'src/features/session/SessionGate.tsx'],
   },
   {
     id: 'budget-safety',
@@ -922,6 +923,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['protected-controls', 'demo-conductor', 'private-data', 'offline-scanner'],
+    text: 'Anyone can open /ops, /staff and their sub-pages on a laptop, a LAN phone or the deployed URL with no access code, run the demo conductor there, still get the demo squad on / afterwards, and one refused scan no longer stalls the sync queue.',
+  },
   {
     date: '2026-12-13',
     features: ['walk-navigation', 'fan-language-units'],

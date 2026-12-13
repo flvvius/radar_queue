@@ -92,12 +92,13 @@ export async function buildApp(
   const grantsOf = (req: FastifyRequest): Grants | null => sessions.read(req.headers);
   // feature modules read roles through server/sessions.ts getSession(req)
   app.decorate('radarReadGrants', (h: import('node:http').IncomingHttpHeaders) => sessions.read(h));
-  // Demo data for plain fans (squad, friends, a pass while a Campaign runs). RADAR_FAN_DEMO=off disables it; tests never get it.
+  // Demo data for every fan identity (squad, friends, a pass while a Campaign runs), also when the same
+  // browser opened /ops or /staff first. RADAR_FAN_DEMO=off disables it; tests never get it.
   const envFlags = opts.env ?? process.env;
   const fanDemo = envFlags.RADAR_FAN_DEMO === 'on' || (envFlags.RADAR_FAN_DEMO !== 'off' && !process.env.VITEST);
   const seedFan = fanDemo ? createFanDemoSeeder(store) : null;
   const viewFor = (g: Grants | null, state?: ReturnType<typeof store.snapshot>) => {
-    if (seedFan && g && !g.ops && !g.demo && g.venues.length === 0) seedFan(g.fanId);
+    if (seedFan && g) seedFan(g.fanId);
     return filterState(state ?? store.snapshot(), g, g ? store.vouchersForDevice(g.fanId) : [], sessions.peerId);
   };
   let demoLife: ReturnType<typeof createDemoLife> | null = null;
@@ -122,7 +123,7 @@ export async function buildApp(
     return {
       ok: true,
       session: sessions.view(grantsOf(req)),
-      demoAvailable: sessions.demoLoginEnabled && loopback(req),
+      demoAvailable: sessions.demoLoginEnabled,
       loginConfigured: sessions.loginConfigured,
     };
   });
@@ -135,14 +136,18 @@ export async function buildApp(
     return setSession(req, reply, { fanId, ops: false, venues: [], demo: false });
   });
 
-  /** Zero-config local demo: all roles, loopback only (no proxy, loopback Origin). RADAR_DEMO_LOGIN=off disables it. */
+  /**
+   * Zero-config demo run (#63): all roles and demo controls, from any host (localhost, LAN phone,
+   * deployed demo URL), no access code. RADAR_DEMO_LOGIN=off disables it. Only a loopback caller may
+   * adopt an already known device ID; elsewhere an unknown local ID is kept, a known one is not.
+   */
   app.post('/api/session/demo', async (req, reply) => {
-    if (!sessions.demoLoginEnabled || !loopback(req)) {
+    if (!sessions.demoLoginEnabled) {
       reply.code(403);
-      return { ok: false, error: 'DEMO_LOOPBACK_ONLY' };
+      return { ok: false, error: 'DEMO_OFF' };
     }
     const current = grantsOf(req);
-    const fanId = current?.fanId ?? sessions.newFanId(str(body(req).deviceId), knownDevice, true);
+    const fanId = current?.fanId ?? sessions.newFanId(str(body(req).deviceId), knownDevice, loopback(req));
     return setSession(req, reply, { fanId, ops: true, venues: ['*'], demo: true });
   });
 
