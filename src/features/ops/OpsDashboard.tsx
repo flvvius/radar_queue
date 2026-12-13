@@ -1249,6 +1249,10 @@ const OPS_CSS = `
 }
 @media (max-width:1100px){
   .ops-toolbar kbd{display:none}
+  /* four tiles in a narrow column: let labels and notes wrap instead of cutting words */
+  .ops-kpi-label{white-space:normal;align-items:flex-start;line-height:1.2}
+  .ops-kpi-label>span{overflow:visible}
+  .ops-kpi-k{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
 }
 /* narrow screens: stack the chrome and let it scroll; the twin stays behind as context */
 @media (max-width:900px){
