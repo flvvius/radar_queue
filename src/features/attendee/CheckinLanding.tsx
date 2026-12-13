@@ -6,6 +6,7 @@ import { useRadar } from '@/lib/radar-client';
 import { postToHost } from '@/lib/host-bridge';
 import { formatAge } from './fan-format';
 import { useFanPrefs } from '@/lib/fan-prefs';
+import { zoneText } from '@/engine/place-label';
 
 export interface CheckinLandingProps {
   zoneId: string;
@@ -187,7 +188,7 @@ export function CheckinLanding({
           <HeroIcon size={26} strokeWidth={2.4} className={statusLine.spin ? 'animate-spin' : undefined} />
         </span>
         <div className="kicker" style={{ marginTop: 16 }}>
-          {venue ? `${t.L('Check-in la poster', 'Poster check-in')} · ${venue.zoneLabel}` : t.L('Check-in la poster', 'Poster check-in')}
+          {venue ? `${t.L('Check-in la poster', 'Poster check-in')} · ${zoneText(venue.zoneLabel, t.locale)}` : t.L('Check-in la poster', 'Poster check-in')}
         </div>
         <h1 className="text-display" style={{ margin: '6px 0 0', fontSize: 40, color: 'var(--ink)', textWrap: 'balance' }}>
           {venue ? venue.shortName : t.L('Zonă necunoscută', 'Unknown zone')}

@@ -31,6 +31,7 @@ import { allowanceCopyRo, redeemAllowance } from '@/engine/redemption-window';
 import type { HostAgeBand } from '@/lib/host-bridge';
 import { useFocusIfLost } from '@/lib/use-focus-if-lost';
 import { placeName } from './place-queues';
+import { zoneText } from '@/engine/place-label';
 
 export interface VenueBottomSheetProps {
   selectedVenueId: string | null;
@@ -377,7 +378,7 @@ export function VenueBottomSheet({
       ? [
           KIND_KICKER[single.venue.kind],
           // zoneLabel carries a distance from the stage; the fan's own walk is the one that counts.
-          single.venue.zoneLabel.split(' · ')[0],
+          zoneText(single.venue.zoneLabel.split(' · ')[0], t.locale),
           // walkM 0 from the default spot only means we don't know where the fan is
           single.walkM > 0
             ? t.L(`${single.walkMin} min pe jos`, `${single.walkMin} min walk`)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { FAN_ZONES } from './fan-format';
 import './squad-inbox.css';
+import { zoneText } from '@/engine/place-label';
 
 /**
  * Voluntary zone sharing + in-app check-in inbox (server/social.ts).
@@ -99,7 +100,7 @@ function save(key: string, value: unknown) {
 }
 
 const zoneLabel = (id: string | null, t?: FanText) =>
-  FAN_ZONES.find((z) => z.id === id)?.name ?? (t ? t.L('zonă necunoscută', 'unknown zone') : 'zonă necunoscută');
+  zoneText(FAN_ZONES.find((z) => z.id === id)?.name ?? '', t?.locale ?? 'ro') || (t ? t.L('zonă necunoscută', 'unknown zone') : 'zonă necunoscută');
 
 function ago(ms: number, t: FanText): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -542,7 +543,7 @@ export function SquadInbox({ apiBase = '/api/v1/social', authHeader, onInviteRot
           <div className="sqi-zones">
             {FAN_ZONES.map((z) => (
               <button key={z.id} type="button" className="sqi-btn" onClick={() => checkIn(z.id)}>
-                {z.name}
+                {zoneText(z.name, t.locale)}
               </button>
             ))}
           </div>

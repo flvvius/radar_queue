@@ -26,10 +26,11 @@ import {
   useSquadAlertsMuted,
 } from './SquadActivity';
 import './squad-activity.css';
+import { placeLabel, zoneText } from '@/engine/place-label';
 
 /** Friends are shown per Zone, never per exact Venue (GLOSSARY: Zone). */
-function zoneName(venueId: string, fallback: string): string {
-  return zoneOfVenue(venueId)?.name ?? fallback;
+function zoneName(venueId: string, fallback: string, t: FanText): string {
+  return zoneText(zoneOfVenue(venueId)?.name ?? fallback, t.locale);
 }
 
 export interface SquadTabProps {
@@ -863,7 +864,7 @@ export function SquadTab({
                 onClick={() => void handleManualCheckin(userZoneId ?? 'bar-nord')}
                 style={{ height: 44, padding: '0 14px', fontSize: 14, flexShrink: 0, marginLeft: 'auto' }}
               >
-                {t.L('Confirmă', 'Confirm')} {zoneName(userZoneId ?? 'bar-nord', t.L('zona', 'zone'))}
+                {t.L('Confirmă', 'Confirm')} {zoneName(userZoneId ?? 'bar-nord', t.L('zona', 'zone'), t)}
               </button>
             </div>
           )}
@@ -883,8 +884,8 @@ export function SquadTab({
                   <div className="sa-privacy-title">
                     {mySharingActive && me
                       ? t.L(
-                          `Prietenii te văd în ${zoneName(me.lastZoneId, me.lastZoneName)}`,
-                          `Friends see you in ${zoneName(me.lastZoneId, me.lastZoneName)}`,
+                          `Prietenii te văd în ${zoneName(me.lastZoneId, me.lastZoneName, t)}`,
+                          `Friends see you in ${zoneName(me.lastZoneId, me.lastZoneName, t)}`,
                         )
                       : t.L('Prietenii nu te văd', 'Friends can’t see you')}
                   </div>
@@ -920,8 +921,8 @@ export function SquadTab({
                         {checkingInSelf
                           ? t.L('Se trimite…', 'Sending…')
                           : t.L(
-                              `Arată-le ${zoneName(userZoneId, VENUE_BY_ID[userZoneId].shortName)}`,
-                              `Show them ${zoneName(userZoneId, VENUE_BY_ID[userZoneId].shortName)}`,
+                              `Arată-le ${zoneName(userZoneId, placeLabel(VENUE_BY_ID[userZoneId].shortName, t.locale), t)}`,
+                              `Show them ${zoneName(userZoneId, placeLabel(VENUE_BY_ID[userZoneId].shortName, t.locale), t)}`,
                             )}
                       </button>
                     )
@@ -1131,7 +1132,7 @@ export function SquadTab({
                           textOverflow: 'ellipsis',
                         }}
                       >
-                        {zoneName(m.lastZoneId, m.lastZoneName)} · {formatRelativeAge(secAgo, t)}
+                        {zoneName(m.lastZoneId, m.lastZoneName, t)} · {formatRelativeAge(secAgo, t)}
                       </span>
                     </span>
                     {distM !== null && (

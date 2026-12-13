@@ -4,7 +4,7 @@
  */
 import type { VenueKind, VenueLiveState } from './types.js';
 import { NIBIRU_VENUES, VENUE_BY_ID, walkMetersBetween } from './nibiru-venues.js';
-import { placeLabel } from './place-label.js';
+import { placeLabel, zoneText } from './place-label.js';
 
 export type ChatLocale = 'ro' | 'en';
 
@@ -115,8 +115,8 @@ export function rulesAnswer(
     return {
       reply: en
         ? here
-          ? `${nm(named.name)} (${named.zone}): you are here · ${state}.`
-          : `${nm(named.name)} (${named.zone}): ${named.walkM} m from ${fromName}, ~${named.walkMin} min on foot · ${state}. Tap the name to see the route on the map.`
+          ? `${nm(named.name)} (${zoneText(named.zone, 'en')}): you are here · ${state}.`
+          : `${nm(named.name)} (${zoneText(named.zone, 'en')}): ${named.walkM} m from ${fromName}, ~${named.walkMin} min on foot · ${state}. Tap the name to see the route on the map.`
         : here
           ? `${named.name} (${named.zone}): ești aici · ${state}.`
           : `${named.name} (${named.zone}): ${named.walkM} m de la ${fromName}, ~${named.walkMin} min pe jos · ${state}. Apasă pe nume ca să vezi traseul pe hartă.`,

@@ -1,6 +1,7 @@
 import type { VenueKind, VenueNode } from '@/engine/types';
 import { QUEUE_VENUES } from './queue-visibility';
 import { PLACE_KIND_LABEL, PLACE_KIND_LABEL_EN, hasQueue, type MapPlace, type PlaceKind } from './place-queues';
+import { zoneText } from '@/engine/place-label';
 
 /**
  * One catalog of every queue on the site, shared by the map's "Cozi pe hartă" picker and the
@@ -65,7 +66,7 @@ export function buildQueueCatalog(places: MapPlace[]): Array<QueueGroup & { entr
     for (const v of QUEUE_VENUES) {
       if (!g.venueKinds.includes(v.kind) || seen.has(v.id)) continue;
       seen.add(v.id);
-      entries.push({ id: v.id, name: v.name, meta: v.zoneLabel, metaEn: v.zoneLabel, group: g.key, source: 'venue', venue: v });
+      entries.push({ id: v.id, name: v.name, meta: v.zoneLabel, metaEn: zoneText(v.zoneLabel, 'en'), group: g.key, source: 'venue', venue: v });
     }
     const own: QueueEntry[] = [];
     for (const p of vendors) {

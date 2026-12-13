@@ -4,6 +4,7 @@ import type { SquadGroup, SquadMember } from '@/engine/types';
 import { zoneOfVenue } from './fan-format';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import './squad-activity.css';
+import { zoneText } from '@/engine/place-label';
 
 /** Maximum age (30 min) for a friend check-in before location becomes unknown / expired. */
 export const CHECKIN_MAX_AGE_MS = 30 * 60 * 1000;
@@ -494,7 +495,7 @@ export function SquadActivity({
           {extraCount > 0 && <span className="sa-toast-queue-pill num">+{extraCount}</span>}
         </span>
         <span className="sa-toast-title">
-          {current.displayName} · {current.zoneName}
+          {current.displayName} · {zoneText(current.zoneName, t.locale)}
         </span>
         <span className="sa-toast-meta num">
           {sourceLabel(current.source, t)} · {formatCheckinAge(ageMs, t)}

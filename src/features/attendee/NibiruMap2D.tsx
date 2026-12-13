@@ -16,6 +16,7 @@ import { accessNote, placeRoute, routeDotMetrics, routeLabel, venueRoute } from 
 import { useFanPrefs } from '@/lib/fan-prefs';
 import { resolveUserZoneId } from './user-location';
 import './map-summary.css';
+import { zoneText } from '@/engine/place-label';
 
 /** Zones whose walks leave through the Arena exit (BAR 13 is the bar at that exit). */
 const ARENA_EXIT_ZONES = new Set(['nibiru-arena', 'bar-nord']);
@@ -771,7 +772,7 @@ export function NibiruMap2D({
               style={{ cursor: onSquadZoneBadgeClick ? 'pointer' : 'default' }}
               role={onSquadZoneBadgeClick ? 'button' : undefined}
               tabIndex={onSquadZoneBadgeClick ? 0 : undefined}
-              aria-label={t.L(`Grup · ${badge.memberCount} în ${badge.zoneName}`, `Squad · ${badge.memberCount} in ${badge.zoneName}`)}
+              aria-label={t.L(`Grup · ${badge.memberCount} în ${badge.zoneName}`, `Squad · ${badge.memberCount} in ${zoneText(badge.zoneName, 'en')}`)}
               onClick={() => {
                 if (movedRef.current || !onSquadZoneBadgeClick) return;
                 onSquadZoneBadgeClick(badge.zoneId);
@@ -818,7 +819,7 @@ export function NibiruMap2D({
                   +{extra}
                 </text>
               )}
-              <title>{t.L(`Grup · ${badge.memberCount} în ${badge.zoneName}`, `Squad · ${badge.memberCount} in ${badge.zoneName}`)}</title>
+              <title>{t.L(`Grup · ${badge.memberCount} în ${badge.zoneName}`, `Squad · ${badge.memberCount} in ${zoneText(badge.zoneName, 'en')}`)}</title>
             </g>
           );
         })}
