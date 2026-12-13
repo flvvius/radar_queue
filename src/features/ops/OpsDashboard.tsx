@@ -301,7 +301,7 @@ function PlanPanel() {
 
   if (!camp) {
     return (
-      <div className="ops-panel-scroll">
+      <div className="ops-panel-scroll" tabIndex={0}>
         <div className="ops-flight">
           <h2 className="ops-h2 text-display">Nicio campanie propusă.</h2>
           <p className="ops-lede">
@@ -318,7 +318,7 @@ function PlanPanel() {
 
   if (reviewing) {
     return (
-      <div className="ops-panel-scroll">
+      <div className="ops-panel-scroll" tabIndex={0}>
         <OfferReviewEditor sourceLabel="Plan AI" onClose={() => setReviewing(false)} />
       </div>
     );
@@ -335,7 +335,7 @@ function PlanPanel() {
   const statusText = isProposed ? 'Propunere AI' : 'Campanie activă';
 
   return (
-    <div className="ops-panel-scroll">
+    <div className="ops-panel-scroll" tabIndex={0}>
       <article className={`ops-flight ${isProposed ? 'is-proposed' : ''}`}>
         <div className="ops-flight-top">
           <span className={`ops-status ${isProposed ? 'is-proposed' : `is-${camp.status}`}`} aria-hidden="true">
@@ -396,9 +396,10 @@ function PlanPanel() {
                 <dd className="num">{fmtInt(redeemed)}</dd>
               </div>
               <div className="ops-flight-meta-end">
-                <span className={`ops-status is-${camp.status}`}>
+                <dt className="sr-only">Stare</dt>
+                <dd className={`ops-status is-${camp.status}`} style={{ margin: 0, fontSize: '.84em', fontWeight: 650, letterSpacing: 'normal' }}>
                   {camp.status === 'active' ? 'live' : camp.status === 'exhausted' ? 'plafon atins' : 'expirată'}
-                </span>
+                </dd>
               </div>
             </>
           )}
