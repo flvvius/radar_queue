@@ -11,6 +11,11 @@ import './social.css';
 
 export type SocialSection = 'squad' | 'alerts' | 'chat';
 
+/* When the fan last pressed a switch segment or «Șterge istoricul»: only then may the freshly
+   mounted section take focus (a plain visit to the tab must not draw a focus ring). */
+let socialActedAt = 0;
+const justActed = () => performance.now() - socialActedAt < 1000;
+
 /** Segmented switch at the top of Social: Grup · Notificări · Chat. */
 export function SocialSwitch({ value, onChange, unread }: { value: SocialSection; onChange: (s: SocialSection) => void; unread?: number }) {
   const t = useFanPrefs();
@@ -21,7 +26,7 @@ export function SocialSwitch({ value, onChange, unread }: { value: SocialSection
   ];
   // Each section mounts its own switch: keep focus on the pressed button across the swap.
   const pressedRef = useRef<HTMLButtonElement>(null);
-  useFocusIfLost(pressedRef, [value]);
+  useFocusIfLost(pressedRef, [value], justActed);
   return (
     <div className="seg social-seg" role="group" aria-label={t.L('Secțiuni Social', 'Social sections')}>
       {items.map((it) => (
@@ -30,7 +35,10 @@ export function SocialSwitch({ value, onChange, unread }: { value: SocialSection
           ref={value === it.id ? pressedRef : undefined}
           type="button"
           aria-pressed={value === it.id}
-          onClick={() => onChange(it.id)}
+          onClick={() => {
+            socialActedAt = performance.now();
+            onChange(it.id);
+          }}
         >
           {it.label}
           {it.id === 'alerts' && !!unread && value !== 'alerts' && (
@@ -84,7 +92,7 @@ function NotificationHistory({ t, onOpenVenue }: { t: FanText; onOpenVenue: (ven
   const items = useNotificationHistory();
   // «Șterge istoricul» disappears with the list: land on the empty note instead of <body>.
   const emptyRef = useRef<HTMLParagraphElement>(null);
-  useFocusIfLost(emptyRef, [items.length === 0]);
+  useFocusIfLost(emptyRef, [items.length === 0], justActed);
   if (items.length === 0) {
     return (
       <p ref={emptyRef} tabIndex={-1} className="social-empty" style={{ outline: 'none' }}>
@@ -132,7 +140,10 @@ function NotificationHistory({ t, onOpenVenue }: { t: FanText; onOpenVenue: (ven
           );
         })}
       </ul>
-      <button type="button" className="qr-btn qr-btn-quiet social-clear" onClick={clearNotificationHistory}>
+      <button type="button" className="qr-btn qr-btn-quiet social-clear" onClick={() => {
+          socialActedAt = performance.now();
+          clearNotificationHistory();
+        }}>
         {t.L('Șterge istoricul', 'Clear history')}
       </button>
     </>

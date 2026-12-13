@@ -211,8 +211,8 @@ export function FlashActivationCard({
                     {walkMin !== null && (
                       <>
                         {' '}·{' '}
-                        <Footprints size={13} strokeWidth={2.2} aria-hidden="true" style={{ verticalAlign: '-2px' }} />{' '}
-                        <span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                          <Footprints size={13} strokeWidth={2.2} aria-hidden="true" />
                           {walkMin} min<span className="sr-only">{t.L(' pe jos', ' walk')}</span>
                         </span>
                       </>
