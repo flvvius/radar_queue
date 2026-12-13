@@ -50,6 +50,7 @@ interface DeliveryFeedback {
 }
 
 const MAX_MANUAL_COUNT = 400; // same cap as server QUEUE_COUNT_MAX
+const SUBMIT_TIMEOUT_MS = 12_000;
 
 function clampCount(n: number): number {
   if (!Number.isFinite(n)) return 0;
@@ -212,6 +213,12 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane }
 
       let res: Response;
       let data: BatchResponse | null = null;
+      // A stalled festival network must not lock «Trimite»: give up after 12 s and keep the count pending.
+      let timedOut = false;
+      const timer = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, SUBMIT_TIMEOUT_MS);
       try {
         res = await fetch('/api/v1/observations/batch', {
           method: 'POST',
@@ -222,19 +229,23 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane }
         });
         data = (await res.json().catch(() => null)) as BatchResponse | null;
       } catch {
-        if (controller.signal.aborted || !mountedRef.current) return;
+        if ((controller.signal.aborted && !timedOut) || !mountedRef.current) return;
         setSending(false);
         setPendingRetry(payload);
         setFeedback({
           status: 'pending',
           obs: payload,
-          message: 'Fără răspuns de la server. Cifra NU a fost aplicată și rămâne în așteptare.',
+          message: timedOut
+            ? 'Serverul nu a răspuns în 12 s. Cifra NU a fost aplicată și rămâne în așteptare.'
+            : 'Fără răspuns de la server. Cifra NU a fost aplicată și rămâne în așteptare.',
           atMs: Date.now(),
         });
         return;
+      } finally {
+        window.clearTimeout(timer);
       }
 
-      if (controller.signal.aborted || !mountedRef.current) return;
+      if ((controller.signal.aborted && !timedOut) || !mountedRef.current) return;
       setSending(false);
 
       if (!res.ok) {

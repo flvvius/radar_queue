@@ -1,17 +1,11 @@
 /**
- * Optional on-device crowd counting helpers using MediaPipe Tasks Vision.
+ * Optional on-device crowd counting helpers (Ops CameraPanel).
  *
- * Adapted from the lazy MediaPipe EfficientDet-Lite0 pattern:
- * - Never imported or downloaded until an explicit operator action (photo or webcam).
- * - Processes frames strictly locally on an HTMLCanvasElement; images never leave the device.
- * - Posts only aggregate integer queue counts to same-origin POST /api/ops/observations.
+ * - MediaPipe runs in src/features/vision/detector.worker.ts, never on the main thread,
+ *   and is only loaded after an explicit operator action (photo, webcam or demo clip).
+ * - Frames stay on the device; only aggregate integer queue counts are posted to
+ *   same-origin POST /api/ops/observations.
  */
-
-export const MEDIAPIPE_VISION_BASE =
-  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304';
-
-export const MEDIAPIPE_MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite';
 
 export const MAX_FRAME_EDGE_PX = 768;
 export const ROLLING_MEDIAN_WINDOW = 5;
@@ -42,83 +36,6 @@ export interface PersonBoundingBox {
 
 export interface PersonDetection {
   boundingBox?: PersonBoundingBox;
-}
-
-export interface PersonDetectorInstance {
-  detect(image: HTMLCanvasElement): { detections: PersonDetection[] };
-}
-
-interface MediaPipeVisionModule {
-  FilesetResolver: {
-    forVisionTasks(wasmPath: string): Promise<unknown>;
-  };
-  ObjectDetector: {
-    createFromOptions(
-      vision: unknown,
-      options: {
-        baseOptions: { modelAssetPath: string };
-        runningMode: 'IMAGE';
-        scoreThreshold: number;
-        categoryAllowlist: string[];
-      },
-    ): Promise<PersonDetectorInstance>;
-  };
-}
-
-let modelPromise: Promise<PersonDetectorInstance> | null = null;
-let modelLoaded = false;
-
-export function isDetectorLoaded(): boolean {
-  return modelLoaded;
-}
-
-/** Bundled model (public/vision) so a prepared venue device works offline; Google URL is the fallback. */
-export const LOCAL_MODEL_URL = `${import.meta.env?.BASE_URL ?? '/'}vision/efficientdet_lite0.tflite`;
-
-async function createDetector(): Promise<PersonDetectorInstance> {
-  // Prefer the pinned local package + WASM (offline-capable, cached by the service worker);
-  // fall back to the CDN bundle if the local load fails.
-  let mod: MediaPipeVisionModule;
-  let wasm: unknown;
-  try {
-    const [pkg, loader, binary] = await Promise.all([
-      import('@mediapipe/tasks-vision'),
-      import('@mediapipe/tasks-vision/vision_wasm_internal.js?url'),
-      import('@mediapipe/tasks-vision/vision_wasm_internal.wasm?url'),
-    ]);
-    mod = pkg as unknown as MediaPipeVisionModule;
-    wasm = { wasmLoaderPath: loader.default, wasmBinaryPath: binary.default };
-  } catch {
-    const bundleUrl: string = `${MEDIAPIPE_VISION_BASE}/vision_bundle.mjs`;
-    mod = (await import(/* @vite-ignore */ bundleUrl)) as MediaPipeVisionModule;
-    wasm = await mod.FilesetResolver.forVisionTasks(`${MEDIAPIPE_VISION_BASE}/wasm`);
-  }
-  const modelUrl = await fetch(LOCAL_MODEL_URL, { method: 'HEAD' })
-    .then((r) => (r.ok ? LOCAL_MODEL_URL : MEDIAPIPE_MODEL_URL))
-    .catch(() => MEDIAPIPE_MODEL_URL);
-  const detector = await mod.ObjectDetector.createFromOptions(wasm, {
-    baseOptions: { modelAssetPath: modelUrl },
-    runningMode: 'IMAGE',
-    scoreThreshold: 0.5,
-    categoryAllowlist: ['person'],
-  });
-  modelLoaded = true;
-  return detector;
-}
-
-/**
- * Lazily loads and caches the MediaPipe person detector.
- * Resets the cached promise on failure so the operator can retry later.
- */
-export function loadPersonDetector(): Promise<PersonDetectorInstance> {
-  if (!modelPromise) {
-    modelPromise = createDetector().catch((err) => {
-      modelPromise = null;
-      modelLoaded = false;
-      throw err;
-    });
-  }
-  return modelPromise;
 }
 
 export function computeScaledDimensions(

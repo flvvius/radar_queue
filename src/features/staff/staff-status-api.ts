@@ -1,4 +1,10 @@
-/** POST /api/staff/status; every failure comes back as a staff-readable message (nothing was applied). */
+/** No answer in this long: the button unlocks instead of waiting out a stalled festival network (#82). */
+export const STAFF_STATUS_TIMEOUT_MS = 10_000;
+
+/**
+ * POST /api/staff/status; every failure comes back as a staff-readable message. Server errors mean
+ * nothing was applied; a timeout can't know, so it says to check the current state.
+ */
 export async function postStaffStatus(body: Record<string, unknown>): Promise<{ ok: true } | { ok: false; message: string }> {
   let res: Response;
   let j: { ok?: boolean; error?: string } | null = null;
@@ -8,9 +14,13 @@ export async function postStaffStatus(body: Record<string, unknown>): Promise<{ 
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(STAFF_STATUS_TIMEOUT_MS),
     });
     j = await res.json().catch(() => null);
-  } catch {
+  } catch (err) {
+    if ((err as DOMException | null)?.name === 'TimeoutError') {
+      return { ok: false, message: 'Ops nu a răspuns în 10 s. Poate NU s-a aplicat: verifică starea afișată și reîncearcă.' };
+    }
     return { ok: false, message: 'Fără semnal: schimbarea NU a ajuns la Ops. Reîncearcă când revine semnalul.' };
   }
   if (res.ok && j?.ok !== false) return { ok: true };

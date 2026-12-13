@@ -579,7 +579,8 @@ export default function StaffPad() {
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 500);
+    // 1 s is enough for the lock / pause countdowns (whole seconds); 500 ms doubled the re-renders (#82).
+    const id = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -1064,15 +1065,21 @@ export default function StaffPad() {
   const [cam, setCam] = useState<'off' | 'starting' | 'on'>('off');
   const [camError, setCamError] = useState<string | null>(null);
   const [engine, setEngine] = useState<'BarcodeDetector' | 'jsQR' | null>(null);
+  const qrWorkerRef = useRef<Worker | null>(null);
+  const stopQrWorker = useCallback(() => {
+    qrWorkerRef.current?.terminate();
+    qrWorkerRef.current = null;
+  }, []);
 
   const stopCamera = useCallback(() => {
     sessionRef.current += 1;
+    stopQrWorker();
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     setCam('off');
     setEngine(null);
-  }, []);
+  }, [stopQrWorker]);
 
   const startCamera = useCallback(async () => {
     setCamError(null);
@@ -1136,19 +1143,56 @@ export default function StaffPad() {
     }
     if (!decode) {
       try {
-        const jsQR = (await import('jsqr')).default;
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) throw new Error('no 2d context');
-        decode = async (v) => {
+        const grab = (v: HTMLVideoElement) => {
           const scale = Math.min(1, 640 / v.videoWidth);
           const w = Math.round(v.videoWidth * scale);
           const h = Math.round(v.videoHeight * scale);
           if (canvas.width !== w) canvas.width = w;
           if (canvas.height !== h) canvas.height = h;
           ctx.drawImage(v, 0, 0, w, h);
-          return jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' })?.data ?? null;
+          return ctx.getImageData(0, 0, w, h);
         };
+        // jsQR runs in a worker so keypad taps and scrolling stay smooth (#82); main thread only if workers fail.
+        let worker: Worker | null = null;
+        try {
+          worker = new Worker(new URL('./qr-decode.worker.ts', import.meta.url), { type: 'module' });
+        } catch {
+          worker = null;
+        }
+        if (worker) {
+          stopQrWorker();
+          qrWorkerRef.current = worker;
+          const w = worker;
+          let seq = 0;
+          decode = (v) =>
+            new Promise<string | null>((resolve, reject) => {
+              const img = grab(v);
+              const id = ++seq;
+              const onMsg = (e: MessageEvent<{ id: number; text: string | null }>) => {
+                if (e.data.id !== id) return;
+                w.removeEventListener('message', onMsg);
+                w.removeEventListener('error', onErr);
+                resolve(e.data.text);
+              };
+              const onErr = () => {
+                w.removeEventListener('message', onMsg);
+                w.removeEventListener('error', onErr);
+                reject(new Error('qr worker failed'));
+              };
+              w.addEventListener('message', onMsg);
+              w.addEventListener('error', onErr);
+              w.postMessage({ id, data: img.data.buffer, width: img.width, height: img.height }, [img.data.buffer]);
+            });
+        } else {
+          const jsQR = (await import('jsqr')).default;
+          decode = async (v) => {
+            const img = grab(v);
+            return jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
+          };
+        }
         setEngine('jsQR');
       } catch {
         if (session === sessionRef.current) {
@@ -1174,17 +1218,21 @@ export default function StaffPad() {
           continue; // transient decode error
         }
         if (!text || session !== sessionRef.current || flashOpenRef.current) continue;
+        // A check already running (e.g. a typed code waiting on the server): don't mark this QR as seen,
+        // so it is read again once the check ends instead of being ignored while it stays in view (#82).
+        if (verifyingRef.current) continue;
         const t = Date.now();
         if (text === lastScanRef.current.text && t - lastScanRef.current.at < SAME_CODE_IGNORE_MS) {
           lastScanRef.current.at = t; // still in view: keep ignoring it
           continue;
         }
         lastScanRef.current = { text, at: t };
-        await redeemRef.current(text, 'qr');
+        const verdict = await redeemRef.current(text, 'qr');
+        if (verdict === 'busy') lastScanRef.current = { text: '', at: 0 };
       }
     };
     void loop();
-  }, [stopCamera]);
+  }, [stopCamera, stopQrWorker]);
 
   // Release the camera when hidden (battery, iOS) and on unmount.
   useEffect(() => {
@@ -1195,10 +1243,11 @@ export default function StaffPad() {
     return () => {
       document.removeEventListener('visibilitychange', onVis);
       sessionRef.current += 1;
+      stopQrWorker();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [stopCamera]);
+  }, [stopCamera, stopQrWorker]);
 
   const toggleCounter = useCallback(() => {
     setCounterOpen((open) => {
@@ -1216,6 +1265,7 @@ export default function StaffPad() {
   const opt = optimistic && optimistic.bar === bar && now - optimistic.at < 10_000 ? optimistic : null;
   const band: StaffOverrideBand = opt?.band ?? venue?.staffOverride ?? 'none';
 
+  const bandSeqRef = useRef(0);
   const pickBand = useCallback(
     async (b: StaffOverrideBand) => {
       if (!venue) {
@@ -1231,7 +1281,9 @@ export default function StaffPad() {
       setOptimistic({ bar, band: next, at: Date.now() });
       vibrate([30]);
       // No opStatus: the server keeps the current status, so a band tap never reopens or pauses the bar.
+      const seq = ++bandSeqRef.current;
       const r = await postStaffStatus({ venueId: bar, staffOverride: next });
+      if (seq !== bandSeqRef.current) return; // a newer tap or a bar switch owns the screen now
       setStatusMsg(r.ok ? null : r.message);
       if (!r.ok) setOptimistic(null);
     },
@@ -1347,6 +1399,7 @@ export default function StaffPad() {
     lastValidRef.current = null;
     setStatusMsg(null);
     setOptimistic(null);
+    bandSeqRef.current += 1;
     setSyncMsg(null);
     closeFlash();
   }, [bar, stopCamera, closeFlash]);
@@ -1376,6 +1429,21 @@ export default function StaffPad() {
     setCode((c) => c.slice(0, -1));
   }, [locked]);
 
+  // Tonight's vouchers at this place: the phone keeps older nights and refused scans too.
+  // Memoized: festivalDayOf (Intl) per row ran on every keypad tap and clock tick (#82).
+  const today = currentFestivalDay(now, DEFAULT_FESTIVAL_DAY);
+  const myScans = useMemo(
+    () =>
+      ledger.filter(
+        (r) =>
+          r.venueId === bar &&
+          r.status !== 'rejected' &&
+          r.status !== 'conflict' &&
+          festivalDayOf(r.redeemedAtMs, DEFAULT_FESTIVAL_DAY) === today,
+      ),
+    [ledger, bar, today],
+  );
+
   // ─────────────────────────────────────────────────────────────────────────
   if (!barOptions.length) {
     return (
@@ -1399,15 +1467,6 @@ export default function StaffPad() {
   // only voucher places queue scans, so only they get «Sincronizează acum».
   const showConn = task === 'queue' || task === (place?.vouchers ? 'scan' : 'activity');
   const showSync = !!place?.vouchers && task === 'scan';
-  // Tonight's vouchers at this place: the phone keeps older nights and refused scans too.
-  const today = currentFestivalDay(Date.now(), DEFAULT_FESTIVAL_DAY);
-  const myScans = ledger.filter(
-    (r) =>
-      r.venueId === bar &&
-      r.status !== 'rejected' &&
-      r.status !== 'conflict' &&
-      festivalDayOf(r.redeemedAtMs, DEFAULT_FESTIVAL_DAY) === today,
-  );
   return (
     <div className="sp-root" role="main">
       <style>{SCOPED_CSS}</style>

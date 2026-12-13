@@ -67,7 +67,19 @@ const DB_NAME = 'queue_radar_offline_v1';
 const DB_VERSION = 2;
 const SCANNER_SEQ_KEY = 'scanner_seq';
 
+// One cached connection (#82): reopening per call made every scan wait for a fresh open.
+let dbPromise: Promise<IDBDatabase> | null = null;
 function openDb(): Promise<IDBDatabase> {
+  if (!dbPromise) {
+    dbPromise = openDbFresh().catch((e) => {
+      dbPromise = null;
+      throw e;
+    });
+  }
+  return dbPromise;
+}
+
+function openDbFresh(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('IndexedDB unavailable'));
@@ -94,7 +106,13 @@ function openDb(): Promise<IDBDatabase> {
     req.onsuccess = () => {
       const db = req.result;
       // Let a newer tab upgrade the schema instead of blocking it.
-      db.onversionchange = () => db.close();
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      db.onclose = () => {
+        dbPromise = null;
+      };
       resolve(db);
     };
     req.onerror = () => reject(req.error);

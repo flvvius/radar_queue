@@ -719,7 +719,7 @@ export const FEATURES: Feature[] = [
     title: 'Offline pass scanner',
     what: 'Staff scan passes with no signal. A pass works once, and every result is visible until synced.',
     status: 'partial',
-    have: ['Scan a signed pass offline and block local reuse', 'Saved scans survive a restart and reconnect with the original event ID', 'Distinguish an identical retry from two scanners presenting the same pass, even at the same instant', 'A scan the server refuses for this phone (401/403) stays queued without holding back newer scans and check-ins'],
+    have: ['Scan a signed pass offline and block local reuse', 'Saved scans survive a restart and reconnect with the original event ID', 'Distinguish an identical retry from two scanners presenting the same pass, even at the same instant', 'A scan the server refuses for this phone (401/403) stays queued without holding back newer scans and check-ins', 'A QR held up while a typed code is still checking is read as soon as the check ends; on iPhone Safari the QR decoder runs off the main thread so the keypad stays smooth'],
     missing: ['Two disconnected scanners can each accept a provisional scan before reconnecting'],
     updated: '2026-12-13',
     where: ['src/features/staff/StaffPad.tsx', 'src/lib/outbox-db.ts', 'server/scan-receipts.ts'],
@@ -736,6 +736,7 @@ export const FEATURES: Feature[] = [
       'Pick 5, 10, 15 or 1–60 min before pausing and change it during the pause; the end time and time left show on every staff phone and in Ops',
       'A change from an old view is refused, so it never reopens or reshapes a newer pause, a POS fault, an ice pause or a closure; failed or offline taps show why and return to the confirmed state',
       'Mod avion blocks pausing and wait-band taps too, so a simulated offline phone never changes the live bar; water points and toilets get their own wording',
+      'A stalled network unlocks the pause and wait-band buttons after 10 s and says the change may not have applied; a reply for a bar the staffer left is ignored',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -933,6 +934,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['offline-scanner', 'staff-pause', 'camera-counting'],
+    text: 'The staff scanner reads a QR held up during a pending code check instead of ignoring it, keeps the keypad smooth on iPhone, never locks the pause buttons on a stalled network, and the camera counters run detection off the main thread.',
+  },
   {
     date: '2026-12-13',
     features: ['ops-compact-layout', 'ops-crowd-heatmap', 'campaign-approval', 'surge-suggestions', 'copilot', 'sponsor-report', 'incrementality', 'what-if', 'scheduled-offers', 'offer-review', 'flash-activations'],

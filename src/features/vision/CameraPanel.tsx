@@ -16,8 +16,6 @@ import {
   clampQueueCount,
   computeScaledDimensions,
   drawPersonBoxes,
-  isDetectorLoaded,
-  loadPersonDetector,
   postQueueObservation,
   pushRollingMedian,
   ROLLING_MEDIAN_WINDOW,
@@ -26,6 +24,7 @@ import {
   type QueueObservationPayload,
 } from '@/engine/vision';
 import { VISION_DEFAULTS } from './count-core';
+import { createDetectorClient, type DetectorClient } from './detector-client';
 import { DEMO_CLIPS, DEMO_FOOTAGE_LABEL, demoClipUrl, type DemoClip } from './demo-clips';
 import './CameraPanel.css';
 import { DemoTape } from '@/components/DemoTape';
@@ -45,6 +44,11 @@ interface FeedbackState {
   title: string;
   detail?: string;
 }
+
+const SUBMIT_TIMEOUT_MS = 12_000;
+
+/** The browser caches the bundled model after the first load in this tab. */
+let detectorLoadedOnce = false;
 
 // The server only takes queue counts for bars (store.observeQueue), so Ops counts bars only.
 const BAR_VENUES = NIBIRU_VENUES.filter((v) => v.kind === 'bar');
@@ -81,7 +85,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
   const [cameraFrames, setCameraFrames] = useState<number>(0);
   const [cameraCaptureKind, setCameraCaptureKind] = useState<'photo' | 'webcam' | 'demo' | null>(null);
   const [demoClip, setDemoClip] = useState<DemoClip | null>(null);
-  const [modelReady, setModelReady] = useState<boolean>(() => isDetectorLoaded());
+  const [modelReady, setModelReady] = useState<boolean>(() => detectorLoadedOnce);
 
   const [manualCount, setManualCount] = useState<number>(25);
   const [submittingSource, setSubmittingSource] = useState<ObservationSource | null>(null);
@@ -102,6 +106,12 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
   const sessionRef = useRef<number>(0);
   const historyRef = useRef<number[]>([]);
   const abortRef = useRef<AbortController | null>(null);
+  // MediaPipe lives in a worker (never on the UI thread); kept between sources, freed on stop/unmount.
+  const detectorRef = useRef<DetectorClient | null>(null);
+  const disposeDetector = useCallback(() => {
+    detectorRef.current?.dispose();
+    detectorRef.current = null;
+  }, []);
 
   const selectedBar = useMemo(
     () => BAR_VENUES.find((b) => b.id === venueId) ?? BAR_VENUES[0],
@@ -157,10 +167,12 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
     const onVisibility = () => {
       if (document.hidden && (streamRef.current || timerRef.current !== null || videoRef.current?.hasAttribute('src'))) {
         clearVision('Camera a fost oprită automat la schimbarea filei.');
+        disposeDetector();
       }
     };
     const onPageHide = () => {
       clearVision();
+      disposeDetector();
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onPageHide);
@@ -169,13 +181,14 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
       window.removeEventListener('pagehide', onPageHide);
       abortRef.current?.abort();
       clearVision();
+      disposeDetector();
     };
-  }, [clearVision]);
+  }, [clearVision, disposeDetector]);
 
   const inspectSource = useCallback(
     async (file: File | null, demo: DemoClip | null = null) => {
       clearVision(
-        isDetectorLoaded()
+        detectorLoadedOnce
           ? 'Se pregătește analiza locală…'
           : 'Prima pornire încarcă detectorul local (câteva secunde)…',
         false,
@@ -187,12 +200,16 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
 
       let bitmap: ImageBitmap | null = null;
       try {
-        const detector = await loadPersonDetector();
-        // The shared loader bakes in 0.5; the live object is a MediaPipe ObjectDetector,
-        // so align it with the tuned count-core threshold used on /staff.
-        await (detector as Partial<{ setOptions(o: { scoreThreshold: number }): Promise<void> }>).setOptions?.({
-          scoreThreshold: VISION_DEFAULTS.scoreThreshold,
-        });
+        if (!detectorRef.current) detectorRef.current = createDetectorClient();
+        const detector = detectorRef.current;
+        try {
+          await detector.ready;
+        } catch (err) {
+          // A failed or stalled load is not reusable: the next try starts a fresh worker.
+          if (detectorRef.current === detector) disposeDetector();
+          throw err;
+        }
+        detectorLoadedOnce = true;
         setModelReady(true);
         if (sessionId !== sessionRef.current) return;
 
@@ -285,7 +302,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
         const dims = computeScaledDimensions(sourceW, sourceH);
         canvas.width = dims.width;
         canvas.height = dims.height;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const ctx = canvas.getContext('2d');
         if (!ctx) {
           clearVision('Contextul 2D al previzualizării nu este disponibil.', true);
           return;
@@ -295,11 +312,24 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
         setMode(kind);
         setCameraCaptureKind(kind);
 
-        const sampleFrame = () => {
+        const sampleFrame = async () => {
           if (sessionId !== sessionRef.current) return;
           try {
             ctx.drawImage(sourceEl, 0, 0, canvas.width, canvas.height);
-            const detections = detector.detect(canvas).detections ?? [];
+            // The worker gets a copy of the scaled frame; the canvas keeps it for the boxes.
+            const frame = await createImageBitmap(canvas);
+            if (sessionId !== sessionRef.current) {
+              frame.close();
+              return;
+            }
+            const found = await detector.detect(frame);
+            if (sessionId !== sessionRef.current) return;
+            const W = canvas.width;
+            const H = canvas.height;
+            // Same tuned threshold as count-core on /staff (the worker returns ≥0.3).
+            const detections = found
+              .filter((d) => d.label === 'person' && d.score >= VISION_DEFAULTS.scoreThreshold)
+              .map((d) => ({ boundingBox: { originX: d.x * W, originY: d.y * H, width: d.width * W, height: d.height * H } }));
             drawPersonBoxes(ctx, detections, '#c0fb49');
 
             const { history, median } = pushRollingMedian(
@@ -318,9 +348,10 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
             );
 
             if (!file) {
-              timerRef.current = window.setTimeout(sampleFrame, WEBCAM_POLL_INTERVAL_MS);
+              timerRef.current = window.setTimeout(() => void sampleFrame(), WEBCAM_POLL_INTERVAL_MS);
             }
           } catch {
+            if (sessionId !== sessionRef.current) return;
             clearVision(
               'Nu s-a putut analiza cadrul. Încarcă o altă fotografie sau folosește introducerea manuală.',
               true,
@@ -328,7 +359,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
           }
         };
 
-        sampleFrame();
+        await sampleFrame();
       } catch (err) {
         if (sessionId !== sessionRef.current) return;
         const isPermissionDenied =
@@ -348,7 +379,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
         }
       }
     },
-    [clearVision],
+    [clearVision, disposeDetector],
   );
 
   const handlePhotoChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -392,10 +423,25 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
     setSubmittingSource(source);
     setFeedback(null);
 
+    // A stalled network must not keep both «Confirmă» buttons disabled: give up after 12 s.
+    let timedOut = false;
+    const timer = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, SUBMIT_TIMEOUT_MS);
     const result = await postQueueObservation(payload, controller.signal);
-    if (controller.signal.aborted) return;
+    window.clearTimeout(timer);
+    if (controller.signal.aborted && !timedOut) return;
 
     setSubmittingSource(null);
+    if (timedOut && !result.ok) {
+      setFeedback({
+        kind: 'err',
+        title: 'Observația nu a putut fi aplicată.',
+        detail: 'Serverul nu a răspuns în 12 s. Verifică rețeaua și încearcă din nou.',
+      });
+      return;
+    }
 
     if (result.ok) {
       if (source === 'camera') {
@@ -559,7 +605,10 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
             <button
               type="button"
               className="vis-btn vis-btn-danger"
-              onClick={() => clearVision()}
+              onClick={() => {
+                clearVision();
+                disposeDetector();
+              }}
             >
               <Square size="0.9em" strokeWidth={2.3} aria-hidden="true" />
               <span>Oprește și șterge</span>

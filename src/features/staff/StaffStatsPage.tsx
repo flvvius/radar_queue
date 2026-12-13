@@ -116,10 +116,17 @@ export default function StaffStatsPage() {
   venueRef.current = venue;
   const reportRef = useRef(report);
   reportRef.current = report;
+  // One request per bar at a time, capped at one refresh interval: no pile-up on a stalled network (#82).
+  const inFlightRef = useRef<string | null>(null);
   const load = useCallback(async () => {
-    if (!venue) return;
+    if (!venue || inFlightRef.current === venue) return;
+    inFlightRef.current = venue;
     try {
-      const res = await fetch(`/api/staff/stats?venue=${encodeURIComponent(venue)}`, { credentials: 'same-origin', cache: 'no-store' });
+      const res = await fetch(`/api/staff/stats?venue=${encodeURIComponent(venue)}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(REFRESH_MS),
+      });
       const body = (await res.json()) as { ok: boolean; report?: StaffStatsReport; error?: string };
       // a reply for the bar the staffer just switched away from must not land on the new one
       if (venueRef.current !== venue) return;
@@ -133,6 +140,8 @@ export default function StaffStatsPage() {
     } catch {
       if (venueRef.current !== venue) return;
       setError(reportRef.current?.venueId === venue ? 'Fără conexiune. Arăt ultimele date primite.' : 'Fără conexiune. Nu am date pentru acest bar încă.');
+    } finally {
+      if (inFlightRef.current === venue) inFlightRef.current = null;
     }
   }, [venue]);
 

@@ -115,7 +115,11 @@ export function StaffPauseControl({
   }, [expired, pause]);
 
   // Switching bar resets the local editing state.
+  // A reply for the bar the staffer left (or an older tap) is dropped, and the buttons unlock (#82).
+  const sendSeqRef = useRef(0);
   useEffect(() => {
+    sendSeqRef.current += 1;
+    setBusy(false);
     setPending(null);
     setMsg(null);
     setCustomOpen(false);
@@ -123,10 +127,12 @@ export function StaffPauseControl({
 
   const send = useCallback(
     async (next: Pending, body: Record<string, unknown>) => {
+      const seq = ++sendSeqRef.current;
       setBusy(true);
       setPending(next);
       vibrate([60]);
       const r = await postStaffStatus({ venueId: bar, ...body });
+      if (seq !== sendSeqRef.current) return;
       setBusy(false);
       if (r.ok) {
         setMsg(null);

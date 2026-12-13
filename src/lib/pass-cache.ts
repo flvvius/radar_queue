@@ -108,8 +108,45 @@ async function getKv<T>(key: string): Promise<T | undefined> {
   });
 }
 
-/** Save the view this session received; drops the legacy unscoped copy. Also keeps the verifier key. */
-export async function saveScopedSnapshot(ownerKey: string, state: RadarWorldState): Promise<void> {
+// Snapshots arrive about once a second; each full write holds the `kv` store that a staff scan
+// (recordScanAtomically) also needs. Write at most every few seconds, always the newest view (#82).
+const SNAPSHOT_MIN_GAP_MS = 5_000;
+let snapPending: { ownerKey: string; state: RadarWorldState } | null = null;
+let snapTimer: ReturnType<typeof setTimeout> | null = null;
+let snapLastAt = 0;
+let snapLastOwner: string | null = null;
+let snapWaiters: Array<() => void> = [];
+
+/** Save the view this session received (coalesced); drops the legacy unscoped copy. Also keeps the verifier key. */
+export function saveScopedSnapshot(ownerKey: string, state: RadarWorldState): Promise<void> {
+  // A new identity writes at once so a stale view never outlives a session switch.
+  const ownerChanged = (snapPending?.ownerKey ?? snapLastOwner) !== ownerKey;
+  snapPending = { ownerKey, state };
+  const p = new Promise<void>((resolve) => snapWaiters.push(resolve));
+  if (ownerChanged && snapTimer) {
+    clearTimeout(snapTimer);
+    snapTimer = null;
+  }
+  if (!snapTimer) {
+    const wait = ownerChanged ? 0 : Math.max(0, snapLastAt + SNAPSHOT_MIN_GAP_MS - Date.now());
+    snapTimer = setTimeout(() => void flushScopedSnapshot(), wait);
+  }
+  return p;
+}
+
+async function flushScopedSnapshot(): Promise<void> {
+  snapTimer = null;
+  const next = snapPending;
+  const waiters = snapWaiters;
+  snapPending = null;
+  snapWaiters = [];
+  snapLastAt = Date.now();
+  if (next) snapLastOwner = next.ownerKey;
+  if (next) await writeScopedSnapshot(next.ownerKey, next.state);
+  waiters.forEach((w) => w());
+}
+
+async function writeScopedSnapshot(ownerKey: string, state: RadarWorldState): Promise<void> {
   const savedAtMs = Date.now();
   try {
     const d = await db();

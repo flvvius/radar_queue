@@ -29,6 +29,18 @@ import './vision.css';
 /** Bundled same-origin model only; the dedicated vision worker stays offline. */
 const MODEL_URLS = [`${import.meta.env.BASE_URL}vision/efficientdet_lite0.tflite`];
 
+/** Frames sent to the CPU detector are downscaled to this width (detections are normalized). */
+const DETECT_MAX_WIDTH = 640;
+
+function frameBitmap(v: HTMLVideoElement): Promise<ImageBitmap> {
+  if (v.videoWidth <= DETECT_MAX_WIDTH) return createImageBitmap(v);
+  const resizeHeight = Math.max(1, Math.round((v.videoHeight * DETECT_MAX_WIDTH) / v.videoWidth));
+  // Browsers without resize options fall back to the full frame.
+  return createImageBitmap(v, { resizeWidth: DETECT_MAX_WIDTH, resizeHeight, resizeQuality: 'low' }).catch(() =>
+    createImageBitmap(v),
+  );
+}
+
 const DEFAULT_ZONE: Polygon = [
   { x: 0.25, y: 0.35 },
   { x: 0.75, y: 0.35 },
@@ -85,6 +97,11 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
   const demoClipRef = useRef<DemoClip | null>(null);
   const detectionsRef = useRef<Detection[]>([]);
   const dragRef = useRef<number | null>(null);
+  const dragPointRef = useRef<{ x: number; y: number } | null>(null);
+  const dragRafRef = useRef(0);
+  const renderRef = useRef<() => void>(() => {});
+  const drawRafRef = useRef(0);
+  const canvasSizeRef = useRef<{ width: number; height: number } | null>(null);
   const onObsRef = useRef(onObservation);
   onObsRef.current = onObservation;
 
@@ -109,6 +126,14 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
   const emit = useCallback((obs: QueueCountObservation | null) => {
     // Hard guard: demo sessions never emit live venue telemetry.
     if (obs && !isolatorRef.current.isDemo) onObsRef.current(obs);
+  }, []);
+
+  const requestDraw = useCallback(() => {
+    if (drawRafRef.current) return;
+    drawRafRef.current = requestAnimationFrame(() => {
+      drawRafRef.current = 0;
+      renderRef.current();
+    });
   }, []);
 
   const stopWorker = useCallback((resetState = true) => {
@@ -249,6 +274,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
           const res = isolatorRef.current.recordDetection(ticket, msg.detections, zoneRef.current, Date.now());
           if (res.ignored) return; // late detection from before stop, replay, seek or source switch
           detectionsRef.current = msg.detections;
+          requestDraw();
           setOutsideCount(res.outsideZone);
           setTick((n) => n + 1);
           if (!res.isDemo && res.observation) {
@@ -264,7 +290,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       };
       init();
     },
-    [emit, stopMedia, stopWorker],
+    [emit, stopMedia, stopWorker, requestDraw],
   );
 
   // Capture loop: ≤5 fps, skip while the worker is busy, transfer and forget each frame.
@@ -285,7 +311,7 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       busyRef.current = true;
       lastSentRef.current = now;
       pendingTicketRef.current = ticket;
-      createImageBitmap(v).then(
+      frameBitmap(v).then(
         (bitmap) => {
           if (cancelled || workerRef.current !== w || !isolatorRef.current.isTicketCurrent(ticket)) {
             bitmap.close();
@@ -321,94 +347,109 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
   }, [source, detector]);
 
   // Overlay: zone polygon and local-only person boxes (green inside zone, dashed excluded outside).
-  useEffect(() => {
-    let raf = 0;
-    const render = () => {
-      const c = canvasRef.current;
-      if (!c) return;
-      const rect = c.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      if (c.width !== Math.round(rect.width * dpr)) c.width = Math.round(rect.width * dpr);
-      if (c.height !== Math.round(rect.height * dpr)) c.height = Math.round(rect.height * dpr);
-      const g = c.getContext('2d');
-      if (!g) return;
-      const W = c.width;
-      const H = c.height;
-      g.clearRect(0, 0, W, H);
-      const z = zoneRef.current;
-      const fullFrame = isFullFrameZone(z);
-      if (z.length) {
+  // Drawn once per change (detections ≤5 fps, zone, resize, render), never in a 60 Hz loop.
+  renderRef.current = () => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const rect = canvasSizeRef.current ?? c.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(rect.width * dpr)) c.width = Math.round(rect.width * dpr);
+    if (c.height !== Math.round(rect.height * dpr)) c.height = Math.round(rect.height * dpr);
+    const g = c.getContext('2d');
+    if (!g) return;
+    const W = c.width;
+    const H = c.height;
+    g.clearRect(0, 0, W, H);
+    const z = zoneRef.current;
+    const fullFrame = isFullFrameZone(z);
+    if (z.length) {
+      g.save();
+      g.beginPath();
+      z.forEach((p, i) => (i ? g.lineTo(p.x * W, p.y * H) : g.moveTo(p.x * W, p.y * H)));
+      g.closePath();
+      g.fillStyle = 'rgba(10,132,255,0.14)';
+      g.fill();
+      g.lineWidth = 3.5 * dpr;
+      g.strokeStyle = 'rgba(0,0,0,0.55)';
+      g.stroke();
+      g.lineWidth = 2 * dpr;
+      g.strokeStyle = '#0A84FF';
+      g.stroke();
+      if (!fullFrame || editing) {
+        for (const p of z) {
+          g.beginPath();
+          g.arc(p.x * W, p.y * H, (editing ? 5.5 : 3.5) * dpr, 0, Math.PI * 2);
+          g.fillStyle = '#FFFFFF';
+          g.fill();
+          g.lineWidth = 1.5 * dpr;
+          g.strokeStyle = '#0A84FF';
+          g.stroke();
+        }
+      }
+      g.restore();
+    }
+    if (source !== 'none') {
+      const { classified } = classifyDetectionsInZone(detectionsRef.current, z);
+      for (const item of classified) {
+        const { detection: d, inZone, foot } = item;
         g.save();
-        g.beginPath();
-        z.forEach((p, i) => (i ? g.lineTo(p.x * W, p.y * H) : g.moveTo(p.x * W, p.y * H)));
-        g.closePath();
-        g.fillStyle = 'rgba(10,132,255,0.14)';
-        g.fill();
-        g.lineWidth = 3.5 * dpr;
-        g.strokeStyle = 'rgba(0,0,0,0.55)';
-        g.stroke();
-        g.lineWidth = 2 * dpr;
-        g.strokeStyle = '#0A84FF';
-        g.stroke();
-        if (!fullFrame || editing) {
-          for (const p of z) {
-            g.beginPath();
-            g.arc(p.x * W, p.y * H, (editing ? 5.5 : 3.5) * dpr, 0, Math.PI * 2);
-            g.fillStyle = '#FFFFFF';
-            g.fill();
-            g.lineWidth = 1.5 * dpr;
-            g.strokeStyle = '#0A84FF';
-            g.stroke();
-          }
+        if (inZone) {
+          g.lineWidth = 1.8 * dpr;
+          g.strokeStyle = 'rgba(48,209,88,0.95)';
+          g.strokeRect(d.x * W, d.y * H, d.width * W, d.height * H);
+          g.beginPath();
+          g.arc(foot.x * W, foot.y * H, 3.5 * dpr, 0, Math.PI * 2);
+          g.fillStyle = '#30D158';
+          g.fill();
+        } else {
+          g.setLineDash([5 * dpr, 4 * dpr]);
+          g.lineWidth = 2.6 * dpr;
+          g.strokeStyle = 'rgba(0,0,0,0.45)';
+          g.strokeRect(d.x * W, d.y * H, d.width * W, d.height * H);
+          g.lineWidth = 1.5 * dpr;
+          g.strokeStyle = 'rgba(255,255,255,0.85)';
+          g.strokeRect(d.x * W, d.y * H, d.width * W, d.height * H);
+          g.setLineDash([]);
+          g.beginPath();
+          g.arc(foot.x * W, foot.y * H, 3.5 * dpr, 0, Math.PI * 2);
+          g.fillStyle = 'rgba(0,0,0,0.45)';
+          g.fill();
+          g.lineWidth = 1.5 * dpr;
+          g.strokeStyle = 'rgba(255,255,255,0.85)';
+          g.stroke();
         }
         g.restore();
       }
-      if (source !== 'none') {
-        const { classified } = classifyDetectionsInZone(detectionsRef.current, z);
-        for (const item of classified) {
-          const { detection: d, inZone, foot } = item;
-          g.save();
-          if (inZone) {
-            g.lineWidth = 1.8 * dpr;
-            g.strokeStyle = 'rgba(48,209,88,0.95)';
-            g.strokeRect(d.x * W, d.y * H, d.width * W, d.height * H);
-            g.beginPath();
-            g.arc(foot.x * W, foot.y * H, 3.5 * dpr, 0, Math.PI * 2);
-            g.fillStyle = '#30D158';
-            g.fill();
-          } else {
-            g.setLineDash([5 * dpr, 4 * dpr]);
-            g.lineWidth = 2.6 * dpr;
-            g.strokeStyle = 'rgba(0,0,0,0.45)';
-            g.strokeRect(d.x * W, d.y * H, d.width * W, d.height * H);
-            g.lineWidth = 1.5 * dpr;
-            g.strokeStyle = 'rgba(255,255,255,0.85)';
-            g.strokeRect(d.x * W, d.y * H, d.width * W, d.height * H);
-            g.setLineDash([]);
-            g.beginPath();
-            g.arc(foot.x * W, foot.y * H, 3.5 * dpr, 0, Math.PI * 2);
-            g.fillStyle = 'rgba(0,0,0,0.45)';
-            g.fill();
-            g.lineWidth = 1.5 * dpr;
-            g.strokeStyle = 'rgba(255,255,255,0.85)';
-            g.stroke();
-          }
-          g.restore();
-        }
-      }
-    };
-    if (source === 'none' && !editing) {
-      render();
-      window.addEventListener('resize', render);
-      return () => window.removeEventListener('resize', render);
     }
-    const draw = () => {
-      raf = requestAnimationFrame(draw);
-      render();
+  };
+  useEffect(() => {
+    requestDraw();
+  });
+  useEffect(() => {
+    const c = canvasRef.current;
+    const onResize = () => {
+      canvasSizeRef.current = null;
+      requestDraw();
     };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [source, editing, zone, aspect]);
+    window.addEventListener('resize', onResize);
+    let ro: ResizeObserver | null = null;
+    if (c && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver((entries) => {
+        const r = entries[0]?.contentRect;
+        canvasSizeRef.current = r ? { width: r.width, height: r.height } : null;
+        requestDraw();
+      });
+      ro.observe(c);
+    }
+    return () => {
+      window.removeEventListener('resize', onResize);
+      ro?.disconnect();
+      cancelAnimationFrame(drawRafRef.current);
+      drawRafRef.current = 0;
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = 0;
+    };
+  }, [requestDraw]);
 
   // Refresh badge and sample age once a second while active or after live samples exist.
   useEffect(() => {
@@ -462,7 +503,10 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
 
     let stream: MediaStream | null = null;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
       if (!mountedRef.current || isolatorRef.current.sessionToken !== token) {
         stopTracks(stream);
         return;
@@ -640,13 +684,25 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       setZone((z) => [...z, p]);
     }
   };
-  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  // One zone update per animation frame while dragging, not one per pointer event.
+  const flushDrag = () => {
+    dragRafRef.current = 0;
     const i = dragRef.current;
-    if (i === null) return;
-    const p = toNorm(e);
+    const p = dragPointRef.current;
+    dragPointRef.current = null;
+    if (i === null || !p) return;
     setZone((z) => z.map((q, j) => (j === i ? p : q)));
   };
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (dragRef.current === null) return;
+    dragPointRef.current = toNorm(e);
+    if (!dragRafRef.current) dragRafRef.current = requestAnimationFrame(flushDrag);
+  };
   const onPointerUp = () => {
+    if (dragRafRef.current) {
+      cancelAnimationFrame(dragRafRef.current);
+      flushDrag();
+    }
     dragRef.current = null;
   };
 

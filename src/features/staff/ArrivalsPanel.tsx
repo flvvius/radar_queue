@@ -61,9 +61,16 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
 
   const venueRef = useRef(venueId);
   venueRef.current = venueId;
+  // One request at a time, each capped at one poll interval, so a stalled network never piles them up (#82).
+  const inFlightRef = useRef<string | null>(null);
   const load = useCallback(async () => {
+    if (inFlightRef.current === venueId) return;
+    inFlightRef.current = venueId;
     try {
-      const res = await fetch(`/api/staff/arrivals?venueId=${encodeURIComponent(venueId)}`, { credentials: 'same-origin' });
+      const res = await fetch(`/api/staff/arrivals?venueId=${encodeURIComponent(venueId)}`, {
+        credentials: 'same-origin',
+        signal: AbortSignal.timeout(POLL_MS),
+      });
       if (venueRef.current !== venueId) return;
       if (res.status === 401 || res.status === 403) {
         setList(null);
@@ -79,6 +86,8 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
     } catch {
       // a failure for the bar the staffer just left must not flag the new one
       if (venueRef.current === venueId) setError('net');
+    } finally {
+      if (inFlightRef.current === venueId) inFlightRef.current = null;
     }
   }, [venueId]);
 
