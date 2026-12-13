@@ -18,7 +18,8 @@ import {
 import type { SquadGroup, VenueKind, VenueLiveState } from '@/engine/types';
 import { VENUE_BY_ID, isMinorForAlcohol, servesAlcohol, walkMetersBetween } from '@/engine/nibiru-venues';
 import { fetchDemoPosterPath } from './demo-poster';
-import { displayWait, FAN_ZONES, formatAge, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
+import { displayWait, FAN_ZONES, formatAge, ronFor, voucherPhase, zoneCentroid, zoneOfVenue } from './fan-format';
+import { placeLabel } from '@/engine/place-label';
 import { useRadar } from '@/lib/radar-client';
 import {
   detectHostContext,
@@ -841,7 +842,20 @@ export default function AttendeeApp() {
   }, [state, activeSquad, deviceId, effectiveNowMs, showNotice]);
 
   // ---- Toasts: server voucher push wins over local notices ----
-  const toast = activeToast ?? notice;
+  // The server's voucher push is written in Romanian: English fans get it rebuilt from the campaign it announces.
+  const pushEn = useMemo(() => {
+    if (!activeToast || t.locale !== 'en' || !activeToast.venueId) return null;
+    const alloc = activeCampaign?.allocations.find((a) => a.venueId === activeToast.venueId);
+    const name = placeLabel(VENUE_BY_ID[activeToast.venueId]?.shortName ?? alloc?.venueName ?? '', 'en');
+    const title = `Short queue at ${name}`;
+    if (!alloc || !activeCampaign) return { ...activeToast, title, body: 'A shorter queue nearby, with a voucher. Tap to see it.' };
+    const origin = placeLabel(VENUE_BY_ID[activeCampaign.originVenueId]?.shortName ?? '', 'en');
+    const body = `${origin} is packed. At ${name} you wait ~${Math.max(1, Math.round(alloc.currentWaitMin))} min, a ${alloc.walkMin} min walk · −${alloc.discountPct}% (max ${ronFor(alloc.discountCapRon, 'en')} RON) from ${alloc.sponsorName}, valid for the walk + 10 min at the bar.`;
+    return { ...activeToast, title, body };
+    // the text is frozen per push: live waits must not rewrite it while it is on screen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeToast, t.locale]);
+  const toast = pushEn ?? activeToast ?? notice;
   /** A local notice may open a tab when tapped (a friend's ping opens Squad). */
   const toastTab = !activeToast ? notice?.tab : undefined;
   // A server push replaces any local notice; otherwise the old notice would come back once the push is dismissed.
