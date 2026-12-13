@@ -50,7 +50,8 @@ function fmtStamp(ms: number): string {
   });
 }
 
-function downloadCsv(p: SponsorReportProjection) {
+/** False when the browser refused the file, so the button can say so instead of doing nothing. */
+function downloadCsv(p: SponsorReportProjection): boolean {
   try {
     const blob = new Blob([sponsorReportCsv(p)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -62,10 +63,14 @@ function downloadCsv(p: SponsorReportProjection) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
   } catch (err) {
     console.error('Sponsor CSV export failed', err);
+    return false;
   }
 }
+
+const CSV_FAILED = 'CSV-ul nu s-a putut descărca. Folosește „Tipărește / PDF” sau încearcă din alt browser.';
 
 function Basis({ b }: { b: ReportLine['basis'] }) {
   return (
@@ -94,6 +99,7 @@ function SponsorReport({ onClose, hasControl }: { onClose: () => void; hasContro
 
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(dialogRef, onClose);
+  const [csvFailed, setCsvFailed] = useState(false);
 
   const hero = useMemo(() => {
     if (!snap) return null;
@@ -117,7 +123,7 @@ function SponsorReport({ onClose, hasControl }: { onClose: () => void; hasContro
             <RefreshCw size={16} strokeWidth={2.4} aria-hidden="true" />
             Snapshot nou
           </button>
-          <button type="button" className="qr-btn qr-btn-quiet" disabled={!snap} onClick={() => snap && downloadCsv(snap)}>
+          <button type="button" className="qr-btn qr-btn-quiet" disabled={!snap} onClick={() => snap && setCsvFailed(!downloadCsv(snap))}>
             <Download size={16} strokeWidth={2.4} aria-hidden="true" />
             Descarcă CSV
           </button>
@@ -126,6 +132,11 @@ function SponsorReport({ onClose, hasControl }: { onClose: () => void; hasContro
             Tipărește / PDF
           </button>
         </div>
+        {csvFailed && (
+          <p className="spr-warn" role="alert">
+            {CSV_FAILED}
+          </p>
+        )}
         <article className="qr-report-sheet">
           {!snap || !hero ? (
             <p className="lede">Aștept starea de la server…</p>
@@ -278,13 +289,14 @@ export function SponsorRoiPanel() {
   const [hasControl, setHasControl] = useState(false);
   const onControlData = useCallback((has: boolean) => setHasControl(has), []);
   const p = useMemo(() => (state ? buildSponsorReport(state) : null), [state]);
+  const [csvFailed, setCsvFailed] = useState(false);
 
   return (
     <div className="ops-panel-scroll">
       <div className="ops-sec-head">
         <h2 className="ops-h2 text-display">Sponsori</h2>
         <div className="spr-actions">
-          <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" disabled={!p} onClick={() => p && downloadCsv(p)}>
+          <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" disabled={!p} onClick={() => p && setCsvFailed(!downloadCsv(p))}>
             <Download size="1.05em" strokeWidth={2.3} aria-hidden="true" />
             CSV
           </button>
@@ -294,6 +306,11 @@ export function SponsorRoiPanel() {
           </button>
         </div>
       </div>
+      {csvFailed && (
+        <p className="spr-warn" role="alert">
+          {CSV_FAILED}
+        </p>
+      )}
 
       {!p ? (
         <p className="ops-empty">Aștept starea de la server.</p>
