@@ -49,6 +49,8 @@
   --jam-fill: #FF6150;
   --off-fill: #5A5A5F;
   --on-status: #0B0B0C;
+  /* Text on --off-fill (paused/outage): passes 4.5:1 in each theme. */
+  --on-off: #FFFFFF;
   /* Quiet tints for map areas and wells. */
   --clear-bg: #12291C;
   --build-bg: #2E2410;
@@ -117,6 +119,7 @@
   --jam-fill: #FF5240;
   --off-fill: #AEAEA9;
   --on-status: #0B0B0C;
+  --on-off: #0B0B0C;
   --clear-bg: #E3F6EA;
   --build-bg: #FFF2D9;
   --jam-bg: #FFE6E2;
@@ -489,7 +492,7 @@ button,
 .status-block[data-sev="build"] { background: var(--build-fill); }
 .status-block[data-sev="jam"] { background: var(--jam-fill); }
 .status-block[data-sev="paused"],
-.status-block[data-sev="outage"] { background: var(--off-fill); color: #fff; }
+.status-block[data-sev="outage"] { background: var(--off-fill); color: var(--on-off); }
 
 /* ---------- Voucher pass ---------- */
 

@@ -114,6 +114,11 @@ const PAGE_CSS = `
 .bi-h1 { font-size: 34px; letter-spacing: -0.035em; }
 .bi-h1 em { font-style: normal; color: var(--accent-text); }
 
+/* Short screens (1280×720 projectors): the page scrolls instead of clipping the phone and log. */
+@media (max-height: 820px) {
+  .bi-root { height: auto; min-height: 100vh; overflow: visible; }
+}
+
 /* Phones and narrow windows: one scrolling column instead of a clipped two-pane desk. */
 @media (max-width: 900px) {
   .bi-root { height: auto; min-height: 100vh; overflow: visible; }
@@ -140,14 +145,14 @@ const PAGE_CSS = `
 :root[data-brand="beach-please"] .bi-native-tab[data-on="true"] svg { color: var(--accent-text); }
 :root[data-brand="beach-please"][data-theme="paper"] .bi-native-tab[data-on="true"] svg { color: var(--clear); filter: none; }
 
-/* Capsule buttons (inspector controls). */
-.bi-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: var(--r-pill); border: 0;
+/* Inspector controls. */
+.bi-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: var(--r-sm); border: 0;
   background: var(--fill-2); color: var(--ink); font: 600 13px/1 var(--sans); letter-spacing: -0.01em;
   cursor: pointer; white-space: nowrap;
   transition: transform 180ms var(--ease-spring), background-color 180ms ease, color 180ms ease; }
 .bi-btn:active { transform: scale(0.96); }
 .bi-btn[data-on="true"] { background: var(--accent); color: var(--accent-ink); }
-.bi-btn code { font: 500 11.5px/1 var(--code); color: var(--muted); }
+.bi-btn code { font: 500 12px/1 var(--code); color: var(--muted); }
 .bi-btn[data-on="true"] code { color: inherit; opacity: 0.75; }
 @media (hover: hover) { .bi-btn:not([data-on="true"]):hover { background: var(--fill); } }
 .bi-root .seg > button { display: inline-flex; align-items: center; gap: 5px; height: 30px; }
@@ -168,7 +173,7 @@ const PAGE_CSS = `
   cursor: pointer; font: 400 12px/1.35 var(--code); transition: background-color 140ms ease; }
 .bi-row:hover { background: rgba(255, 255, 255, 0.045); }
 .bi-row[aria-expanded="true"] { background: rgba(255, 255, 255, 0.06); box-shadow: none; }
-.bi-dir { display: inline-flex; align-items: center; justify-self: start; height: 20px; padding: 0 8px; border-radius: var(--r-pill);
+.bi-dir { display: inline-flex; align-items: center; justify-self: start; height: 20px; padding: 0 8px; border-radius: var(--r-xs);
   font: 600 12px/1 var(--sans); letter-spacing: 0; white-space: nowrap; }
 .bi-dir[data-dir="host"] { background: color-mix(in srgb, var(--accent) 24%, transparent); color: color-mix(in srgb, var(--accent) 62%, #FFFFFF); }
 .bi-dir[data-dir="web"] { background: rgba(48, 209, 88, 0.17); color: #30D158; }
@@ -382,28 +387,33 @@ export default function BridgeInspector() {
   // Inject the ReactNativeWebView shim + host context into the iframe before its module scripts run
   // (same origin). If the app boots first, host-bridge.ts installs its own shim that forwards to
   // window.parent, which the message listener below also handles.
+  /** Installs the shim + host context once per document. Returns false if not possible yet. */
+  const injectHost = useCallback((): boolean => {
+    const win = iframeRef.current?.contentWindow as FrameWindow | null | undefined;
+    try {
+      if (!win || !win.location.href.includes('hostSim=1')) return false;
+      if (win.__qrHostShim) return true;
+      win.__qrHostShim = true;
+      handshakeRef.current = { ready: false, logos: null }; // new document, new handshake
+      if (!win.ReactNativeWebView) {
+        win.ReactNativeWebView = { postMessage: (data: string) => outboundRef.current(data) };
+      }
+      win.__NIBIRU_HOST_CONTEXT__ = {
+        hostApp: ctxRef.current.hostApp,
+        ageBand: ctxRef.current.ageBand,
+        walletBalanceRon: ctxRef.current.balance,
+      };
+      return true;
+    } catch {
+      return false; // cross-origin or navigating
+    }
+  }, []);
+
   useEffect(() => {
     let raf = 0;
     const started = performance.now();
     const tick = () => {
-      const win = iframeRef.current?.contentWindow as FrameWindow | null | undefined;
-      try {
-        if (win && win.location.href.includes('hostSim=1') && !win.__qrHostShim) {
-          win.__qrHostShim = true;
-          handshakeRef.current = { ready: false, logos: null }; // new document, new handshake
-          if (!win.ReactNativeWebView) {
-            win.ReactNativeWebView = { postMessage: (data: string) => outboundRef.current(data) };
-          }
-          win.__NIBIRU_HOST_CONTEXT__ = {
-            hostApp: ctxRef.current.hostApp,
-            ageBand: ctxRef.current.ageBand,
-            walletBalanceRon: ctxRef.current.balance,
-          };
-          return;
-        }
-      } catch {
-        // cross-origin or navigating; try next frame
-      }
+      if (injectHost()) return;
       if (performance.now() - started < 8000) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -418,7 +428,7 @@ export default function BridgeInspector() {
       cancelAnimationFrame(raf);
       window.removeEventListener('message', onMessage);
     };
-  }, [frameKey]);
+  }, [frameKey, injectHost]);
 
   // ── HOST → WEB: the same calls react-native-webview makes via injectJavaScript ──
   const frameWin = () => iframeRef.current?.contentWindow as FrameWindow | null | undefined;
@@ -445,6 +455,22 @@ export default function BridgeInspector() {
     },
     [append],
   );
+
+  // On a reload the app can boot before the rAF injection lands, keeping its default host context.
+  // onLoad runs after the module scripts, so if the injection was missed, send the context as the
+  // native app would (setHostContext) so the selected host app and age band survive the reload.
+  const onFrameLoad = () => {
+    const win = frameWin();
+    let missed = false;
+    try {
+      missed = !!win && win.location.href.includes('hostSim=1') && !win.__qrHostShim;
+    } catch {
+      return;
+    }
+    if (!missed || !injectHost()) return;
+    const { hostApp: h, ageBand: a, balance: b } = ctxRef.current;
+    postInbound('setHostContext', { hostApp: h, ageBand: a, walletBalanceRon: b } satisfies Partial<HostContext>);
+  };
 
   const selectFeature = (featureId: string) => {
     setNativeTab('harta');
@@ -726,7 +752,7 @@ export default function BridgeInspector() {
                         type="button"
                         className="qr-btn qr-btn-quiet num"
                         onClick={() => setWallet({ provider: 'btpay', reason: 'topup', venueId: selection?.featureId ?? 'sunset-bar' })}
-                        style={{ height: 30, padding: '0 11px', gap: 5, fontSize: 12.5 }}
+                        style={{ height: 30, minHeight: 30, padding: '0 11px', gap: 5, fontSize: 12.5, borderRadius: 'var(--r-sm)' }}
                       >
                         <Wallet size={13} /> {balance} RON
                       </button>
@@ -738,7 +764,7 @@ export default function BridgeInspector() {
                           gap: 4,
                           height: 30,
                           padding: '0 10px',
-                          borderRadius: 'var(--r-pill)',
+                          borderRadius: 'var(--r-sm)',
                           font: '600 12px/1 var(--sans)',
                           color: ageBand === '16+' ? 'var(--clear)' : 'var(--build)',
                           background: ageBand === '16+' ? 'var(--clear-bg)' : 'var(--build-bg)',
@@ -757,6 +783,7 @@ export default function BridgeInspector() {
                     key={frameKey}
                     ref={iframeRef}
                     src={IFRAME_SRC}
+                    onLoad={onFrameLoad}
                     title="Queue Radar inside the festival app WebView"
                     allow="geolocation; clipboard-write"
                     style={{
@@ -768,7 +795,7 @@ export default function BridgeInspector() {
                       visibility: nativeTab === 'harta' ? 'visible' : 'hidden',
                     }}
                   />
-                  {nativeTab !== 'harta' && <NativeScreen tab={nativeTab} balance={balance} vouchers={walletVouchers} />}
+                  {nativeTab !== 'harta' && <NativeScreen tab={nativeTab} balance={balance} vouchers={walletVouchers} hostApp={hostApp} />}
 
                   {/* Native toast */}
                   {toast && (
@@ -803,7 +830,7 @@ export default function BridgeInspector() {
                       [
                         ['lineup', 'Lineup', Music, undefined],
                         ['harta', 'Radar', Radar, 'Queue Radar'],
-                        ['wallet', 'Wallet', Wallet, undefined],
+                        ['wallet', 'Portofel', Wallet, undefined],
                         ['bilete', 'Bilete', Ticket, undefined],
                       ] as const
                     ).map(([id, label, Icon, name]) => (
@@ -831,8 +858,8 @@ export default function BridgeInspector() {
                               height: 17,
                               padding: '0 5px',
                               borderRadius: 'var(--r-pill)',
-                              background: 'var(--jam)',
-                              color: '#FFFFFF',
+                              background: 'var(--jam-fill)',
+                              color: 'var(--on-status)',
                               fontSize: 12,
                               fontWeight: 700,
                               lineHeight: '17px',
@@ -894,7 +921,7 @@ export default function BridgeInspector() {
                   />
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <div style={{ minWidth: 0 }}>
-                      <div className="kicker">{wallet?.provider === 'nibiru-wallet' ? 'Nibiru Wallet' : 'BT Pay'} · native</div>
+                      <div className="kicker">{wallet?.provider === 'nibiru-wallet' ? 'Nibiru Wallet' : 'BT Pay'} · nativ</div>
                       <div className="text-display num" style={{ fontSize: 44, marginTop: 8 }}>
                         {balance} <span style={{ fontSize: 22, fontWeight: 600, color: 'var(--muted)' }}>RON</span>
                       </div>
@@ -912,10 +939,10 @@ export default function BridgeInspector() {
                     </div>
                     <button
                       type="button"
-                      aria-label="Close wallet"
+                      aria-label="Închide portofelul"
                       className="qr-btn qr-btn-quiet"
                       onClick={() => setWallet(null)}
-                      style={{ width: 30, height: 30, padding: 0, flexShrink: 0, color: 'var(--body)' }}
+                      style={{ width: 44, height: 44, minHeight: 44, padding: 0, flexShrink: 0, color: 'var(--body)' }}
                     >
                       <X size={16} strokeWidth={2.4} />
                     </button>
@@ -983,13 +1010,13 @@ export default function BridgeInspector() {
                         boxShadow: 'inset 0 0 0 0.5px rgba(255,255,255,0.25)',
                       }}
                     >
-                      N
+                      {hostApp === 'beach-please' ? 'B' : 'N'}
                     </span>
                     <span style={{ minWidth: 0, flex: 1 }}>
                       <span
                         style={{ display: 'flex', justifyContent: 'space-between', font: '600 12.5px/1 var(--sans)', color: 'var(--muted)' }}
                       >
-                        <span>Nibiru</span>
+                        <span>{hostApp === 'beach-please' ? 'Beach, Please!' : 'Nibiru'}</span>
                         <span style={{ fontWeight: 400 }}>acum</span>
                       </span>
                       <span style={{ display: 'block', font: '600 14px/1.25 var(--sans)', letterSpacing: '-0.01em', marginTop: 4 }}>
@@ -1156,7 +1183,7 @@ export default function BridgeInspector() {
                     placeholder="filter type or payload"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    style={{ width: 170, height: 34, padding: '0 14px', borderRadius: 'var(--r-pill)', fontSize: 13 }}
+                    style={{ width: 170, height: 34, padding: '0 14px', borderRadius: 'var(--r-sm)', fontSize: 13 }}
                   />
                   <div className="seg">
                     {(['all', 'WEB -> HOST', 'HOST -> WEB'] as const).map((d) => (
@@ -1326,7 +1353,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'cl
         }}
       >
         {tone && (
-          <span className="live-dot" style={{ background: `var(--${tone})`, boxShadow: `0 0 0 3px var(--${tone}-bg)` }} />
+          <span className="live-dot" style={{ background: `var(--${tone})` }} />
         )}
         {value}
       </div>
@@ -1347,21 +1374,31 @@ function ControlGroup({ kicker, children }: { kicker: string; children: ReactNod
 
 const NATIVE_ROW: CSSProperties = { padding: '12px 16px' };
 
-function NativeScreen({ tab, balance, vouchers }: { tab: Exclude<NativeTab, 'harta'>; balance: number; vouchers: number }) {
+function NativeScreen({
+  tab,
+  balance,
+  vouchers,
+  hostApp,
+}: {
+  tab: Exclude<NativeTab, 'harta'>;
+  balance: number;
+  vouchers: number;
+  hostApp: HostContext['hostApp'];
+}) {
   const wrap: CSSProperties = { position: 'absolute', inset: 0, background: 'var(--bg)', padding: '16px 16px 20px', overflowY: 'auto' };
   const sub: CSSProperties = { fontSize: 13, lineHeight: 1.3, color: 'var(--muted)', marginTop: 3 };
   if (tab === 'lineup') {
     return (
       <div style={wrap} className="no-scrollbar">
         <div className="kicker" style={{ padding: '0 4px' }}>
-          Native screen · Lineup
+          Ecran nativ · Lineup
         </div>
         <div className="group" style={{ marginTop: 8 }}>
           {STAGE_SCHEDULE.map((s) => (
             <div key={s.stageId} style={NATIVE_ROW}>
               <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>{s.artist}</div>
               <div className="num" style={sub}>
-                ends {s.endClock} · ~{s.expectedExitCrowd} fans exit
+                se termină la {s.endClock} · ~{s.expectedExitCrowd} fani ies
               </div>
             </div>
           ))}
@@ -1373,16 +1410,16 @@ function NativeScreen({ tab, balance, vouchers }: { tab: Exclude<NativeTab, 'har
     return (
       <div style={wrap} className="no-scrollbar">
         <div className="kicker" style={{ padding: '0 4px' }}>
-          Native screen · Wallet
+          Ecran nativ · Portofel
         </div>
         <div className="text-display num" style={{ fontSize: 52, margin: '14px 4px 0' }}>
           {balance} <span style={{ fontSize: 24, fontWeight: 600, color: 'var(--muted)' }}>RON</span>
         </div>
         <div className="group" style={{ marginTop: 18 }}>
           <div style={NATIVE_ROW}>
-            <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>Queue Radar vouchers</div>
+            <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>Vouchere Queue Radar</div>
             <div className="num" style={sub}>
-              {vouchers} claimed this session (via <span className="font-code">qr:voucher-claimed</span>)
+              {vouchers} salvate în această sesiune (prin <span className="font-code">qr:voucher-claimed</span>)
             </div>
           </div>
         </div>
@@ -1392,12 +1429,14 @@ function NativeScreen({ tab, balance, vouchers }: { tab: Exclude<NativeTab, 'har
   return (
     <div style={wrap} className="no-scrollbar">
       <div className="kicker" style={{ padding: '0 4px' }}>
-        Native screen · Bilete
+        Ecran nativ · Bilete
       </div>
       <div className="group" style={{ marginTop: 8 }}>
         <div style={NATIVE_ROW}>
-          <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>Abonament Nibiru · Costinești</div>
-          <div style={sub}>owned by the host app, not the module</div>
+          <div style={{ font: '600 15px/1.3 var(--sans)', letterSpacing: '-0.012em' }}>
+            {hostApp === 'beach-please' ? 'Abonament Beach, Please! · Costinești' : 'Abonament Nibiru · Costinești'}
+          </div>
+          <div style={sub}>gestionat de aplicația gazdă, nu de modul</div>
         </div>
       </div>
     </div>

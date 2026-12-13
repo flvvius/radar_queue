@@ -48,6 +48,7 @@
   --jam-fill: #FF5A4A;
   --off-fill: #4A4D4A;
   --on-status: #000000;
+  --on-off: #FFFFFF;
   --clear-bg: #0B260B;
   --build-bg: #2B2410;
   --jam-bg: #2E1210;
@@ -84,6 +85,7 @@
   --jam-fill: #FF5240;
   --off-fill: #ABAEA8;
   --on-status: #000000;
+  --on-off: #000000;
   --clear-bg: #E0F8E0;
   --build-bg: #FFF3D6;
   --jam-bg: #FFE4E0;
@@ -118,10 +120,11 @@
   line-height: 0.92;
 }
 
-/* Any heading set in the condensed face needs room for Romanian diacritics (Ă Ț Ș). */
-:root[data-brand="beach-please"] h1,
-:root[data-brand="beach-please"] h2,
-:root[data-brand="beach-please"] h3 {
+/* Display headings set in the condensed face need room for Romanian diacritics (Ă Ț Ș).
+   Scoped to display classes: bare h1/h2/h3 in Geist (settings, squad, staff) keep their bold. */
+:root[data-brand="beach-please"] .ops-h1,
+:root[data-brand="beach-please"] .ops-h2,
+:root[data-brand="beach-please"] .ops-h3 {
   line-height: 1;
   text-wrap: balance;
   font-weight: 400;

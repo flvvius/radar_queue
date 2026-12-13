@@ -281,6 +281,7 @@ export const FEATURES: Feature[] = [
       'Inside the festival app (WebView or /bridge, both brands) there is one bottom bar, the host’s; Radar’s sections Hartă, Cozi, Vouchere, Social and Setări sit in a compact switcher above the content with the voucher badge, and switching host tabs keeps the section and map',
       'A host venue selection or push tap opens the venue on the map even from a QR check-in page',
       'In /bridge a QR check-in page keeps the simulator after a reload and on return; standalone links and the real WebView are unchanged',
+      '/bridge fits a 1280×720 projector by scrolling, its simulated push, ticket and native screens follow the chosen host app in Romanian, and a reloaded WebView keeps the chosen host app and age band',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -926,6 +927,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['festival-app-bridge'],
+    text: 'In daylight and Beach, Please! looks, paused and closed tiles are readable and bold headings stay bold; /bridge works on a 720p projector and its push and tickets follow the chosen host app.',
+  },
   {
     date: '2026-12-13',
     features: ['staff-pause', 'camera-counting', 'staff-workspace', 'staff-venue-stats'],

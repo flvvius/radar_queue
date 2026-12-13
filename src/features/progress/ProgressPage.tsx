@@ -54,8 +54,73 @@ function useInternalPageMeta() {
   }, []);
 }
 
+type Theme = 'night' | 'paper';
+type Brand = 'base' | 'beach-please';
+
+function readStored<T extends string>(key: string, alt: T, fallback: T): T {
+  try {
+    return localStorage.getItem(key) === alt ? alt : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/*
+ * /progress sits outside RadarProvider (no live connection), so it keeps its own copy of the
+ * theme + brand sync: same storage keys, a theme button and Shift+B, like the rest of the app.
+ */
+function useThemeBrand() {
+  const [theme, setTheme] = useState<Theme>(() => readStored<Theme>('qr_theme', 'paper', 'night'));
+  const [brand, setBrand] = useState<Brand>(() =>
+    document.documentElement.getAttribute('data-brand') === 'beach-please' ? 'beach-please' : 'base',
+  );
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    const color = theme === 'paper' ? '#FFFFFF' : brand === 'beach-please' ? '#050505' : '#0B0B0C';
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+    try {
+      localStorage.setItem('qr_theme', theme);
+    } catch {
+      // ignore
+    }
+  }, [theme, brand]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-brand', brand);
+    try {
+      localStorage.setItem('qr_brand', brand);
+    } catch {
+      // ignore
+    }
+  }, [brand]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== 'b') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      setBrand((b) => (b === 'base' ? 'beach-please' : 'base'));
+    };
+    // Another tab of the app changed the look: follow it.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'qr_theme') setTheme(e.newValue === 'paper' ? 'paper' : 'night');
+      if (e.key === 'qr_brand') setBrand(e.newValue === 'beach-please' ? 'beach-please' : 'base');
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  return { theme, toggleTheme: () => setTheme((t) => (t === 'night' ? 'paper' : 'night')) };
+}
+
 export default function ProgressPage() {
   useInternalPageMeta();
+  const { theme, toggleTheme } = useThemeBrand();
   const [filter, setFilter] = useState<Filter>('all');
   const [open, setOpen] = useState<Set<string>>(() => new Set());
 
@@ -79,9 +144,14 @@ export default function ProgressPage() {
       <style>{CSS}</style>
       <div className="pg-wrap">
         <header className="pg-head">
-          <p className="kicker" style={{ margin: 0 }}>
-            Internal · team only
-          </p>
+          <div className="pg-head-row">
+            <p className="kicker" style={{ margin: 0 }}>
+              Internal · team only
+            </p>
+            <button type="button" className="qr-btn pg-theme" onClick={toggleTheme} aria-pressed={theme === 'paper'}>
+              {theme === 'paper' ? 'Night' : 'Daylight'}
+            </button>
+          </div>
           <h1 className="text-title" style={{ margin: '4px 0 6px' }}>
             Progress
           </h1>
@@ -133,7 +203,7 @@ export default function ProgressPage() {
                 <a key={area} href={`#area-${slug(area)}`} className="pg-area">
                   <span>{area}</span>
                   <span className="num" style={{ color: 'var(--muted)' }}>
-                    {s.counts.done}/{inArea.length}
+                    {s.counts.done}/{s.total}
                   </span>
                 </a>
               );
@@ -268,6 +338,8 @@ const CSS = `
 .pg-root{height:100dvh;overflow-y:auto;background:var(--bg);color:var(--ink);-webkit-overflow-scrolling:touch}
 .pg-wrap{max-width:760px;margin:0 auto;padding:max(24px,env(safe-area-inset-top)) 16px max(40px,env(safe-area-inset-bottom))}
 .pg-head{padding:8px 4px 16px}
+.pg-head-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pg-theme{min-height:44px;padding:0 14px;font-size:13px;border-radius:var(--r-sm)}
 .pg-sub{margin:0;color:var(--body);font-size:15px;line-height:1.4}
 .pg-summary{padding:20px;display:grid;gap:14px}
 .pg-score{display:flex;align-items:flex-end;gap:12px}
@@ -276,7 +348,7 @@ const CSS = `
 .pg-bar>span{display:block;min-width:6px;border-radius:var(--r-pill)}
 .pg-legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--body)}
 .pg-areas{display:flex;flex-wrap:wrap;gap:6px}
-.pg-area{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:var(--r-pill);background:var(--fill-2);color:var(--ink);font-size:13px;font-weight:600;text-decoration:none;transition:transform 160ms var(--ease-spring)}
+.pg-area{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border-radius:var(--r-sm);background:var(--fill-2);color:var(--ink);font-size:13px;font-weight:600;text-decoration:none;transition:transform 160ms var(--ease-spring)}
 .pg-area:active{transform:scale(0.96)}
 .pg-filter{margin:20px 0 4px;max-width:100%;overflow-x:auto}
 .pg-section{margin-top:20px;scroll-margin-top:16px}
@@ -288,14 +360,14 @@ const CSS = `
 .pg-row-main{display:grid;gap:2px;min-width:0}
 .pg-row-title{font-size:16px;font-weight:600;letter-spacing:-0.012em;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .pg-row-what{font-size:13px;line-height:1.35;color:var(--muted)}
-.pg-pill{font-size:12px;font-weight:600;height:24px;padding:0 10px;border-radius:var(--r-pill);display:inline-flex;align-items:center;white-space:nowrap}
+.pg-pill{font-size:12px;font-weight:600;height:24px;padding:0 10px;border-radius:var(--r-xs);display:inline-flex;align-items:center;white-space:nowrap}
 .pg-chev{color:var(--muted);transition:transform 200ms var(--ease-out)}
 .pg-row[aria-expanded="true"] .pg-chev{transform:rotate(90deg)}
 .pg-detail{padding:0 16px 14px 46px;display:grid;gap:10px;font-size:14px;color:var(--body)}
 .pg-detail ul{margin:0;padding-left:18px;display:grid;gap:3px;line-height:1.4}
 .pg-detail-h{margin:0 0 4px;font-size:12px;font-weight:600;color:var(--muted)}
 .pg-meta{margin:0;font-size:12px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
-.pg-tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:var(--r-pill);background:var(--fill-2);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.pg-tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:var(--r-xs);background:var(--fill-2);color:var(--body);font-size:12px;font-weight:600;white-space:nowrap}
 .pg-log{display:grid;grid-template-columns:96px 1fr;gap:12px;padding:12px 16px;font-size:14px;line-height:1.4;color:var(--body)}
 .pg-log-date{color:var(--muted);font-size:13px}
 .pg-log-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
