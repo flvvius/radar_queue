@@ -80,6 +80,17 @@ describe('fixed-camera demo clip (#49)', () => {
     expect(split.classified.filter((c) => !c.inZone)).toHaveLength(5);
   });
 
+  it('a restarted camera does not calibrate against frames from the stopped session', () => {
+    const iso = new VisionTelemetryIsolator({ sourceId: 'staff-1', venueId: 'bar-nord' });
+    const t0 = Date.UTC(2026, 6, 1, 20, 0, 0);
+    iso.beginSession('webcam');
+    iso.recordDetection(iso.issueFrameTicket(), [person(0.3, 0.86), person(0.4, 0.88)], FIXED_QUEUE_ZONE, t0);
+    iso.stopSession();
+    iso.beginSession('webcam');
+    expect(iso.recordManual(7, t0 + 600_000, true).kind).not.toBe('calibrated');
+    expect(iso.liveCounter.stats.pairs).toBe(0);
+  });
+
   it('keeps demo counts and manual inputs completely isolated from live venue telemetry', () => {
     const iso = new VisionTelemetryIsolator({ sourceId: 'staff-1', venueId: 'bar-nord' });
     const t0 = Date.UTC(2026, 6, 1, 20, 0, 0);

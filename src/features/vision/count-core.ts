@@ -169,6 +169,11 @@ export class QueueCounter {
     if (this.samples.length > n) this.samples.splice(0, this.samples.length - n);
   }
 
+  /** A new camera session: drop the old frames (calibration stats stay with the camera). */
+  clearSamples(): void {
+    this.samples = [];
+  }
+
   get lastSampleAt(): number | null {
     return this.samples.length ? this.samples[this.samples.length - 1].at : null;
   }

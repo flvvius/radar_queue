@@ -302,6 +302,9 @@ export class VisionTelemetryIsolator {
     this._mode = mode;
     if (mode === 'demo') {
       this._demoCounter = new QueueCounter(this.ids);
+    } else {
+      // Frames from a stopped session would pair a new manual count with an old median («Calibrează»).
+      this._liveCounter.clearSamples();
     }
     return this._sessionToken;
   }

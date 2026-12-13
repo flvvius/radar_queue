@@ -2,7 +2,7 @@ import { InterventionPanel } from './InterventionPanel';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { ForecastPoint, RadarWorldState, WhatIfBranchSummary } from '@/engine/types';
 import type { TwinPolicy, TwinRunResult } from '@/engine/digital-twin';
-import { NIBIRU_VENUES } from '@/engine/nibiru-venues';
+import { NIBIRU_VENUES, TARGET_BAR_IDS } from '@/engine/nibiru-venues';
 import { useRadar } from '@/lib/radar-client';
 import { EstimatNote, fmtEur, fmtInt, fmtMin, fmtX, smoothPath } from './ops-format';
 
@@ -246,6 +246,7 @@ function ForecastChart({
 
 /** Twin origin bar for previews (mirrors TWIN_ORIGIN_ID; kept local so the twin code stays out of the client bundle). */
 const PREVIEW_ORIGIN_ID = 'bar-nord';
+const TWIN_BAR_IDS: readonly string[] = [PREVIEW_ORIGIN_ID, ...TARGET_BAR_IDS];
 const PREVIEW_HORIZON_MIN = 15;
 const PREVIEW_POLICIES: TwinPolicy[] = ['NO_ACTION', 'MAP_ONLY', 'CAPPED_VOUCHERS'];
 
@@ -409,7 +410,8 @@ export function ForecastWhatIfPanel({ onPreview }: ForecastWhatIfPanelProps = {}
   const liveOriginName = venueName(liveOriginId);
   const summary = isPreview ? preview.summary : state?.whatIfSummary;
   const points = isPreview ? preview.forecast : (state?.forecast ?? []);
-  const bars = NIBIRU_VENUES.filter((v) => v.kind === 'bar' || v.kind === 'food');
+  // Only the bars the twin simulates: the server turns any other «broken» bar into none (TWIN_BARS in server/store.ts).
+  const bars = NIBIRU_VENUES.filter((v) => TWIN_BAR_IDS.includes(v.id));
   const scrubBranch = isPreview ? preview.branches[policy] : null;
   const scrubWait = scrubBranch?.waitSeries[PREVIEW_ORIGIN_ID]?.[minute];
   const scrubQueue = scrubBranch?.queueSeries?.[PREVIEW_ORIGIN_ID]?.[minute];

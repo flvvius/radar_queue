@@ -164,6 +164,8 @@ export function OpsCopilotDrawer() {
       setBusy(true);
       setError(null);
       setActionState('idle');
+      // An offer editor left open belongs to the old answer: approving it would mark the new answer's action done.
+      setReviewing(false);
       // The offer as it stood when asked; it counts as reviewed only once an answer shows.
       const askedAbout = proposalKey;
       const t0 = performance.now();
@@ -301,6 +303,8 @@ export function OpsCopilotDrawer() {
             }}
             onBlur={() => listening && stopTalk()}
             aria-pressed={listening}
+            // a question said while another runs would be dropped by ask()
+            disabled={busy && !listening}
             title={t.talkTitle}
           >
             {!listening && <Mic size="1.05em" strokeWidth={2.3} aria-hidden="true" />}
@@ -308,11 +312,12 @@ export function OpsCopilotDrawer() {
           </button>
         )}
         {busy ? (
-          <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={cancelAsk}>
+          // distinct keys: a double-click on «Întreabă» must not land on «Anulează» in the same node
+          <button key="cancel" type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={cancelAsk}>
             {t.cancel}
           </button>
         ) : (
-          <button type="submit" className="qr-btn qr-btn-accent ops-btn-sm" disabled={!query.trim()}>
+          <button key="ask" type="submit" className="qr-btn qr-btn-accent ops-btn-sm" disabled={!query.trim()}>
             {t.ask}
           </button>
         )}
@@ -320,7 +325,7 @@ export function OpsCopilotDrawer() {
 
       <div className="ops-quick">
         {[firstQuestion(locale, state?.venues), ...QUICK[locale].slice(1)].map((q) => (
-          <button key={q} type="button" className="ops-chip-btn" onClick={() => void ask(q)} disabled={busy}>
+          <button key={q} type="button" className="ops-chip-btn" onClick={() => void ask(q)} aria-disabled={busy} style={busy ? { opacity: 0.5, cursor: "default" } : undefined}>
             {q}
           </button>
         ))}
@@ -380,7 +385,7 @@ export function OpsCopilotDrawer() {
                 {actionState === 'done' ? t.approved : actionState === 'running' ? '…' : t.approve}
               </button>
               {answer.suggestedAction.type === 'APPROVE_CAMPAIGN' && proposal && actionState !== 'done' && (
-                <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={() => setReviewing(true)} disabled={reviewing}>
+                <button type="button" className="qr-btn qr-btn-quiet ops-btn-sm" onClick={() => setReviewing(true)}>
                   {t.edit}
                 </button>
               )}
