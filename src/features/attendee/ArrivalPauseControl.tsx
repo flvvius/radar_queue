@@ -157,7 +157,9 @@ export function ArrivalPauseControl({
   const COPY = copy(t);
   // Start and «Oprește GPS» each replace themselves with the other: keep focus on the one shown.
   const toggleRef = useRef<HTMLButtonElement>(null);
-  useFocusIfLost(toggleRef, [check.status === 'off']);
+  // only after a press here: on mount the pass title (VoucherPassTab) takes focus, not this button
+  const actedRef = useRef(false);
+  useFocusIfLost(toggleRef, [check.status === 'off'], () => actedRef.current);
   const paused = isPausedAt(voucher.arrivalPause, nowMs);
   const usedMin = Math.floor(pausedMs(voucher.arrivalPause, nowMs) / 60_000);
   const text = paused
@@ -171,7 +173,10 @@ export function ArrivalPauseControl({
         <button
           ref={toggleRef}
           type="button"
-          onClick={check.start}
+          onClick={() => {
+            actedRef.current = true;
+            check.start();
+          }}
           className="qr-btn"
           style={{
             width: '100%',
@@ -200,7 +205,10 @@ export function ArrivalPauseControl({
           <button
             ref={toggleRef}
             type="button"
-            onClick={check.stop}
+            onClick={() => {
+              actedRef.current = true;
+              check.stop();
+            }}
             style={{ background: 'transparent', border: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer', minHeight: 44, flexShrink: 0, whiteSpace: 'nowrap' }}
           >
             {/* No GPS is running when access is denied or missing: nothing to stop. */}

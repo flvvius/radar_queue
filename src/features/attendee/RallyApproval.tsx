@@ -455,7 +455,7 @@ export function RallyApproval({
         <div className="ra-row ra-ok">
           <Check size={18} aria-hidden="true" />
           <span>
-            {t.L('Vouchere emise pentru grup', 'Squad vouchers issued')} · {view?.venueName}.{' '}
+            {t.L('Vouchere emise pentru grup', 'Squad vouchers issued')} · {venueLabel(view?.venueId, t.locale) || view?.venueName}.{' '}
             {t.L('Le găsești în tab-ul Vouchere.', 'Find them in the Vouchers tab.')}
           </span>
         </div>
@@ -482,8 +482,8 @@ export function RallyApproval({
       {open && view?.vote?.outcome === 'winner' ? (
         <p className="ra-note">
           {t.L(
-            `Grupul a votat ${barName} (${view.vote.options.find((o) => o.venueId === view.venueId)?.votes ?? 0} din ${view.vote.voted} voturi). Confirmă ca să emiți voucherele.`,
-            `The squad voted ${barName} (${view.vote.options.find((o) => o.venueId === view.venueId)?.votes ?? 0} of ${view.vote.voted} votes). Confirm to issue the vouchers.`,
+            `Grupul a votat ${barName} (${view.vote.options.find((o) => o.venueId === view.venueId)?.votes ?? 0} din ${t.count(view.vote.voted, ['vot', 'voturi'], ['vote', 'votes'])}). Confirmă ca să emiți voucherele.`,
+            `The squad voted ${barName} (${view.vote.options.find((o) => o.venueId === view.venueId)?.votes ?? 0} of ${t.count(view.vote.voted, ['vot', 'voturi'], ['vote', 'votes'])}). Confirm to issue the vouchers.`,
           )}
         </p>
       ) : incoming ? (

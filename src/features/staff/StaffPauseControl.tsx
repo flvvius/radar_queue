@@ -16,6 +16,7 @@ import {
   type ManualPause,
 } from '../../engine/staff-pause';
 import { postStaffStatus } from './staff-status-api';
+import { useFocusIfLost } from '../../lib/use-focus-if-lost';
 import { placeNoun, venueKindOf } from './staff-tasks';
 
 interface Pending {
@@ -62,11 +63,15 @@ export function StaffPauseControl({
   bar,
   venue,
   now,
+  skewMs = 0,
   offline,
 }: {
   bar: string;
   venue: VenueLiveState | undefined;
+  /** This phone's clock (taps are stamped with it). */
   now: number;
+  /** Server clock minus this phone's: the pause end is the server's, so every phone counts down alike. */
+  skewMs?: number;
   offline: boolean;
 }) {
   const [choice, setChoice] = useState(PAUSE_DEFAULT_MIN);
@@ -89,12 +94,12 @@ export function StaffPauseControl({
   const isManual = pend ? pend.paused : op === 'paused_manual';
   const pause: ManualPause | null = pend
     ? pend.paused && pend.durationMin
-      ? choosePause(serverPause, pend.durationMin, pend.at)
+      ? choosePause(serverPause, pend.durationMin, pend.at + skewMs)
       : pend.paused
         ? serverPause
         : null
     : serverPause;
-  const left = pauseLeftMs(pause, now);
+  const left = pauseLeftMs(pause, now + skewMs);
   const expired = isPaused && !!pause && left === 0;
 
   // Drop the bridge once the server agrees.
@@ -185,6 +190,7 @@ export function StaffPauseControl({
   }, [bar, op, offline, serverPause, send]);
 
   const pick = (minutes: number) => {
+    actedRef.current = true;
     setCustomOpen(false);
     if (isManual && isPaused) changePause(minutes);
     else setChoice(minutes);
@@ -199,16 +205,20 @@ export function StaffPauseControl({
   };
 
   const selected = isPaused ? pause?.durationMin : choice;
-  const showChips = !isPaused || (isManual && op === 'paused_manual' && !!serverPause && !pend);
+  // Stay mounted (disabled while busy) during a duration change: unmounting them dropped focus to the page.
+  const showChips = !isPaused || (isManual && op === 'paused_manual' && !!serverPause);
+  // «Schimbă» / «Alege» close the custom row they sit in: keep focus on the pause button.
+  const mainRef = useRef<HTMLButtonElement>(null);
+  const actedRef = useRef(false);
+  useFocusIfLost(mainRef, [customOpen, showChips], () => actedRef.current);
 
   return (
     <div className="spp">
       <style>{CSS}</style>
-      {msg && (
-        <p role="status" className="spp-msg">
-          {msg}
-        </p>
-      )}
+      {/* always mounted: a live region added together with its text is often not read */}
+      <p role="status" className={msg ? 'spp-msg' : 'sr-only'}>
+        {msg}
+      </p>
       {isPaused && pause && (
         <p className="spp-info num">
           {/* Only the fixed part is live: «mai sunt m:ss» changes every second. */}
@@ -268,6 +278,7 @@ export function StaffPauseControl({
         </>
       )}
       <button
+        ref={mainRef}
         type="button"
         className="sp-btn qr-btn sp-pause"
         data-paused={isPaused ? '1' : '0'}

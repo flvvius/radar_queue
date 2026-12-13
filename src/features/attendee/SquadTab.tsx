@@ -457,6 +457,7 @@ export function SquadTab({
 
   const handleStopSharing = async () => {
     if (!activeSquad || stoppingSharing) return;
+    actedAtRef.current = Date.now();
     const squadId = activeSquad.squadId;
     setStopError(null);
     setStopNotice(null);
@@ -493,6 +494,7 @@ export function SquadTab({
 
   const handleManualCheckin = async (zoneId: string) => {
     if (!activeSquad || checkingInSelf) return;
+    actedAtRef.current = Date.now();
     setStopError(null);
     setStopNotice(null);
     setCheckingInSelf(true);
@@ -509,6 +511,7 @@ export function SquadTab({
 
   const handleAddDemoFriends = async () => {
     if (!activeSquad || addingFriends) return;
+    actedAtRef.current = Date.now();
     setFriendsError(null);
     setAddingFriends(true);
     try {
@@ -563,8 +566,12 @@ export function SquadTab({
   // «Adaugă 3 prieteni demo» goes once friends join: keep focus on what changed, not on the page.
   const privacyRef = useRef<HTMLDivElement>(null);
   const membersRef = useRef<HTMLDivElement>(null);
-  useFocusIfLost(privacyRef, [mySharingActive, recentSquadPings.length]);
-  useFocusIfLost(membersRef, [activeSquad?.members.length ?? 0]);
+  // only right after the fan pressed one of those: a friend joining or the 30 min running out
+  // while nothing has focus must not move it
+  const actedAtRef = useRef(0);
+  const justActed = () => Date.now() - actedAtRef.current < 15_000;
+  useFocusIfLost(privacyRef, [mySharingActive, recentSquadPings.length], justActed);
+  useFocusIfLost(membersRef, [activeSquad?.members.length ?? 0], justActed);
   const activeMembers = memberBuckets.active;
   const unknownMembers = memberBuckets.unknown;
   const pingLabel = (name: string) => t.L(`Întreabă-l pe ${name} unde e`, `Ask ${name} where they are`);

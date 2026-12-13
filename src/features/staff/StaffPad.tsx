@@ -2034,7 +2034,7 @@ export default function StaffPad() {
             <CloudOff size={15} style={{ flex: 'none' }} aria-hidden /> {statusMsg}
           </p>
         )}
-        <StaffPauseControl bar={bar} venue={venue} now={now} offline={offline} />
+        <StaffPauseControl bar={bar} venue={venue} now={now} skewMs={clockSkewRef.current?.skewMs ?? 0} offline={offline} />
       </div>
       )}
 

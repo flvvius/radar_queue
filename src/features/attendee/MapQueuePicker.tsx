@@ -57,7 +57,10 @@ export function MapQueuePicker({ visibility, places, live, isOnline, style }: Ma
   useEffect(() => {
     if (open) panelRef.current?.focus({ preventScroll: true });
   }, [open]);
-  useFocusIfLost(triggerRef, [open], () => !open);
+  // only after it was open: on mount (closed) focus must stay where the page put it
+  const wasOpenRef = useRef(false);
+  if (open) wasOpenRef.current = true;
+  useFocusIfLost(triggerRef, [open], () => !open && wasOpenRef.current);
   // Same catalog as the Cozi tab: one list of queues, one set of categories.
   const catalog = useMemo(() => buildQueueCatalog(places), [places]);
   const allIds = useMemo(() => catalog.flatMap((g) => g.entries.map((e) => e.id)), [catalog]);

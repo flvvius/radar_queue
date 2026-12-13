@@ -47,6 +47,9 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
   const [list, setList] = useState<ArrivalList | null>(null);
   const [error, setError] = useState<'auth' | 'net' | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // Server clock minus this phone's, taken from each list (computed just before it was sent): the
+  // ETAs and the list age are server times, so a phone a minute fast doesn't call every list «veche».
+  const [skewMs, setSkewMs] = useState(0);
 
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 10_000);
@@ -82,7 +85,9 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
       if (j.venueId !== venueId) return;
       setList(j);
       setError(null);
-      setNow(Date.now());
+      const t = Date.now();
+      if (Number.isFinite(j.computedAtMs)) setSkewMs(j.computedAtMs - t);
+      setNow(t);
     } catch {
       // a failure for the bar the staffer just left must not flag the new one
       if (venueRef.current === venueId) setError('net');
@@ -99,7 +104,8 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
   }, [open, offline, load]);
 
   // Prefer the list's own summary when it is fresh, so the numbers match the rows.
-  const listFresh = !!list && !offline && now - list.computedAtMs < STALE_MS;
+  const srvNow = now + skewMs;
+  const listFresh = !!list && !offline && srvNow - list.computedAtMs < STALE_MS;
   const sum = listFresh && list ? list.summary : aggregate ? { ...aggregate, overdue: null, unknown: null } : null;
 
   return (
@@ -158,7 +164,7 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
           ) : (
             <>
               <p className="ap-fresh" data-stale={listFresh ? '0' : '1'}>
-                Listă actualizată {ago(now - list.computedAtMs)}
+                Listă actualizată {ago(srvNow - list.computedAtMs)}
                 {listFresh ? '' : ' · veche, se reîncarcă'}
               </p>
               {SECTIONS.map(({ bucket, title }) => {
@@ -171,7 +177,7 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
                     </h3>
                     <ul className="ap-rows">
                       {rows.map((r) => (
-                        <Row key={r.key} r={r} now={now} />
+                        <Row key={r.key} r={r} now={srvNow} />
                       ))}
                     </ul>
                   </section>

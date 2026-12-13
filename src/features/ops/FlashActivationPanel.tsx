@@ -251,7 +251,7 @@ export function FlashActivationPanel() {
             f.jamVenueId !== jam && `coadă ${name(f.jamVenueId)} → ${name(jam)}`,
             f.spotVenueId !== spotId && `loc ${name(f.spotVenueId)} → ${name(spotId)}`,
             f.durationMin !== duration && `${f.durationMin} → ${duration} min`,
-            f.slots !== slots && `${f.slots} → ${slots} ${spec.unitManyRo}`,
+            f.slots !== slots && `${f.slots} → ${countRo(slots, spec.unitOneRo, spec.unitManyRo)}`,
           ].filter(Boolean);
           return (
             <>

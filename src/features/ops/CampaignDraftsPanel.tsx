@@ -138,7 +138,9 @@ export function CampaignDraftsPanel({
   const msgRef = useRef<HTMLDivElement>(null);
   const newRef = useRef<HTMLButtonElement>(null);
   useFocusIfLost(msgRef, [msg]);
-  useFocusIfLost(newRef, [editing === null]);
+  const hadEditorRef = useRef(false);
+  if (editing) hadEditorRef.current = true;
+  useFocusIfLost(newRef, [editing === null], () => hadEditorRef.current);
 
   const serverNow = Date.now() + skew;
   const options = data?.options;
