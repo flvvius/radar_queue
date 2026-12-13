@@ -19,7 +19,7 @@ import {
 import type { VenueKind, VenueLiveState } from '@/engine/types';
 import { siteToSvg, type Flat, type SiteModel } from '@/lib/site-model';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
-import { estimatePlaceWait, hasQueue, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
+import { estimatePlaceWait, hasQueue, placeName, type MapPlace, type PlaceEstimate, type PlaceKind } from './place-queues';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 
 /**
@@ -398,7 +398,7 @@ function MapPlaces2DImpl({
   const tap = (fn: () => void) => ({
     role: 'button',
     tabIndex: 0,
-    style: { cursor: 'pointer', outline: 'none' },
+    style: { cursor: 'pointer' },
     onClick: (e: React.MouseEvent) => {
       e.stopPropagation();
       fn();
@@ -439,7 +439,7 @@ function MapPlaces2DImpl({
         const sel = p.id === selectedPlaceId;
         const showLabel = sel || p.kind === 'gate' || tier >= 1;
         return (
-          <g key={p.id} aria-label={p.name} {...tap(() => onSelectPlace(p))}>
+          <g key={p.id} aria-label={placeName(p.name, t)} {...tap(() => onSelectPlace(p))}>
             <rect x={p.svgX - 16 * u} y={p.svgY - 16 * u} width={32 * u} height={32 * u} fill="transparent" style={{ pointerEvents: 'all' }} />
             {sel && <rect x={p.svgX - s / 2 - 3 * u} y={p.svgY - s / 2 - 3 * u} width={s + 6 * u} height={s + 6 * u} rx={6 * u} fill="none" stroke="var(--ink)" strokeWidth={2 * u} />}
             <rect x={p.svgX - s / 2} y={p.svgY - s / 2} width={s} height={s} rx={4 * u} fill="var(--ink)" stroke="var(--bg)" strokeWidth={1.2 * u} />
@@ -452,7 +452,7 @@ function MapPlaces2DImpl({
                 aria-hidden="true"
                 style={{ fontSize: (LABEL_PX - 1) * u, fontWeight: 600, ...haloStyle }}
               >
-                {p.name}
+                {placeName(p.name, t)}
               </text>
             )}
           </g>
@@ -485,7 +485,7 @@ function MapPlaces2DImpl({
           const Icon = PLACE_ICON[single.kind];
           leadW = 13;
           lead = <Icon width={iconS} height={iconS} x={0} y={0} color="var(--ink)" strokeWidth={2.2} aria-hidden="true" />;
-          a11y = `${single.name}, ${est ? (est.waitMin === 0 ? t.L('fără coadă', 'no queue') : t.count(est.waitMin, ['minut', 'minute'], ['minute', 'minutes'])) : t.L('fără date', 'no data')}`;
+          a11y = `${placeName(single.name, t)}, ${est ? (est.waitMin === 0 ? t.L('fără coadă', 'no queue') : t.count(est.waitMin, ['minut', 'minute'], ['minute', 'minutes'])) : t.L('fără date', 'no data')}`;
         } else {
           const g = groupWait(q.members, estimates);
           label = !g ? '–' : g.min === g.max ? `~${g.max} min` : `${g.min}–${g.max} min`;
@@ -514,7 +514,7 @@ function MapPlaces2DImpl({
         const x0 = q.x - w / 2;
         const y0 = q.y - h / 2;
         const tx = x0 + (5 + leadW + 4) * u;
-        const name = single && q.showName ? single.name : null;
+        const name = single && q.showName ? placeName(single.name, t) : null;
         return (
           <g
             key={q.members[0].id}

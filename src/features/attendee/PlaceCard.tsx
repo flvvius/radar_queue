@@ -4,7 +4,7 @@ import { Navigation, X } from 'lucide-react';
 import type { VenueLiveState } from '@/engine/types';
 import { severityColor, severityGlyph } from '@/components/WaitBadge';
 import { PLACE_ICON } from './MapPlaces2D';
-import { PLACE_KIND_LABEL, PLACE_KIND_LABEL_EN, estimatePlaceWait, type MapPlace } from './place-queues';
+import { PLACE_KIND_LABEL, PLACE_KIND_LABEL_EN, estimatePlaceWait, placeName, type MapPlace } from './place-queues';
 import { accessNote, placeRoute } from './map-route';
 import { useFanPrefs } from '@/lib/fan-prefs';
 import './place-card.css';
@@ -39,7 +39,7 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
   const kind = (t.locale === 'en' ? PLACE_KIND_LABEL_EN : PLACE_KIND_LABEL)[place.kind];
   const d = t.dist(walk.meters);
   return (
-    <section className="place-card" role="dialog" aria-label={place.name} style={style}>
+    <section className="place-card" role="dialog" aria-label={placeName(place.name, t)} style={style}>
       <div className="place-card-head">
         <span className="place-card-icon" aria-hidden="true">
           <Icon size={15} strokeWidth={2.4} />
@@ -49,7 +49,7 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
             {kind} ·{' '}
             {there ? t.L('ești aici', 'you are here') : <><span className="num">{d} · {walk.mins} min</span> {t.L('pe jos', 'walk')}</>}
           </span>
-          <h2 className="place-card-name">{place.name}</h2>
+          <h2 className="place-card-name">{placeName(place.name, t)}</h2>
         </div>
         <button type="button" className="qr-btn qr-btn-quiet place-card-close" onClick={onClose} aria-label={t.L('Închide', 'Close')}>
           <X size={18} strokeWidth={2.4} />
@@ -77,7 +77,7 @@ export function PlaceCard({ place, live, from, routed = false, onRoute, onClose,
               className={`qr-btn ${routed ? 'qr-btn-quiet' : 'qr-btn-primary'} place-card-route`}
               onClick={onRoute}
               aria-pressed={routed}
-              aria-label={t.L(`Arată traseul spre ${place.name} (${d})`, `Show the route to ${place.name} (${d})`)}
+              aria-label={t.L(`Arată traseul spre ${place.name} (${d})`, `Show the route to ${placeName(place.name, t)} (${d})`)}
             >
               <Navigation size={17} strokeWidth={2.2} aria-hidden="true" />
               {routed ? t.L('Traseu afișat pe hartă', 'Route shown on the map') : t.L(`Arată traseul · ${d}`, `Show route · ${d}`)}
@@ -131,7 +131,7 @@ export function ClusterCard({ places, live, onClose, onPick, style }: ClusterCar
                 <span className="place-card-icon" aria-hidden="true">
                   <Icon size={14} strokeWidth={2.4} />
                 </span>
-                <span className="place-card-row-name">{p.name}</span>
+                <span className="place-card-row-name">{placeName(p.name, t)}</span>
                 <span className="num place-card-row-wait" style={{ color: est ? severityColor(est.severity) : 'var(--body)' }}>
                   {est ? `${severityGlyph(est.severity)} ${est.waitMin === 0 ? t.L('liber', 'no queue') : `${est.waitMin} min`}` : '–'}
                 </span>

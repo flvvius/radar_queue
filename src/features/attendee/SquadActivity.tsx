@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { MapPin, X } from 'lucide-react';
 import type { SquadGroup, SquadMember } from '@/engine/types';
 import { zoneOfVenue } from './fan-format';
+import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import './squad-activity.css';
 
 /** Maximum age (30 min) for a friend check-in before location becomes unknown / expired. */
@@ -214,16 +215,16 @@ function initialsOf(name: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-function formatCheckinAge(ageMs: number): string {
+function formatCheckinAge(ageMs: number, t: FanText): string {
   const sec = Math.max(0, Math.floor(ageMs / 1000));
-  if (sec < 10) return 'chiar acum';
-  if (sec < 60) return `acum ${sec} s`;
+  if (sec < 10) return t.L('chiar acum', 'just now');
+  if (sec < 60) return t.L(`acum ${sec} s`, `${sec} s ago`);
   const min = Math.floor(sec / 60);
-  return `acum ${min} min`;
+  return t.L(`acum ${min} min`, `${min} min ago`);
 }
 
-function sourceLabelRo(source: SquadMember['source']): string {
-  return source === 'qr_poster' ? 'Poster QR' : 'Check-in manual';
+function sourceLabel(source: SquadMember['source'], t: FanText): string {
+  return source === 'qr_poster' ? t.L('Poster QR', 'QR poster') : t.L('Check-in manual', 'Manual check-in');
 }
 
 /* ---------- Foreground toast component ---------- */
@@ -260,6 +261,7 @@ export function SquadActivity({
   serverTimeMs,
   onSelectZone,
 }: SquadActivityProps) {
+  const t = useFanPrefs();
   // Anchor server clock so local time advances cleanly offline and matches serverTimeMs online.
   const clockAnchorRef = useRef<{ serverMs: number; clientMs: number } | null>(null);
   if (serverTimeMs > 0) {
@@ -488,14 +490,14 @@ export function SquadActivity({
       <span className="sa-toast-copy">
         <span className="sa-toast-kicker">
           <MapPin size={12} aria-hidden="true" />
-          <span>Check-in grup</span>
+          <span>{t.L('Check-in grup', 'Squad check-in')}</span>
           {extraCount > 0 && <span className="sa-toast-queue-pill num">+{extraCount}</span>}
         </span>
         <span className="sa-toast-title">
           {current.displayName} · {current.zoneName}
         </span>
         <span className="sa-toast-meta num">
-          {sourceLabelRo(current.source)} · {formatCheckinAge(ageMs)}
+          {sourceLabel(current.source, t)} · {formatCheckinAge(ageMs, t)}
         </span>
       </span>
     </>
@@ -521,7 +523,7 @@ export function SquadActivity({
         <button
           type="button"
           onClick={dismissCurrent}
-          aria-label="Închide notificarea de check-in"
+          aria-label={t.L('Închide notificarea de check-in', 'Close check-in notification')}
           className="qr-btn sa-toast-close"
         >
           <X size={17} />
