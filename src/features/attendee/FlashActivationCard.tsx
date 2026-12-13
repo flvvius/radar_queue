@@ -8,7 +8,7 @@ import { QrSvg } from '@/components/QrSvg';
 import './flash-activation-card.css';
 import { useFanPrefs, type FanText } from '@/lib/fan-prefs';
 import { timeoutSignal } from '@/lib/timeout-signal';
-import { FLASH_KIND_EN, flashPerk, flashTitle } from './flash-text';
+import { FLASH_KIND_EN, flashClaimError, flashPerk, flashTitle } from './flash-text';
 import { placeName } from './place-queues';
 
 /*
@@ -144,14 +144,14 @@ export function FlashActivationCard({
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ activationId: id }),
       });
-      const d = (await res.json().catch(() => null)) as { ok: boolean; pass?: IssuedVoucher; messageRo?: string } | null;
+      const d = (await res.json().catch(() => null)) as { ok: boolean; pass?: IssuedVoucher; reason?: string; messageRo?: string } | null;
       if (!d) setError(t.L('Serverul nu răspunde acum. Încearcă din nou.', 'The server is not responding. Try again.'));
       else if (d.ok && d.pass) {
         merge([d.pass]);
         // the button that was pressed is replaced by the pass: say what happened
         setAnnounce(t.L(`Oferta e rezervată la ${d.pass.venueName}. Cod ${d.pass.shortCode}.`, `Offer reserved at ${d.pass.venueName}. Code ${d.pass.shortCode}.`));
       }
-      else setError(d.messageRo ?? t.L('Nu s-a putut rezerva oferta.', 'Could not reserve the offer.'));
+      else setError(flashClaimError(d, t) ?? t.L('Nu s-a putut rezerva oferta.', 'Could not reserve the offer.'));
     } catch {
       setError(t.L('Fără conexiune. Încearcă din nou când revine rețeaua.', 'No connection. Try again when you are back online.'));
     }

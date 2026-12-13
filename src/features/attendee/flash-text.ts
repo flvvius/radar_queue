@@ -29,3 +29,21 @@ export function flashPerk(perkRo: string, t: FanText): string {
   for (const [kind, spec] of KINDS) if (spec.perkRo === perkRo) return FLASH_KIND_EN[kind]?.perk ?? perkRo;
   return perkRo;
 }
+
+/** English for the server's claim refusals (it sends `reason` plus Romanian `messageRo`). */
+const CLAIM_ERROR_EN: Record<string, string> = {
+  ENDED: 'The offer has ended.',
+  SOLD_OUT: 'It ran out.',
+  SIM_RESERVE: 'The rest is held for real phones.',
+  WALK_TOO_LONG: 'It ends before you can get there, so we didn’t reserve something you can’t pick up.',
+  BUDGET_EXHAUSTED: 'The offer’s budget has run out.',
+  NOT_FOUND: 'This offer no longer exists.',
+  NO_SESSION: 'Open the app again to reserve the offer.',
+  STORE_UNAVAILABLE: 'The server could not save it. Try again.',
+  ACTIVE_PASS: 'You already have an active voucher. Use it or let it expire, then you can take another.',
+};
+
+export function flashClaimError(d: { reason?: string; messageRo?: string }, t: FanText): string | undefined {
+  if (t.locale === 'en') return (d.reason && CLAIM_ERROR_EN[d.reason]) || undefined;
+  return d.messageRo;
+}

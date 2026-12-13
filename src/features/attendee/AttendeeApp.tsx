@@ -452,7 +452,14 @@ export default function AttendeeApp() {
   const offerCampaign = heldPass ? null : activeCampaign;
   const showHeldPass = useCallback(() => {
     if (!heldPass) return false;
-    showNotice('Ai deja un voucher activ', `${heldPass.venueName} · cod ${heldPass.shortCode}. ${ACTIVE_PASS_RO}`, heldPass.venueId);
+    showNotice(
+      tr('Ai deja un voucher activ', 'You already have an active voucher'),
+      tr(
+        `${heldPass.venueName} · cod ${heldPass.shortCode}. ${ACTIVE_PASS_RO}`,
+        `${heldPass.venueName} · code ${heldPass.shortCode}. Use it or let it expire, then you can take another.`,
+      ),
+      heldPass.venueId,
+    );
     setTab('vouchers');
     return true;
   }, [heldPass, showNotice]);
