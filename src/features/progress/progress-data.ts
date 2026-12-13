@@ -575,6 +575,7 @@ export const FEATURES: Feature[] = [
       'Count people in a photo, clip or live camera frame on this device with local offline WASM/model',
       'Staff can draw a queue zone on /staff and submit confirmed camera or manual headcounts to update the forecast',
       'One tap plays bundled, labelled demo clips through the same local detector, including a stabilized stationary-camera example ("Exemplu · cameră fixă") with a fixed queue polygon, approximate timestamped manual references, excluded-passerby overlay, pause/replay/stop controls and strict exclusion of demo counts from live venue telemetry',
+      'Ops camera panel never sends demo-clip counts, clears the count when the bar changes, and keeps decoding video on iPhone Safari; weak staff camera readings stay on the phone instead of reaching live waits',
     ],
     missing: [
       'Validate camera accuracy on a physical phone at the venue',
@@ -728,6 +729,7 @@ export const FEATURES: Feature[] = [
       'Pauses survive restarts and do not reopen on a phone timer',
       'Pick 5, 10, 15 or 1–60 min before pausing and change it during the pause; the end time and time left show on every staff phone and in Ops',
       'A change from an old view is refused, so it never reopens or reshapes a newer pause, a POS fault, an ice pause or a closure; failed or offline taps show why and return to the confirmed state',
+      'Mod avion blocks pausing and wait-band taps too, so a simulated offline phone never changes the live bar; water points and toilets get their own wording',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -924,6 +926,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['staff-pause', 'camera-counting', 'staff-workspace', 'staff-venue-stats'],
+    text: 'Staff in Mod avion can no longer pause their bar for real, food-court and station staff see no broken demo buttons or false access errors, stats keep the same bar as /staff, and Ops demo-clip counts never reach live waits.',
+  },
   {
     date: '2026-12-13',
     features: ['surge-suggestions', 'copilot', 'what-if'],

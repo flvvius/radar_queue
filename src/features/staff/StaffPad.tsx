@@ -1,7 +1,7 @@
 import { currentFestivalDay, DEFAULT_FESTIVAL_DAY, festivalDayOf } from '@/engine/festival-day';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { StationRewards } from '@/features/rewards/Rewards';
+import { StationRewards, authorizedStations } from '@/features/rewards/Rewards';
 import { DemoTape } from '@/components/DemoTape';
 import {
   Ban,
@@ -272,7 +272,10 @@ const SCOPED_CSS = `
 .sp-title-main { font-family: var(--display); font-size: 28px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Small phones: the place name gets its own line instead of shrinking to «Ursu…» */
-@media (max-width: 360px) {
+/* Stats link: a real 44px tap target, quiet fill */
+.sp-head-link { margin-left: auto; min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; flex-shrink: 0;
+  border-radius: var(--r-pill); background: var(--fill); color: var(--ink); font: 600 15px/1 var(--sans); text-decoration: none; }
+@media (max-width: 400px) {
   .sp-head { flex-wrap: wrap; row-gap: 8px; }
   .sp-title { flex-basis: 100%; }
   .sp-title-main { font-size: 24px; }
@@ -552,11 +555,13 @@ export default function StaffPad() {
   // Ref copy so async verify paths read the value set in the same tap.
   const offlineRef = useRef(offline);
   offlineRef.current = offline;
+  const serverOffline = !radar.isOnline;
   const setAirplane = useCallback((on: boolean) => {
     setAirplaneState(on);
     setOutboxHold('staff-airplane', on);
-    offlineRef.current = on || !navigator.onLine || offlineRef.current;
-  }, []);
+    // Recompute from the real inputs so turning Mod avion off clears it in the same tap.
+    offlineRef.current = on || !navigator.onLine || serverOffline;
+  }, [serverOffline]);
   // Airplane mode keeps the queue on the phone; turning it off sends it.
   const flushOutboxNow = radar.flushOutboxNow;
   useEffect(() => {
@@ -912,8 +917,8 @@ export default function StaffPad() {
     return got;
   }, []);
   useEffect(() => {
-    if (bar && place?.vouchers && !demoCacheRef.current.has(bar)) void loadDemo(bar);
-  }, [bar, place?.vouchers, loadDemo]);
+    if (bar && place?.kind === 'bar' && !demoCacheRef.current.has(bar)) void loadDemo(bar);
+  }, [bar, place?.kind, loadDemo]);
 
   /** Take this bar's demo set and refill it in the background (a valid token is single-use). */
   const takeDemo = useCallback(
@@ -949,30 +954,34 @@ export default function StaffPad() {
     // Flipping a signature byte needs no key; prefer the server's own tampered sample when it sends one.
     const token = demo?.tampered?.qrPayload ?? (demo ? tamperSignature(demo.valid.qrPayload) : null);
     if (token) void redeemToken(token, 'qr');
+    else setDemoHint('Niciun voucher de test salvat. Conectează-te o dată ca să descarci.');
   }, [bar, loadDemo, redeemToken]);
 
   const demoWrongBar = useCallback(async () => {
     const own = demoCacheRef.current.get(bar) ?? (await loadDemo(bar));
     let token = own?.wrongBar?.qrPayload ?? null;
     if (!token) {
-      const other = STAFF_VENUES.find((b) => b.vouchers && b.id !== bar)!.id;
+      const other = STAFF_VENUES.find((b) => b.kind === 'bar' && b.id !== bar)!.id;
       token = (demoCacheRef.current.get(other) ?? (await loadDemo(other)))?.valid.qrPayload ?? null;
     }
     if (token) void redeemToken(token, 'qr');
+    else setDemoHint('Niciun voucher de test salvat. Conectează-te o dată ca să descarci.');
   }, [bar, loadDemo, redeemToken]);
 
   const demoReplay = useCallback(async () => {
-    setAirplane(true);
     if (lastValidRef.current) {
+      setAirplane(true);
       await redeemToken(lastValidRef.current, 'qr');
       return;
     }
     // Nothing redeemed yet: redeem one now (offline), the next tap shows the rejection.
+    // Mod avion turns on only once a test voucher is in hand, so a failed fetch never strands staff offline.
     const token = (await takeDemo(bar))?.valid.qrPayload;
     if (!token) {
       setDemoHint('Niciun voucher de test salvat. Conectează-te o dată ca să descarci.');
       return;
     }
+    setAirplane(true);
     if ((await redeemToken(token, 'qr')) === 'ok') {
       lastValidRef.current = token;
       setDemoHint('Voucher folosit în Mod avion. Apasă din nou „Rescanează” ca să vezi respingerea.');
@@ -1206,6 +1215,11 @@ export default function StaffPad() {
         setStatusMsg('Starea locului nu e încă încărcată. Reîncearcă după sincronizare.');
         return;
       }
+      // Mod avion / no signal: never send a live change the staffer thinks is simulated.
+      if (offline) {
+        setStatusMsg('Fără semnal: coada NU s-a schimbat. Reîncearcă când revine semnalul.');
+        return;
+      }
       const next: StaffOverrideBand = band === b ? 'none' : b;
       setOptimistic({ bar, band: next, at: Date.now() });
       vibrate([30]);
@@ -1214,7 +1228,7 @@ export default function StaffPad() {
       setStatusMsg(r.ok ? null : r.message);
       if (!r.ok) setOptimistic(null);
     },
-    [band, bar, venue],
+    [band, bar, venue, offline],
   );
 
   // Drop the optimistic override as soon as the server agrees.
@@ -1362,11 +1376,14 @@ export default function StaffPad() {
         <style>{SCOPED_CSS}</style>
         <div className="sp-col">
           <StationRewards />
+          {/* refill / photo staff work in the station card above; no access error under it */}
+          {authorizedStations(sessionView).length === 0 && (
           <section className="sp-section" aria-label="Fără loc de staff">
             <p className="sp-quiet group" role="note">
               Sesiunea ta nu are acces la niciun bar, stand sau punct de serviciu. Ieși și intră cu codul primit pentru locul tău.
             </p>
           </section>
+          )}
         </div>
       </div>
     );
@@ -1393,7 +1410,7 @@ export default function StaffPad() {
           </h1>
           {/* the stats page covers bars only */}
           {place?.kind === 'bar' ? (
-            <a className="sp-btn" href={`/staff/stats?venue=${encodeURIComponent(bar)}`} style={{ marginLeft: 'auto', textDecoration: 'none' }}>
+            <a className="sp-btn sp-head-link" href={`/staff/stats?venue=${encodeURIComponent(bar)}`}>
               Statistici
             </a>
           ) : (
@@ -1629,7 +1646,8 @@ export default function StaffPad() {
 
           <StationRewards />
           {/* Demo panel (hidden when the server offers no demo tokens) */}
-          {demoAvail !== false && (
+          {/* the server signs demo vouchers for bars only (food-court has none) */}
+          {demoAvail !== false && place?.kind === 'bar' && (
           <DemoTape label="scanări test" className="sp-tape">
             <p className="sp-foot" style={{ margin: '0 4px 10px' }}>
               Vouchere de test semnate de server. Nu folosesc voucherele fanilor.
@@ -1982,9 +2000,9 @@ function SyncTag({ sync, reason }: { sync: SyncState; reason?: string }) {
           ? { icon: <TriangleAlert size={13} aria-hidden />, text: 'Conflict · folosit deja', color: 'var(--jam)' }
           : { icon: <CircleX size={13} aria-hidden />, text: reason ? `Respins de server · ${reason}` : 'Respins de server', color: 'var(--jam)' };
   return (
-    <span title={reason} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color: cfg.color, whiteSpace: 'nowrap' }}>
+    <span title={reason} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color: cfg.color, whiteSpace: 'nowrap', minWidth: 0, maxWidth: '100%' }}>
       {cfg.icon}
-      {cfg.text}
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{cfg.text}</span>
     </span>
   );
 }

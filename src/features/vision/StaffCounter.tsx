@@ -117,6 +117,11 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
   const [feedback, setFeedback] = useState<DeliveryFeedback | null>(null);
   const [sending, setSending] = useState(false);
   const [manualCount, setManualCount] = useState(10);
+  // Text being typed; null shows the count. Lets backspace leave the box empty while editing.
+  const [manualDraft, setManualDraft] = useState<string | null>(null);
+  useEffect(() => {
+    setManualDraft((d) => (d !== null && d.trim() !== '' && clampCount(Number(d)) === manualCount ? d : null));
+  }, [manualCount]);
 
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
@@ -163,6 +168,17 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
           status: 'pending',
           obs: payload,
           message: 'Bifează aprobarea pentru cifre anonime înainte de trimitere. Nimic nu a fost trimis.',
+          atMs: nowMs,
+        });
+        return;
+      }
+
+      // The server applies every reading live, so a weak camera reading stays on the phone.
+      if (payload.kind === 'camera_count' && payload.quality === 'weak') {
+        setFeedback({
+          status: 'weak',
+          obs: payload,
+          message: 'Semnal slab: cifra NU a fost trimisă. Calibrează camera sau trimite numărul din modul manual.',
           atMs: nowMs,
         });
         return;
@@ -298,6 +314,15 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
     const obs = manualObservation({ sourceId, venueId }, clampCount(manualCount), Date.now());
     void submitObservation(obs);
   };
+
+  // Re-render when a good camera reading ages past the limit, so it turns «Slab» on screen.
+  const [, setAgeTick] = useState(0);
+  useEffect(() => {
+    if (!staged || staged.kind !== 'camera_count' || staged.quality === 'weak') return;
+    const left = staged.observedAt + VISION_DEFAULTS.maxSampleAgeMs - Date.now();
+    const t = window.setTimeout(() => setAgeTick((n) => n + 1), Math.max(0, left) + 50);
+    return () => window.clearTimeout(t);
+  }, [staged]);
 
   const stagedQualityWeak =
     staged !== null &&
@@ -439,7 +464,7 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
         {showDetector ? (
           <>
             <p className="sc-meta">
-              Pornește camera sau un clip de test mai jos. Când camera merge, introdu un număr real la „Calibrate” ca semnalul să treacă
+              Pornește camera sau un clip de test mai jos. Când camera merge, introdu un număr real la „Calibrează” ca semnalul să treacă
               din Slab în Bun. Nimic nu se trimite fără apăsarea butonului de trimitere.
             </p>
             <Suspense fallback={<div className="sc-loading">Se încarcă detectorul local…</div>}>
@@ -477,8 +502,8 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
             </div>
             {stagedQualityWeak ? (
               <p className="sc-note">
-                Calitate slabă (cameră necalibrată, eroare mare sau eșantion vechi). Recomandare: calibrează camera sau trimite cifra din
-                modul manual de mai jos.
+                Calitate slabă (cameră necalibrată, eroare mare sau eșantion vechi). Nu se trimite: calibrează camera sau copiază cifra
+                în modul manual de mai jos.
               </p>
             ) : (
               <p className="sc-note">Calitate bună · gata de trimis către Ops după aprobarea ta.</p>
@@ -487,12 +512,12 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
               <button
                 type="button"
                 className={`sc-btn ${stagedQualityWeak ? 'sc-btn-warn' : 'sc-btn-primary'}`}
-                disabled={sending || !approved}
+                disabled={sending || !approved || stagedQualityWeak}
                 onClick={() => void submitObservation(staged)}
               >
                 <Send size={15} aria-hidden />
                 {stagedQualityWeak
-                  ? `Trimite ca semnal slab (${staged.value} pers.)`
+                  ? `Semnal slab · nu se trimite (${staged.value} pers.)`
                   : `Trimite cifra aprobată (${staged.value} pers.)`}
               </button>
               <button
@@ -542,8 +567,13 @@ export function StaffCounter({ venueId, venueName, sourceId, offline, airplane, 
             min={0}
             max={MAX_MANUAL_COUNT}
             inputMode="numeric"
-            value={manualCount}
-            onChange={(e) => setManualCount(clampCount(Number(e.target.value)))}
+            value={manualDraft ?? manualCount}
+            onChange={(e) => {
+              const text = e.target.value;
+              setManualDraft(text);
+              if (text.trim() !== '' && !Number.isNaN(Number(text))) setManualCount(clampCount(Number(text)));
+            }}
+            onBlur={() => setManualDraft(null)}
             aria-label={`Număr manual de persoane în coadă la ${venueName}`}
           />
           <button

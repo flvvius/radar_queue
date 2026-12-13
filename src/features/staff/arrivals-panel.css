@@ -19,5 +19,5 @@
 .ap-row[data-bucket="overdue"] .ap-left { font-weight: 600; }
 .ap-meta { grid-column: 1 / 3; font-size: 12px; color: var(--muted); }
 .ap-tags { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.ap-tag { font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: var(--raised); color: var(--body); white-space: nowrap; }
+.ap-tag { font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: var(--fill); color: var(--body); white-space: nowrap; }
 .ap-tag-demo { color: var(--muted); }

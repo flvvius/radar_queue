@@ -27,7 +27,7 @@
 .ss-bar.is-paused{background:var(--build-fill)}
 .ss-bar.is-offline{background:var(--jam-fill)}
 .ss-bar.is-future{background:transparent}
-.ss-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--body);margin-top:4px;font-variant-numeric:tabular-nums}
+.ss-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--body);margin-top:4px;font-variant-numeric:tabular-nums}
 .ss-legend{list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;padding:0;margin:8px 0 0;font-size:12px;color:var(--body)}
 .ss-legend li{display:inline-flex;align-items:center;gap:4px}
 .ss-legend i{display:inline-block;width:10px;height:10px;border-radius:2px}

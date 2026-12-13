@@ -490,10 +490,16 @@ export function VisionCounter({ venueId, sourceId, onObservation, clips = STAFF_
       stopTracks(stream);
       if (!mountedRef.current || isolatorRef.current.sessionToken !== token) return;
       stopSource();
+      // Romanian per error kind; the browser's own message is English and technical.
+      const name = err instanceof DOMException ? err.name : '';
       setNote(
-        err instanceof Error && err.message
-          ? `Camera nu este disponibilă: ${err.message}`
-          : 'Camera nu este disponibilă.',
+        name === 'NotAllowedError' || name === 'SecurityError'
+          ? 'Acces la cameră refuzat. Permite camera din setările browserului sau numără manual.'
+          : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'Nu am găsit nicio cameră pe acest telefon. Numără manual.'
+            : name === 'NotReadableError'
+              ? 'Camera e ocupată de altă aplicație. Închide-o și reîncearcă.'
+              : 'Camera nu a pornit. Reîncearcă sau numără manual.',
       );
     }
   };

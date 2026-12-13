@@ -3,7 +3,7 @@
  * the staff activity page (#42). Online: the aggregate plus an expandable,
  * anonymous list from /api/staff/arrivals. Offline: the last aggregate only.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChevronDown, Timer, Users } from 'lucide-react';
 import type { ArrivalBucket, ArrivalList, ArrivalRow } from '@/engine/arrival-estimates';
@@ -59,9 +59,12 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
     setError(null);
   }, [venueId]);
 
+  const venueRef = useRef(venueId);
+  venueRef.current = venueId;
   const load = useCallback(async () => {
     try {
       const res = await fetch(`/api/staff/arrivals?venueId=${encodeURIComponent(venueId)}`, { credentials: 'same-origin' });
+      if (venueRef.current !== venueId) return;
       if (res.status === 401 || res.status === 403) {
         setList(null);
         setError('auth');
@@ -74,7 +77,8 @@ export function ArrivalsPanel({ venueId, offline, aggregate, lastUpdatedMs }: Pr
       setError(null);
       setNow(Date.now());
     } catch {
-      setError('net');
+      // a failure for the bar the staffer just left must not flag the new one
+      if (venueRef.current === venueId) setError('net');
     }
   }, [venueId]);
 

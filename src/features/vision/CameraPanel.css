@@ -92,7 +92,7 @@
 }
 
 .vis-tag {
-  font-size: 0.74em;
+  font-size: 12px;
   font-weight: 600;
   padding: 0.18em 0.55em;
   border-radius: var(--r-pill);
@@ -191,7 +191,7 @@
 }
 
 .vis-bar-zone {
-  font-size: 0.75em;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -211,9 +211,9 @@
   align-items: center;
   justify-content: center;
   gap: 0.45em;
-  min-height: 2.4em;
+  min-height: 44px;
   padding: 0.35em 0.9em;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   border: 0;
   font-family: var(--sans);
   font-size: 0.88em;
@@ -257,9 +257,8 @@
   width: 100%;
   background: var(--accent);
   color: var(--accent-ink);
-  min-height: 2.65em;
+  min-height: 48px;
   padding: 0.45em 1.05em;
-  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .vis-btn-primary:hover:not(:disabled) {
@@ -270,8 +269,8 @@
   background: transparent;
   color: var(--accent-text);
   padding: 0.25em 0.6em;
-  min-height: 2em;
-  font-size: 0.82em;
+  min-height: 44px;
+  font-size: 0.88em;
 }
 
 .vis-btn-ghost:hover:not(:disabled) {
@@ -315,7 +314,7 @@
   border-radius: var(--r-pill);
   background: #0B0B0C;
   color: #f5f5f7;
-  font-size: 0.76em;
+  font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -366,7 +365,7 @@
 
 .vis-confirm-note {
   margin: 0;
-  font-size: 0.78em;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.35;
 }
@@ -382,8 +381,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 2.35em;
-  height: 2.25em;
+  min-width: 44px;
+  height: 44px;
   padding: 0 0.45em;
   border-radius: var(--r-sm);
   border: 0;
@@ -408,7 +407,7 @@
 .vis-num-input {
   flex: 1 1 4.5em;
   min-width: 0;
-  height: 2.25em;
+  height: 44px;
   padding: 0 0.65em;
   border-radius: var(--r-sm);
   border: 0;
@@ -416,7 +415,7 @@
   color: var(--ink);
   box-shadow: inset 0 0 0 0.5px var(--rule-strong);
   font-family: var(--num);
-  font-size: 1.05em;
+  font-size: 16px; /* 16px stops iOS zooming on focus */
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -432,7 +431,7 @@
 .vis-range-scale {
   display: flex;
   justify-content: space-between;
-  font-size: 0.74em;
+  font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -500,7 +499,16 @@
   border-radius: var(--r-pill);
   background: var(--build-bg);
   color: var(--build);
-  font-size: 0.76em;
+  font-size: 12px;
   font-weight: 600;
+  pointer-events: none;
+}
+
+/* Off-screen but still decoding: iOS Safari gives drawImage black frames for display:none video. */
+.vis-video-offscreen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
   pointer-events: none;
 }

@@ -85,6 +85,12 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
   const [manualCount, setManualCount] = useState<number>(25);
   const [submittingSource, setSubmittingSource] = useState<ObservationSource | null>(null);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
+  // Text being typed in the manual box; null when it shows the count. Lets backspace leave it empty.
+  const [manualDraft, setManualDraft] = useState<string | null>(null);
+  // Steppers, slider or "copy" change the count: drop a draft that no longer matches it.
+  useEffect(() => {
+    setManualDraft((d) => (d !== null && d.trim() !== '' && clampQueueCount(Number(d)) === manualCount ? d : null));
+  }, [manualCount]);
 
   const fileInputId = useId();
   const manualInputId = useId();
@@ -367,6 +373,11 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
 
   const handleSubmitObservation = async (value: number, source: ObservationSource) => {
     if (submittingSource !== null) return;
+    // Demo footage never feeds live waits (same rule as the staff VisionCounter).
+    if (source === 'camera' && cameraCaptureKind === 'demo') {
+      setFeedback({ kind: 'err', title: 'Clipul demo nu se aplică la coada reală.', detail: 'Numără coada reală cu camera sau introdu numărul manual.' });
+      return;
+    }
 
     const cleanValue = clampQueueCount(value);
     const payload = buildQueueObservation({
@@ -474,7 +485,15 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
               type="button"
               className="vis-bar-btn"
               aria-pressed={venueId === bar.id}
-              onClick={() => setVenueId(bar.id)}
+              onClick={() => {
+                if (bar.id === venueId) return;
+                // A count from one bar must never be submitted as another's.
+                abortRef.current?.abort();
+                setSubmittingSource(null);
+                clearVision();
+                setFeedback(null);
+                setVenueId(bar.id);
+              }}
             >
               <span className="vis-bar-name">{bar.shortName}</span>
               <span className="vis-bar-zone">{bar.zoneLabel}</span>
@@ -550,7 +569,8 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
         </div>
 
         {/* Hidden video element used solely as local frame source */}
-        <video ref={videoRef} muted playsInline hidden />
+        {/* Not display:none: iOS Safari would decode black frames for drawImage. */}
+        <video ref={videoRef} muted playsInline className="vis-video-offscreen" aria-hidden="true" />
 
         <div className="vis-preview-wrap" hidden={!hasPreview}>
           <canvas
@@ -596,6 +616,7 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
                   </div>
                 )}
               </div>
+              {cameraCaptureKind !== 'demo' && (
               <button
                 type="button"
                 className="vis-btn vis-btn-ghost"
@@ -603,8 +624,15 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
               >
                 Copiază în manual
               </button>
+              )}
             </div>
 
+            {cameraCaptureKind === 'demo' ? (
+              <p className="vis-confirm-note" role="note">
+                Filmare de test: numărul doar arată cum merge detectorul și nu se trimite la coada reală.
+              </p>
+            ) : (
+            <>
             <button
               type="button"
               className="vis-btn vis-btn-primary"
@@ -624,6 +652,8 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
             <p className="vis-confirm-note">
               Aplicarea necesită confirmare. După trimitere, camera se oprește și imaginea locală este ștearsă.
             </p>
+            </>
+            )}
           </div>
         )}
       </div>
@@ -663,11 +693,14 @@ export function CameraPanel({ defaultVenueId, onObservationApplied }: CameraPane
             max={400}
             step={1}
             inputMode="numeric"
-            value={manualCount}
+            value={manualDraft ?? manualCount}
             onChange={(e) => {
-              const parsed = Number(e.target.value);
-              setManualCount(Number.isNaN(parsed) ? 0 : clampQueueCount(parsed));
+              const text = e.target.value;
+              setManualDraft(text);
+              const parsed = Number(text);
+              if (text.trim() !== '' && !Number.isNaN(parsed)) setManualCount(clampQueueCount(parsed));
             }}
+            onBlur={() => setManualDraft(null)}
             aria-label="Număr manual de persoane în coadă"
           />
           <button

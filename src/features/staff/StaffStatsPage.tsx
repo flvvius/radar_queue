@@ -114,6 +114,8 @@ export default function StaffStatsPage() {
 
   const venueRef = useRef(venue);
   venueRef.current = venue;
+  const reportRef = useRef(report);
+  reportRef.current = report;
   const load = useCallback(async () => {
     if (!venue) return;
     try {
@@ -130,7 +132,7 @@ export default function StaffStatsPage() {
       setReport(body.report);
     } catch {
       if (venueRef.current !== venue) return;
-      setError('Fără conexiune. Arăt ultimele date primite.');
+      setError(reportRef.current?.venueId === venue ? 'Fără conexiune. Arăt ultimele date primite.' : 'Fără conexiune. Nu am date pentru acest bar încă.');
     }
   }, [venue]);
 
@@ -141,6 +143,12 @@ export default function StaffStatsPage() {
     const p = new URLSearchParams(window.location.search);
     p.set('venue', venue);
     window.history.replaceState(null, '', `${window.location.pathname}?${p}`);
+    // /staff opens on the same bar when the staffer goes back
+    try {
+      if (venue) localStorage.setItem(LS_BAR, JSON.stringify(venue));
+    } catch {
+      /* storage blocked */
+    }
     return () => window.clearInterval(id);
   }, [load, venue]);
 
@@ -152,7 +160,7 @@ export default function StaffStatsPage() {
   return (
     <main className="ss-root">
       <header className="ss-head">
-        <a className="ss-back" href="/staff">
+        <a className="ss-back" href={venue ? `/staff?loc=${encodeURIComponent(venue)}` : '/staff'}>
           <ArrowLeft size={18} aria-hidden /> Staff
         </a>
         <h1 className="ss-h1">Statistici bar</h1>

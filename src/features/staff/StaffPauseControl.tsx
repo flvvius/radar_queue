@@ -16,6 +16,7 @@ import {
   type ManualPause,
 } from '../../engine/staff-pause';
 import { postStaffStatus } from './staff-status-api';
+import { placeNoun, venueKindOf } from './staff-tasks';
 
 interface Pending {
   bar: string;
@@ -31,9 +32,9 @@ const CSS = `
 .spp-chip[aria-pressed="true"] { background: var(--raised); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .spp-chip:disabled { opacity: .5; }
 .spp-custom { display: flex; gap: 6px; align-items: center; margin: 0 2px 8px; font-size: 14px; }
-.spp-custom input { width: 72px; height: 40px; padding: 0 10px; border-radius: var(--r-xs); border: 1px solid var(--line);
+.spp-custom input { width: 72px; height: 44px; padding: 0 10px; border-radius: var(--r-xs); border: 1px solid var(--rule-strong);
   background: var(--raised); color: var(--ink); font-size: 16px; }
-.spp-custom .sp-btn { height: 40px; padding: 0 14px; font-size: 15px; }
+.spp-custom .sp-btn.qr-btn { height: 44px; padding: 0 14px; font-size: 15px; }
 .spp-info { margin: 0 4px 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .spp-msg { margin: 0 4px 8px; font-size: 13px; font-weight: 600; color: var(--build); }
 `;
@@ -74,6 +75,10 @@ export function StaffPauseControl({
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const kind = venueKindOf(bar);
+  const noun = placeNoun(kind);
+  // Ice and POS only exist at counters that sell; water points and toilets just pause.
+  const pauseHint = kind === 'bar' || kind === 'food' ? ' (fără gheață / POS)' : '';
 
   // Last confirmed state = what the server shows; `pending` only bridges the wait for it.
   const op: VenueOperationalStatus | undefined = venue?.opStatus;
@@ -136,10 +141,15 @@ export function StaffPauseControl({
 
   const startPause = useCallback(
     (minutes: number) => {
-      if (!op) return setMsg('Starea barului nu e încă încărcată. Reîncearcă după sincronizare.');
+      if (!op) return setMsg(`Starea locului nu e încă încărcată. Reîncearcă după sincronizare.`);
+      // Mod avion / no signal: a pause must not reach the server from a phone that thinks it's offline.
+      if (offline) {
+        vibrate([120, 60, 120]);
+        return setMsg('Fără semnal: pauza NU a pornit. Reîncearcă când revine semnalul.');
+      }
       void send({ bar, paused: true, durationMin: minutes, at: Date.now() }, { opStatus: 'paused_manual', pauseMin: minutes, ifOpStatus: op });
     },
-    [bar, op, send],
+    [bar, op, offline, send],
   );
 
   const changePause = useCallback(
@@ -157,7 +167,7 @@ export function StaffPauseControl({
   const resume = useCallback(() => {
     // Reopening needs the server to hear it now; never reopen from an offline phone.
     if (offline) {
-      setMsg('Fără semnal: barul nu poate fi redeschis offline. Rămâne în pauză până revine semnalul.');
+      setMsg(`Fără semnal: serviciul nu poate fi reluat offline. ${noun.charAt(0).toUpperCase()}${noun.slice(1)} rămâne în pauză până revine semnalul.`);
       vibrate([120, 60, 120]);
       return;
     }
@@ -240,7 +250,7 @@ export function StaffPauseControl({
                 onKeyDown={(e) => e.key === 'Enter' && applyCustom()}
               />
               <span>min ({PAUSE_MIN_MIN}–{PAUSE_MAX_MIN})</span>
-              <button type="button" className="sp-btn qr-btn" disabled={!customOk || busy} onClick={applyCustom} style={{ marginLeft: 'auto' }}>
+              <button type="button" className="sp-btn qr-btn qr-btn-quiet" disabled={!customOk || busy} onClick={applyCustom} style={{ marginLeft: 'auto' }}>
                 {isPaused ? 'Schimbă' : 'Alege'}
               </button>
             </div>
@@ -259,7 +269,7 @@ export function StaffPauseControl({
         {isPaused ? (
           <span>{expired ? `Cele ${pause?.durationMin} min au trecut · Reia serviciul` : 'Pauză activă · Reia serviciul'}</span>
         ) : (
-          <span className="num">Pauză {choice} min (fără gheață / POS)</span>
+          <span className="num">Pauză {choice} min{pauseHint}</span>
         )}
       </button>
     </div>
