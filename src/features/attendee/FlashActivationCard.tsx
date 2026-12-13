@@ -226,34 +226,31 @@ export function FlashActivationCard({
                   '). Use it or let it expire, then you can reserve this offer.',
                 )}
               </p>
+            ) : a.slotsLeft <= 0 || !reachable ? (
+              /* Nothing to tap: one line instead of a big disabled button on top of the Queues tab. */
+              <p className="fac-note">
+                {a.slotsLeft <= 0
+                  ? t.L('Stocul s-a epuizat.', 'Out of stock.')
+                  : t.L(
+                      'Se încheie înainte să ajungi acolo, așa că nu-ți rezervăm ceva ce nu poți ridica.',
+                      'It ends before you can get there, so we won’t reserve something you can’t pick up.',
+                    )}
+              </p>
             ) : (
               <>
                 <button
                   type="button"
                   className="qr-btn qr-btn-accent fac-btn"
-                  disabled={!isOnline || a.slotsLeft <= 0 || busy === a.id || !reachable}
+                  disabled={!isOnline || busy === a.id}
                   onClick={() => void claim(a.id)}
                 >
-                  {a.slotsLeft <= 0
-                    ? t.L('Stoc epuizat', 'Out of stock')
-                    : !reachable
-                      ? t.L('Nu mai ajungi la timp', 'You can’t make it in time')
-                      : busy === a.id
-                        ? t.L('Se rezervă…', 'Reserving…')
-                        : spec
-                          ? t.L(spec.claimRo, en?.claim)
-                          : t.L('Rezervă gratuit', 'Reserve for free')}
+                  {busy === a.id
+                    ? t.L('Se rezervă…', 'Reserving…')
+                    : spec
+                      ? t.L(spec.claimRo, en?.claim)
+                      : t.L('Rezervă gratuit', 'Reserve for free')}
                 </button>
-                {allowance && (
-                  <p className="fac-note">
-                    {reachable
-                      ? allowanceCopy(allowance, t)
-                      : t.L(
-                          'Activarea se încheie înainte să ajungi acolo, așa că nu-ți rezervăm ceva ce nu poți ridica.',
-                          'The activation ends before you can get there, so we won’t reserve something you can’t pick up.',
-                        )}
-                  </p>
-                )}
+                {allowance && <p className="fac-note">{allowanceCopy(allowance, t)}</p>}
                 {!isOnline && (
                   <p className="fac-note">
                     {t.L(
