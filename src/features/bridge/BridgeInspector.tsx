@@ -113,6 +113,18 @@ const PAGE_CSS = `
 .bi-stat + .bi-stat { box-shadow: inset 0.5px 0 0 var(--rule); }
 .bi-h1 { font-size: 34px; letter-spacing: -0.035em; }
 .bi-h1 em { font-style: normal; color: var(--accent-text); }
+
+/* Phones and narrow windows: one scrolling column instead of a clipped two-pane desk. */
+@media (max-width: 900px) {
+  .bi-root { height: auto; min-height: 100vh; overflow: visible; }
+  .bi-head { flex-direction: column; align-items: stretch !important; gap: 16px !important; padding: 20px 16px 16px !important; }
+  .bi-head > .surface-sheet { align-self: flex-start; max-width: 100%; }
+  .bi-h1 { font-size: 26px; }
+  .bi-main { display: flex !important; flex-direction: column; padding: 0 16px 20px !important; }
+  .bi-canvas { padding: 16px 8px 14px; }
+  .bi-device { width: 100% !important; max-width: 392px; height: 760px; flex: none !important; }
+  .bi-controls { grid-template-columns: minmax(0, 1fr) !important; }
+}
 .bi-native-title { font-size: 20px; line-height: 1.1; letter-spacing: -0.025em; }
 .bi-app-icon { background: var(--accent); color: var(--accent-ink); }
 
@@ -544,6 +556,7 @@ export default function BridgeInspector() {
 
       {/* Masthead */}
       <header
+        className="bi-head"
         style={{
           display: 'flex',
           alignItems: 'flex-end',
@@ -567,6 +580,7 @@ export default function BridgeInspector() {
       </header>
 
       <main
+        className="bi-main"
         style={{
           flex: 1,
           minHeight: 0,
@@ -580,6 +594,7 @@ export default function BridgeInspector() {
         <section className="bi-canvas">
           {/* iPhone: titanium band (55) → black bezel (51) → screen (42), concentric */}
           <div
+            className="bi-device"
             style={{
               position: 'relative',
               width: 392,
@@ -1022,7 +1037,7 @@ export default function BridgeInspector() {
         {/* ── Right: inspector ── */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0, minWidth: 0 }}>
           <div
-            className="surface-sheet"
+            className="surface-sheet bi-controls"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
