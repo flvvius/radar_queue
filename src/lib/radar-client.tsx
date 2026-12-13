@@ -285,6 +285,7 @@ export function RadarProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener(SESSION_VIEW_EVENT, checkOwner);
     window.addEventListener('storage', onStorage);
+    checkOwner(); // Background binding may have finished between the first render and subscription.
     return () => {
       window.removeEventListener(SESSION_VIEW_EVENT, checkOwner);
       window.removeEventListener('storage', onStorage);

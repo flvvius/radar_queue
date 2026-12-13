@@ -7,6 +7,17 @@ export type AttendeeSection = 'map' | 'queues' | 'vouchers' | 'squad' | 'setting
 
 const SECTIONS: ReadonlySet<string> = new Set<AttendeeSection>(['map', 'queues', 'vouchers', 'squad', 'settings']);
 
+/** Explicit links take priority. A reload restores only this history entry's section. */
+export function initialSection(search: string, historyState: unknown): AttendeeSection {
+  const params = new URLSearchParams(search);
+  if (params.get('join')) return 'squad';
+  const tab = params.get('tab');
+  if (tab === 'trip') return 'queues';
+  const saved = (historyState as { qrSection?: unknown } | null)?.qrSection;
+  const section = tab ?? saved ?? checkinOriginOf(historyState);
+  return typeof section === 'string' && SECTIONS.has(section) ? (section as AttendeeSection) : 'map';
+}
+
 /** history.state key set when the app itself opened a signed poster link from a section. */
 export const CHECKIN_FROM_KEY = 'qrCheckinFrom';
 

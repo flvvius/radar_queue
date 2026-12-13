@@ -211,6 +211,7 @@ export const FEATURES: Feature[] = [
       'Show offline readiness checklist and live data age across fan, staff and ops screens',
       'Fans find the offline readiness check in Settings, with a plain note on what Ready and Partly mean',
       'A returning fan sees the cached app at once on slow Wi-Fi; check-ins queue in about 3 s when the live feed drops',
+      'Fans stay on their current tab when the session reconnects or the page reloads',
     ],
     missing: [],
     updated: '2026-12-13',
@@ -967,6 +968,11 @@ export const FEATURES: Feature[] = [
 
 /** Newest first. Agents add one line per feature change. */
 export const LOG: LogEntry[] = [
+  {
+    date: '2026-12-13',
+    features: ['fan-offline'],
+    text: 'Fans can keep browsing the same tab when the phone reconnects or reloads the app.',
+  },
   {
     date: '2026-12-13',
     features: ['gate-attendance', 'early-departure-nudges'],

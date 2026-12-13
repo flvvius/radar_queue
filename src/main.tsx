@@ -28,7 +28,7 @@ const rootEl = root;
  * realtime feed act as that fan.
  * A returning fan (a bound session is cached) or an offline cold load: mount at once from the
  * cache and bind the session in the background (#79: congested Wi-Fi no longer delays the first
- * paint by up to 5 s); if the server then binds a different ID, reload once so the app uses it.
+ * paint by up to 5 s). RadarProvider switches identity and reconnects in place on session changes.
  */
 function bindLater(): void {
   let timer = 0;
@@ -38,7 +38,8 @@ function bindLater(): void {
     bootstrapSession()
       .then((r) => {
         window.removeEventListener('online', attempt);
-        if (r.deviceChanged) window.location.reload();
+        // Only the staff/ops login gate needs a fresh boot after an offline identity change.
+        if (r.deviceChanged && isRoleRoute()) window.location.reload();
       })
       .catch(() => {
         timer = window.setTimeout(attempt, 15_000);

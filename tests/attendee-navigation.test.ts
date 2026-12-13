@@ -3,12 +3,24 @@ import {
   checkinHistoryState,
   checkinOriginOf,
   homePath,
+  initialSection,
   isDepartureAction,
   isEmbeddedHost,
   withSimulatorFlag,
 } from '@/features/attendee/attendee-navigation';
 
 describe('attendee navigation', () => {
+  it('resumes the current section on reload and still honours explicit links', () => {
+    const saved = { qrSection: 'vouchers' };
+    expect(initialSection('', saved)).toBe('vouchers');
+    expect(initialSection('?tab=trip', saved)).toBe('queues');
+    expect(initialSection('?tab=map', saved)).toBe('map');
+    expect(initialSection('?join=ABC&tab=settings', saved)).toBe('squad');
+    expect(initialSection('', checkinHistoryState('queues'))).toBe('queues');
+    expect(initialSection('', { qrSection: 'unknown' })).toBe('map');
+    expect(initialSection('', null)).toBe('map');
+  });
+
   it('remembers the section a QR scan started from, and nothing for outside links', () => {
     expect(checkinOriginOf(checkinHistoryState('queues'))).toBe('queues');
     expect(checkinOriginOf(null)).toBeNull();

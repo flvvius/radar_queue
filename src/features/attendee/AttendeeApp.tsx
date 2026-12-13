@@ -39,7 +39,7 @@ import { WalkNavCard } from './WalkNavCard';
 import { VenueBottomSheet } from './VenueBottomSheet';
 import { QueueListTab, type CoziView } from './QueueListTab';
 import { mapFilterOf } from './map-filter';
-import { checkinHistoryState, checkinOriginOf, homePath, isEmbeddedHost, withSimulatorFlag } from './attendee-navigation';
+import { checkinHistoryState, checkinOriginOf, homePath, initialSection, isEmbeddedHost, withSimulatorFlag } from './attendee-navigation';
 import { ALREADY_THERE_M } from './map-route';
 import './embedded-nav.css';
 import { FanChat } from './FanChat';
@@ -149,6 +149,8 @@ function nearestWaterId(fromZoneId: string | null, live: Record<string, VenueLiv
 }
 
 const LAYOUT_CSS = `
+/* Pulling down at the top of a fan list should not refresh the app. */
+html { overscroll-behavior-y: none; }
 .qa-root { position: fixed; inset: 0; display: flex; justify-content: center; overflow: hidden; background: var(--bg); }
 .qa-col {
   --head-h: calc(env(safe-area-inset-top) + 4px);
@@ -309,13 +311,7 @@ export default function AttendeeApp() {
 
   // ---- UI state ----
   const initialJoin = useRef(new URLSearchParams(window.location.search).get('join') ?? '');
-  const [tab, setTab] = useState<Tab>(() => {
-    const p = new URLSearchParams(window.location.search);
-    const t = p.get('tab');
-    if (p.get('join')) return 'squad';
-    if (t === 'trip') return 'queues';
-    return t === 'queues' || t === 'vouchers' || t === 'squad' || t === 'settings' ? t : 'map';
-  });
+  const [tab, setTab] = useState<Tab>(() => initialSection(window.location.search, window.history.state));
   // ?tab= / ?join= are read once above: drop them from the address, or every reload (iOS reloads
   // closed tabs) reopens that tab with the old invite code over wherever the fan was.
   useEffect(() => {
@@ -326,6 +322,11 @@ export default function AttendeeApp() {
     window.history.replaceState(window.history.state, '', `${u.pathname}${u.search}${u.hash}`);
     setSearch(u.search);
   }, []);
+  useEffect(() => {
+    // Keep poster entries intact and avoid adding Back steps for tab changes.
+    if (zonePath || window.history.state?.qrSection === tab) return;
+    window.history.replaceState({ ...window.history.state, qrSection: tab }, '');
+  }, [tab, zonePath]);
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   /** A map-only vendor the Cozi tab asked the map to open. */
   const [focusPlaceId, setFocusPlaceId] = useState<string | null>(null);
